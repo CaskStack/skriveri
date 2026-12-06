@@ -1,0 +1,171 @@
+// Package mcp is Skriveri's Model Context Protocol server, through which AI
+// agents list collections, learn their blueprints, and read, search,
+// create, update, and delete entries.
+//
+// The tools call Skriveri's service layer and nothing else, so an agent is
+// held to the same rules as the control panel and the console commands.
+// The root package wires the server into an application: the
+// skriveri:mcp console command serves it over standard input and output,
+// and, when SKRIVERI_MCP_ENABLED is on, a token-protected route serves it
+// over Streamable HTTP. Build a server of your own with [NewServer] and
+// (*skriveri.CMS).MCPService.
+package mcp
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"strings"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/caskstack/skriveri/content"
+)
+
+// Service is the part of Skriveri's service layer the tools use, with the
+// functions that present content in the JSON shapes of the control panel
+// contract, so agents, people, and scripts see content alike.
+// (*skriveri.CMS).MCPService returns one.
+type Service interface {
+	// Collections returns every collection, sorted by handle.
+	Collections(ctx context.Context) ([]*content.Collection, error)
+	// Collection returns a collection, or an error matching
+	// storage.ErrNotFound.
+	Collection(ctx context.Context, handle string) (*content.Collection, error)
+	// Blueprint returns a collection's blueprint.
+	Blueprint(ctx context.Context, collection string) (*content.Blueprint, error)
+	// Schema returns the JSON Schema of an entry's data in a collection.
+	Schema(ctx context.Context, collection string) (map[string]any, error)
+	// DefaultQuery returns a query for a collection's entries in its
+	// default order.
+	DefaultQuery(ctx context.Context, collection string) (content.EntryQuery, error)
+	// CountEntries returns how many entries a query matches, ignoring its
+	// limit and offset.
+	CountEntries(ctx context.Context, q content.EntryQuery) (int, error)
+	// SearchEntries returns the page of entries q selects whose title or
+	// slug contains text, ignoring case, and how many match in all.
+	SearchEntries(ctx context.Context, q content.EntryQuery, text string) ([]*content.Entry, int, error)
+	// Entry returns the entry with an ID, or an error matching
+	// storage.ErrNotFound.
+	Entry(ctx context.Context, id string) (*content.Entry, error)
+	// EntryBySlug returns the entry with a slug in a collection, or an
+	// error matching storage.ErrNotFound.
+	EntryBySlug(ctx context.Context, collection, slug string) (*content.Entry, error)
+	// SaveEntry validates and stores an entry, creating it when its ID is
+	// empty, and returns it as stored.
+	SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, error)
+	// DeleteEntry deletes the entry with an ID.
+	DeleteEntry(ctx context.Context, id string) error
+	// Problems lists what is wrong with the content.
+	Problems(ctx context.Context) []Problem
+
+	// CollectionJSON presents a collection: handle, title, dated, route,
+	// and blueprint.
+	CollectionJSON(col *content.Collection) map[string]any
+	// BlueprintJSON presents a blueprint, shown for a collection: handle,
+	// title, and fields with handle, type, display, instructions,
+	// required, and config.
+	BlueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any
+	// EntrySummaryJSON presents an entry in a list: id, slug, title,
+	// status, date, and updated_at.
+	EntrySummaryJSON(e *content.Entry) map[string]any
+	// EntryJSON presents a whole entry: id, collection, slug, status, date,
+	// created_at, updated_at, and data. bp is the blueprint of the entry's
+	// collection.
+	EntryJSON(e *content.Entry, bp *content.Blueprint) map[string]any
+}
+
+// Problem is a piece of content or configuration that Skriveri could not
+// fully read.
+type Problem struct {
+	// Path is the file or directory with the problem.
+	Path string `json:"path"`
+	// Message says what is wrong and how to fix it.
+	Message string `json:"message"`
+}
+
+// Options configures a server.
+type Options struct {
+	// ReadOnly leaves out the tools that change content (create_entry,
+	// update_entry, and delete_entry), so an agent can read but not write.
+	ReadOnly bool
+	// Version is the version the server reports to clients.
+	Version string
+	// Logger receives the protocol library's diagnostics. Nil discards
+	// them.
+	Logger *slog.Logger
+}
+
+// ServerName is the name the server reports to clients.
+const ServerName = "skriveri"
+
+// NewServer returns an MCP server whose tools and resources operate
+// content through svc. Connect it to a transport with its Run or Connect
+// methods, or serve it with [NewHTTPHandler] or [ServeStdio].
+func NewServer(svc Service, opts Options) *sdk.Server {
+	server := sdk.NewServer(&sdk.Implementation{
+		Name:    ServerName,
+		Title:   "Skriveri CMS",
+		Version: opts.Version,
+	}, &sdk.ServerOptions{
+		Instructions: instructions(opts.ReadOnly),
+		Logger:       opts.Logger,
+	})
+	t := &tools{svc: svc}
+	t.register(server, opts.ReadOnly)
+	addResources(server, svc)
+
+	return server
+}
+
+// ServeStdio serves an MCP server for svc over r and w, one JSON-RPC
+// message per line, until the client closes r or ctx ends. Nothing but
+// protocol messages is written to w.
+func ServeStdio(ctx context.Context, svc Service, opts Options, r io.Reader, w io.Writer) error {
+	server := NewServer(svc, opts)
+	err := server.Run(ctx, &sdk.IOTransport{Reader: io.NopCloser(r), Writer: nopWriteCloser{w}})
+	if err != nil && (ctx.Err() != nil || isClosed(err)) {
+		return nil
+	}
+
+	return err
+}
+
+// isClosed reports whether err only says that the client went away.
+func isClosed(err error) bool {
+	msg := err.Error()
+
+	return strings.Contains(msg, "EOF") || strings.Contains(msg, "closed")
+}
+
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }
+
+// instructions returns the guide the server gives clients when they
+// connect.
+func instructions(readOnly bool) string {
+	var b strings.Builder
+	b.WriteString(`Skriveri is a CMS. Content is organised in collections (such as "blog" or "pages"); each collection has a blueprint listing the fields an entry's data may hold.
+
+1. Call list_collections to see the collections.
+2. Call get_collection before reading or writing entries of a collection: it returns the blueprint's fields and the JSON Schema an entry's data must satisfy.
+3. Find entries with list_entries (filters, ordering, search, paging) and read one in full with get_entry.
+`)
+	if readOnly {
+		b.WriteString("\nThis server is read-only: it has no tools that change content.\n")
+	} else {
+		b.WriteString(`4. Create entries with create_entry, change them with update_entry (only the attributes and data keys you pass change; a data key set to null is removed), and remove them with delete_entry.
+
+New entries are drafts unless you pass status "published"; publish only when you are asked to.
+`)
+	}
+	b.WriteString(`
+Entry dates are RFC 3339 in UTC, such as "2024-05-01T14:30:00Z", or YYYY-MM-DD for midnight UTC. Date fields in data are YYYY-MM-DD, or RFC 3339 when the field has config time: true.
+
+A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; slug_taken names the entry that has the slug. Fix the arguments and call the tool again.
+
+Call content_problems to see content files Skriveri could not read.`)
+
+	return b.String()
+}
