@@ -1,0 +1,73 @@
+:root {
+    color-scheme: light dark;
+    --sk-bg: #f6f5f2;
+    --sk-surface: #ffffff;
+    --sk-text: #1c1b19;
+    --sk-muted: #6b6861;
+    --sk-border: #e3e0d8;
+    --sk-accent: #b4532a;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --sk-bg: #161513;
+        --sk-surface: #201f1c;
+        --sk-text: #f1eee8;
+        --sk-muted: #a39f95;
+        --sk-border: #33312c;
+        --sk-accent: #e08a5e;
+    }
+}
+
+body {
+    margin: 0;
+    background: var(--sk-bg);
+    color: var(--sk-text);
+    font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.sk-shell {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 2rem 1.25rem;
+}
+
+.sk-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 1.5rem;
+}
+
+.sk-logo {
+    font-size: 1.25rem;
+    font-weight: 650;
+    color: var(--sk-accent);
+}
+
+.sk-version {
+    color: var(--sk-muted);
+    font-size: 0.875rem;
+}
+
+.sk-card {
+    background: var(--sk-surface);
+    border: 1px solid var(--sk-border);
+    border-radius: 0.75rem;
+    padding: 1.5rem;
+}
+
+.sk-card h1 {
+    margin: 0 0 0.5rem;
+    font-size: 1.5rem;
+    line-height: 1.25;
+}
+
+.sk-card p {
+    margin: 0;
+    color: var(--sk-muted);
+}
+
+.sk-card code {
+    color: var(--sk-text);
+}
