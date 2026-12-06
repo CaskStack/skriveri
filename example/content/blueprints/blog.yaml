@@ -1,0 +1,38 @@
+title: Blog post
+fields:
+  - handle: title
+    type: text
+    display: Title
+    required: true
+    config:
+      max_length: 120
+  - handle: excerpt
+    type: textarea
+    display: Excerpt
+    instructions: One or two sentences for the blog index and search results.
+    required: true
+  - handle: content
+    type: markdown
+    display: Content
+  - handle: featured
+    type: toggle
+    display: Featured
+    instructions: Featured posts are highlighted on the home page.
+  - handle: category
+    type: select
+    display: Category
+    required: true
+    config:
+      options:
+        - value: product
+          label: Product
+        - value: guides
+          label: Guides
+        - value: agents
+          label: Agents
+  - handle: related
+    type: entries
+    display: Related posts
+    config:
+      collection: blog
+      max_items: 3

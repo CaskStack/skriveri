@@ -1,0 +1,8 @@
+<article class="card">
+    <p class="meta">
+        {{with .Get "category"}}<span class="tag">{{title .}}</span>{{end}}
+        {{if not .Date.IsZero}}<time datetime="{{date "2006-01-02" .Date}}">{{date "January 2, 2006" .Date}}</time>{{end}}
+    </p>
+    <h3 class="card-title"><a href="{{.URL}}">{{.Title}}</a></h3>
+    {{with .Get "excerpt"}}<p class="card-excerpt">{{.}}</p>{{end}}
+</article>

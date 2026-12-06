@@ -1,0 +1,12 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<article class="post page">
+    <header class="post-header">
+        <h1>{{.Entry.Title}}</h1>
+    </header>
+    <div class="prose">
+        {{.Entry.Content}}
+    </div>
+</article>
+{{end}}

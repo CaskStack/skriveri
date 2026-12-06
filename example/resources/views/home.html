@@ -1,0 +1,44 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<section class="hero">
+    <p class="eyebrow">A CMS for Laravel Go</p>
+    <h1>Content in plain files, edited by people and agents.</h1>
+    <p class="lead">This site is built with Skriveri. Its posts and pages are Markdown files in Git, checked against blueprints, and editable from a control panel, the console, or an MCP client.</p>
+    <p class="actions">
+        <a class="button" href="/blog">Read the blog</a>
+        <a class="button button-quiet" href="/about">About this site</a>
+    </p>
+</section>
+
+<section class="section" aria-labelledby="featured-heading">
+    <h2 id="featured-heading" class="section-title">Featured</h2>
+    <div class="featured-grid">
+        {{range skriveriEntries "blog"}}{{if .Get "featured"}}
+        <article class="card card-featured">
+            <p class="meta">
+                {{with .Get "category"}}<span class="tag">{{title .}}</span>{{end}}
+                {{if not .Date.IsZero}}<time datetime="{{date "2006-01-02" .Date}}">{{date "January 2, 2006" .Date}}</time>{{end}}
+            </p>
+            <h3 class="card-title"><a href="{{.URL}}">{{.Title}}</a></h3>
+            {{with .Get "excerpt"}}<p class="card-excerpt">{{.}}</p>{{end}}
+            <a class="more" href="{{.URL}}" aria-hidden="true" tabindex="-1">Read the post →</a>
+        </article>
+        {{end}}{{end}}
+    </div>
+</section>
+
+<section class="section" aria-labelledby="latest-heading">
+    <div class="section-head">
+        <h2 id="latest-heading" class="section-title">Latest posts</h2>
+        <a href="/blog">All posts →</a>
+    </div>
+    <div class="post-list">
+        {{range skriveriEntries "blog" 3}}
+            {{template "partials.post-card" .}}
+        {{else}}
+            <p class="empty">No posts yet. Create one in the <a href="/cp">control panel</a>.</p>
+        {{end}}
+    </div>
+</section>
+{{end}}
