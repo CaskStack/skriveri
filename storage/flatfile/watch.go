@@ -110,5 +110,6 @@ func (s *Store) watchLoop() {
 func (s *Store) reportRootProblem(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.idx.problems[s.root] = []error{err}
+	delete(s.idx.problems, s.root)
+	s.idx.report(s.root, err)
 }

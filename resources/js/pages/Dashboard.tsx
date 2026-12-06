@@ -1,25 +1,96 @@
-import { usePage } from '@inertiajs/react';
-
-type SharedProps = {
-    skriveri: { version: string; path: string };
-};
+import { Link, usePage } from '@inertiajs/react';
+import { EmptyState } from '../components/EmptyState';
+import { Icon } from '../components/Icon';
+import { Layout } from '../components/Layout';
+import { cpUrl } from '../lib/paths';
+import type { DashboardProps } from '../types';
 
 export default function Dashboard() {
-    const { skriveri } = usePage<SharedProps>().props;
+    const { skriveri, collections = [], problems = [] } = usePage<DashboardProps>().props;
+    const base = skriveri.path;
 
     return (
-        <main className="sk-shell">
-            <header className="sk-header">
-                <span className="sk-logo">Skriveri</span>
-                <span className="sk-version">v{skriveri.version}</span>
-            </header>
-            <section className="sk-card">
-                <h1>Control panel</h1>
-                <p>
-                    Skriveri is installed and its control panel is running at <code>{skriveri.path}</code>.
-                    Collections, blueprints, and entries arrive next.
-                </p>
-            </section>
-        </main>
+        <Layout title="Dashboard" breadcrumbs={[{ label: 'Dashboard' }]}>
+            {problems.length > 0 && (
+                <section aria-labelledby="problems-title" className="mb-8 rounded-xl border border-warning/30 bg-warning-soft p-4 sm:p-5">
+                    <div className="flex items-start gap-3">
+                        <Icon name="alert" className="mt-0.5 size-5 text-warning" />
+                        <div className="min-w-0 flex-1">
+                            <h2 id="problems-title" className="font-semibold text-ink">
+                                {problems.length === 1 ? '1 content problem' : `${problems.length} content problems`}
+                            </h2>
+                            <p className="mt-0.5 text-sm text-muted">These files couldn't be read. Fix them and reload the page.</p>
+                            <ul className="mt-3 divide-y divide-warning/20 overflow-hidden rounded-lg border border-warning/25 bg-surface">
+                                {problems.map((problem, i) => (
+                                    <li key={i} className="px-3 py-2.5">
+                                        <code className="font-mono text-xs break-all text-ink">{problem.path}</code>
+                                        <p className="mt-0.5 text-sm text-muted">{problem.message}</p>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    </div>
+                </section>
+            )}
+
+            {collections.length === 0 ? (
+                <div className="sk-card">
+                    <EmptyState icon="folder" title="No collections yet">
+                        <p>
+                            A collection is a group of entries, like blog posts or pages. Create one by adding a file named{' '}
+                            <code className="rounded bg-sunken px-1 py-0.5 font-mono text-xs text-ink">content/collections/&lt;handle&gt;.yaml</code> to
+                            your application, for example:
+                        </p>
+                        <pre className="mt-4 overflow-x-auto rounded-lg border border-line bg-sunken p-3 text-left font-mono text-xs leading-relaxed text-ink">
+                            {'# content/collections/blog.yaml\ntitle: Blog\nblueprint: article\ndated: true\nroute: /blog/{slug}'}
+                        </pre>
+                        <p className="mt-4">Then reload this page.</p>
+                    </EmptyState>
+                </div>
+            ) : (
+                <section aria-labelledby="collections-title">
+                    <h2 id="collections-title" className="mb-3 text-sm font-medium text-muted">
+                        Collections
+                    </h2>
+                    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {collections.map((collection) => {
+                            const href = cpUrl(base, 'collections', collection.handle);
+
+                            return (
+                                <li key={collection.handle} className="sk-card group relative flex flex-col p-5 transition-shadow hover:shadow-md hover:shadow-black/5 has-[h3_a:focus-visible]:outline-2 has-[h3_a:focus-visible]:outline-offset-2 has-[h3_a:focus-visible]:outline-accent">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <h3 className="truncate font-semibold text-ink">
+                                                <Link href={href} className="rounded after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none">
+                                                    {collection.title}
+                                                </Link>
+                                            </h3>
+                                            <p className="mt-0.5 truncate font-mono text-xs text-subtle">{collection.handle}</p>
+                                        </div>
+                                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                                            <Icon name="folder" />
+                                        </span>
+                                    </div>
+                                    <p className="mt-5 text-3xl font-semibold tracking-tight text-ink tabular-nums">{collection.count}</p>
+                                    <p className="text-sm text-muted">{collection.count === 1 ? 'entry' : 'entries'}</p>
+                                    <div className="mt-5 flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
+                                        <span>
+                                            {collection.dated ? 'Dated' : 'Undated'} · {collection.blueprint}
+                                        </span>
+                                        <Link
+                                            href={cpUrl(base, 'collections', collection.handle, 'create')}
+                                            className="relative z-10 inline-flex items-center gap-1 rounded font-medium text-accent hover:text-accent-hover"
+                                        >
+                                            <Icon name="plus" className="size-3.5" />
+                                            New entry
+                                        </Link>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </section>
+            )}
+        </Layout>
     );
 }

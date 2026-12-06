@@ -177,9 +177,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	}
 	idx.put(rec)
 	delete(idx.problems, path)
-	if len(p.warnings) > 0 {
-		idx.problems[path] = p.warnings
-	}
+	idx.report(path, p.warnings...)
 	s.mu.Unlock()
 	writeBack(e, ent)
 	return nil

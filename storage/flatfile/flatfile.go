@@ -131,6 +131,17 @@ func newIndex() *index {
 	}
 }
 
+// report records a problem with a file, prefixing the error with
+// "skriveri:" when it lacks it.
+func (x *index) report(path string, errs ...error) {
+	for _, err := range errs {
+		if !strings.HasPrefix(err.Error(), "skriveri:") {
+			err = fmt.Errorf("skriveri: %w", err)
+		}
+		x.problems[path] = append(x.problems[path], err)
+	}
+}
+
 func (x *index) put(r *record) {
 	x.entries[r.entry.ID] = r
 	m := x.slugs[r.entry.Collection]
@@ -289,7 +300,7 @@ func yamlFiles(dir, kind string, idx *index) ([]string, error) {
 		h := strings.TrimSuffix(name, ".yaml")
 		if !content.ValidHandle(h) {
 			path := filepath.Join(dir, name)
-			idx.problems[path] = append(idx.problems[path], fmt.Errorf("%q is not a valid %s handle: %s; rename the file", h, kind, content.HandleRule))
+			idx.report(path, fmt.Errorf("%q is not a valid %s handle: %s; rename the file", h, kind, content.HandleRule))
 			continue
 		}
 		handles = append(handles, h)
@@ -313,12 +324,12 @@ func (s *Store) scan() (*index, error) {
 		path := s.blueprintPath(h)
 		bp, err := content.LoadBlueprint(path)
 		if err != nil {
-			idx.problems[path] = append(idx.problems[path], err)
+			idx.report(path, err)
 			continue
 		}
 		if err := bp.Check(s.types); err != nil {
 			// Keep the blueprint so its entries keep their layout, but report it.
-			idx.problems[path] = append(idx.problems[path], err)
+			idx.report(path, err)
 		}
 		idx.blueprints[h] = bp
 	}
@@ -331,7 +342,7 @@ func (s *Store) scan() (*index, error) {
 		path := s.collectionPath(h)
 		c, err := content.LoadCollection(path)
 		if err != nil {
-			idx.problems[path] = append(idx.problems[path], err)
+			idx.report(path, err)
 			continue
 		}
 		idx.collections[h] = c
@@ -349,12 +360,12 @@ func (s *Store) scan() (*index, error) {
 		c, ok := idx.collections[de.Name()]
 		if !ok {
 			if hasEntryFiles(dir) {
-				idx.problems[dir] = append(idx.problems[dir], fmt.Errorf("entries were found but collection %q is not defined: add %s", de.Name(), s.collectionPath(de.Name())))
+				idx.report(dir, fmt.Errorf("entries were found but collection %q is not defined: add %s", de.Name(), s.collectionPath(de.Name())))
 			}
 			continue
 		}
 		if err := s.scanCollection(idx, c, dir); err != nil {
-			idx.problems[dir] = append(idx.problems[dir], err)
+			idx.report(dir, err)
 		}
 	}
 	return idx, nil
@@ -384,19 +395,19 @@ func (s *Store) scanCollection(idx *index, c *content.Collection, dir string) er
 		path := filepath.Join(dir, name)
 		slug := strings.TrimSuffix(name, ".md")
 		if !content.ValidSlug(slug) {
-			idx.problems[path] = append(idx.problems[path], fmt.Errorf("file name %q is not a valid slug: %s; rename the file", slug, content.SlugRule))
+			idx.report(path, fmt.Errorf("file name %q is not a valid slug: %s; rename the file", slug, content.SlugRule))
 			continue
 		}
 		rec, warnings, err := s.loadEntry(c, bp, path, slug)
 		if len(warnings) > 0 {
-			idx.problems[path] = append(idx.problems[path], warnings...)
+			idx.report(path, warnings...)
 		}
 		if err != nil {
-			idx.problems[path] = append(idx.problems[path], err)
+			idx.report(path, err)
 			continue
 		}
 		if other, dup := idx.entries[rec.entry.ID]; dup {
-			idx.problems[path] = append(idx.problems[path], fmt.Errorf("id %s is already used by %s; the file is skipped: remove its id line to give it a new one", rec.entry.ID, other.path))
+			idx.report(path, fmt.Errorf("id %s is already used by %s; the file is skipped: remove its id line to give it a new one", rec.entry.ID, other.path))
 			continue
 		}
 		idx.put(rec)
