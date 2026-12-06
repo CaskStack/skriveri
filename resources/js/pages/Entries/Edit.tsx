@@ -1,0 +1,427 @@
+import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Icon } from '../../components/Icon';
+import { Layout } from '../../components/Layout';
+import { StatusBadge } from '../../components/StatusBadge';
+import { emptyValue } from '../../fields';
+import { FieldError, FieldShell, fieldId } from '../../fields/FieldShell';
+import { SlugInput } from '../../fields/SlugInput';
+import { fromLocalInput, toLocalInput } from '../../lib/dates';
+import { cpUrl } from '../../lib/paths';
+import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status } from '../../types';
+
+// Inertia's form types need concrete values, and a field value may be
+// anything that encodes to JSON.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type FormShape = Omit<EntryPayload, 'data'> & { data: Record<string, any> };
+
+/** The form's starting values: the entry's, or each field's empty value. */
+function initialValues(collection: Collection, blueprint: Blueprint, entry: Entry | null): FormShape {
+    const data: Record<string, unknown> = {};
+    for (const field of blueprint.fields) {
+        data[field.handle] = entry ? (entry.data[field.handle] ?? emptyValue(field)) : emptyValue(field);
+    }
+    if (entry) {
+        // Keep values the blueprint doesn't list, so saving doesn't drop them.
+        for (const [key, value] of Object.entries(entry.data)) {
+            if (!(key in data)) data[key] = value;
+        }
+    }
+
+    return {
+        slug: entry?.slug ?? '',
+        status: entry?.status ?? 'draft',
+        date: entry ? entry.date : collection.dated ? fromLocalInput(toLocalInput(new Date().toISOString())) : null,
+        data,
+    };
+}
+
+export default function EntriesEdit() {
+    const { collection, blueprint, entry } = usePage<EntriesEditProps>().props;
+
+    // A new key per entry gives the form fresh state when a create
+    // redirects to the new entry's edit page.
+    return <EntryForm key={entry?.id ?? `new-${collection.handle}`} />;
+}
+
+function errorLabel(key: string, blueprint: Blueprint): string {
+    if (key === 'slug') return 'Slug';
+    if (key === 'status') return 'Status';
+    if (key === 'date') return 'Date';
+    const handle = key.startsWith('data.') ? key.slice(5).split('.')[0] : key;
+    const field = blueprint.fields.find((f) => f.handle === handle);
+
+    return field ? field.display || field.handle : key;
+}
+
+function errorTarget(key: string): string {
+    if (key === 'slug') return 'entry-slug';
+    if (key === 'status') return 'entry-status-draft';
+    if (key === 'date') return 'entry-date';
+
+    return fieldId(key.startsWith('data.') ? key.slice(5).split('.')[0] : key);
+}
+
+function EntryForm() {
+    const { skriveri, collection, blueprint, entry, options } = usePage<EntriesEditProps>().props;
+    const base = skriveri.path;
+    const indexHref = cpUrl(base, 'collections', collection.handle);
+    const creating = entry === null;
+
+    const form = useForm<FormShape>(initialValues(collection, blueprint, entry));
+    const errors = form.errors as Record<string, string>;
+    const errorKeys = Object.keys(errors);
+    const summaryRef = useRef<HTMLDivElement>(null);
+
+    const setField = useCallback(
+        (handle: string, value: unknown) => form.setData((prev) => ({ ...prev, data: { ...prev.data, [handle]: value } })),
+        [form.setData],
+    );
+    const setSlug = useCallback((slug: string) => form.setData((prev) => ({ ...prev, slug })), [form.setData]);
+
+    const fieldError = (handle: string): string | undefined => {
+        const key = `data.${handle}`;
+        if (errors[key]) return errors[key];
+        const nested = errorKeys.find((k) => k.startsWith(`${key}.`));
+
+        return nested ? errors[nested] : undefined;
+    };
+
+    const submit = (event?: FormEvent) => {
+        event?.preventDefault();
+        if (form.processing) return;
+        const options = {
+            preserveScroll: true,
+            // Keep the form on errors; take fresh props after a save.
+            preserveState: 'errors' as const,
+            onError: () => window.requestAnimationFrame(() => summaryRef.current?.focus()),
+        };
+        if (creating) {
+            form.post(indexHref, options);
+        } else {
+            form.put(cpUrl(base, 'collections', collection.handle, entry.id), options);
+        }
+    };
+
+    // Save with Ctrl+S or Cmd+S.
+    const submitRef = useRef(submit);
+    submitRef.current = submit;
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                submitRef.current();
+            }
+        };
+        window.addEventListener('keydown', onKey);
+
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
+
+    // Warn before leaving with unsaved changes, by link or by closing the tab.
+    const dirty = form.isDirty;
+    useEffect(() => {
+        if (!dirty) return;
+        const onBeforeUnload = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+        };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        const off = router.on('before', (event) => {
+            if (event.detail.visit.method !== 'get') return;
+            if (!window.confirm('You have unsaved changes. Leave this page and lose them?')) {
+                event.preventDefault();
+            }
+        });
+
+        return () => {
+            window.removeEventListener('beforeunload', onBeforeUnload);
+            off();
+        };
+    }, [dirty]);
+
+    const title = typeof form.data.data.title === 'string' && form.data.data.title.trim() !== '' ? form.data.data.title : null;
+    const pageTitle = creating ? `New ${collection.title} entry` : (title ?? entry.slug);
+    const liveUrl =
+        !creating && entry.status === 'published' && collection.route && collection.route.includes('{slug}')
+            ? collection.route.replace('{slug}', encodeURIComponent(entry.slug))
+            : null;
+
+    return (
+        <Layout
+            title={pageTitle}
+            breadcrumbs={[
+                { label: 'Dashboard', href: cpUrl(base) },
+                { label: collection.title, href: indexHref },
+                { label: creating ? 'New entry' : (title ?? entry.slug) },
+            ]}
+            meta={
+                dirty ? (
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
+                        <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+                        Unsaved changes
+                    </span>
+                ) : !creating ? (
+                    <StatusBadge status={entry.status} />
+                ) : null
+            }
+            actions={
+                <>
+                    {!creating && <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} />}
+                    <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
+                        {form.processing ? (
+                            <>
+                                <Spinner />
+                                Saving…
+                            </>
+                        ) : (
+                            'Save'
+                        )}
+                    </button>
+                </>
+            }
+        >
+            <form id="entry-form" onSubmit={submit} noValidate>
+                {errorKeys.length > 0 && (
+                    <div
+                        ref={summaryRef}
+                        tabIndex={-1}
+                        role="alert"
+                        aria-labelledby="error-summary-title"
+                        className="mb-6 rounded-xl border border-danger/30 bg-danger-soft p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
+                    >
+                        <h2 id="error-summary-title" className="flex items-center gap-2 font-semibold text-danger">
+                            <Icon name="alert" />
+                            {errorKeys.length === 1 ? 'There is 1 problem with this entry' : `There are ${errorKeys.length} problems with this entry`}
+                        </h2>
+                        <ul className="mt-2 space-y-1 pl-6 text-sm">
+                            {errorKeys.map((key) => (
+                                <li key={key}>
+                                    <a
+                                        href={`#${errorTarget(key)}`}
+                                        className="text-ink underline decoration-danger/40 underline-offset-2 hover:decoration-danger"
+                                        onClick={(event) => {
+                                            const target = document.getElementById(errorTarget(key));
+                                            if (target) {
+                                                event.preventDefault();
+                                                target.scrollIntoView({ block: 'center' });
+                                                target.focus({ preventScroll: true });
+                                            }
+                                        }}
+                                    >
+                                        <span className="font-medium">{errorLabel(key, blueprint)}:</span> {errors[key]}
+                                    </a>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+
+                <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                    <section aria-label="Content" className="sk-card space-y-6 p-5 sm:p-6">
+                        {blueprint.fields.length === 0 ? (
+                            <p className="text-sm text-muted">
+                                The <code className="font-mono text-xs">{blueprint.handle}</code> blueprint has no fields yet.
+                            </p>
+                        ) : (
+                            blueprint.fields.map((field) => (
+                                <FieldShell
+                                    key={field.handle}
+                                    field={field}
+                                    value={form.data.data[field.handle]}
+                                    onChange={(value) => setField(field.handle, value)}
+                                    error={fieldError(field.handle)}
+                                    values={form.data.data}
+                                    entryOptions={options?.entries ?? {}}
+                                />
+                            ))
+                        )}
+                    </section>
+
+                    <aside aria-label="Entry settings" className="space-y-4 lg:sticky lg:top-20">
+                        <div className="sk-card space-y-5 p-5">
+                            <StatusControl value={form.data.status} onChange={(status) => form.setData('status', status)} error={errors.status} />
+
+                            <div>
+                                <label htmlFor="entry-slug" className="mb-1.5 block text-sm font-medium text-ink">
+                                    Slug
+                                    <span aria-hidden="true" className="ml-0.5 text-danger">
+                                        *
+                                    </span>
+                                    <span className="sr-only"> (required)</span>
+                                </label>
+                                <SlugInput
+                                    id="entry-slug"
+                                    value={form.data.slug}
+                                    onChange={setSlug}
+                                    source={typeof form.data.data.title === 'string' ? form.data.data.title : ''}
+                                    sourceLabel="title"
+                                    settled={!creating}
+                                    required
+                                    error={errors.slug}
+                                    describedBy={errors.slug ? 'entry-slug-error' : undefined}
+                                />
+                                {errors.slug && <FieldError id="entry-slug-error" message={errors.slug} />}
+                            </div>
+
+                            {collection.dated && (
+                                <div>
+                                    <label htmlFor="entry-date" className="mb-1.5 block text-sm font-medium text-ink">
+                                        Date
+                                    </label>
+                                    <input
+                                        id="entry-date"
+                                        type="datetime-local"
+                                        className="sk-input"
+                                        value={toLocalInput(form.data.date)}
+                                        onChange={(event) => form.setData('date', fromLocalInput(event.target.value))}
+                                        aria-invalid={errors.date ? true : undefined}
+                                        aria-describedby={errors.date ? 'entry-date-error' : undefined}
+                                    />
+                                    {errors.date && <FieldError id="entry-date-error" message={errors.date} />}
+                                </div>
+                            )}
+                        </div>
+
+                        {!creating && (
+                            <dl className="space-y-2 px-1 text-xs text-muted">
+                                <div className="flex justify-between gap-3">
+                                    <dt>ID</dt>
+                                    <dd className="truncate font-mono text-subtle" title={entry.id}>
+                                        {entry.id}
+                                    </dd>
+                                </div>
+                                {liveUrl && (
+                                    <div className="flex justify-between gap-3">
+                                        <dt>On the site</dt>
+                                        <dd className="min-w-0">
+                                            <a href={liveUrl} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 text-accent hover:text-accent-hover">
+                                                <span className="truncate">{liveUrl}</span>
+                                                <Icon name="arrowUpRight" className="size-3" />
+                                            </a>
+                                        </dd>
+                                    </div>
+                                )}
+                            </dl>
+                        )}
+
+                        <p className="hidden px-1 text-xs text-subtle lg:block">
+                            Press <kbd className="rounded border border-line bg-surface px-1 font-sans">Ctrl</kbd> +{' '}
+                            <kbd className="rounded border border-line bg-surface px-1 font-sans">S</kbd> to save.
+                        </p>
+                    </aside>
+                </div>
+
+                <div className="mt-6 flex items-center justify-between gap-3 lg:hidden">
+                    <Link href={indexHref} className="sk-btn sk-btn-ghost">
+                        Back to {collection.title}
+                    </Link>
+                    <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing}>
+                        {form.processing ? 'Saving…' : 'Save'}
+                    </button>
+                </div>
+            </form>
+        </Layout>
+    );
+}
+
+function StatusControl({ value, onChange, error }: { value: Status; onChange: (status: Status) => void; error?: string }) {
+    const options: { value: Status; label: string }[] = [
+        { value: 'draft', label: 'Draft' },
+        { value: 'published', label: 'Published' },
+    ];
+
+    return (
+        <fieldset aria-describedby={error ? 'entry-status-error' : undefined}>
+            <legend className="mb-1.5 block text-sm font-medium text-ink">Status</legend>
+            <div className="grid grid-cols-2 rounded-lg bg-sunken p-0.5 ring-1 ring-line ring-inset">
+                {options.map((option) => (
+                    <label
+                        key={option.value}
+                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
+                            value === option.value ? 'bg-surface font-medium text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:text-ink'
+                        }`}
+                    >
+                        <input
+                            id={`entry-status-${option.value}`}
+                            type="radio"
+                            name="status"
+                            value={option.value}
+                            checked={value === option.value}
+                            onChange={() => onChange(option.value)}
+                            className="sr-only"
+                        />
+                        <span
+                            aria-hidden="true"
+                            className={`size-1.5 rounded-full ${option.value === 'published' ? 'bg-success' : 'bg-subtle'}`}
+                        />
+                        {option.label}
+                    </label>
+                ))}
+            </div>
+            {error && <FieldError id="entry-status-error" message={error} />}
+        </fieldset>
+    );
+}
+
+function DeleteButton({ href, name }: { href: string; name: string }) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const [deleting, setDeleting] = useState(false);
+
+    const confirm = () => {
+        setDeleting(true);
+        router.delete(href, {
+            onFinish: () => {
+                setDeleting(false);
+                dialog.current?.close();
+            },
+        });
+    };
+
+    return (
+        <>
+            <button type="button" className="sk-btn sk-btn-danger" onClick={() => dialog.current?.showModal()}>
+                <Icon name="trash" />
+                Delete
+            </button>
+            <dialog
+                ref={dialog}
+                aria-labelledby="delete-title"
+                aria-describedby="delete-description"
+                className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-[1px]"
+            >
+                <div className="p-5">
+                    <div className="flex items-start gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger">
+                            <Icon name="trash" />
+                        </span>
+                        <div>
+                            <h2 id="delete-title" className="text-base font-semibold">
+                                Delete this entry?
+                            </h2>
+                            <p id="delete-description" className="mt-1 text-sm text-muted">
+                                “{name}” will be deleted permanently. This can’t be undone.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div className="flex justify-end gap-2 rounded-b-xl border-t border-line bg-sunken px-5 py-3">
+                    <button type="button" className="sk-btn sk-btn-secondary" onClick={() => dialog.current?.close()} autoFocus>
+                        Cancel
+                    </button>
+                    <button type="button" className="sk-btn bg-danger text-white shadow-xs hover:opacity-90" onClick={confirm} disabled={deleting}>
+                        {deleting ? 'Deleting…' : 'Delete entry'}
+                    </button>
+                </div>
+            </dialog>
+        </>
+    );
+}
+
+function Spinner() {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 animate-spin" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.3" strokeWidth="2.5" />
+            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+    );
+}

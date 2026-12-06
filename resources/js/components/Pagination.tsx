@@ -7,7 +7,9 @@ import { Icon } from './Icon';
 function pages(current: number, last: number): (number | null)[] {
     const out: (number | null)[] = [];
     for (let p = 1; p <= last; p++) {
-        if (p === 1 || p === last || Math.abs(p - current) <= 1) {
+        // Show every page when there are few, and never hide a single page behind "…".
+        const near = Math.abs(p - current) <= 1 || (p === 2 && current <= 4) || (p === last - 1 && current >= last - 3);
+        if (last <= 7 || p === 1 || p === last || near) {
             out.push(p);
         } else if (out[out.length - 1] !== null) {
             out.push(null);

@@ -61,7 +61,18 @@ export function Layout({ title, breadcrumbs = [], actions, meta, children }: Lay
                         >
                             <Icon name="menu" className="size-5" />
                         </button>
-                        <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 sm:hidden">
+                            {breadcrumbs.length > 1 && breadcrumbs[breadcrumbs.length - 2].href && (
+                                <Link
+                                    href={breadcrumbs[breadcrumbs.length - 2].href!}
+                                    className="inline-flex max-w-full items-center gap-1 rounded text-sm text-muted hover:text-ink"
+                                >
+                                    <Icon name="chevronLeft" className="size-3.5" />
+                                    <span className="truncate">{breadcrumbs[breadcrumbs.length - 2].label}</span>
+                                </Link>
+                            )}
+                        </div>
+                        <nav aria-label="Breadcrumb" className="hidden min-w-0 flex-1 sm:block">
                             <ol className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
                                 {breadcrumbs.map((crumb, i) => (
                                     <li key={i} className="flex min-w-0 items-center gap-1.5">

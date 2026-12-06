@@ -35,7 +35,7 @@ export function Icon({ name, className = 'size-4', ...props }: { name: IconName 
             strokeLinejoin="round"
             aria-hidden="true"
             focusable="false"
-            className={`shrink-0 ${className}`}
+            className={`shrink-0 ${/(^|\s)size-/.test(className) ? className : `size-4 ${className}`}`}
             {...props}
         >
             <path d={paths[name]} />
