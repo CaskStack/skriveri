@@ -15,14 +15,32 @@ import (
 func newApp(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
 
+	return newAppWith(t, nil, with...)
+}
+
+// newAppWith builds an application whose Skriveri runs with configure.
+func newAppWith(t testing.TB, configure func(cfg *skriveri.Config), with ...laraveltest.Option) *laraveltest.Client {
+	t.Helper()
+
+	var cms *skriveri.CMS
+	if configure == nil {
+		cms = skriveri.New()
+	} else {
+		cms = skriveri.New(configure)
+	}
+
 	return laraveltest.New(t, laravel.Options{
-		Packages: []laravel.Package{skriveri.New()},
+		Packages: []laravel.Package{cms},
 	}, with...)
 }
 
+// local runs the application in the local environment, where the control
+// panel is open to everyone unless Authorize is set.
+var local = laraveltest.Env(map[string]string{"APP_ENV": "local"})
+
 func TestTheControlPanelRendersTheDashboard(t *testing.T) {
 	t.Parallel()
-	client := newApp(t)
+	client := newApp(t, local)
 
 	client.Get("/cp").
 		AssertOK().
@@ -35,7 +53,7 @@ func TestTheControlPanelRendersTheDashboard(t *testing.T) {
 
 func TestAnInertiaVisitReceivesThePageAsJSON(t *testing.T) {
 	t.Parallel()
-	client := newApp(t)
+	client := newApp(t, local)
 
 	client.WithHeader("X-Inertia", "true").Get("/cp").
 		AssertOK().
@@ -43,9 +61,13 @@ func TestAnInertiaVisitReceivesThePageAsJSON(t *testing.T) {
 		AssertInertia("Dashboard")
 }
 
+// The assets are public static files, so they are served whoever asks,
+// even where the panel itself is closed.
 func TestTheControlPanelsAssetsAreServed(t *testing.T) {
 	t.Parallel()
 	client := newApp(t)
+
+	client.Get("/cp").AssertForbidden()
 
 	client.Get("/vendor/skriveri/app.js").AssertOK()
 	client.Get("/vendor/skriveri/style.css").AssertOK()
@@ -53,7 +75,7 @@ func TestTheControlPanelsAssetsAreServed(t *testing.T) {
 
 func TestTheControlPanelsPathCanChange(t *testing.T) {
 	t.Parallel()
-	client := newApp(t, laraveltest.Env(map[string]string{"SKRIVERI_CP_PATH": "admin/"}))
+	client := newApp(t, local, laraveltest.Env(map[string]string{"SKRIVERI_CP_PATH": "admin/"}))
 
 	client.Get("/admin").AssertOK().AssertProp("skriveri.path", "/admin")
 	client.Get("/cp").AssertNotFound()
@@ -61,7 +83,7 @@ func TestTheControlPanelsPathCanChange(t *testing.T) {
 
 func TestTheControlPanelCanBeTurnedOff(t *testing.T) {
 	t.Parallel()
-	client := newApp(t, laraveltest.Env(map[string]string{"SKRIVERI_CP_ENABLED": "false"}))
+	client := newApp(t, local, laraveltest.Env(map[string]string{"SKRIVERI_CP_ENABLED": "false"}))
 
 	client.Get("/cp").AssertNotFound()
 }
@@ -70,7 +92,7 @@ func TestTheControlPanelCanBeTurnedOff(t *testing.T) {
 // in its web group, so the control panel's middleware runs inside it.
 func TestThePanelWorksInsideAnApplicationsOwnInertia(t *testing.T) {
 	t.Parallel()
-	client := newApp(t, laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
+	client := newApp(t, local, laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
 		options.Middleware = func(m *laravel.Middleware, _ *config.Config) {
 			m.Web.Append(inertia.Middleware{})
 		}

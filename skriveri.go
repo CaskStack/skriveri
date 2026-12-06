@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/web"
 )
 
 // Version is the release of Skriveri an application has installed.
@@ -35,6 +36,25 @@ type Config struct {
 	// ControlPanelPath is the path the control panel answers at.
 	// SKRIVERI_CP_PATH sets it, and it is /cp unless set.
 	ControlPanelPath string
+	// Authorize decides whether the request's signed-in user may use the
+	// control panel. When it is set, guests are sent to sign in first, as
+	// auth.Authenticate sends them (to the route named login, or a 401
+	// without one), so the application needs auth.Session in its web
+	// middleware. A false result answers 403 Forbidden, and an error fails
+	// the request as web.Fail does: a server error unless the error
+	// carries a status, like an auth.Deny.
+	//
+	// When Authorize is nil, the panel is open to every visitor in the
+	// local environment (APP_ENV=local) and closed to everyone in any
+	// other, so a deploy that forgets to set it is closed, not open. Set it
+	// in code:
+	//
+	//	skriveri.New(func(cfg *skriveri.Config) {
+	//		cfg.Authorize = func(r *web.Request) (bool, error) {
+	//			return r.User[models.User]().IsAdmin, nil
+	//		}
+	//	})
+	Authorize func(r *web.Request) (bool, error)
 }
 
 // CMS is the Skriveri package and its service. Install it with

@@ -43,7 +43,7 @@ The panel is an Inertia application of its own, separate from any Inertia fronte
 Two consequences to keep in mind:
 
 - **Asset version.** The panel leaves `inertia.Middleware.Version` unset, so it reports the application's own Vite manifest hash. An application's Inertia middleware checks each visit's version before the panel's runs, so the two must agree; a different panel version would turn every panel navigation into a full page load. Asset URLs carry a content hash, so browsers still fetch a new bundle after an upgrade.
-- **Sign-in.** The panel has no authentication yet. It must sit behind the application's sign-in and an authorization check before any content feature ships.
+- **Sign-in.** A gate middleware runs first on the panel's route group, so it covers every panel route, and before the panel's Inertia work. `Config.Authorize` decides who may use the panel. When it is nil, the panel is open in the `local` environment (`config.App.Env`) and answers `403` in every other, like Laravel's first-party dashboards. When it is set, a guest fails with `auth.ErrUnauthenticated` (a redirect to the route named `login`, or a `401` without one, exactly as `auth.Authenticate` answers), and a signed-in user for whom `Authorize` returns false gets a `403`; an error from it fails the request. The gate checks for a guest with `auth.ID` rather than adding `auth.Authenticate`, which panics in an application without `auth.Session`. A refused Inertia visit answers `409` with `X-Inertia-Location`, so the browser reloads the page in full and shows the login or error page rather than the panel's client trying to render one of the application's pages. Panel pages receive a `user` prop with the signed-in user's `id` (from `auth.ID`); the framework has no generic way to read a name or email from an application's user type, so the panel shows nothing more yet. The assets under `/vendor/skriveri/` stay public.
 
 ## Content model (Planned)
 
@@ -74,7 +74,7 @@ type EntryRepository interface {
 ## Order of work
 
 1. Package skeleton and control panel shell. **Done.**
-2. Control panel sign-in and authorization.
+2. Control panel sign-in and authorization. **Done.**
 3. Content types, the repository interfaces, and the contract test suite.
 4. Flat-file driver with its index.
 5. Collections and entries in the control panel: list, create, edit, delete, with the first field types.

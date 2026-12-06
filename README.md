@@ -27,9 +27,30 @@ func Options() laravel.Options {
 }
 ```
 
-Start your application and visit `/cp`.
+Start your application with `APP_ENV=local` and visit `/cp`.
 
-> The control panel has no sign-in yet. Don't expose it on a public server.
+## Who can use the control panel
+
+Out of the box, the control panel is open to everyone in the `local` environment and closed to everyone in every other environment, so a deploy that forgets to configure access answers `403 Forbidden` rather than opening the panel.
+
+To decide who may use it, set `Authorize`. Skriveri then sends guests to sign in first, through your application's route named `login` (as `auth.Authenticate` does; without that route they get a `401`), and lets a signed-in user in only when `Authorize` returns true. Anyone else gets a `403`. It needs the `auth.Session` middleware in your `web` group, which new applications have:
+
+```go
+import (
+    "github.com/caskstack/skriveri"
+    "go.laravel.com/web"
+
+    "app/models"
+)
+
+skriveri.New(func(cfg *skriveri.Config) {
+    cfg.Authorize = func(r *web.Request) (bool, error) {
+        return r.User[models.User]().IsAdmin, nil
+    }
+})
+```
+
+`Authorize` replaces the default in every environment, `local` included. An error it returns fails the request as a server error. The panel's assets under `/vendor/skriveri/` are public static files and are served to anyone.
 
 ## Settings
 
