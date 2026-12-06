@@ -1,0 +1,119 @@
+package skriveri
+
+import (
+	"context"
+	"time"
+
+	"go.laravel.com/date"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
+)
+
+// The public site's part of the service layer: which entries a visitor may
+// see. An entry is public when it is published (or has no status) and its
+// date, if it has one, is not in the future. A dated entry with a future
+// date is scheduled: it appears on its own once its date passes, with no
+// change to the entry.
+
+// Published returns the entries q selects that the public site shows, and
+// how many such entries there are in all, ignoring q's limit and offset.
+// q's status is replaced by published, and entries dated in the future are
+// left out; q's limit and offset count only the entries that are shown.
+// The current time comes from the application's clock in ctx (so a test's
+// time travel moves it), or the system clock when ctx carries none.
+func (c *CMS) Published(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
+	return c.published(ctx, q, false)
+}
+
+// PublishedBySlug returns the entry with the given slug in a collection when
+// the public site shows it, and otherwise an error matching
+// [storage.ErrNotFound], so a draft or a scheduled entry is as missing as
+// one that does not exist.
+func (c *CMS) PublishedBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
+	q := content.NewQuery(collection).Where(content.AttrSlug, content.Eq, slug)
+	entries, _, err := c.published(ctx, q.WithLimit(1), false)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, &storage.NotFoundError{Kind: "entry", Key: collection + "/" + slug}
+	}
+
+	return entries[0], nil
+}
+
+// published is Published, optionally keeping entries dated in the future.
+func (c *CMS) published(ctx context.Context, q content.EntryQuery, includeFuture bool) ([]*content.Entry, int, error) {
+	q = q.WithStatus(content.StatusPublished)
+	all := q.WithLimit(0).WithOffset(0)
+	now := clockNow(ctx)
+	future := 0
+	if !includeFuture {
+		// Scheduled entries are few, so count them first: when there are
+		// none, which is usual, the store pages the query itself.
+		n, err := c.CountEntries(ctx, all.Where(content.AttrDate, content.Gt, now))
+		if err != nil {
+			return nil, 0, err
+		}
+		future = n
+	}
+	if future == 0 {
+		total, err := c.CountEntries(ctx, all)
+		if err != nil {
+			return nil, 0, err
+		}
+		entries, err := c.Entries(ctx, q)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !includeFuture {
+			// An entry saved since the count must not slip through.
+			entries = visibleOnly(entries, now)
+		}
+
+		return entries, total, nil
+	}
+	entries, err := c.Entries(ctx, all)
+	if err != nil {
+		return nil, 0, err
+	}
+	entries = visibleOnly(entries, now)
+
+	return q.Paginate(entries), len(entries), nil
+}
+
+// visibleOnly returns the entries that are published and not dated after
+// now, keeping their order.
+func visibleOnly(entries []*content.Entry, now time.Time) []*content.Entry {
+	out := entries[:0:0]
+	for _, e := range entries {
+		if public(e, now, false) {
+			out = append(out, e)
+		}
+	}
+
+	return out
+}
+
+// public reports whether the public site shows e at now.
+func public(e *content.Entry, now time.Time, includeFuture bool) bool {
+	if e == nil || e.Status != "" && e.Status != content.StatusPublished {
+		return false
+	}
+
+	return includeFuture || e.Date.IsZero() || !e.Date.After(now)
+}
+
+// clockNow returns the time on the application's clock in ctx, or the
+// system's time when ctx carries no application, as a plain context in a
+// program that uses the CMS outside Laravel does not.
+func clockNow(ctx context.Context) (now time.Time) {
+	defer func() {
+		if recover() != nil {
+			now = time.Now()
+		}
+	}()
+
+	return date.Now(ctx)
+}

@@ -1,0 +1,227 @@
+# Rendering your site
+
+Skriveri doesn't take over your application's routes. You declare the pages that show content in `routes/web.go`, with handlers Skriveri provides, and render them with your own views (or your own Inertia pages).
+
+## What the public site shows
+
+Every helper on this page shows only **public** entries:
+
+- the entry is published (or has no status), and
+- its date, if it has one, is not in the future. A dated entry with a future date is *scheduled*: it appears by itself once its date passes, with no change to the entry. The time comes from the application's clock, so `client.TravelTo` moves it in tests.
+
+Drafts are never shown, whatever options you pass. To show scheduled entries too (for a preview site, say), pass `skriveri.IncludeFuture()`.
+
+The same rule is in the service layer as `(*CMS).Published(ctx, query)` and `(*CMS).PublishedBySlug(ctx, collection, slug)`, for handlers of your own.
+
+## Routes
+
+```go
+// routes/web.go
+route.Get("/blog", skriveri.Index("blog", "blog.index"))
+route.Get("/blog/{slug}", skriveri.Show("blog", "blog.show"))
+```
+
+- `Show(collection, view, options...)` renders `view` with the entry whose slug the route's `{slug}` names. A missing slug, a draft, or a scheduled entry answers `404`. If the route also has `{id}`, `{year}`, `{month}`, or `{day}`, they must match the entry. It sets the page's title to the entry's title and, when the entry has a `description`, `excerpt`, or `summary` field, its description (see [Head metadata](#head-metadata)).
+- `Index(collection, view, options...)` renders `view` with a page of the collection's entries in its default order (the collection's `sort`, or newest first for a dated collection). The page comes from `?page=`, 20 entries to a page. Its title is the collection's title.
+
+View names use dots for directories, as `web.View` does: `blog.show` is `resources/views/blog/show.html`. (`blog/show` works too.)
+
+### Options
+
+| Option | Effect |
+| --- | --- |
+| `skriveri.PerPage(10)` | Entries on an index page (default 20). |
+| `skriveri.WithQuery(func(q content.EntryQuery) content.EntryQuery { ... })` | Narrows the entries, such as `q.Where("featured", content.Eq, true)`. It can't show drafts. |
+| `skriveri.WithData(func(r *web.Request) (map[string]any, error) { ... })` | Data of your own: `.Extra` in the view, extra props in an Inertia page. |
+| `skriveri.IncludeFuture()` | Shows scheduled entries too. |
+| `skriveri.WithHead(func(r *web.Request, e *skriveri.SiteEntry) head.Head { ... })` | Replaces the head metadata `Show` sets. |
+| `skriveri.WithoutHead()` | Sets no head metadata at all. |
+
+### Every routed collection at once
+
+When a collection's YAML has a route, such as `route: /blog/{slug}`, `(*CMS).Routes` can mount it for you:
+
+```go
+// bootstrap/app.go
+cms := skriveri.New()
+
+return laravel.Options{
+	Packages: []laravel.Package{cms},
+	Routes: laravel.Routes{
+		Web: func(route *routing.Router, cfg *config.Config) {
+			routes.Web(route, cfg)
+			cms.Routes(route)
+		},
+	},
+	// ...
+}
+```
+
+For each collection whose route pattern has `{slug}`, it adds a `Show` route rendering `<collection>.show`, named `skriveri.site.<collection>.show`. When the pattern is a fixed path followed by `/{slug}` (`/blog/{slug}`), it also adds an `Index` route at that path (`/blog`) rendering `<collection>.index`, named `skriveri.site.<collection>.index`; it answers `404` until you create that view. `/{slug}` gets no index, since `/` is your home page. Options you pass apply to every route.
+
+`Routes` reads the collections when the application builds its routes, so **adding a collection or changing a collection's `route` needs a restart**. Entries don't: they show up as soon as they're saved, or, with the flat-file store, as soon as their file changes. `Routes` opens the content store at startup, and stops the application from starting if the collections can't be read.
+
+Mount `Show` and `Index` yourself for other view names, per-collection options, or Inertia pages.
+
+## Views
+
+`Show` renders its view with a `skriveri.ShowData`, and `Index` with a `skriveri.IndexData`:
+
+| `ShowData` | |
+| --- | --- |
+| `.Entry` | The entry, a `*skriveri.SiteEntry`. |
+| `.Collection` | Its collection: `.Handle`, `.Title`, `.Route`, `.Dated`. |
+| `.Extra` | What `WithData` added. |
+
+| `IndexData` | |
+| --- | --- |
+| `.Entries` | The entries on this page, `[]*skriveri.SiteEntry`. |
+| `.Collection` | The collection. |
+| `.Paginator` | The framework's `*pagination.Paginator`: `CurrentPage`, `LastPage`, `Total`, `PreviousPageURL`, `NextPageURL`, and `Links`. |
+| `.Extra` | What `WithData` added. |
+
+A `SiteEntry` has:
+
+| Field or method | |
+| --- | --- |
+| `.ID`, `.Slug`, `.Collection` | The entry's ULID, slug, and collection handle. |
+| `.Title` | The `title` field, or the slug. |
+| `.URL` | The entry's path from its collection's route pattern, such as `/blog/hello-world`; empty without a route. `{slug}`, `{id}`, a data field such as `{category}`, and `{year}`, `{month}`, `{day}` from the date are filled in. Use `{{url .URL}}` for a full URL. |
+| `.Status`, `.Date`, `.UpdatedAt` | As stored; `.Date` is zero when the entry has none. |
+| `.Data` | The field values by handle, normalised (text, `int64`, `bool`, `time.Time`, lists). |
+| `.Get "handle"` | One field's (or attribute's) value, or nothing. |
+| `.HTML "handle"` | A markdown field rendered to HTML; any other field escaped as text. |
+| `.Content` | `.HTML "content"`. |
+| `.Related "handle"` | The public entries an `entries` field links to, in order, skipping ones that are gone or not public. |
+
+`resources/views/blog/show.html`:
+
+```html
+{{template "layout" .}}
+
+{{define "content"}}
+<article>
+    <h1>{{.Entry.Title}}</h1>
+    {{if not .Entry.Date.IsZero}}
+        <time datetime="{{date "2006-01-02" .Entry.Date}}">{{date "January 2, 2006" .Entry.Date}}</time>
+    {{end}}
+
+    {{.Entry.Content}}
+
+    {{with .Entry.Get "tags"}}<p>Tagged {{join ", " .}}</p>{{end}}
+
+    {{with .Entry.Related "related"}}
+        <h2>Related</h2>
+        <ul>{{range .}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}</ul>
+    {{end}}
+</article>
+{{end}}
+```
+
+`resources/views/blog/index.html`:
+
+```html
+{{template "layout" .}}
+
+{{define "content"}}
+<h1>{{.Collection.Title}}</h1>
+
+{{range .Entries}}
+    <article>
+        <h2><a href="{{.URL}}">{{.Title}}</a></h2>
+        <p>{{forHumans .Date}}</p>
+        {{.HTML "summary"}}
+    </article>
+{{else}}
+    <p>Nothing here yet.</p>
+{{end}}
+
+{{template "pagination::links" .Paginator}}
+{{end}}
+```
+
+The layout calls `{{head}}` in its `<head>`, as the framework's templates guide shows, so the titles and descriptions the handlers set appear.
+
+### Head metadata
+
+`Show` merges `head.Head{Title: entry title, Description: ...}` with `head.Merge`, and `Index` merges the collection's title, so `{{head}}` renders `Hello world · Acme`. Your application's title template and defaults still apply. Replace it with `WithHead`, or turn it off with `WithoutHead` and merge your own in a middleware.
+
+## View functions
+
+Any view can read content without a handler of its own:
+
+```html
+<h2>Latest posts</h2>
+<ul>
+    {{range skriveriEntries "blog" 5}}
+        <li><a href="{{.URL}}">{{.Title}}</a></li>
+    {{end}}
+</ul>
+
+{{with skriveriEntry "pages" "about"}}
+    <section>{{.Content}}</section>
+{{end}}
+
+{{skriveriMarkdown .Notice}}
+```
+
+| Function | Returns |
+| --- | --- |
+| `skriveriEntries "blog" 5` | The collection's public entries in its default order, at most 5 (leave the number out for all). |
+| `skriveriEntry "pages" "about"` | The public entry with that slug, or nothing, so `with` skips it. |
+| `skriveriMarkdown text` | Markdown rendered to HTML, with the same safety setting as fields. |
+
+An unknown collection fails the render, so a typo shows up in your tests.
+
+## Inertia pages
+
+If your site is an Inertia frontend, use `ShowPage` and `IndexPage`, which take a page component instead of a view. They take the same options; your web middleware needs `inertia.Middleware`.
+
+```go
+route.Get("/blog", skriveri.IndexPage("blog", "Blog/Index"))
+route.Get("/blog/{slug}", skriveri.ShowPage("blog", "Blog/Show"))
+```
+
+`ShowPage` sends the props `entry` and `collection`; `IndexPage` sends `entries`, `collection`, and `pagination`. Props from `WithData` are added, but can't replace these.
+
+```jsonc
+// entry, and each item of entries
+{
+  "id": "01HZY3N7Q8V9W0X1Y2Z3A4B5C6",
+  "collection": "blog",
+  "slug": "hello-world",
+  "url": "/blog/hello-world",          // null when the collection has no route
+  "title": "Hello world",
+  "status": "published",
+  "date": "2024-05-01T12:00:00Z",      // or null
+  "updated_at": "2024-05-02T08:30:00Z",
+  "data": { "title": "Hello world", "content": "Some *Markdown*", "views": 3 },
+  "html": { "content": "<p>Some <em>Markdown</em></p>\n" }   // every markdown field of the blueprint, "" when empty
+}
+
+// collection
+{ "handle": "blog", "title": "Blog", "dated": true, "route": "/blog/{slug}", "blueprint": "blog" }
+
+// pagination: the framework's paginator JSON without its data
+{
+  "current_page": 2, "last_page": 3, "per_page": 20, "total": 45, "from": 21, "to": 40,
+  "path": "...", "first_page_url": "...", "last_page_url": "...",
+  "prev_page_url": "...", "next_page_url": "...", "links": [ ... ]
+}
+```
+
+`data` holds dates as `YYYY-MM-DD` (or RFC 3339 for a date field with `time`), as the control panel reads them. Render `html` with `dangerouslySetInnerHTML`; it is safe by default, as the next section explains.
+
+## Markdown and safety
+
+Markdown fields render with [goldmark](https://github.com/yuin/goldmark) and GitHub Flavored Markdown (tables, strikethrough, autolinks, task lists).
+
+Content may be written by agents or by editors you don't fully trust, so **raw HTML in Markdown is not rendered**: it is replaced by an HTML comment, and links with dangerous schemes such as `javascript:` are dropped. If everyone who writes content is trusted and you want raw HTML, turn it on:
+
+```ini
+SKRIVERI_MARKDOWN_UNSAFE_HTML=true
+```
+
+or in code, `cfg.UnsafeMarkdownHTML = true`. With it on, anyone who can edit an entry can put script on your site.
+
+Rendered HTML is cached in memory per entry, field, and update time (the last 1,024 values), so pages don't render the same Markdown on every request; an updated entry renders afresh.
