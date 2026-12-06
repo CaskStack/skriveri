@@ -1,73 +1,174 @@
+@import 'tailwindcss' source('../js');
+
+/*
+ * The panel's colours are CSS variables that switch with the system's
+ * colour scheme, so components use one set of names (bg-surface, text-ink)
+ * and get light and dark for free.
+ */
 :root {
     color-scheme: light dark;
-    --sk-bg: #f6f5f2;
+    --sk-canvas: #f7f6f3;
     --sk-surface: #ffffff;
-    --sk-text: #1c1b19;
-    --sk-muted: #6b6861;
-    --sk-border: #e3e0d8;
+    --sk-sunken: #f2f0eb;
+    --sk-ink: #1c1b19;
+    --sk-muted: #66625b;
+    --sk-subtle: #8f8b82;
+    --sk-line: #e7e4dd;
+    --sk-line-strong: #d4d0c6;
     --sk-accent: #b4532a;
+    --sk-accent-hover: #9a4421;
+    --sk-accent-soft: #f8ece5;
+    --sk-accent-ink: #ffffff;
+    --sk-danger: #b42318;
+    --sk-danger-soft: #fdeceb;
+    --sk-success: #1d7348;
+    --sk-success-soft: #e6f3eb;
+    --sk-warning: #8a5a00;
+    --sk-warning-soft: #fcf3dc;
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --sk-bg: #161513;
-        --sk-surface: #201f1c;
-        --sk-text: #f1eee8;
-        --sk-muted: #a39f95;
-        --sk-border: #33312c;
-        --sk-accent: #e08a5e;
+        --sk-canvas: #131210;
+        --sk-surface: #1c1b18;
+        --sk-sunken: #171614;
+        --sk-ink: #f1eee8;
+        --sk-muted: #aaa69c;
+        --sk-subtle: #7f7b72;
+        --sk-line: #2c2a26;
+        --sk-line-strong: #3d3a35;
+        --sk-accent: #e3916a;
+        --sk-accent-hover: #eca482;
+        --sk-accent-soft: #352218;
+        --sk-accent-ink: #1b0f09;
+        --sk-danger: #f8857b;
+        --sk-danger-soft: #361815;
+        --sk-success: #6acb97;
+        --sk-success-soft: #13301f;
+        --sk-warning: #f0c35c;
+        --sk-warning-soft: #31270f;
     }
 }
 
-body {
-    margin: 0;
-    background: var(--sk-bg);
-    color: var(--sk-text);
-    font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif;
+@theme inline {
+    --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+    --color-canvas: var(--sk-canvas);
+    --color-surface: var(--sk-surface);
+    --color-sunken: var(--sk-sunken);
+    --color-ink: var(--sk-ink);
+    --color-muted: var(--sk-muted);
+    --color-subtle: var(--sk-subtle);
+    --color-line: var(--sk-line);
+    --color-line-strong: var(--sk-line-strong);
+    --color-accent: var(--sk-accent);
+    --color-accent-hover: var(--sk-accent-hover);
+    --color-accent-soft: var(--sk-accent-soft);
+    --color-accent-ink: var(--sk-accent-ink);
+    --color-danger: var(--sk-danger);
+    --color-danger-soft: var(--sk-danger-soft);
+    --color-success: var(--sk-success);
+    --color-success-soft: var(--sk-success-soft);
+    --color-warning: var(--sk-warning);
+    --color-warning-soft: var(--sk-warning-soft);
 }
 
-.sk-shell {
-    max-width: 44rem;
-    margin: 0 auto;
-    padding: 2rem 1.25rem;
+@layer base {
+    html {
+        -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+        @apply bg-canvas font-sans text-sm text-ink antialiased;
+    }
+
+    ::selection {
+        background: color-mix(in srgb, var(--sk-accent) 25%, transparent);
+    }
+
+    :focus-visible {
+        @apply outline-2 outline-offset-2 outline-accent;
+    }
 }
 
-.sk-header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    margin-bottom: 1.5rem;
-}
+@layer components {
+    /* Form controls share one look so every field type lines up. */
+    .sk-input {
+        @apply block w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink shadow-xs transition-colors placeholder:text-subtle;
+        @apply hover:border-subtle focus:border-accent focus:outline-none focus-visible:outline-none focus:ring-3 focus:ring-accent/20;
+        @apply disabled:cursor-not-allowed disabled:opacity-60;
+    }
 
-.sk-logo {
-    font-size: 1.25rem;
-    font-weight: 650;
-    color: var(--sk-accent);
-}
+    .sk-input[aria-invalid='true'] {
+        @apply border-danger focus:ring-danger/20;
+    }
 
-.sk-version {
-    color: var(--sk-muted);
-    font-size: 0.875rem;
-}
+    .sk-btn {
+        @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors select-none;
+        @apply disabled:cursor-not-allowed disabled:opacity-60;
+    }
 
-.sk-card {
-    background: var(--sk-surface);
-    border: 1px solid var(--sk-border);
-    border-radius: 0.75rem;
-    padding: 1.5rem;
-}
+    .sk-btn-primary {
+        @apply bg-accent text-accent-ink shadow-xs hover:bg-accent-hover;
+    }
 
-.sk-card h1 {
-    margin: 0 0 0.5rem;
-    font-size: 1.5rem;
-    line-height: 1.25;
-}
+    .sk-btn-secondary {
+        @apply border border-line-strong bg-surface text-ink shadow-xs hover:bg-sunken;
+    }
 
-.sk-card p {
-    margin: 0;
-    color: var(--sk-muted);
-}
+    .sk-btn-ghost {
+        @apply text-muted hover:bg-sunken hover:text-ink;
+    }
 
-.sk-card code {
-    color: var(--sk-text);
+    .sk-btn-danger {
+        @apply border border-line-strong bg-surface text-danger shadow-xs hover:border-danger hover:bg-danger-soft;
+    }
+
+    .sk-card {
+        @apply rounded-xl border border-line bg-surface shadow-xs;
+    }
+
+    .sk-prose {
+        @apply text-sm leading-relaxed text-ink;
+    }
+    .sk-prose > * + * {
+        @apply mt-3;
+    }
+    .sk-prose h1 {
+        @apply text-xl font-semibold;
+    }
+    .sk-prose h2 {
+        @apply text-lg font-semibold;
+    }
+    .sk-prose h3,
+    .sk-prose h4,
+    .sk-prose h5,
+    .sk-prose h6 {
+        @apply text-base font-semibold;
+    }
+    .sk-prose ul {
+        @apply list-disc pl-5;
+    }
+    .sk-prose ol {
+        @apply list-decimal pl-5;
+    }
+    .sk-prose blockquote {
+        @apply border-l-2 border-line-strong pl-3 text-muted;
+    }
+    .sk-prose code {
+        @apply rounded bg-sunken px-1 py-0.5 font-mono text-[0.85em];
+    }
+    .sk-prose pre {
+        @apply overflow-x-auto rounded-md bg-sunken p-3;
+    }
+    .sk-prose pre code {
+        @apply bg-transparent p-0;
+    }
+    .sk-prose a {
+        @apply text-accent underline underline-offset-2;
+    }
+    .sk-prose hr {
+        @apply border-line;
+    }
 }
