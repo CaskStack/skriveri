@@ -1,0 +1,154 @@
+package flatfile
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"slices"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
+)
+
+// collectionRepo implements storage.CollectionRepository.
+type collectionRepo struct{ s *Store }
+
+func (r collectionRepo) All(ctx context.Context) ([]*content.Collection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	out := make([]*content.Collection, 0, len(r.s.idx.collections))
+	for _, c := range r.s.idx.collections {
+		out = append(out, c.Clone())
+	}
+	slices.SortFunc(out, func(a, b *content.Collection) int { return cmp.Compare(a.Handle, b.Handle) })
+	return out, nil
+}
+
+func (r collectionRepo) Find(ctx context.Context, handle string) (*content.Collection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	c, ok := r.s.idx.collections[handle]
+	if !ok {
+		return nil, &storage.NotFoundError{Kind: "collection", Key: handle}
+	}
+	return c.Clone(), nil
+}
+
+func (r collectionRepo) Save(ctx context.Context, c *content.Collection) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c == nil {
+		return errors.New("skriveri: cannot save a nil collection")
+	}
+	s := r.s
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err := content.SaveCollection(s.collectionPath(c.Handle), c); err != nil {
+		return err
+	}
+	return s.reloadLocked()
+}
+
+func (r collectionRepo) Delete(ctx context.Context, handle string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s := r.s
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if _, ok := s.idx.collections[handle]; !ok {
+		return &storage.NotFoundError{Kind: "collection", Key: handle}
+	}
+	if n := len(s.idx.slugs[handle]); n > 0 {
+		return fmt.Errorf("skriveri: collection %q still has %d entries; delete them first: %w", handle, n, storage.ErrCollectionNotEmpty)
+	}
+	if err := os.Remove(s.collectionPath(handle)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("skriveri: cannot delete collection %q: %w", handle, err)
+	}
+	return s.reloadLocked()
+}
+
+// blueprintRepo implements storage.BlueprintRepository.
+type blueprintRepo struct{ s *Store }
+
+func (r blueprintRepo) All(ctx context.Context) ([]*content.Blueprint, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	out := make([]*content.Blueprint, 0, len(r.s.idx.blueprints))
+	for _, b := range r.s.idx.blueprints {
+		out = append(out, b.Clone())
+	}
+	slices.SortFunc(out, func(a, b *content.Blueprint) int { return cmp.Compare(a.Handle, b.Handle) })
+	return out, nil
+}
+
+func (r blueprintRepo) Find(ctx context.Context, handle string) (*content.Blueprint, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	b, ok := r.s.idx.blueprints[handle]
+	if !ok {
+		return nil, &storage.NotFoundError{Kind: "blueprint", Key: handle}
+	}
+	return b.Clone(), nil
+}
+
+func (r blueprintRepo) Save(ctx context.Context, b *content.Blueprint) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if b == nil {
+		return errors.New("skriveri: cannot save a nil blueprint")
+	}
+	s := r.s
+	if err := b.Check(s.types); err != nil {
+		return err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err := content.SaveBlueprint(s.blueprintPath(b.Handle), b); err != nil {
+		return err
+	}
+	return s.reloadLocked()
+}
+
+func (r blueprintRepo) Delete(ctx context.Context, handle string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s := r.s
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if _, ok := s.idx.blueprints[handle]; !ok {
+		return &storage.NotFoundError{Kind: "blueprint", Key: handle}
+	}
+	var users []string
+	for _, c := range s.idx.collections {
+		if c.BlueprintHandle() == handle {
+			users = append(users, c.Handle)
+		}
+	}
+	if len(users) > 0 {
+		slices.Sort(users)
+		return fmt.Errorf("skriveri: blueprint %q is used by collections %v; change or delete them first: %w", handle, users, storage.ErrBlueprintInUse)
+	}
+	if err := os.Remove(s.blueprintPath(handle)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("skriveri: cannot delete blueprint %q: %w", handle, err)
+	}
+	return s.reloadLocked()
+}

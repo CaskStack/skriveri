@@ -1,0 +1,524 @@
+package content
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Op is a comparison operator in an [EntryQuery] condition.
+type Op string
+
+// The query operators. See [EntryQuery] for their semantics.
+const (
+	Eq       Op = "eq"
+	Ne       Op = "ne"
+	In       Op = "in"
+	Lt       Op = "lt"
+	Lte      Op = "lte"
+	Gt       Op = "gt"
+	Gte      Op = "gte"
+	Contains Op = "contains"
+)
+
+// Valid reports whether o is a known operator.
+func (o Op) Valid() bool {
+	switch o {
+	case Eq, Ne, In, Lt, Lte, Gt, Gte, Contains:
+		return true
+	}
+	return false
+}
+
+// Dir is a sort direction.
+type Dir string
+
+const (
+	// Asc sorts ascending. An empty Dir means Asc.
+	Asc Dir = "asc"
+	// Desc sorts descending.
+	Desc Dir = "desc"
+)
+
+// Condition is one filter in an [EntryQuery]: Field Op Value.
+type Condition struct {
+	// Field is a built-in attribute (see [IsAttribute]) or a data field.
+	Field string
+	// Op is the comparison operator.
+	Op Op
+	// Value is the value to compare against. It must not be nil.
+	Value any
+}
+
+// Order is one sort key.
+type Order struct {
+	// Field is a built-in attribute (see [IsAttribute]) or a data field.
+	Field string `yaml:"field"`
+	// Dir is the sort direction; empty means ascending.
+	Dir Dir `yaml:"dir,omitempty"`
+}
+
+func validQueryField(f string) bool {
+	return IsAttribute(f) || ValidHandle(f)
+}
+
+func (o Order) check() error {
+	if !validQueryField(o.Field) {
+		return fmt.Errorf("cannot sort by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at) or a field handle", o.Field)
+	}
+	if o.Dir != "" && o.Dir != Asc && o.Dir != Desc {
+		return fmt.Errorf("direction %q for %q is invalid: use %q or %q", o.Dir, o.Field, Asc, Desc)
+	}
+	return nil
+}
+
+// EntryQuery selects entries from one collection. It is a small, closed
+// language every storage driver must implement with exactly the semantics
+// of [EntryQuery.Match] and [EntryQuery.Apply].
+//
+// # Values
+//
+// A field's value is a built-in attribute (id, slug, status, date,
+// created_at, updated_at) or a data field. A data field that is absent or
+// nil, an empty ID, and a zero date or timestamp are missing.
+//
+// Values are compared by kind: strings (byte-wise, case-sensitive),
+// numbers (any Go integer or float type, or json.Number; integers compare
+// exactly), booleans, times (compared as instants; a string query value
+// compared with a time is parsed as RFC 3339 or YYYY-MM-DD in UTC), and
+// lists. Values of different kinds are never equal and never ordered.
+//
+// # Operators
+//
+//   - eq: the value equals Value. A list field equals a list Value with the
+//     same items in the same order.
+//   - ne: the opposite of eq. A missing field matches ne.
+//   - in: Value must be a list; the value equals one of its items. For a list
+//     field, any item of the field's list equals one of Value's items.
+//   - lt, lte, gt, gte: the value is ordered before or after Value. Only
+//     strings, numbers, and times are ordered; booleans and lists never match.
+//   - contains: for a string field, Value is a substring (case-sensitive);
+//     for a list field, one of its items equals Value.
+//
+// Except for ne, a missing field never matches. All conditions must match.
+//
+// # Order and pages
+//
+// Orders apply in sequence. Missing values sort last in either direction;
+// values of different kinds sort as booleans, numbers, strings, times, then
+// lists. Ties are broken by ID ascending, so results are deterministic
+// (IDs are ULIDs, so with no Orders entries come in creation order).
+// Offset skips entries after sorting; a Limit of 0 means no limit.
+type EntryQuery struct {
+	// Collection is the handle of the collection to query. Required.
+	Collection string
+	// Conditions must all match.
+	Conditions []Condition
+	// Status, when not empty, matches only entries with that status.
+	Status Status
+	// Orders are applied in sequence, then ties are broken by ID.
+	Orders []Order
+	// Limit is the maximum number of entries to return; 0 means no limit.
+	Limit int
+	// Offset is the number of matching entries to skip.
+	Offset int
+}
+
+// NewQuery returns a query for all entries in a collection.
+func NewQuery(collection string) EntryQuery {
+	return EntryQuery{Collection: collection}
+}
+
+// Where returns a copy of q with an added condition.
+func (q EntryQuery) Where(field string, op Op, value any) EntryQuery {
+	q.Conditions = append(append([]Condition(nil), q.Conditions...), Condition{Field: field, Op: op, Value: value})
+	return q
+}
+
+// OrderBy returns a copy of q with an added sort key.
+func (q EntryQuery) OrderBy(field string, dir Dir) EntryQuery {
+	q.Orders = append(append([]Order(nil), q.Orders...), Order{Field: field, Dir: dir})
+	return q
+}
+
+// WithStatus returns a copy of q that matches only entries with status s.
+func (q EntryQuery) WithStatus(s Status) EntryQuery {
+	q.Status = s
+	return q
+}
+
+// WithLimit returns a copy of q that returns at most n entries.
+func (q EntryQuery) WithLimit(n int) EntryQuery {
+	q.Limit = n
+	return q
+}
+
+// WithOffset returns a copy of q that skips the first n matching entries.
+func (q EntryQuery) WithOffset(n int) EntryQuery {
+	q.Offset = n
+	return q
+}
+
+// Validate checks the query and returns a *QueryError for the first
+// problem it finds.
+func (q EntryQuery) Validate() error {
+	fail := func(format string, args ...any) error {
+		return &QueryError{Collection: q.Collection, Message: fmt.Sprintf(format, args...)}
+	}
+	if !ValidHandle(q.Collection) {
+		return fail("collection handle %q is invalid: %s", q.Collection, HandleRule)
+	}
+	if q.Status != "" && !q.Status.Valid() {
+		return fail("status %q is invalid: use %q or %q", q.Status, StatusDraft, StatusPublished)
+	}
+	for i, c := range q.Conditions {
+		where := fmt.Sprintf("condition %d (%s %s)", i, c.Field, c.Op)
+		if !validQueryField(c.Field) {
+			return fail("%s: cannot filter by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at) or a field handle", where, c.Field)
+		}
+		if !c.Op.Valid() {
+			return fail("%s: unknown operator %q: use one of eq, ne, in, lt, lte, gt, gte, contains", where, c.Op)
+		}
+		if c.Value == nil {
+			return fail("%s: value must not be null; to find entries without a value, use ne with any value", where)
+		}
+		v := toVal(c.Value)
+		switch c.Op {
+		case In:
+			if v.k != kList {
+				return fail("%s: value must be a list, such as [\"a\", \"b\"]; got %s", where, got(c.Value))
+			}
+		case Lt, Lte, Gt, Gte:
+			if v.k != kString && v.k != kNumber && v.k != kTime {
+				return fail("%s: value must be a string, number, or time; got %s", where, got(c.Value))
+			}
+		}
+	}
+	for i, o := range q.Orders {
+		if err := o.check(); err != nil {
+			return fail("order %d: %v", i, err)
+		}
+	}
+	if q.Limit < 0 {
+		return fail("limit %d must not be negative; use 0 for no limit", q.Limit)
+	}
+	if q.Offset < 0 {
+		return fail("offset %d must not be negative", q.Offset)
+	}
+	return nil
+}
+
+// Match reports whether e is in the query's collection, has its status (if
+// set), and satisfies every condition.
+func (q EntryQuery) Match(e *Entry) bool {
+	if e == nil || e.Collection != q.Collection {
+		return false
+	}
+	if q.Status != "" {
+		s := e.Status
+		if s == "" {
+			s = StatusPublished
+		}
+		if s != q.Status {
+			return false
+		}
+	}
+	for _, c := range q.Conditions {
+		if !matchCondition(e, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// Compare orders two entries by the query's Orders, then by ID. It returns
+// a negative number when a sorts first, a positive one when b does.
+func (q EntryQuery) Compare(a, b *Entry) int {
+	for _, o := range q.Orders {
+		av, aok := a.Value(o.Field)
+		bv, bok := b.Value(o.Field)
+		switch {
+		case !aok && !bok:
+			continue
+		case !aok:
+			return 1
+		case !bok:
+			return -1
+		}
+		c := sortCompare(toVal(av), toVal(bv))
+		if o.Dir == Desc {
+			c = -c
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return strings.Compare(a.ID, b.ID)
+}
+
+// Sort sorts entries in place by [EntryQuery.Compare].
+func (q EntryQuery) Sort(entries []*Entry) {
+	sort.SliceStable(entries, func(i, j int) bool { return q.Compare(entries[i], entries[j]) < 0 })
+}
+
+// Paginate returns the page of entries selected by Offset and Limit.
+func (q EntryQuery) Paginate(entries []*Entry) []*Entry {
+	if q.Offset > 0 {
+		if q.Offset >= len(entries) {
+			return entries[:0]
+		}
+		entries = entries[q.Offset:]
+	}
+	if q.Limit > 0 && q.Limit < len(entries) {
+		entries = entries[:q.Limit]
+	}
+	return entries
+}
+
+// Apply filters, sorts, and paginates entries, returning a new slice. It
+// does not modify or copy the entries themselves.
+func (q EntryQuery) Apply(entries []*Entry) []*Entry {
+	out := make([]*Entry, 0, len(entries))
+	for _, e := range entries {
+		if q.Match(e) {
+			out = append(out, e)
+		}
+	}
+	q.Sort(out)
+	return q.Paginate(out)
+}
+
+// --- value comparison ---
+
+type kind int
+
+const (
+	kMissing kind = iota
+	kBool
+	kNumber
+	kString
+	kTime
+	kList
+	kOther
+)
+
+type val struct {
+	k     kind
+	b     bool
+	isInt bool
+	i     int64
+	f     float64
+	s     string
+	t     time.Time
+	list  []val
+	raw   any
+}
+
+func toVal(v any) val {
+	switch x := v.(type) {
+	case nil:
+		return val{k: kMissing}
+	case string:
+		return val{k: kString, s: x}
+	case bool:
+		return val{k: kBool, b: x}
+	case time.Time:
+		return val{k: kTime, t: x}
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return val{k: kNumber, isInt: true, i: i, f: float64(i)}
+		}
+		if f, err := x.Float64(); err == nil {
+			return val{k: kNumber, f: f}
+		}
+		return val{k: kString, s: x.String()}
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return val{k: kNumber, isInt: true, i: rv.Int(), f: float64(rv.Int())}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		u := rv.Uint()
+		if u <= math.MaxInt64 {
+			return val{k: kNumber, isInt: true, i: int64(u), f: float64(u)}
+		}
+		return val{k: kNumber, f: float64(u)}
+	case reflect.Float32, reflect.Float64:
+		return val{k: kNumber, f: rv.Float()}
+	case reflect.Slice, reflect.Array:
+		l := make([]val, rv.Len())
+		for i := range l {
+			l[i] = toVal(rv.Index(i).Interface())
+		}
+		return val{k: kList, list: l}
+	}
+	return val{k: kOther, raw: v}
+}
+
+var timeLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"}
+
+// coerce converts a string to a time when the other side is a time.
+func coerce(a, b val) (val, val) {
+	if a.k == kTime && b.k == kString {
+		b = parseTimeVal(b)
+	} else if b.k == kTime && a.k == kString {
+		a = parseTimeVal(a)
+	}
+	return a, b
+}
+
+func parseTimeVal(v val) val {
+	for _, layout := range timeLayouts {
+		if t, err := time.Parse(layout, v.s); err == nil {
+			return val{k: kTime, t: t}
+		}
+	}
+	return v
+}
+
+// order compares two values of an ordered kind (string, number, time).
+func order(a, b val) (int, bool) {
+	a, b = coerce(a, b)
+	if a.k != b.k {
+		return 0, false
+	}
+	switch a.k {
+	case kString:
+		return strings.Compare(a.s, b.s), true
+	case kNumber:
+		if a.isInt && b.isInt {
+			return cmpOrdered(a.i, b.i), true
+		}
+		return cmpOrdered(a.f, b.f), true
+	case kTime:
+		return a.t.Compare(b.t), true
+	}
+	return 0, false
+}
+
+func cmpOrdered[T int64 | float64](a, b T) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+func equal(a, b val) bool {
+	a, b = coerce(a, b)
+	if a.k != b.k {
+		return false
+	}
+	switch a.k {
+	case kBool:
+		return a.b == b.b
+	case kString, kNumber, kTime:
+		c, _ := order(a, b)
+		return c == 0
+	case kList:
+		if len(a.list) != len(b.list) {
+			return false
+		}
+		for i := range a.list {
+			if !equal(a.list[i], b.list[i]) {
+				return false
+			}
+		}
+		return true
+	case kOther:
+		return reflect.DeepEqual(a.raw, b.raw)
+	}
+	return false
+}
+
+// sortCompare gives a total order for sorting: by kind first, then value.
+func sortCompare(a, b val) int {
+	a, b = coerce(a, b)
+	if a.k != b.k {
+		return cmpOrdered(int64(a.k), int64(b.k))
+	}
+	switch a.k {
+	case kBool:
+		switch {
+		case a.b == b.b:
+			return 0
+		case !a.b:
+			return -1
+		}
+		return 1
+	case kString, kNumber, kTime:
+		c, _ := order(a, b)
+		return c
+	case kList:
+		for i := 0; i < len(a.list) && i < len(b.list); i++ {
+			if c := sortCompare(a.list[i], b.list[i]); c != 0 {
+				return c
+			}
+		}
+		return cmpOrdered(int64(len(a.list)), int64(len(b.list)))
+	}
+	return 0
+}
+
+func matchCondition(e *Entry, c Condition) bool {
+	raw, ok := e.Value(c.Field)
+	if !ok {
+		return c.Op == Ne
+	}
+	a, b := toVal(raw), toVal(c.Value)
+	switch c.Op {
+	case Eq:
+		return equal(a, b)
+	case Ne:
+		return !equal(a, b)
+	case In:
+		if b.k != kList {
+			return false
+		}
+		items := []val{a}
+		if a.k == kList {
+			items = a.list
+		}
+		for _, x := range items {
+			for _, y := range b.list {
+				if equal(x, y) {
+					return true
+				}
+			}
+		}
+		return false
+	case Lt, Lte, Gt, Gte:
+		cmp, ok := order(a, b)
+		if !ok {
+			return false
+		}
+		switch c.Op {
+		case Lt:
+			return cmp < 0
+		case Lte:
+			return cmp <= 0
+		case Gt:
+			return cmp > 0
+		}
+		return cmp >= 0
+	case Contains:
+		switch a.k {
+		case kString:
+			return b.k == kString && strings.Contains(a.s, b.s)
+		case kList:
+			for _, x := range a.list {
+				if equal(x, b) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return false
+}

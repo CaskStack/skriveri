@@ -1,0 +1,150 @@
+// Package storage defines the repository interfaces through which all of
+// Skriveri reads and writes content and configuration, and the errors they
+// return. Drivers live in subpackages (such as storage/flatfile) and must
+// pass the contract tests in storage/storagetest.
+//
+// The package is plain Go with no dependency on Laravel Go.
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/caskstack/skriveri/content"
+)
+
+// EntryRepository reads and writes entries.
+//
+// Methods return copies: changing a returned entry does not change the
+// store until it is passed to Save. All methods are safe for concurrent use.
+type EntryRepository interface {
+	// Find returns the entry with the given ID, or a *NotFoundError.
+	Find(ctx context.Context, id string) (*content.Entry, error)
+	// FindBySlug returns the entry with the given slug in a collection, or
+	// a *NotFoundError.
+	FindBySlug(ctx context.Context, collection, slug string) (*content.Entry, error)
+	// Query returns the entries the query selects, with the semantics of
+	// [content.EntryQuery.Apply]. An invalid query returns a
+	// *content.QueryError; an unknown collection a *NotFoundError.
+	Query(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error)
+	// Count returns how many entries the query matches, ignoring its Limit
+	// and Offset.
+	Count(ctx context.Context, q content.EntryQuery) (int, error)
+	// Save creates or updates an entry.
+	//
+	// When e.ID is empty it creates the entry, assigning a new ID. When
+	// e.ID is set and no entry has it, it creates the entry with that ID.
+	// An empty status is saved as published. Save sets CreatedAt on create
+	// (keeping a non-zero CreatedAt the caller set) and UpdatedAt on every
+	// change, both in UTC truncated to the second; on update CreatedAt is
+	// kept from the stored entry. Saving an entry whose slug, status, date,
+	// and data are unchanged writes nothing and keeps UpdatedAt. Dates are
+	// stored in UTC truncated to the second. Save writes the assigned ID,
+	// status, dates, and timestamps back to e.
+	//
+	// The collection must exist (else a *NotFoundError). The slug must be
+	// unused by other entries of the collection (else a *SlugTakenError).
+	// The entry's attributes are checked with [content.Entry.Check] (a
+	// *content.ValidationError); its data is not validated against the
+	// blueprint: that is the caller's job, via [content.Blueprint.Validate].
+	Save(ctx context.Context, e *content.Entry) error
+	// Delete removes the entry with the given ID, or returns a
+	// *NotFoundError.
+	Delete(ctx context.Context, id string) error
+}
+
+// CollectionRepository reads and writes collection definitions.
+type CollectionRepository interface {
+	// All returns every collection, sorted by handle.
+	All(ctx context.Context) ([]*content.Collection, error)
+	// Find returns the collection with the given handle, or a
+	// *NotFoundError.
+	Find(ctx context.Context, handle string) (*content.Collection, error)
+	// Save creates or replaces a collection definition. An invalid
+	// definition returns a *content.ConfigError.
+	Save(ctx context.Context, c *content.Collection) error
+	// Delete removes a collection definition. It returns a *NotFoundError
+	// when there is none, and an error wrapping [ErrCollectionNotEmpty]
+	// while the collection still has entries.
+	Delete(ctx context.Context, handle string) error
+}
+
+// BlueprintRepository reads and writes blueprint definitions.
+type BlueprintRepository interface {
+	// All returns every blueprint, sorted by handle.
+	All(ctx context.Context) ([]*content.Blueprint, error)
+	// Find returns the blueprint with the given handle, or a
+	// *NotFoundError.
+	Find(ctx context.Context, handle string) (*content.Blueprint, error)
+	// Save creates or replaces a blueprint definition. An invalid
+	// definition, including an unknown field type, returns a
+	// *content.ConfigError.
+	Save(ctx context.Context, b *content.Blueprint) error
+	// Delete removes a blueprint definition. It returns a *NotFoundError
+	// when there is none, and an error wrapping [ErrBlueprintInUse] while
+	// a collection uses it.
+	Delete(ctx context.Context, handle string) error
+}
+
+// Store bundles the repositories a content driver provides.
+type Store interface {
+	// Entries returns the entry repository.
+	Entries() EntryRepository
+	// Collections returns the collection repository.
+	Collections() CollectionRepository
+	// Blueprints returns the blueprint repository.
+	Blueprints() BlueprintRepository
+	// Close releases the store's resources, such as file watchers.
+	Close() error
+}
+
+var (
+	// ErrNotFound is matched by every *NotFoundError.
+	ErrNotFound = errors.New("skriveri: not found")
+	// ErrSlugTaken is matched by every *SlugTakenError.
+	ErrSlugTaken = errors.New("skriveri: slug already taken")
+	// ErrCollectionNotEmpty is returned when deleting a collection that
+	// still has entries.
+	ErrCollectionNotEmpty = errors.New("skriveri: collection is not empty")
+	// ErrBlueprintInUse is returned when deleting a blueprint that a
+	// collection still uses.
+	ErrBlueprintInUse = errors.New("skriveri: blueprint is in use")
+)
+
+// NotFoundError reports that an entry, collection, or blueprint does not
+// exist. It matches [ErrNotFound] with errors.Is.
+type NotFoundError struct {
+	// Kind is "entry", "collection", or "blueprint".
+	Kind string
+	// Key identifies what was looked up: an ID, a handle, or
+	// "collection/slug".
+	Key string
+}
+
+// Error implements error.
+func (e *NotFoundError) Error() string {
+	return fmt.Sprintf("skriveri: %s %q not found", e.Kind, e.Key)
+}
+
+// Is reports whether target is [ErrNotFound].
+func (e *NotFoundError) Is(target error) bool { return target == ErrNotFound }
+
+// SlugTakenError reports that another entry in the collection already uses
+// the slug. It matches [ErrSlugTaken] with errors.Is.
+type SlugTakenError struct {
+	// Collection is the collection handle.
+	Collection string
+	// Slug is the slug that is taken.
+	Slug string
+	// ID is the ID of the entry that has the slug.
+	ID string
+}
+
+// Error implements error.
+func (e *SlugTakenError) Error() string {
+	return fmt.Sprintf("skriveri: slug %q is already used in collection %q by entry %s; choose another slug", e.Slug, e.Collection, e.ID)
+}
+
+// Is reports whether target is [ErrSlugTaken].
+func (e *SlugTakenError) Is(target error) bool { return target == ErrSlugTaken }
