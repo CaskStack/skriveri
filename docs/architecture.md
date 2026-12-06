@@ -62,6 +62,7 @@ The panel is an Inertia application of its own, separate from any Inertia fronte
 - Its routes join the application's `web` group under `SKRIVERI_CP_PATH` (`/cp` by default), so they get sessions, encrypted cookies, and CSRF protection.
 - The route group adds its own `inertia.Middleware` with the root view `skriveri::cp` and the root element id `skriveri`. When the application has Inertia middleware too, the panel's runs inside it and replaces its root view and shared props for the panel's routes only.
 - The React source in `resources/js` builds with Vite to `dist/app.js` and `dist/style.css`. `dist/` is committed and embedded, and Laravel serves it at `/vendor/skriveri/`.
+- Its look is one set of CSS variables in `resources/css/app.css` that follow the system's colour scheme: cool paper, blue-black ink, and one ink-blue accent. Its typefaces are Bricolage Grotesque for the wordmark and page titles, Instrument Sans for the interface, and Geist Mono for code. The font files are in `resources/fonts`, built into `dist/`, so the panel asks no font host for them. All three are under the SIL Open Font License, and each licence sits beside the files.
 
 Two consequences to keep in mind:
 

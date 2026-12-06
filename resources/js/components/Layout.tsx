@@ -107,7 +107,7 @@ export function Layout({ title, breadcrumbs = [], actions, meta, children }: Lay
                 <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
                     <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
                         <div className="flex min-w-0 items-center gap-3">
-                            <h1 className="truncate text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
+                            <h1 className="truncate font-display text-xl font-bold tracking-tight text-ink sm:text-2xl">{title}</h1>
                             {meta}
                         </div>
                         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -153,11 +153,10 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
             }`}
         >
             <div className="flex h-14 items-center justify-between px-5">
-                <Link href={home} className="flex items-center gap-2 rounded-md text-ink">
-                    <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-md bg-accent text-[0.95rem] font-bold text-accent-ink">
-                        S
-                    </span>
-                    <span className="text-[0.95rem] font-semibold tracking-tight">Skriveri</span>
+                {/* The wordmark: the name in lowercase, then the cursor. */}
+                <Link href={home} className="flex items-center gap-[0.08em] rounded-md font-display text-[1.375rem] leading-none font-bold tracking-[-0.045em] text-ink">
+                    skriveri
+                    <span aria-hidden="true" className="h-[0.88em] w-[0.1em] bg-accent" />
                 </Link>
                 <button ref={closeRef} type="button" onClick={onClose} className="sk-btn sk-btn-ghost -mr-1.5 p-1.5 lg:hidden" aria-label="Close navigation">
                     <Icon name="close" className="size-5" />

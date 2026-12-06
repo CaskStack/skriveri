@@ -188,3 +188,5 @@ npm run build
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The control panel bundles three typefaces, Bricolage Grotesque, Instrument Sans, and Geist Mono, each under the SIL Open Font License. Their licences are in [resources/fonts](resources/fonts).

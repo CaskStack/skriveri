@@ -1,23 +1,85 @@
 @import 'tailwindcss' source('../js');
 
 /*
+ * The panel's typefaces ship in the bundle, so it never asks a font host for
+ * them. Each comes as two files, Latin and extended Latin; a browser fetches
+ * the second only when a page uses those characters, and anything outside
+ * both falls back to the system's fonts. All three are under the SIL Open
+ * Font License, and each licence sits beside the files in resources/fonts.
+ */
+@font-face {
+    font-family: 'Bricolage Grotesque';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 200 800;
+    src: url('../fonts/bricolage-grotesque-latin-ext-wght-normal.woff2') format('woff2');
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+@font-face {
+    font-family: 'Bricolage Grotesque';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 200 800;
+    src: url('../fonts/bricolage-grotesque-latin-wght-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+    font-family: 'Instrument Sans';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 400 700;
+    src: url('../fonts/instrument-sans-latin-ext-wght-normal.woff2') format('woff2');
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+@font-face {
+    font-family: 'Instrument Sans';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 400 700;
+    src: url('../fonts/instrument-sans-latin-wght-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+    font-family: 'Geist Mono';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 900;
+    src: url('../fonts/geist-mono-latin-ext-wght-normal.woff2') format('woff2');
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+@font-face {
+    font-family: 'Geist Mono';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 900;
+    src: url('../fonts/geist-mono-latin-wght-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/*
  * The panel's colours are CSS variables that switch with the system's
  * colour scheme, so components use one set of names (bg-surface, text-ink)
- * and get light and dark for free.
+ * and get light and dark for free. The palette is cool paper, blue-black
+ * ink, and one ink-blue accent.
  */
 :root {
     color-scheme: light dark;
-    --sk-canvas: #f7f6f3;
+    --sk-canvas: #f5f6f8;
     --sk-surface: #ffffff;
-    --sk-sunken: #f2f0eb;
-    --sk-ink: #1c1b19;
-    --sk-muted: #66625b;
-    --sk-subtle: #8f8b82;
-    --sk-line: #e7e4dd;
-    --sk-line-strong: #d4d0c6;
-    --sk-accent: #b4532a;
-    --sk-accent-hover: #9a4421;
-    --sk-accent-soft: #f8ece5;
+    --sk-sunken: #eef0f4;
+    --sk-ink: #0e1320;
+    --sk-muted: #535c6e;
+    --sk-subtle: #7d8597;
+    --sk-line: #e2e5ec;
+    --sk-line-strong: #c9cfda;
+    --sk-accent: #2a3fe5;
+    --sk-accent-hover: #1f31c4;
+    --sk-accent-soft: #e9ecff;
     --sk-accent-ink: #ffffff;
     --sk-danger: #b42318;
     --sk-danger-soft: #fdeceb;
@@ -29,18 +91,18 @@
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --sk-canvas: #131210;
-        --sk-surface: #1c1b18;
-        --sk-sunken: #171614;
-        --sk-ink: #f1eee8;
-        --sk-muted: #aaa69c;
-        --sk-subtle: #7f7b72;
-        --sk-line: #2c2a26;
-        --sk-line-strong: #3d3a35;
-        --sk-accent: #e3916a;
-        --sk-accent-hover: #eca482;
-        --sk-accent-soft: #352218;
-        --sk-accent-ink: #1b0f09;
+        --sk-canvas: #0b0f1a;
+        --sk-surface: #121829;
+        --sk-sunken: #0e1322;
+        --sk-ink: #eceef5;
+        --sk-muted: #a3abbd;
+        --sk-subtle: #77809a;
+        --sk-line: #232a3d;
+        --sk-line-strong: #343c52;
+        --sk-accent: #8c9bff;
+        --sk-accent-hover: #a5b1ff;
+        --sk-accent-soft: #1c2350;
+        --sk-accent-ink: #0b1030;
         --sk-danger: #f8857b;
         --sk-danger-soft: #361815;
         --sk-success: #6acb97;
@@ -51,8 +113,15 @@
 }
 
 @theme inline {
-    --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+    /* Bricolage Grotesque is for the wordmark and page titles only. */
+    --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+    /* Corners are squarer than Tailwind's defaults. */
+    --radius-md: 0.25rem;
+    --radius-lg: 0.375rem;
+    --radius-xl: 0.5rem;
 
     --color-canvas: var(--sk-canvas);
     --color-surface: var(--sk-surface);

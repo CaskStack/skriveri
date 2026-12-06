@@ -1,6 +1,7 @@
 package skriveri_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -90,6 +91,21 @@ func TestTheControlPanelsAssetsAreServed(t *testing.T) {
 
 	client.Get("/vendor/skriveri/app.js").AssertOK()
 	client.Get("/vendor/skriveri/style.css").AssertOK()
+}
+
+// The stylesheet names its fonts by path, so each one must be in the bundle.
+func TestTheControlPanelsFontsAreServed(t *testing.T) {
+	t.Parallel()
+	client := newApp(t)
+
+	css := client.Get("/vendor/skriveri/style.css").AssertOK().Body
+	fonts := regexp.MustCompile(`url\((/vendor/skriveri/[^)]+\.woff2)\)`).FindAllStringSubmatch(css, -1)
+	if len(fonts) == 0 {
+		t.Fatal("the stylesheet names no fonts")
+	}
+	for _, font := range fonts {
+		client.Get(font[1]).AssertOK()
+	}
 }
 
 func TestTheControlPanelsPathCanChange(t *testing.T) {

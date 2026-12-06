@@ -21,5 +21,6 @@ createInertiaApp({
     setup({ el, App, props }) {
         createRoot(el).render(<App {...props} />);
     },
-    progress: { color: '#b4532a', delay: 150 },
+    // The accent variable, so the bar follows the colour scheme.
+    progress: { color: 'var(--sk-accent)', delay: 150 },
 });
