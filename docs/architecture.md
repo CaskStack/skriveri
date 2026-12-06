@@ -16,6 +16,7 @@ This document records the decisions made so far and the order of the work. Secti
 | Control panel | Inertia and React, pre-built and embedded | It matches what new Laravel Go applications ship with, and applications need no Node to install Skriveri. |
 | Public site rendering | Laravel's HTML views plus Go helpers, first | The application's handlers stay in charge of routing. Inertia page support can follow. |
 | Go version | 1.27 | Laravel Go's minimum. |
+| Agent access | An MCP server in the MIT core, off by default and token-protected | Being operable by agents is the reason to choose Skriveri. Permissions per agent, approval workflows, and audit logs are left for a paid tier. |
 
 ## Package layout
 
@@ -80,7 +81,8 @@ type EntryRepository interface {
 5. Collections and entries in the control panel: list, create, edit, delete, with the first field types.
 6. Database driver, passing the same contract tests; export and import commands.
 7. Public rendering helpers and a starter kit.
-8. Later: taxonomies, assets, globals, revisions, roles, multi-site, and agent (MCP) editing.
+8. The MCP server: list collections and blueprints; read, search, create, update, and delete entries.
+9. Later: taxonomies, assets, globals, revisions, roles, and multi-site.
 
 ## Tracking Laravel Go
 
