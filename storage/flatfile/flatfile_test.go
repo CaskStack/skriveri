@@ -288,10 +288,19 @@ func TestIDBackfill(t *testing.T) {
 	if e.Data["title"] != "Written by hand" || e.Data["views"] != int64(3) || e.Data["content"] != "Hello *world*." {
 		t.Errorf("data = %#v", e.Data)
 	}
-	// The keys were inserted at the top; the rest of the file is untouched.
-	want := "---\nid: " + e.ID + "\ncreated_at: 2023-07-08T09:10:11Z\nupdated_at: 2023-07-08T09:10:11Z\n" + strings.TrimPrefix(handWritten, "---\n")
-	if got := read(t, filepath.Join(dir, "collections", "blog", "by-hand.md")); got != want {
+	// The file is now in exactly the form a save writes, keys in order;
+	// its front matter comment is gone.
+	want := "---\nid: " + e.ID + "\nstatus: published\ncreated_at: 2023-07-08T09:10:11Z\nupdated_at: 2023-07-08T09:10:11Z\ntitle: Written by hand\nviews: 3\n---\n\nHello *world*.\n"
+	path := filepath.Join(dir, "collections", "blog", "by-hand.md")
+	if got := read(t, path); got != want {
 		t.Errorf("file after backfill:\n%s\nwant:\n%s", got, want)
+	}
+	// So a save that changes nothing leaves it byte for byte.
+	if err := s.Entries().Save(ctx, e.Clone()); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, path); got != want {
+		t.Errorf("file after an unchanged save:\n%s\nwant:\n%s", got, want)
 	}
 	// The ID is stable across reloads and new stores.
 	if err := s.Reload(); err != nil {
@@ -403,6 +412,49 @@ func wantProblems(t *testing.T, s *flatfile.Store, file, contains string) {
 	t.Errorf("no problem for %s containing %q; problems: %v", file, contains, s.Problems())
 }
 
+// A save that changes nothing leaves a hand-written file as it is, even
+// when its keys are out of order, it has comments, or its body is ignored.
+func TestAnUnchangedSaveKeepsAHandWrittenFile(t *testing.T) {
+	dir := t.TempDir()
+	open(t, dir)
+	files := map[string]string{
+		"collections/blog/by-hand.md": "---\nid: " + idA + "\ncreated_at: 2023-07-08T09:10:11Z\nupdated_at: 2023-07-08T09:10:11Z\n# Written by hand.\ntitle:   Hand written\nstatus: published\ndate: 2024-05-01\n---\nThe body.\n\n\n",
+		"collections/pages/both.md":   "---\nid: " + idB + "\ncreated_at: 2023-07-08T09:10:11Z\nupdated_at: 2023-07-08T09:10:11Z\ntitle: Both\ncontent: front\n---\n\nbody\n",
+	}
+	for name, data := range files {
+		write(t, filepath.Join(dir, filepath.FromSlash(name)), data)
+	}
+	s := open(t, dir, flatfile.WithClock(func() time.Time { return fixedNow.Add(time.Hour) }))
+	ctx := t.Context()
+	for name, data := range files {
+		slug := strings.TrimSuffix(filepath.Base(name), ".md")
+		e, err := s.Entries().FindBySlug(ctx, filepath.Base(filepath.Dir(name)), slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := e.UpdatedAt
+		if err := s.Entries().Save(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, filepath.Join(dir, filepath.FromSlash(name))); got != data {
+			t.Errorf("%s: an unchanged save rewrote the file:\n%s", name, got)
+		}
+		if !e.UpdatedAt.Equal(before) {
+			t.Errorf("%s: updated_at moved from %v to %v", name, before, e.UpdatedAt)
+		}
+	}
+	// A real change writes the file in the canonical form.
+	e, _ := s.Entries().Find(ctx, idA)
+	e.Data["title"] = "Changed"
+	if err := s.Entries().Save(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	want := "---\nid: " + idA + "\nstatus: published\ndate: 2024-05-01\ncreated_at: 2023-07-08T09:10:11Z\nupdated_at: 2024-06-01T13:00:00Z\ntitle: Changed\n---\n\nThe body.\n"
+	if got := read(t, filepath.Join(dir, "collections", "blog", "by-hand.md")); got != want {
+		t.Errorf("after a change:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestSlugRenameMovesFile(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -505,6 +557,22 @@ func TestMalformedFiles(t *testing.T) {
 		}
 		if !strings.HasPrefix(p.Path, dir) {
 			t.Errorf("problem path %q is not under the root", p.Path)
+		}
+	}
+	// A file that was skipped is unreadable; one that loads despite its
+	// problem is invalid.
+	for file, want := range map[string]flatfile.ProblemKind{
+		"bad-yaml.md":       flatfile.ProblemUnreadable,
+		"Bad_Name.md":       flatfile.ProblemUnreadable,
+		"good.md":           flatfile.ProblemUnreadable,
+		"orphans":           flatfile.ProblemUnreadable,
+		"bad-value.md":      flatfile.ProblemInvalid,
+		"unknown-type.yaml": flatfile.ProblemInvalid,
+	} {
+		for _, p := range s.Problems() {
+			if filepath.Base(p.Path) == file && p.Kind != want {
+				t.Errorf("%s: kind %q, want %q (%v)", file, p.Kind, want, p.Err)
+			}
 		}
 	}
 	// Good files still load, and the store still works.

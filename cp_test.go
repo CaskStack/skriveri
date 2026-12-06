@@ -4,14 +4,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/mcp"
 	"github.com/caskstack/skriveri/storage/flatfile"
 )
 
@@ -75,7 +80,7 @@ func TestTheIndexPagesSearchesAndFilters(t *testing.T) {
 			}
 			s.save(t, &content.Entry{Collection: "blog", Slug: fmt.Sprintf("post-%02d", i), Status: st, Date: start.AddDate(0, 0, i), Data: map[string]any{"title": fmt.Sprintf("Post %02d", i)}})
 		}
-		s.post(t, "special", "Hello World", content.StatusDraft)
+		s.undated(t, &content.Entry{Collection: "blog", Slug: "special", Status: content.StatusDraft, Data: map[string]any{"title": "Hello World"}})
 
 		// Newest first: the undated entry sorts last.
 		s.Get("/cp/collections/blog").
@@ -177,11 +182,15 @@ func TestCreatingEditingAndDeletingAnEntry(t *testing.T) {
 			AssertSessionMissingInput("data")
 		errs := asInertia(s.Client).Get("/cp/collections/blog/create").
 			AssertInertia("Entries/Edit").
-			AssertProp("errors.slug", `Slug "Bad Slug" is invalid: use lowercase letters and digits separated by single hyphens, such as "my-first-post".`).
+			AssertProp("errors.slug", "Use lowercase letters, digits, and single hyphens, such as my-first-post.").
+			AssertProp("errors.status", "Choose Draft or Published.").
 			AssertPropMissing("errors.date").
 			Prop[map[string]string]("errors")
-		if got := errs["data.title"]; got != "This field is required: provide a single line of text of at most 200 characters." {
+		if got := errs["data.title"]; got != "This field is required." {
 			t.Errorf("errors[data.title] = %q", got)
+		}
+		if got := errs["data.views"]; got != "Must be a whole number." {
+			t.Errorf("errors[data.views] = %q", got)
 		}
 		if len(errs) != 5 {
 			t.Errorf("errors = %v, want slug, status, data.title, data.views, data.nope", errs)
@@ -360,4 +369,148 @@ func TestIntegersAreReadExactly(t *testing.T) {
 			t.Fatalf("views = %#v", e.Data["views"])
 		}
 	})
+}
+
+// callTool calls an MCP tool on the site's own server, as an agent would.
+func callTool(t *testing.T, s *site, name string, args map[string]any) *sdk.CallToolResult {
+	t.Helper()
+	ctx := s.ctx()
+	server := mcp.NewServer(s.cms.MCPService(), mcp.Options{})
+	serverSide, clientSide := sdk.NewInMemoryTransports()
+	ss, err := server.Connect(ctx, serverSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v1"}, nil).Connect(ctx, clientSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+	if err != nil || res.IsError {
+		t.Fatalf("%s: %v, %v", name, res, err)
+	}
+
+	return res
+}
+
+// A save that changes nothing, from the panel or from an agent, leaves the
+// entry as it is: its updated_at, and with flat files the file itself,
+// byte for byte, even when the file was written by hand.
+func TestAnUnchangedSaveChangesNothing(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		var e *content.Entry
+		path := filepath.Join(s.dir, "collections", "blog", "by-hand.md")
+		if driver == nil {
+			// Keys out of order, a comment, and a date that is a day.
+			writeFile(t, s.dir, "collections/blog/by-hand.md", "---\n# Written by hand.\ntitle: By hand\nid: 01HZY3N7Q8V9W0X1Y2Z3A4B5C6\ndate: 2026-10-14\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\nviews: 3\npublished_on: 2026-10-14\nevent_at: 2026-10-14T09:30:00+02:00\ntags: [go]\n---\nThe body.\n")
+			reloadStore(t, s)
+			var err error
+			if e, err = s.cms.Entry(s.ctx(), "01HZY3N7Q8V9W0X1Y2Z3A4B5C6"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			e = s.save(t, &content.Entry{Collection: "blog", Slug: "by-hand", Date: time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC), Data: map[string]any{
+				"title": "By hand", "views": 3, "published_on": "2026-10-14", "event_at": "2026-10-14T09:30:00+02:00", "tags": []any{"go"}, "content": "The body.",
+			}})
+		}
+		before, _ := os.ReadFile(path)
+		s.Travel(time.Hour)
+		edit := "/cp/collections/blog/" + e.ID
+
+		// The panel sends back what the edit page holds.
+		page := asInertia(s.Client).Get(edit).AssertOK()
+		asInertia(s.Client).WithoutRedirects().From(edit).
+			PutBody(edit, "application/json", jsonBody(t, payload(e.Slug, page.Prop[string]("entry.status"), page.Prop[string]("entry.date"), page.Prop[map[string]any]("entry.data")))).
+			AssertRedirect(edit)
+		// An agent sets the title it already has.
+		callTool(t, s, "update_entry", map[string]any{"id": e.ID, "data": map[string]any{"title": "By hand"}})
+
+		after, err := s.cms.Entry(s.ctx(), e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !after.UpdatedAt.Equal(e.UpdatedAt) {
+			t.Errorf("updated_at moved from %v to %v", e.UpdatedAt, after.UpdatedAt)
+		}
+		if driver == nil {
+			if got, _ := os.ReadFile(path); string(got) != string(before) {
+				t.Errorf("the file changed:\n%s\nwant:\n%s", got, before)
+			}
+		}
+	})
+}
+
+// A published entry dated in the future is scheduled, in the index and
+// on the edit page.
+func TestScheduledEntriesAreMarked(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.TravelTo(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	later := s.save(t, &content.Entry{Collection: "blog", Slug: "later", Date: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), Data: map[string]any{"title": "Later"}})
+	s.save(t, &content.Entry{Collection: "blog", Slug: "draft", Status: content.StatusDraft, Date: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), Data: map[string]any{"title": "Draft"}})
+	s.save(t, &content.Entry{Collection: "blog", Slug: "past", Date: time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC), Data: map[string]any{"title": "Past"}})
+
+	s.Get("/cp/collections/blog").
+		AssertProp("entries.0.slug", "draft").
+		AssertProp("entries.0.scheduled", false).
+		AssertProp("entries.1.slug", "later").
+		AssertProp("entries.1.scheduled", true).
+		AssertProp("entries.1.status", "published").
+		AssertProp("entries.2.scheduled", false)
+	s.Get("/cp/collections/blog/"+later.ID).AssertProp("entry.scheduled", true)
+
+	// Once its date passes, it is published like any other.
+	s.TravelTo(time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC))
+	s.Get("/cp/collections/blog/"+later.ID).AssertProp("entry.scheduled", false)
+}
+
+// The panel words validation errors for people, from the rule and the
+// field's config; agents keep the precise message.
+func TestThePanelWordsValidationErrorsForPeople(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, "blueprints/post.yaml", `fields:
+  - handle: title
+    type: text
+    required: true
+    config:
+      max_length: 5
+  - handle: category
+    type: select
+    config:
+      options:
+        - value: guides
+          label: Guides
+        - value: product
+          label: Product
+  - handle: rating
+    type: integer
+    config:
+      min: 1
+      max: 5
+  - handle: tags
+    type: entries
+    config:
+      max_items: 1
+  - handle: day
+    type: date
+`)
+	writeFile(t, dir, "collections/posts.yaml", "title: Posts\nblueprint: post\n")
+	client, _ := newCMS(t, dir, nil, local)
+
+	client.PostJSON("/cp/collections/posts", payload("x", "draft", nil, map[string]any{
+		"title": "Too long", "category": "news", "rating": 9, "tags": []string{"01HZY3N7Q8V9W0X1Y2Z3A4B5C6", "01HZY3N7Q8V9W0X1Y2Z3A4B5C7"}, "day": "soon",
+	})).
+		AssertUnprocessable().
+		AssertInvalidMessage("data.title", "Must be 5 characters or fewer.").
+		AssertInvalidMessage("data.category", "Choose one of: Guides, Product.").
+		AssertInvalidMessage("data.rating", "Must be between 1 and 5.").
+		AssertInvalidMessage("data.tags", "Choose 1 item or fewer.").
+		AssertInvalidMessage("data.day", "Enter a valid date, without a time of day.")
+	client.PostJSON("/cp/collections/posts", payload("x", "draft", "someday", map[string]any{"title": "Ok"})).
+		AssertInvalidMessage("date", "Enter a valid date.")
 }

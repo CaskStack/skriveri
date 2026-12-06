@@ -15,8 +15,12 @@
 // type other than markdown. The slug is the file name.
 //
 // Files may be written by hand or by an agent: a file without an id (or
-// without timestamps) is given them on load, by inserting the missing keys
-// at the top of its front matter, and a missing status means published.
+// without timestamps) is given them on load, and a missing status means
+// published. Giving a file its id rewrites it in exactly the form a save
+// writes (the key order above), so the next save leaves it as it is; the
+// rewrite drops comments and formatting in its front matter. A file whose
+// body is ignored (see [Store.Problems]) only has the missing keys inserted
+// at the top of its front matter, so nothing in it is lost.
 //
 // The store keeps an in-memory index built when it opens, serves every read
 // from it, and keeps it fresh by watching the directory tree. Files that
@@ -81,10 +85,28 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Store) { s.now = now }
 }
 
+// ProblemKind says what a [Problem] did to the file it is about.
+type ProblemKind string
+
+const (
+	// ProblemUnreadable means the file could not be read, so the store
+	// skipped it: an entry file with this problem is not in the store, and
+	// so not on the site.
+	ProblemUnreadable ProblemKind = "unreadable"
+	// ProblemInvalid means the file was read and is in use, but something
+	// in it needs fixing, such as a field value that breaks the entry's
+	// blueprint, which is kept as written. A blueprint change therefore
+	// never takes content offline.
+	ProblemInvalid ProblemKind = "invalid"
+)
+
 // Problem is a file the store could not fully read.
 type Problem struct {
 	// Path is the file's path: the root joined with its relative path.
 	Path string
+	// Kind says whether the file was skipped or is in use despite the
+	// problem.
+	Kind ProblemKind
 	// Err says what is wrong.
 	Err error
 }
@@ -133,7 +155,13 @@ type index struct {
 	slugs       map[string]map[string]string // collection → slug → ID
 	collections map[string]*content.Collection
 	blueprints  map[string]*content.Blueprint
-	problems    map[string][]error // by path
+	problems    map[string][]problem // by path
+}
+
+// problem is one problem with a file.
+type problem struct {
+	kind ProblemKind
+	err  error
 }
 
 func newIndex() *index {
@@ -142,18 +170,27 @@ func newIndex() *index {
 		slugs:       map[string]map[string]string{},
 		collections: map[string]*content.Collection{},
 		blueprints:  map[string]*content.Blueprint{},
-		problems:    map[string][]error{},
+		problems:    map[string][]problem{},
 	}
 }
 
-// report records a problem with a file, prefixing the error with
-// "skriveri:" when it lacks it.
+// report records a problem that kept a file from being read, prefixing
+// the error with "skriveri:" when it lacks it.
 func (x *index) report(path string, errs ...error) {
+	x.add(path, ProblemUnreadable, errs)
+}
+
+// warn records a problem with a file that was read and is in use.
+func (x *index) warn(path string, errs ...error) {
+	x.add(path, ProblemInvalid, errs)
+}
+
+func (x *index) add(path string, kind ProblemKind, errs []error) {
 	for _, err := range errs {
 		if !strings.HasPrefix(err.Error(), "skriveri:") {
 			err = fmt.Errorf("skriveri: %w", err)
 		}
-		x.problems[path] = append(x.problems[path], err)
+		x.problems[path] = append(x.problems[path], problem{kind: kind, err: err})
 	}
 }
 
@@ -225,15 +262,16 @@ func (s *Store) Blueprints() storage.BlueprintRepository { return blueprintRepo{
 
 // Problems returns the files that could not be fully read at the last
 // reload or write, sorted by path. A file whose problem stopped it loading
-// is not in the index; a file with an invalid field value is, with the
-// value as written.
+// is not in the index, and its problem is [ProblemUnreadable]; a file with
+// an invalid field value is, with the value as written, and its problem is
+// [ProblemInvalid].
 func (s *Store) Problems() []Problem {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []Problem
-	for path, errs := range s.idx.problems {
-		for _, err := range errs {
-			out = append(out, Problem{Path: path, Err: err})
+	for path, list := range s.idx.problems {
+		for _, p := range list {
+			out = append(out, Problem{Path: path, Kind: p.kind, Err: p.err})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Problem) int { return cmp.Compare(a.Path, b.Path) })
@@ -344,7 +382,7 @@ func (s *Store) scan() (*index, error) {
 		}
 		if err := bp.Check(s.types); err != nil {
 			// Keep the blueprint so its entries keep their layout, but report it.
-			idx.report(path, err)
+			idx.warn(path, err)
 		}
 		idx.blueprints[h] = bp
 	}
@@ -417,9 +455,6 @@ func (s *Store) scanCollection(idx *index, c *content.Collection, dir string) er
 			continue
 		}
 		rec, warnings, err := s.loadEntry(c, bp, path, slug)
-		if len(warnings) > 0 {
-			idx.report(path, warnings...)
-		}
 		if err != nil {
 			idx.report(path, err)
 			continue
@@ -427,6 +462,9 @@ func (s *Store) scanCollection(idx *index, c *content.Collection, dir string) er
 		if other, dup := idx.entries[rec.entry.ID]; dup {
 			idx.report(path, fmt.Errorf("id %s is already used by %s; the file is skipped: remove its id line to give it a new one", rec.entry.ID, other.path))
 			continue
+		}
+		if len(warnings) > 0 {
+			idx.warn(path, warnings...)
 		}
 		idx.put(rec)
 	}
@@ -473,13 +511,22 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, sl
 		}
 	}
 	var out []byte
-	if p.emptyKeys {
-		// A key is present but empty, so inserting would duplicate it.
+	if p.bodyIgnored && !p.emptyKeys {
+		// Writing the entry would drop the body it ignores, so only insert
+		// the keys. (A key present but empty can't be inserted without
+		// duplicating it.)
+		out = insertKeys(raw, lines)
+	} else {
+		// Write the file as a save would, so the next save that changes
+		// nothing leaves it as it is.
 		if out, err = render(e, bp); err != nil {
 			return nil, nil, err
 		}
-	} else {
-		out = insertKeys(raw, lines)
+		canonical, err := parse(out, c.Handle, slug, bp, s.types)
+		if err != nil {
+			return nil, nil, fmt.Errorf("the entry could not be read back after giving it its %s: %w", strings.Join(p.missing, ", "), err)
+		}
+		e, warnings = canonical.entry, canonical.warnings
 	}
 	if err := content.WriteFileAtomic(path, out); err != nil {
 		warnings = append(warnings, fmt.Errorf("could not write the assigned %s back to the file, so it will change on the next load: %w", strings.Join(p.missing, ", "), err))

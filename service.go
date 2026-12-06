@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
@@ -18,6 +19,14 @@ import (
 // ErrExists is matched by the error [CMS.CreateCollection] returns when the
 // collection or its blueprint already exists.
 var ErrExists = errors.New("skriveri: already exists")
+
+// existsError is an error matching [ErrExists] whose message says which
+// collection or blueprint exists and what to do, without repeating
+// ErrExists's own message.
+type existsError struct{ message string }
+
+func (e *existsError) Error() string        { return e.message }
+func (e *existsError) Is(target error) bool { return target == ErrExists }
 
 // Collections returns every collection, sorted by handle.
 func (c *CMS) Collections(ctx context.Context) ([]*content.Collection, error) {
@@ -203,6 +212,10 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 //
 // An entry cannot move to another collection: saving an existing ID with a
 // different collection is a validation error on "collection".
+//
+// Creating an entry in a dated collection without a date dates it now, by
+// the application's clock in ctx (the system clock when ctx carries no
+// application). Updating an entry never gives it a date it does not have.
 func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, error) {
 	if e == nil {
 		return nil, errors.New("skriveri: cannot save a nil entry")
@@ -225,14 +238,23 @@ func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 		verr.Errors = append(verr.Errors, content.FieldError{Field: field, Rule: rule, Message: message})
 	}
 
+	creating := true
 	if ent.ID != "" && content.ValidID(ent.ID) {
 		existing, err := s.Entries().Find(ctx, ent.ID)
 		switch {
-		case err == nil && existing.Collection != ent.Collection:
-			fail(content.AttrCollection, "immutable", fmt.Sprintf("entry %s belongs to collection %q and cannot move to %q; create a new entry instead", ent.ID, existing.Collection, ent.Collection))
-		case err != nil && !errors.Is(err, storage.ErrNotFound):
+		case err == nil:
+			creating = false
+			if existing.Collection != ent.Collection {
+				fail(content.AttrCollection, "immutable", fmt.Sprintf("entry %s belongs to collection %q and cannot move to %q; create a new entry instead", ent.ID, existing.Collection, ent.Collection))
+			}
+		case !errors.Is(err, storage.ErrNotFound):
 			return nil, err
 		}
+	}
+	if creating && col.Dated && ent.Date.IsZero() {
+		// A new entry of a dated collection is dated now, as the control
+		// panel's form is. An update never invents a date.
+		ent.Date = clockNow(ctx).UTC().Truncate(time.Second)
 	}
 	// Data keys are checked against the blueprint below, so check only
 	// the entry's own attributes here.
@@ -316,12 +338,12 @@ func (c *CMS) CreateCollection(ctx context.Context, col *content.Collection, bp 
 		return err
 	}
 	if _, err := s.Collections().Find(ctx, col.Handle); err == nil {
-		return fmt.Errorf("skriveri: collection %q already exists; choose another handle: %w", col.Handle, ErrExists)
+		return &existsError{fmt.Sprintf("skriveri: collection %q already exists: choose another handle", col.Handle)}
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
 	if _, err := s.Blueprints().Find(ctx, bp.Handle); err == nil {
-		return fmt.Errorf("skriveri: blueprint %q already exists; choose another handle: %w", bp.Handle, ErrExists)
+		return &existsError{fmt.Sprintf("skriveri: blueprint %q already exists: choose another handle, or create the collection by hand with blueprint: %s", bp.Handle, bp.Handle)}
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}

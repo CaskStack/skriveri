@@ -68,16 +68,15 @@ func (c *CMS) activeEntriesDir(s storage.Store) string {
 	return ""
 }
 
-// databaseError returns err, explaining it first when entries live in the
+// databaseError returns err, explaining it when entries live in the
 // database, whose table migrate may not have created yet.
-func (c *CMS) databaseError(con *console.Console, err error) error {
+func (c *CMS) databaseError(err error) error {
 	var taken *storage.SlugTakenError
 	if !c.usesDatabase() || errors.As(err, &taken) || errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
-	con.Error(c.databaseProblem(err).Message)
 
-	return console.Exit(1)
+	return &commandError{code: codeDatabase, message: c.databaseProblem(err).Message, exit: 1}
 }
 
 // keepDefinitions is a store whose collections and blueprints are left as
@@ -144,26 +143,30 @@ func (cmd *exportCommand) Flags(flags *flag.FlagSet) {
 }
 
 func (*exportCommand) Arguments() []laravel.Argument {
-	return []laravel.Argument{{Name: "path", Description: "The directory to write to, such as content-export; relative to the application's base path. It is created if needed.", Required: true}}
+	return []laravel.Argument{{Name: "path", Description: "The directory to write to, such as content-export; relative to the application's base path. It is created if needed. Required."}}
 }
 
 func (cmd *exportCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "path", "skriveri:export content-export"); err != nil {
+		return err
+	}
 	dir, err := cmd.cms.pathArgument(con.Args[0])
 	if err != nil {
-		con.Error(err.Error())
-		return console.Exit(2)
+		return usageError("path", "%s", err.Error())
 	}
 	src, err := cmd.cms.Store()
 	if err != nil {
 		return err
 	}
 	if active := cmd.cms.activeEntriesDir(src); active != "" && samePath(dir, active) {
-		con.Errorf("skriveri: %s is the active content directory, which already holds these entries: export to another directory, such as content-export.", dir)
-		return console.Exit(2)
+		return usageError("path", "skriveri: %s is the active content directory, which already holds these entries: export to another directory, such as content-export", dir)
 	}
 	if fi, err := os.Stat(dir); err == nil && !fi.IsDir() {
-		con.Errorf("skriveri: %s is a file, not a directory: give a directory to export to.", dir)
-		return console.Exit(2)
+		return usageError("path", "skriveri: %s is a file, not a directory: give a directory to export to", dir)
 	}
 	files, err := flatfile.Open(dir, flatfile.WithoutWatching(), flatfile.WithFieldTypes(cmd.cms.types))
 	if err != nil {
@@ -177,7 +180,7 @@ func (cmd *exportCommand) Run(ctx context.Context, con *console.Console) error {
 	}
 	n, err := storage.Copy(ctx, dst, src)
 	if err != nil {
-		return cmd.cms.databaseError(con, fmt.Errorf("skriveri: export to %s stopped after %d entries: %w", dir, n, err))
+		return cmd.cms.databaseError(fmt.Errorf("skriveri: export to %s stopped after %d entries: %w", dir, n, err))
 	}
 	counts, err := countDefinitions(ctx, src)
 	if err != nil {
@@ -210,7 +213,7 @@ func (cmd *importCommand) Flags(flags *flag.FlagSet) {
 }
 
 func (*importCommand) Arguments() []laravel.Argument {
-	return []laravel.Argument{{Name: "path", Description: "The content directory to read, such as content; relative to the application's base path", Required: true}}
+	return []laravel.Argument{{Name: "path", Description: "The content directory to read, such as content; relative to the application's base path (required)"}}
 }
 
 // importPlan is what an import changes.
@@ -247,23 +250,27 @@ type slugConflict struct {
 }
 
 func (cmd *importCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *importCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "path", "skriveri:import content"); err != nil {
+		return err
+	}
 	dir, err := cmd.cms.pathArgument(con.Args[0])
 	if err != nil {
-		con.Error(err.Error())
-		return console.Exit(2)
+		return usageError("path", "%s", err.Error())
 	}
 	fi, err := os.Stat(dir)
 	if err != nil || !fi.IsDir() {
-		con.Errorf("skriveri: %s is not a directory: give a flat-file content directory, one with collections/ and blueprints/ in it, such as content.", dir)
-		return console.Exit(2)
+		return usageError("path", "skriveri: %s is not a directory: give a flat-file content directory, one with collections/ and blueprints/ in it, such as content", dir)
 	}
 	dst, err := cmd.cms.Store()
 	if err != nil {
 		return err
 	}
 	if active := cmd.cms.activeEntriesDir(dst); active != "" && samePath(dir, active) {
-		con.Errorf("skriveri: %s is the active content directory, so its entries are already in the active store: there is nothing to import. To move them to the database, set SKRIVERI_DRIVER=database and run migrate first.", dir)
-		return console.Exit(2)
+		return usageError("path", "skriveri: %s is the active content directory, so its entries are already in the active store: there is nothing to import; to move them to the database, set SKRIVERI_DRIVER=database and run migrate first", dir)
 	}
 	src, err := flatfile.Open(dir, flatfile.WithoutWatching(), flatfile.WithFieldTypes(cmd.cms.types))
 	if err != nil {
@@ -273,9 +280,12 @@ func (cmd *importCommand) Run(ctx context.Context, con *console.Console) error {
 
 	plan, err := planImport(ctx, dst, src)
 	if err != nil {
-		return cmd.cms.databaseError(con, err)
+		return cmd.cms.databaseError(err)
 	}
 	plan.Path, plan.DryRun = dir, cmd.dryRun
+	for i, p := range plan.Skipped {
+		plan.Skipped[i].Path = cmd.cms.relPath(p.Path)
+	}
 	if cmd.cms.configDir(dir) {
 		// Importing the entry files beside the active configuration, as
 		// when moving to the database: the collections and blueprints are
@@ -285,7 +295,7 @@ func (cmd *importCommand) Run(ctx context.Context, con *console.Console) error {
 	}
 	if len(plan.Conflicts) == 0 && !cmd.dryRun {
 		if _, err := storage.Copy(ctx, dst, src); err != nil {
-			return cmd.cms.databaseError(con, fmt.Errorf("skriveri: import from %s stopped: %w", dir, err))
+			return cmd.cms.databaseError(fmt.Errorf("skriveri: import from %s stopped: %w", dir, err))
 		}
 	}
 
@@ -346,7 +356,10 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 	plan := &importPlan{Collections: counts.Collections, Blueprints: counts.Blueprints, Conflicts: []slugConflict{}, Skipped: []Problem{}}
 	if pr, ok := src.(problemReporter); ok {
 		for _, p := range pr.Problems() {
-			plan.Skipped = append(plan.Skipped, Problem{Path: p.Path, Message: p.Err.Error()})
+			// A file with invalid values is read, and imported as it is.
+			if p.Kind == flatfile.ProblemUnreadable {
+				plan.Skipped = append(plan.Skipped, Problem{Path: p.Path, Message: p.Err.Error(), Kind: ProblemUnreadable})
+			}
 		}
 	}
 	cols, err := src.Collections().All(ctx)

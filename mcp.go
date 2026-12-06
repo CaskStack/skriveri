@@ -44,10 +44,10 @@ func (c *CMS) registerMCP(app *laravel.Registrar, cfg Config) error {
 		return fmt.Errorf("skriveri: the MCP server and the control panel both answer at %s: set SKRIVERI_MCP_PATH to another path, such as /skriveri/mcp", cfg.MCPPath)
 	}
 	if strings.TrimSpace(cfg.MCPToken) == "" {
-		return fmt.Errorf("skriveri: SKRIVERI_MCP_ENABLED is on but SKRIVERI_MCP_TOKEN is empty: set it to a random secret of at least %d characters, such as the output of `openssl rand -hex 32`", mcp.MinTokenLength)
+		return fmt.Errorf("skriveri: the MCP server's HTTP route is on (SKRIVERI_MCP_ENABLED) but SKRIVERI_MCP_TOKEN is empty: set SKRIVERI_MCP_TOKEN to a random secret of at least %d characters, such as the output of `openssl rand -hex 32`, or turn the route off", mcp.MinTokenLength)
 	}
 	if len(cfg.MCPToken) < mcp.MinTokenLength {
-		return fmt.Errorf("skriveri: SKRIVERI_MCP_TOKEN is %d characters, shorter than the %d required: set it to a random secret, such as the output of `openssl rand -hex 32`", len(cfg.MCPToken), mcp.MinTokenLength)
+		return fmt.Errorf("skriveri: SKRIVERI_MCP_TOKEN is %d characters, shorter than the %d the MCP server's HTTP route requires: set it to a random secret, such as the output of `openssl rand -hex 32`", len(cfg.MCPToken), mcp.MinTokenLength)
 	}
 	if cfg.MCPRateLimit < 0 {
 		return fmt.Errorf("skriveri: SKRIVERI_MCP_RATE_LIMIT is %d: use the requests a client may make per minute, or 0 for no limit", cfg.MCPRateLimit)
@@ -95,7 +95,7 @@ func (s mcpService) Problems(ctx context.Context) []mcp.Problem {
 	problems := s.CMS.Problems(ctx)
 	out := make([]mcp.Problem, len(problems))
 	for i, p := range problems {
-		out[i] = mcp.Problem{Path: p.Path, Message: p.Message}
+		out[i] = mcp.Problem{Path: p.Path, Message: p.Message, Kind: p.Kind}
 	}
 
 	return out
@@ -109,17 +109,12 @@ func (mcpService) BlueprintJSON(bp *content.Blueprint, col *content.Collection) 
 	return blueprintJSON(bp, col)
 }
 
-func (mcpService) EntrySummaryJSON(e *content.Entry) map[string]any {
-	return entrySummaryJSON(e)
+func (mcpService) EntrySummaryJSON(ctx context.Context, e *content.Entry) map[string]any {
+	return entrySummaryJSON(e, clockNow(ctx))
 }
 
-func (mcpService) EntryJSON(e *content.Entry, bp *content.Blueprint) map[string]any {
-	out := entryJSON(e, bp)
-	out["collection"] = e.Collection
-	out["created_at"] = e.CreatedAt.UTC().Format(time.RFC3339)
-	out["updated_at"] = e.UpdatedAt.UTC().Format(time.RFC3339)
-
-	return out
+func (mcpService) EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any {
+	return fullEntryJSON(e, bp, clockNow(ctx))
 }
 
 // mcpCommand serves the MCP server over standard input and output.

@@ -51,6 +51,8 @@ export type EntrySummary = {
     slug: string;
     title: string;
     status: Status;
+    /** Published, but dated in the future: not on the site until then. */
+    scheduled: boolean;
     date: string | null;
     updated_at: string;
 };
@@ -59,13 +61,21 @@ export type Entry = {
     id: string;
     slug: string;
     status: Status;
+    /** Published, but dated in the future: not on the site until then. */
+    scheduled: boolean;
     date: string | null;
     data: Record<string, unknown>;
 };
 
 export type EntryOption = { id: string; title: string };
 
-export type Problem = { path: string; message: string };
+/**
+ * unreadable: the file was skipped, so its entry isn't on the site.
+ * invalid: it was read and is still shown, but has values that break its blueprint.
+ */
+export type ProblemKind = 'unreadable' | 'invalid';
+
+export type Problem = { path: string; message: string; kind: ProblemKind };
 
 export type DashboardProps = SharedProps & {
     collections: (Collection & { count: number })[];

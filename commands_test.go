@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.laravel.com/laraveltest"
 
@@ -53,13 +54,66 @@ func TestTheEntriesCommand(t *testing.T) {
 		AssertErrorOutputContains("Showing 2 of 3 entries.")
 
 	got := decode[[]map[string]any](t, s.Command("skriveri:entries blog --status=published --json").AssertSuccessful())
-	if len(got) != 2 || got[0]["status"] != "published" || got[0]["date"] != nil || got[0]["updated_at"] == "" {
+	if len(got) != 2 || got[0]["status"] != "published" || got[0]["date"] == nil || got[0]["scheduled"] != false || got[0]["updated_at"] == "" {
 		t.Fatalf("got %v", got)
 	}
 
-	s.Command("skriveri:entries news").AssertExitCode(1).AssertErrorOutputContains(`collection "news" not found`)
+	// A published entry dated in the future is scheduled.
+	s.save(t, &content.Entry{Collection: "blog", Slug: "later", Date: time.Now().AddDate(1, 0, 0), Data: map[string]any{"title": "Later"}})
+	s.Command("skriveri:entries blog").AssertSuccessful().AssertOutputContains("scheduled")
+	got = decode[[]map[string]any](t, s.Command("skriveri:entries blog --json").AssertSuccessful())
+	if got[0]["slug"] != "later" || got[0]["scheduled"] != true || got[0]["status"] != "published" {
+		t.Fatalf("got %v", got)
+	}
+
+	// An unknown collection lists those that exist.
+	s.Command("skriveri:entries news").AssertExitCode(1).AssertErrorOutputContains(`there is no collection "news": use one of blog, pages`)
 	s.Command("skriveri:entries blog --status=live").AssertExitCode(2)
 	s.Command("skriveri:entries").AssertExitCode(2)
+}
+
+// With --json, every command's errors are a JSON object on standard
+// output, and the command still fails.
+func TestCommandErrorsAreJSONWithTheJSONFlag(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	type failure struct {
+		Error map[string]any `json:"error"`
+	}
+	for _, tc := range []struct {
+		line string
+		code string
+		exit int
+	}{
+		{"skriveri:entries news --json", "collection_not_found", 1},
+		{"skriveri:entries blog --status=live --json", "invalid_arguments", 2},
+		{"skriveri:entry 01HZY3N7Q8V9W0X1Y2Z3A4B5C6 --json", "entry_not_found", 1},
+		{"skriveri:entry news hello --json", "collection_not_found", 1},
+		{"skriveri:entry blog nope --json", "entry_not_found", 1},
+		{"skriveri:schema news", "collection_not_found", 1},
+		{"skriveri:make:collection blog --json", "exists", 1},
+		{"skriveri:make:collection Bad --json", "invalid_arguments", 2},
+		{"skriveri:export " + filepath.Join(s.dir, "blueprints", "blog.yaml") + " --json", "invalid_arguments", 2},
+		{"skriveri:import no-such-dir --json", "invalid_arguments", 2},
+		// A missing argument too: the commands check their own arguments.
+		{"skriveri:entries --json", "invalid_arguments", 2},
+		{"skriveri:entry --json", "invalid_arguments", 2},
+		{"skriveri:schema", "invalid_arguments", 2},
+		{"skriveri:make:collection --json", "invalid_arguments", 2},
+		{"skriveri:export --json", "invalid_arguments", 2},
+		{"skriveri:import --json", "invalid_arguments", 2},
+	} {
+		res := s.Command(tc.line).AssertExitCode(tc.exit)
+		got := decode[failure](t, res)
+		if got.Error["code"] != tc.code || got.Error["message"] == "" {
+			t.Errorf("%s: got %v, want code %s", tc.line, got, tc.code)
+		}
+		if tc.code == "collection_not_found" {
+			if list, _ := got.Error["collections"].([]any); len(list) != 2 {
+				t.Errorf("%s: collections = %v", tc.line, got.Error["collections"])
+			}
+		}
+	}
 }
 
 func TestTheEntryCommand(t *testing.T) {
@@ -82,7 +136,16 @@ func TestTheEntryCommand(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 
-	s.Command("skriveri:entry 01HZY3N7Q8V9W0X1Y2Z3A4B5C6").AssertExitCode(1).AssertErrorOutputContains("not found")
+	s.Command("skriveri:entry 01HZY3N7Q8V9W0X1Y2Z3A4B5C6").AssertExitCode(1).AssertErrorOutputContains("there is no entry 01HZY3N7Q8V9W0X1Y2Z3A4B5C6")
+
+	// The collection and slug name an entry too.
+	bySlug := decode[map[string]any](t, s.Command("skriveri:entry blog hello --json").AssertSuccessful())
+	if bySlug["id"] != e.ID || bySlug["scheduled"] != false {
+		t.Fatalf("got %v", bySlug)
+	}
+	s.Command("skriveri:entry blog hello").AssertSuccessful().AssertOutputContains(e.ID)
+	s.Command("skriveri:entry blog nope").AssertExitCode(1).AssertErrorOutputContains("there is no entry blog/nope")
+	s.Command("skriveri:entry news hello").AssertExitCode(1).AssertErrorOutputContains("use one of blog, pages")
 }
 
 func TestTheSchemaCommand(t *testing.T) {
@@ -113,9 +176,19 @@ func TestTheDoctorCommand(t *testing.T) {
 	s.Command("skriveri:doctor").
 		AssertExitCode(1).
 		AssertOutputContains("broken.md").
-		AssertErrorOutputContains("Found 1 problems.")
+		AssertOutputContains("unreadable").
+		AssertErrorOutputContains("Found 1 problem.")
 	got := decode[[]map[string]string](t, s.Command("skriveri:doctor --json").AssertExitCode(1))
-	if len(got) != 1 || !strings.HasSuffix(got[0]["path"], "broken.md") || !strings.Contains(got[0]["message"], "not a valid ID") {
+	if len(got) != 1 || !strings.HasSuffix(got[0]["path"], "broken.md") || !strings.Contains(got[0]["message"], "not a valid ID") || got[0]["kind"] != "unreadable" {
+		t.Fatalf("got %v", got)
+	}
+
+	// An entry with a value its blueprint rejects is read, and invalid.
+	writeFile(t, s.dir, "collections/blog/broken.md", "---\ntitle: Fine\nviews: lots\n---\n")
+	reloadStore(t, s)
+	s.Command("skriveri:doctor").AssertExitCode(1).AssertOutputContains("invalid (still in use)")
+	got = decode[[]map[string]string](t, s.Command("skriveri:doctor --json").AssertExitCode(1))
+	if len(got) != 1 || got[0]["kind"] != "invalid" {
 		t.Fatalf("got %v", got)
 	}
 }
@@ -139,7 +212,10 @@ func TestTheMakeCollectionCommand(t *testing.T) {
 	s.save(t, &content.Entry{Collection: "news", Slug: "first", Data: map[string]any{"title": "First", "content": "Hi"}})
 
 	before, _ := os.ReadFile(filepath.Join(s.dir, "collections", "news.yaml"))
-	s.Command("skriveri:make:collection news --title=Other").AssertExitCode(1).AssertErrorOutputContains("already exists")
+	res := s.Command("skriveri:make:collection news --title=Other").AssertExitCode(1).AssertErrorOutputContains(`collection "news" already exists: choose another handle`)
+	if strings.Count(res.Stderr, "already exists") != 1 {
+		t.Errorf("the error repeats itself: %s", res.Stderr)
+	}
 	s.Command("skriveri:make:collection blog").AssertExitCode(1).AssertErrorOutputContains("already exists")
 	after, _ := os.ReadFile(filepath.Join(s.dir, "collections", "news.yaml"))
 	if string(before) != string(after) {

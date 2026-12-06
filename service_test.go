@@ -3,6 +3,8 @@ package skriveri_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -216,6 +218,79 @@ func TestProblemsListUnreadableFilesAndMissingBlueprints(t *testing.T) {
 	if !strings.Contains(all, "broken.md") || !strings.Contains(all, `blueprint "notes", which does not exist`) {
 		t.Fatalf("problems:\n%s", all)
 	}
+}
+
+// Problems say whether a file was skipped or is in use, and name it by its
+// path below the application's directory.
+func TestProblemsHaveAKindAndARelativePath(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	dir := filepath.Join(base, "content")
+	writeConfig(t, dir)
+	writeFile(t, dir, "collections/blog/broken.md", "---\ntitle: [unclosed\n---\n")
+	writeFile(t, dir, "collections/blog/odd.md", "---\ntitle: Odd\nviews: lots\n---\n")
+	writeFile(t, dir, "collections/notes.yaml", "title: Notes\n")
+	client, cms := newCMS(t, "content", nil, local, laraveltest.Env(map[string]string{"APP_BASE_PATH": base}))
+
+	got := map[string]string{}
+	for _, p := range cms.Problems(client.Context()) {
+		got[p.Path] = p.Kind
+	}
+	want := map[string]string{
+		filepath.Join("content", "collections", "blog", "broken.md"): skriveri.ProblemUnreadable,
+		filepath.Join("content", "collections", "blog", "odd.md"):    skriveri.ProblemInvalid,
+		filepath.Join("content", "blueprints", "notes.yaml"):         skriveri.ProblemInvalid,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("problems = %v, want %v", got, want)
+	}
+	// The entry with an invalid value is still on the site's side.
+	if _, err := cms.PublishedBySlug(client.Context(), "blog", "odd"); err != nil {
+		t.Errorf("the invalid entry is not public: %v", err)
+	}
+	// The dashboard shows the same.
+	problems := client.Get("/cp").AssertOK().Prop[[]map[string]string]("problems")
+	if len(problems) != 3 {
+		t.Fatalf("dashboard problems = %v", problems)
+	}
+	for _, p := range problems {
+		if p["kind"] != want[p["path"]] {
+			t.Errorf("dashboard problem %v, want kind %q", p, want[p["path"]])
+		}
+	}
+}
+
+// A new entry of a dated collection is dated now when it has no date; an
+// update never gives an entry a date.
+func TestANewDatedEntryIsDatedNow(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		now := time.Date(2025, 3, 4, 5, 6, 7, 0, time.UTC)
+		s.TravelTo(now)
+
+		e := s.post(t, "hello", "Hello", "")
+		if !e.Date.Equal(now) {
+			t.Errorf("date = %v, want %v", e.Date, now)
+		}
+		// An undated collection stays undated.
+		page := s.save(t, &content.Entry{Collection: "pages", Slug: "about", Data: map[string]any{"title": "About"}})
+		if !page.Date.IsZero() {
+			t.Errorf("a page was dated %v", page.Date)
+		}
+		// An update that removes the date keeps it removed.
+		e.Date = time.Time{}
+		updated := s.save(t, e)
+		if !updated.Date.IsZero() {
+			t.Errorf("an update dated the entry %v", updated.Date)
+		}
+		// A date given is kept.
+		given := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+		other := s.save(t, &content.Entry{Collection: "blog", Slug: "other", Date: given, Data: map[string]any{"title": "Other"}})
+		if !other.Date.Equal(given) {
+			t.Errorf("date = %v, want %v", other.Date, given)
+		}
+	})
 }
 
 // colorType is a field type an application adds.

@@ -12,8 +12,16 @@ type FieldError struct {
 	// Rule names the rule that failed, such as "required", "type",
 	// "options", "max_length", or "unknown".
 	Rule string
-	// Message says what is wrong and what a valid value looks like.
+	// Message says what is wrong and what a valid value looks like. It is
+	// written for agents and scripts: precise, and naming stored values
+	// rather than labels.
 	Message string
+	// Params holds the rule's particulars, such as "max" for max_length
+	// and max_items, "min" and "max" for an integer's range, or "item"
+	// for the position of a failing list item, so that an interface can
+	// word the problem its own way without parsing Message. It is nil
+	// when the rule has none.
+	Params map[string]any
 }
 
 // Invalid returns a *FieldError with the given rule and message. Field types
@@ -21,6 +29,16 @@ type FieldError struct {
 // field handle.
 func Invalid(rule, format string, args ...any) *FieldError {
 	return &FieldError{Rule: rule, Message: fmt.Sprintf(format, args...)}
+}
+
+// With sets one of the error's Params and returns the error, so a field
+// type can write Invalid("max", "must be at most %d", max).With("max", max).
+func (e *FieldError) With(key string, value any) *FieldError {
+	if e.Params == nil {
+		e.Params = map[string]any{}
+	}
+	e.Params[key] = value
+	return e
 }
 
 // Error implements error.

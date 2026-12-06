@@ -15,8 +15,9 @@ type Field struct {
 	Type string `yaml:"type"`
 	// Display is the label shown in the control panel.
 	Display string `yaml:"display,omitempty"`
-	// Instructions explain the field to editors and agents. They become
-	// the field's description in the JSON Schema.
+	// Instructions explain the field to editors and agents. They begin
+	// the field's description in the JSON Schema, before the sentence
+	// saying what a valid value looks like.
 	Instructions string `yaml:"instructions,omitempty"`
 	// Required fields must have a non-empty value.
 	Required bool `yaml:"required,omitempty"`
@@ -167,7 +168,7 @@ func (b *Blueprint) Validate(types *FieldTypes, data map[string]any) (map[string
 			if !ok {
 				fe = &FieldError{Rule: "invalid", Message: err.Error()}
 			}
-			verr.add(f.Handle, fe.Rule, fe.Message)
+			verr.Errors = append(verr.Errors, FieldError{Field: f.Handle, Rule: fe.Rule, Message: fe.Message, Params: fe.Params})
 			continue
 		}
 		if f.Required && IsEmpty(nv) {
@@ -197,24 +198,31 @@ const JSONSchemaDialect = "https://json-schema.org/draft/2020-12/schema"
 
 // JSONSchema returns a JSON Schema (draft 2020-12) object describing an
 // entry's data for this blueprint. Each property carries the field's
-// display name as its title and its instructions, or else a description of
-// a valid value, as its description. Unknown properties are not allowed.
+// display name as its title and, as its description, the field's
+// instructions (if any) followed by a sentence saying what a valid value
+// looks like. Unknown properties are not allowed.
 func (b *Blueprint) JSONSchema(types *FieldTypes) map[string]any {
 	props := make(map[string]any, len(b.Fields))
 	required := []any{}
 	for _, f := range b.Fields {
 		var p map[string]any
-		desc := f.Instructions
+		var rule string
 		if ft, ok := types.Get(f.Type); ok {
 			p = ft.Schema(f)
-			if desc == "" {
-				desc = "Must be " + ft.Describe(f) + "."
-			}
+			rule = "Must be " + ft.Describe(f) + "."
 		} else {
 			p = map[string]any{}
-			if desc == "" {
-				desc = fmt.Sprintf("Field type %q is not registered.", f.Type)
+			rule = fmt.Sprintf("Field type %q is not registered.", f.Type)
+		}
+		desc := strings.TrimSpace(f.Instructions)
+		switch {
+		case desc == "":
+			desc = rule
+		default:
+			if !strings.HasSuffix(desc, ".") && !strings.HasSuffix(desc, "!") && !strings.HasSuffix(desc, "?") {
+				desc += "."
 			}
+			desc += " " + rule
 		}
 		if f.Display != "" {
 			p["title"] = f.Display

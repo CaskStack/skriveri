@@ -138,11 +138,18 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	if existing != nil {
 		ent.CreatedAt = existing.entry.CreatedAt
 		ent.UpdatedAt = existing.entry.UpdatedAt
+		// Compare what each would write rather than the file itself, so a
+		// save that changes nothing leaves a hand-written file, whose keys
+		// may come in another order or carry comments, as it is.
 		same, err := render(ent, bp)
 		if err != nil {
 			return err
 		}
-		if path == existing.path && bytes.Equal(same, existing.raw) {
+		was, err := render(existing.entry, bp)
+		if err != nil {
+			return err
+		}
+		if path == existing.path && bytes.Equal(same, was) {
 			writeBack(e, ent)
 			return nil
 		}
@@ -183,7 +190,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	}
 	idx.put(rec)
 	delete(idx.problems, path)
-	idx.report(path, p.warnings...)
+	idx.warn(path, p.warnings...)
 	s.mu.Unlock()
 	writeBack(e, ent)
 	return nil

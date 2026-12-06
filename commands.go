@@ -44,19 +44,150 @@ func writeJSON(con *console.Console, v any) error {
 	return enc.Encode(v)
 }
 
-// userError prints a problem the person running the command can fix, such
-// as an unknown collection, and exits with status 1 without reporting it
-// as an application error.
-func userError(con *console.Console, err error) error {
+// Error codes in a command's JSON error. They match the MCP tools' codes
+// where the two share a meaning.
+const (
+	codeInvalidArguments   = "invalid_arguments"
+	codeCollectionNotFound = "collection_not_found"
+	codeEntryNotFound      = "entry_not_found"
+	codeValidationFailed   = "validation_failed"
+	codeInvalidConfig      = "invalid_config"
+	codeExists             = "exists"
+	codeDatabase           = "database_unavailable"
+	codeFailed             = "failed"
+)
+
+// commandError is a problem a command reports to whoever runs it: a
+// message for people, and with --json the object
+// {"error": {"code", "message", ...details}} on standard output.
+type commandError struct {
+	code    string
+	message string
+	details map[string]any
+	// exit is the status the command exits with: 2 for a mistake in the
+	// command line, 1 otherwise.
+	exit int
+}
+
+func (e *commandError) Error() string { return e.message }
+
+// usageError reports a mistake in the command line, such as an invalid
+// flag value. The command exits with status 2.
+// required returns a usage error naming argument when the command got no
+// arguments; example shows a complete command line. Commands declare their
+// arguments optional to the framework and check them here, so a missing one
+// is reported as the command's other errors are, in JSON with --json.
+func required(con *console.Console, argument, example string) error {
+	if len(con.Args) > 0 {
+		return nil
+	}
+	return usageError(argument, "skriveri: the %s argument is missing: run it as %s", argument, example)
+}
+
+func usageError(argument, format string, args ...any) *commandError {
+	return &commandError{
+		code:    codeInvalidArguments,
+		message: fmt.Sprintf(format, args...),
+		details: map[string]any{"argument": argument},
+		exit:    2,
+	}
+}
+
+// commandError explains err for whoever runs a command, or returns nil
+// when err is not one they can fix, such as a failed write.
+func (c *CMS) commandError(ctx context.Context, err error) *commandError {
+	var ce *commandError
 	var notFound *storage.NotFoundError
 	var verr *content.ValidationError
 	var cerr *content.ConfigError
-	if errors.As(err, &notFound) || errors.As(err, &verr) || errors.As(err, &cerr) || errors.Is(err, ErrExists) {
-		con.Error(err.Error())
-		return console.Exit(1)
+	switch {
+	case errors.As(err, &ce):
+		return ce
+	case errors.As(err, &notFound) && notFound.Kind == "collection":
+		return c.unknownCollection(ctx, notFound.Key)
+	case errors.As(err, &notFound) && notFound.Kind == "entry":
+		return &commandError{
+			code:    codeEntryNotFound,
+			message: fmt.Sprintf("skriveri: there is no entry %s: list a collection's entries with skriveri:entries <collection>", notFound.Key),
+			details: map[string]any{"key": notFound.Key},
+			exit:    1,
+		}
+	case errors.As(err, &verr):
+		list := make([]map[string]any, len(verr.Errors))
+		for i, fe := range verr.Errors {
+			list[i] = map[string]any{"field": fe.Field, "rule": fe.Rule, "message": fe.Message}
+		}
+		return &commandError{code: codeValidationFailed, message: err.Error(), details: map[string]any{"errors": list}, exit: 1}
+	case errors.As(err, &cerr):
+		return &commandError{
+			code:    codeInvalidConfig,
+			message: err.Error(),
+			details: map[string]any{"kind": cerr.Kind, "handle": cerr.Handle, "problems": cerr.Problems},
+			exit:    1,
+		}
+	case errors.Is(err, ErrExists):
+		return &commandError{code: codeExists, message: err.Error(), exit: 1}
 	}
 
-	return err
+	return nil
+}
+
+// unknownCollection explains that no collection has a handle, listing
+// those that exist.
+func (c *CMS) unknownCollection(ctx context.Context, handle string) *commandError {
+	handles := []string{}
+	if cols, err := c.Collections(ctx); err == nil {
+		for _, col := range cols {
+			handles = append(handles, col.Handle)
+		}
+	}
+	msg := fmt.Sprintf("skriveri: there is no collection %q: ", handle)
+	if len(handles) == 0 {
+		msg += "there are no collections yet; create one with skriveri:make:collection"
+	} else {
+		msg += "use one of " + strings.Join(handles, ", ")
+	}
+
+	return &commandError{
+		code:    codeCollectionNotFound,
+		message: msg,
+		details: map[string]any{"collection": handle, "collections": handles},
+		exit:    1,
+	}
+}
+
+// finish reports the error a command's work returned. A problem the person
+// running the command can fix is printed, as text or, with --json, as a
+// JSON error object on standard output, and the command exits with status
+// 1 (or 2 for a mistake in the command line) without reporting an
+// application error. Any other error is returned, so the application
+// reports it as usual; with --json its JSON error object is printed first.
+func (c *CMS) finish(ctx context.Context, con *console.Console, asJSON bool, err error) error {
+	var exit *console.ExitError
+	if err == nil || errors.As(err, &exit) {
+		// A command that chose its exit status has said what it had to.
+		return err
+	}
+	ce := c.commandError(ctx, err)
+	if ce == nil {
+		if asJSON {
+			_ = writeJSON(con, map[string]any{"error": map[string]any{"code": codeFailed, "message": err.Error()}})
+		}
+		return err
+	}
+	if asJSON {
+		obj := map[string]any{"code": ce.code, "message": ce.message}
+		for k, v := range ce.details {
+			obj[k] = v
+		}
+		if err := writeJSON(con, map[string]any{"error": obj}); err != nil {
+			return err
+		}
+	} else {
+		con.Error(ce.message)
+	}
+
+	return console.Exit(ce.exit)
 }
 
 // collectionsCommand lists the collections.
@@ -75,6 +206,10 @@ func (cmd *collectionsCommand) Flags(flags *flag.FlagSet) {
 }
 
 func (cmd *collectionsCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *collectionsCommand) run(ctx context.Context, con *console.Console) error {
 	cols, err := cmd.cms.Collections(ctx)
 	if err != nil {
 		return err
@@ -103,6 +238,28 @@ func (cmd *collectionsCommand) Run(ctx context.Context, con *console.Console) er
 	return nil
 }
 
+// statusText is an entry's status for people: draft, published, or
+// scheduled for a published entry dated after now.
+func statusText(e *content.Entry, now time.Time) string {
+	if scheduled(e, now) {
+		return "scheduled"
+	}
+
+	return status(e)
+}
+
+// problemKindText describes a problem's kind for people.
+func problemKindText(kind string) string {
+	switch kind {
+	case ProblemUnreadable:
+		return "unreadable (skipped)"
+	case ProblemInvalid:
+		return "invalid (still in use)"
+	}
+
+	return kind
+}
+
 func yesNo(b bool) string {
 	if b {
 		return "yes"
@@ -125,31 +282,36 @@ func (*entriesCommand) Description() string {
 }
 
 func (cmd *entriesCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {id, slug, title, status, date, updated_at}; dates are RFC 3339 or null`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {id, slug, title, status, scheduled, date, updated_at}; dates are RFC 3339 or null`)
 	flags.StringVar(&cmd.status, "status", "", "Only list entries with this `status`: draft or published")
 	flags.IntVar(&cmd.limit, "limit", 0, "List at most this many `entries` (0 lists all)")
 }
 
 func (*entriesCommand) Arguments() []laravel.Argument {
-	return []laravel.Argument{{Name: "collection", Description: "The collection's handle, such as blog", Required: true}}
+	return []laravel.Argument{{Name: "collection", Description: "The collection's handle, such as blog (required)"}}
 }
 
 func (cmd *entriesCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *entriesCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "collection", "skriveri:entries blog"); err != nil {
+		return err
+	}
 	q, err := cmd.cms.DefaultQuery(ctx, con.Args[0])
 	if err != nil {
-		return userError(con, err)
+		return err
 	}
 	if cmd.status != "" {
 		s := content.Status(cmd.status)
 		if !s.Valid() {
-			con.Errorf("The status %q is invalid: use draft or published.", cmd.status)
-			return console.Exit(2)
+			return usageError("status", "skriveri: the status %q is invalid: use draft or published", cmd.status)
 		}
 		q = q.WithStatus(s)
 	}
 	if cmd.limit < 0 {
-		con.Error("The limit must be 0 (no limit) or more.")
-		return console.Exit(2)
+		return usageError("limit", "skriveri: the limit must be 0 (no limit) or more")
 	}
 	total, err := cmd.cms.CountEntries(ctx, q)
 	if err != nil {
@@ -159,15 +321,16 @@ func (cmd *entriesCommand) Run(ctx context.Context, con *console.Console) error 
 	if err != nil {
 		return err
 	}
+	now := clockNow(ctx)
 	list := make([]map[string]any, len(entries))
 	rows := make([][]string, len(entries))
 	for i, e := range entries {
-		list[i] = entrySummaryJSON(e)
+		list[i] = entrySummaryJSON(e, now)
 		date := ""
 		if !e.Date.IsZero() {
 			date = formatDate(e.Date, true)
 		}
-		rows[i] = []string{e.ID, e.Slug, entryTitle(e), status(e), date, e.UpdatedAt.UTC().Format(time.RFC3339)}
+		rows[i] = []string{e.ID, e.Slug, entryTitle(e), statusText(e, now), date, e.UpdatedAt.UTC().Format(time.RFC3339)}
 	}
 	if cmd.json {
 		return writeJSON(con, list)
@@ -196,26 +359,43 @@ func (*entryCommand) Description() string {
 }
 
 func (cmd *entryCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {id, collection, slug, status, date, created_at, updated_at, data}; date fields in data are YYYY-MM-DD or RFC 3339`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {id, collection, slug, status, scheduled, date, created_at, updated_at, data}; date fields in data are YYYY-MM-DD or RFC 3339`)
 }
 
 func (*entryCommand) Arguments() []laravel.Argument {
-	return []laravel.Argument{{Name: "id", Description: "The entry's ID, a 26-character ULID", Required: true}}
+	return []laravel.Argument{
+		{Name: "id", Description: "The entry's ID, a 26-character ULID; or the collection's handle, such as blog, followed by the entry's slug (required)"},
+		{Name: "slug", Description: "The entry's slug, when the first argument is the collection's handle"},
+	}
 }
 
 func (cmd *entryCommand) Run(ctx context.Context, con *console.Console) error {
-	e, err := cmd.cms.Entry(ctx, con.Args[0])
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
+	var e *content.Entry
+	var err error
+	switch len(con.Args) {
+	case 1:
+		e, err = cmd.cms.Entry(ctx, con.Args[0])
+	case 2:
+		if _, err := cmd.cms.Collection(ctx, con.Args[0]); err != nil {
+			return err
+		}
+		e, err = cmd.cms.EntryBySlug(ctx, con.Args[0], con.Args[1])
+	default:
+		return usageError("id", "skriveri: give an entry's ID, or a collection's handle and an entry's slug, such as skriveri:entry blog hello-world")
+	}
 	if err != nil {
-		return userError(con, err)
+		return err
 	}
 	bp, err := cmd.cms.Blueprint(ctx, e.Collection)
 	if err != nil {
 		return err
 	}
-	out := entryJSON(e, bp)
-	out["collection"] = e.Collection
-	out["created_at"] = e.CreatedAt.UTC().Format(time.RFC3339)
-	out["updated_at"] = e.UpdatedAt.UTC().Format(time.RFC3339)
+	now := clockNow(ctx)
+	out := fullEntryJSON(e, bp, now)
 	if cmd.json {
 		return writeJSON(con, out)
 	}
@@ -228,7 +408,7 @@ func (cmd *entryCommand) Run(ctx context.Context, con *console.Console) error {
 		{"id", e.ID},
 		{"collection", e.Collection},
 		{"slug", e.Slug},
-		{"status", status(e)},
+		{"status", statusText(e, now)},
 		{"date", date},
 		{"created_at", out["created_at"].(string)},
 		{"updated_at", out["updated_at"].(string)},
@@ -301,13 +481,21 @@ func (cmd *schemaCommand) Flags(flags *flag.FlagSet) {
 }
 
 func (*schemaCommand) Arguments() []laravel.Argument {
-	return []laravel.Argument{{Name: "collection", Description: "The collection's handle, such as blog", Required: true}}
+	return []laravel.Argument{{Name: "collection", Description: "The collection's handle, such as blog (required)"}}
 }
 
 func (cmd *schemaCommand) Run(ctx context.Context, con *console.Console) error {
+	// The schema is always JSON, so its errors are too.
+	return cmd.cms.finish(ctx, con, true, cmd.run(ctx, con))
+}
+
+func (cmd *schemaCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "collection", "skriveri:schema blog"); err != nil {
+		return err
+	}
 	schema, err := cmd.cms.Schema(ctx, con.Args[0])
 	if err != nil {
-		return userError(con, err)
+		return err
 	}
 
 	return writeJSON(con, schema)
@@ -325,7 +513,7 @@ func (*doctorCommand) Description() string {
 }
 
 func (cmd *doctorCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {path, message}, empty when all is well`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {path, message, kind}, empty when all is well; kind is unreadable (the file was skipped) or invalid (it is in use, with values that break its blueprint)`)
 }
 
 func (cmd *doctorCommand) Run(ctx context.Context, con *console.Console) error {
@@ -340,12 +528,16 @@ func (cmd *doctorCommand) Run(ctx context.Context, con *console.Console) error {
 	} else if len(problems) > 0 {
 		rows := make([][]string, len(problems))
 		for i, p := range problems {
-			rows[i] = []string{p.Path, p.Message}
+			rows[i] = []string{p.Path, problemKindText(p.Kind), p.Message}
 		}
-		con.Table([]string{"Path", "Problem"}, rows)
+		con.Table([]string{"Path", "Kind", "Problem"}, rows)
 	}
 	if len(problems) > 0 {
-		con.Errorf("Found %d problems.", len(problems))
+		if len(problems) == 1 {
+			con.Error("Found 1 problem.")
+		} else {
+			con.Errorf("Found %d problems.", len(problems))
+		}
 		return console.Exit(1)
 	}
 	if !cmd.json {
@@ -375,14 +567,20 @@ func (cmd *makeCollectionCommand) Flags(flags *flag.FlagSet) {
 }
 
 func (*makeCollectionCommand) Arguments() []laravel.Argument {
-	return []laravel.Argument{{Name: "handle", Description: "The collection's handle, such as blog", Required: true}}
+	return []laravel.Argument{{Name: "handle", Description: "The collection's handle, such as blog (required)"}}
 }
 
 func (cmd *makeCollectionCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *makeCollectionCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "handle", "skriveri:make:collection news"); err != nil {
+		return err
+	}
 	handle := con.Args[0]
 	if !content.ValidHandle(handle) {
-		con.Errorf("The handle %q is invalid: %s.", handle, content.HandleRule)
-		return console.Exit(2)
+		return usageError("handle", "skriveri: the handle %q is invalid: %s", handle, content.HandleRule)
 	}
 	title := strings.TrimSpace(cmd.title)
 	if title == "" {
@@ -398,7 +596,7 @@ func (cmd *makeCollectionCommand) Run(ctx context.Context, con *console.Console)
 		},
 	}
 	if err := cmd.cms.CreateCollection(ctx, col, bp); err != nil {
-		return userError(con, err)
+		return err
 	}
 	if cmd.json {
 		return writeJSON(con, map[string]any{"collection": collectionJSON(col), "blueprint": blueprintJSON(bp, col)})

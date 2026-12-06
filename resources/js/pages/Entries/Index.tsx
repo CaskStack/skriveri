@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { Pagination } from '../../components/Pagination';
 import { StatusBadge } from '../../components/StatusBadge';
-import { formatDate, formatDateTime, formatRelative } from '../../lib/dates';
+import { formatDateTime, formatEntryDate, formatRelative } from '../../lib/dates';
 import { cpUrl } from '../../lib/paths';
 import type { EntriesIndexProps, Filters } from '../../types';
 
@@ -168,11 +168,11 @@ export default function EntriesIndex() {
                                             <span className="block truncate font-mono text-xs text-subtle">{entry.slug}</span>
                                         </td>
                                         <td className="w-px px-4 py-3 whitespace-nowrap">
-                                            <StatusBadge status={entry.status} />
+                                            <StatusBadge status={entry.status} scheduled={entry.scheduled} date={entry.date} />
                                         </td>
                                         {collection.dated && (
                                             <td className="hidden px-4 py-3 whitespace-nowrap text-muted tabular-nums md:table-cell">
-                                                {entry.date ? <time dateTime={entry.date}>{formatDate(entry.date)}</time> : <span className="text-subtle">—</span>}
+                                                {entry.date ? <time dateTime={entry.date}>{formatEntryDate(entry.date)}</time> : <span className="text-subtle">—</span>}
                                             </td>
                                         )}
                                         <td className="hidden px-4 py-3 text-right whitespace-nowrap text-muted sm:table-cell">

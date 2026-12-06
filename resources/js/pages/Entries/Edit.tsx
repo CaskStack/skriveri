@@ -6,7 +6,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { emptyValue } from '../../fields';
 import { FieldError, FieldShell, fieldId } from '../../fields/FieldShell';
 import { SlugInput } from '../../fields/SlugInput';
-import { fromLocalInput, toLocalInput } from '../../lib/dates';
+import { fromDateInput, fromLocalInput, isDateOnly, timeZoneLabel, toDateInput, toLocalInput, today } from '../../lib/dates';
 import { cpUrl } from '../../lib/paths';
 import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status } from '../../types';
 
@@ -31,7 +31,8 @@ function initialValues(collection: Collection, blueprint: Blueprint, entry: Entr
     return {
         slug: entry?.slug ?? '',
         status: entry?.status ?? 'draft',
-        date: entry ? entry.date : collection.dated ? fromLocalInput(toLocalInput(new Date().toISOString())) : null,
+        // A new entry of a dated collection is dated today, without a time.
+        date: entry ? entry.date : collection.dated ? today() : null,
         data,
     };
 }
@@ -103,6 +104,20 @@ function EntryForm() {
             preserveState: 'errors' as const,
             onError: () => window.requestAnimationFrame(() => summaryRef.current?.focus()),
         };
+        // A field the entry has no value for is sent empty unless it was
+        // changed, so a form's starting value, such as a toggle's false,
+        // isn't saved as if someone had chosen it.
+        form.transform((data) => {
+            const stored = entry?.data ?? {};
+            const sent = { ...data.data };
+            for (const field of blueprint.fields) {
+                if (!field.required && !(field.handle in stored) && sameValue(sent[field.handle], emptyValue(field))) {
+                    sent[field.handle] = null;
+                }
+            }
+
+            return { ...data, data: sent };
+        });
         if (creating) {
             form.post(indexHref, options);
         } else {
@@ -168,7 +183,7 @@ function EntryForm() {
                         Unsaved changes
                     </span>
                 ) : !creating ? (
-                    <StatusBadge status={entry.status} />
+                    <StatusBadge status={entry.status} scheduled={entry.scheduled} date={entry.date} />
                 ) : null
             }
             actions={
@@ -271,21 +286,10 @@ function EntryForm() {
                             </div>
 
                             {collection.dated && (
-                                <div>
-                                    <label htmlFor="entry-date" className="mb-1.5 block text-sm font-medium text-ink">
-                                        Date
-                                    </label>
-                                    <input
-                                        id="entry-date"
-                                        type="datetime-local"
-                                        className="sk-input"
-                                        value={toLocalInput(form.data.date)}
-                                        onChange={(event) => form.setData('date', fromLocalInput(event.target.value))}
-                                        aria-invalid={errors.date ? true : undefined}
-                                        aria-describedby={errors.date ? 'entry-date-error' : undefined}
-                                    />
-                                    {errors.date && <FieldError id="entry-date-error" message={errors.date} />}
-                                </div>
+                                <EntryDate value={form.data.date} onChange={(date) => form.setData('date', date)} error={errors.date} />
+                            )}
+                            {!creating && entry.scheduled && form.data.status === 'published' && !dirty && (
+                                <p className="-mt-2 text-xs text-muted">Scheduled: the site shows this entry from its date.</p>
                             )}
                         </div>
 
@@ -328,6 +332,74 @@ function EntryForm() {
                 </div>
             </form>
         </Layout>
+    );
+}
+
+/** Whether two field values are the same, as JSON. */
+function sameValue(a: unknown, b: unknown): boolean {
+    return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+/**
+ * The entry's date. A date without a time of day (midnight UTC) is edited as
+ * that calendar date, whatever the browser's time zone; "Add time" edits a
+ * date and time in the browser's time zone instead, sent with its offset.
+ */
+function EntryDate({ value, onChange, error }: { value: string | null; onChange: (value: string | null) => void; error?: string }) {
+    const [withTime, setWithTime] = useState(() => value !== null && !isDateOnly(value));
+    const describedBy = [withTime ? 'entry-date-zone' : '', error ? 'entry-date-error' : ''].filter(Boolean).join(' ') || undefined;
+
+    return (
+        <div>
+            <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <label htmlFor="entry-date" className="block text-sm font-medium text-ink">
+                    Date
+                </label>
+                <button
+                    type="button"
+                    className="rounded text-xs font-medium text-accent hover:text-accent-hover"
+                    onClick={() => {
+                        if (withTime) {
+                            // Keep the calendar date shown, without its time.
+                            const local = toLocalInput(value);
+                            onChange(local ? fromDateInput(local.slice(0, 10)) : value);
+                        } else if (value) {
+                            onChange(fromLocalInput(`${toDateInput(value)}T00:00`));
+                        }
+                        setWithTime(!withTime);
+                    }}
+                >
+                    {withTime ? 'Remove time' : 'Add time'}
+                </button>
+            </div>
+            {withTime ? (
+                <input
+                    id="entry-date"
+                    type="datetime-local"
+                    className="sk-input"
+                    value={toLocalInput(value)}
+                    onChange={(event) => onChange(fromLocalInput(event.target.value))}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={describedBy}
+                />
+            ) : (
+                <input
+                    id="entry-date"
+                    type="date"
+                    className="sk-input"
+                    value={toDateInput(value)}
+                    onChange={(event) => onChange(fromDateInput(event.target.value))}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={describedBy}
+                />
+            )}
+            {withTime && (
+                <p id="entry-date-zone" className="mt-1 text-xs text-muted">
+                    Time zone: {timeZoneLabel()}
+                </p>
+            )}
+            {error && <FieldError id="entry-date-error" message={error} />}
+        </div>
     );
 }
 

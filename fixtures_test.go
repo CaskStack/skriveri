@@ -83,3 +83,23 @@ func (s *site) post(t *testing.T, slug, title string, st content.Status) *conten
 
 	return s.save(t, &content.Entry{Collection: "blog", Slug: slug, Status: st, Data: map[string]any{"title": title}})
 }
+
+// undated saves an entry through the store itself, so an entry of the
+// dated blog collection can have no date, as a hand-written file may.
+// SaveEntry would date it now.
+func (s *site) undated(t *testing.T, e *content.Entry) *content.Entry {
+	t.Helper()
+	st, err := s.cms.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Entries().Save(s.ctx(), e); err != nil {
+		t.Fatalf("saving %s/%s: %v", e.Collection, e.Slug, err)
+	}
+	saved, err := st.Entries().Find(s.ctx(), e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return saved
+}

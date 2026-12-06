@@ -156,7 +156,7 @@ fields:
     type: markdown
 ```
 
-An entry is Markdown with YAML front matter. The `content` field is the file's body. Skriveri writes the keys in a fixed order, so saves make clean diffs, and a file you write without an `id` or timestamps gets them added on load:
+An entry is Markdown with YAML front matter. The `content` field is the file's body. Skriveri writes the keys in a fixed order, so saves make clean diffs, and a file you write without an `id` or timestamps gets them added on load. Adding them rewrites the front matter in that fixed order, so comments in it are dropped; a save that changes nothing leaves a file exactly as it is:
 
 ```markdown
 ---
@@ -172,7 +172,7 @@ category: news
 The first post.
 ```
 
-Run `skriveri:doctor` to list files Skriveri could not read, and what to fix in each. The control panel's dashboard lists the same problems.
+Run `skriveri:doctor` to list content problems, and what to fix in each: files Skriveri could not read, which are skipped and not on your site (`unreadable`), and files it read that have values their blueprint doesn't allow, which are still shown (`invalid`). The control panel's dashboard lists the same problems.
 
 ## Storage drivers
 
@@ -181,7 +181,7 @@ Run `skriveri:doctor` to list files Skriveri could not read, and what to fix in 
 | `flatfile` (default) | Markdown files under `content/collections/` | Sites whose content belongs in Git: reviewed in pull requests, edited by hand or by an agent. |
 | `database` | The `skriveri_entries` table of your application's database (PostgreSQL or SQLite) | Larger sites, or content edited only through the panel and the API. |
 
-An application that uses only flat files needs no database at all. Skriveri registers the migration for its entries table either way, so `migrate` creates the table in any application that has a database, and switching drivers later needs no code change. MySQL and MariaDB are untested.
+An application that uses only flat files needs no database at all. Skriveri registers the migration for its entries table either way, so `migrate` creates the table in any application that has a database, and switching drivers later needs no code change. So an application with flat-file content and a database gets an unused, empty `skriveri_entries` table when you run `migrate`; leave it, and it is there if you switch. MySQL and MariaDB are untested.
 
 To move from flat files to the database:
 
@@ -202,15 +202,15 @@ Export writes every collection, blueprint, and entry to the directory, creating 
 
 ## Console commands
 
-Every command prints a table or message for people and, with `--json`, stable JSON for scripts and agents. Each command's `--help` describes its JSON. Run them with `laravel <command>` while you develop, or your built binary (`./app <command>`) in production.
+Every command prints a table or message for people and, with `--json`, stable JSON for scripts and agents. Each command's `--help` describes its JSON. With `--json`, errors are JSON too: `{"error": {"code": "collection_not_found", "message": "..."}}`, with a non-zero exit status. A published entry whose date is still to come is listed as `scheduled`. Run them with `laravel <command>` while you develop, or your built binary (`./app <command>`) in production.
 
 | Command | What it does | `--json` output |
 | --- | --- | --- |
 | `skriveri:collections` | Lists collections with their entry counts. | `[{handle, title, dated, route, blueprint, count}]` |
-| `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, date, updated_at}]` |
-| `skriveri:entry {id}` | Shows one entry, data included. | `{id, collection, slug, status, date, created_at, updated_at, data}` |
+| `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
+| `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |
 | `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
-| `skriveri:doctor` | Lists content problems. Exits with status 1 when there are any. | `[{path, message}]` |
+| `skriveri:doctor` | Lists content problems. Exits with status 1 when there are any. | `[{path, message, kind}]` |
 | `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`. Never overwrites. | `{collection, blueprint}` |
 | `skriveri:export {path}` | Writes every collection, blueprint, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, entries}` |
 | `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, entries: {total, created, updated, unchanged}, conflicts, skipped}` |

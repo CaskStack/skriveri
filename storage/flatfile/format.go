@@ -150,6 +150,9 @@ type parsed struct {
 	emptyKeys bool
 	// warnings are problems that did not stop the file from loading.
 	warnings []error
+	// bodyIgnored is true when the file has a body that is not read into
+	// the entry, so writing the entry would lose it.
+	bodyIgnored bool
 }
 
 // splitFrontMatter separates the front matter from the body. A file that
@@ -290,8 +293,10 @@ func parse(raw []byte, collection, slug string, bp *content.Blueprint, types *co
 		bk := bodyField(bp)
 		switch {
 		case bk == "":
+			p.bodyIgnored = true
 			p.warnings = append(p.warnings, fmt.Errorf("the file has a body, but blueprint %q defines %q as a non-markdown field; the body is ignored", bp.Handle, bodyFieldHandle))
 		case seen[bk]:
+			p.bodyIgnored = true
 			p.warnings = append(p.warnings, fmt.Errorf("the file has both a body and a %q key in its front matter; the body is ignored", bk))
 		default:
 			e.Data[bk] = body

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
@@ -87,11 +88,29 @@ func (c *CMS) Close() error {
 // Problem is a piece of content or configuration that Skriveri could not
 // fully read, such as an entry file with invalid front matter.
 type Problem struct {
-	// Path is the file or directory with the problem.
+	// Path is the file or directory with the problem, relative to the
+	// application's base path when it is inside it. A problem with the
+	// database names the connection and table instead.
 	Path string `json:"path"`
 	// Message says what is wrong and how to fix it.
 	Message string `json:"message"`
+	// Kind is [ProblemUnreadable] or [ProblemInvalid].
+	Kind string `json:"kind"`
 }
+
+// The kinds of [Problem].
+const (
+	// ProblemUnreadable is a problem that kept Skriveri from reading
+	// something: a file it skipped, whose entry is therefore not on the
+	// site, a store that cannot open, or a database it cannot use.
+	ProblemUnreadable = string(flatfile.ProblemUnreadable)
+	// ProblemInvalid is a problem with something Skriveri read and uses: an
+	// entry still shown on the site although some of its values break its
+	// blueprint, an invalid blueprint, or a collection whose blueprint is
+	// missing. Content stays live, so a blueprint change never takes it
+	// offline; fix the values to clear the problem.
+	ProblemInvalid = string(flatfile.ProblemInvalid)
+)
 
 // problemReporter is implemented by stores that report unreadable files,
 // such as the flat-file store.
@@ -105,20 +124,21 @@ type problemReporter interface {
 // migrate has not created the entries table). With the database driver the
 // files are only collections and blueprints: entry files under the content
 // path are not read. When the store cannot open, that is the only problem.
+// Each problem's Kind says whether what it is about was skipped
+// ([ProblemUnreadable]) or is in use despite it ([ProblemInvalid]), and its
+// path is relative to the application's base path when it is inside it.
 func (c *CMS) Problems(ctx context.Context) []Problem {
 	s, err := c.Store()
 	if err != nil {
-		return []Problem{{Path: c.cfg.ContentPath, Message: err.Error()}}
+		return []Problem{c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error())}
 	}
 	var out []Problem
 	if pr := c.problemReporter(); pr != nil {
-		for _, p := range pr.Problems() {
-			out = append(out, Problem{Path: p.Path, Message: p.Err.Error()})
-		}
+		out = append(out, c.fileProblems(pr)...)
 	}
 	cols, err := s.Collections().All(ctx)
 	if err != nil {
-		return append(out, Problem{Path: c.cfg.ContentPath, Message: err.Error()})
+		return append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
 	}
 	configPath := ""
 	if c.cfg.Store == nil {
@@ -127,10 +147,8 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	for _, col := range cols {
 		h := col.BlueprintHandle()
 		if _, err := s.Blueprints().Find(ctx, h); errors.Is(err, storage.ErrNotFound) {
-			out = append(out, Problem{
-				Path:    blueprintPath(s, configPath, h),
-				Message: fmt.Sprintf("skriveri: collection %q uses blueprint %q, which does not exist: create it, or set the collection's blueprint to an existing one", col.Handle, h),
-			})
+			out = append(out, c.problem(blueprintPath(s, configPath, h), ProblemInvalid,
+				fmt.Sprintf("skriveri: collection %q uses blueprint %q, which does not exist: create it, or set the collection's blueprint to an existing one", col.Handle, h)))
 		}
 	}
 	if c.usesDatabase() && len(cols) > 0 {
@@ -141,6 +159,40 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	}
 
 	return out
+}
+
+// problem returns a Problem, with its path relative to the application's
+// base path when it is inside it.
+func (c *CMS) problem(path, kind, message string) Problem {
+	return Problem{Path: c.relPath(path), Message: message, Kind: kind}
+}
+
+// fileProblems returns the problems a store reports with its files.
+func (c *CMS) fileProblems(pr problemReporter) []Problem {
+	var out []Problem
+	for _, p := range pr.Problems() {
+		out = append(out, c.problem(p.Path, string(p.Kind), p.Err.Error()))
+	}
+
+	return out
+}
+
+// relPath returns path relative to the application's base path when it is
+// an absolute path inside it, and otherwise path itself.
+func (c *CMS) relPath(path string) string {
+	if c.basePath == "" || !filepath.IsAbs(path) {
+		return path
+	}
+	base, err := filepath.Abs(c.basePath)
+	if err != nil {
+		return path
+	}
+	rel, err := filepath.Rel(base, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
+	}
+
+	return rel
 }
 
 // usesDatabase reports whether entries live in the database driver that
@@ -163,6 +215,7 @@ func (c *CMS) databasePath() string {
 func (c *CMS) databaseProblem(err error) Problem {
 	return Problem{
 		Path:    c.databasePath(),
+		Kind:    ProblemUnreadable,
 		Message: fmt.Sprintf("skriveri: cannot use the entries in the database (SKRIVERI_DRIVER=database): %v; check the application's database settings (DATABASE_URL, or SKRIVERI_DB_CONNECTION), and run migrate to create the %s table", err, database.Table),
 	}
 }

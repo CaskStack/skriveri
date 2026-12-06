@@ -8,9 +8,14 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
 	"strings"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/pagination"
@@ -155,6 +160,13 @@ type IndexData struct {
 // resources/views/blog/show.html ("blog/show" works too). When the route
 // also has {id}, {year}, {month}, or {day} parameters, they must match the
 // entry, as [CMS.EntryURL] fills them, or the answer is 404.
+//
+// Show never hides a file in the application's public directory: Laravel
+// matches routes before it serves those files, so a route such as /{slug}
+// matches /robots.txt too, and when no entry answers, Show serves
+// public/robots.txt itself. Show checks the slug itself, so give its route
+// no Where constraint on {slug}: a parameter that fails a constraint
+// answers 404 before Show runs, and the file stays hidden.
 func Show(collection, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
@@ -210,7 +222,7 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 	}
 	slug := r.PathValue("slug")
 	if !content.ValidSlug(slug) {
-		return nil, nil, nil, web.Abort(http.StatusNotFound)
+		return nil, nil, nil, notFound(r)
 	}
 	q := amend(content.NewQuery(col.Handle).Where(content.AttrSlug, content.Eq, slug), o)
 	entries, _, err := p.cms.published(r, q.WithLimit(1).WithOffset(0), o.includeFuture)
@@ -218,12 +230,12 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 		return nil, nil, nil, web.Fail(err)
 	}
 	if len(entries) == 0 {
-		return nil, nil, nil, web.Abort(http.StatusNotFound)
+		return nil, nil, nil, notFound(r)
 	}
 	for _, name := range []string{content.AttrID, "year", "month", "day"} {
 		if got := r.PathValue(name); got != "" {
 			if want, _ := paramValue(entries[0], name); got != want {
-				return nil, nil, nil, web.Abort(http.StatusNotFound)
+				return nil, nil, nil, notFound(r)
 			}
 		}
 	}
@@ -246,6 +258,60 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 	return e, col, extra, nil
 }
 
+// notFound answers a Show route that names no public entry. The
+// framework matches routes before it serves the files in the application's
+// public directory, so a route such as /{slug} would otherwise hide
+// public/robots.txt: when the request's path names a file there, it is
+// served, as the framework would have served it; otherwise the answer is
+// 404 Not Found.
+func notFound(r *web.Request) *web.Response {
+	if res := publicFile(r); res != nil {
+		return res
+	}
+
+	return web.Abort(http.StatusNotFound)
+}
+
+// publicFile returns the file in the application's public directory that
+// the request's path names, or nil when there is none. It follows the
+// framework's own rules for public files: GET and HEAD only, a clean path,
+// a regular file, or a directory's index.html at the directory's path with
+// a trailing slash.
+func publicFile(r *web.Request) *web.Response {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return nil
+	}
+	requested := r.URL.Path
+	if !strings.HasPrefix(requested, "/") || path.Clean(requested) != strings.TrimSuffix(requested, "/") && requested != "/" || strings.ContainsAny(requested, "\\\x00") {
+		return nil
+	}
+	dir := config.From(r).App.PublicPath()
+	name := filepath.Join(dir, filepath.FromSlash(requested))
+	info, err := os.Stat(name)
+	if err != nil {
+		return nil
+	}
+	if info.IsDir() {
+		index := filepath.Join(name, "index.html")
+		if fi, err := os.Stat(index); err != nil || !fi.Mode().IsRegular() {
+			return nil
+		}
+		if !strings.HasSuffix(requested, "/") {
+			location := url.URL{Path: requested + "/", RawPath: r.URL.RawPath, RawQuery: r.URL.RawQuery}
+			if location.RawPath != "" {
+				location.RawPath += "/"
+			}
+			return web.Redirect(location.String()).WithStatus(http.StatusMovedPermanently)
+		}
+		return web.File(index)
+	}
+	if !info.Mode().IsRegular() || strings.HasSuffix(requested, "/") {
+		return nil
+	}
+
+	return web.File(name)
+}
+
 // entryHead returns an entry's default head metadata: its title, and a
 // description from its description, excerpt, or summary field.
 func entryHead(e *SiteEntry) head.Head {
@@ -264,9 +330,11 @@ func entryHead(e *SiteEntry) head.Head {
 // a collection's public entries, in the collection's default order (its
 // sort, or newest first for a dated collection). The page number comes from
 // the ?page= query parameter, as the framework's paginators read it, with
-// [DefaultPerPage] entries on a page unless [PerPage] says otherwise. The
-// view receives an [IndexData]. The page's title is the collection's title,
-// unless [WithoutHead] is given.
+// [DefaultPerPage] entries on a page unless [PerPage] says otherwise; a
+// page past the last answers 404 Not Found, though page 1 of a collection
+// with no public entries renders, empty. The view receives an [IndexData].
+// The page's title is the collection's title, unless [WithoutHead] is
+// given.
 func Index(collection, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
@@ -294,8 +362,8 @@ func Index(collection, name string, opts ...SiteOption) web.Handler {
 // pagination, and those a [WithData] option adds. pagination is the
 // framework's paginator JSON without its data: current_page, last_page,
 // per_page, total, from, to, links, path, and the first, last, previous,
-// and next page URLs. The application's web middleware needs
-// inertia.Middleware.
+// and next page URLs. As with Index, a page past the last answers 404. The
+// application's web middleware needs inertia.Middleware.
 func IndexPage(collection, component string, opts ...SiteOption) web.Handler {
 	o := siteOpts(opts)
 
@@ -339,6 +407,10 @@ func indexEntries(r *web.Request, collection string, o siteOptions) ([]*SiteEntr
 	list, total, err := p.cms.published(r, q, o.includeFuture)
 	if err != nil {
 		return nil, nil, page, 0, nil, web.Fail(err)
+	}
+	if lastPage := max(1, (total+o.perPage-1)/o.perPage); page.Number > lastPage {
+		// Page 1 of an empty collection is a page; one past the end is not.
+		return nil, nil, page, 0, nil, web.Abort(http.StatusNotFound)
 	}
 	entries, err := p.entries(list)
 	if err != nil {
@@ -419,7 +491,9 @@ func viewName(name string) string {
 // the pattern is a fixed path followed by /{slug}, it also adds an Index
 // route at that path ("/blog") rendering "<collection>.index", which
 // answers 404 Not Found until the application has that view. A pattern of
-// "/{slug}" gets no index, since "/" is the application's home page.
+// "/{slug}" gets no index, since "/" is the application's home page; its
+// Show route also serves the files at the root of the public directory,
+// such as /robots.txt, which it would otherwise hide (see [Show]).
 // Patterns without {slug} are skipped. The routes are named
 // skriveri.site.<collection>.show and skriveri.site.<collection>.index, and
 // opts apply to every one. Call it in routes/web.go, after the
@@ -454,9 +528,10 @@ func (c *CMS) Routes(route *routing.Router, opts ...SiteOption) {
 		if !strings.Contains(col.Route, "{slug}") {
 			continue
 		}
+		// No Where constraint on {slug}: Show checks it, and serves a file
+		// of the public directory that the route would otherwise hide.
 		route.Get(col.Route, Show(col.Handle, col.Handle+".show", opts...)).
-			Name("skriveri.site."+col.Handle+".show").
-			Where("slug", content.ValidSlug)
+			Name("skriveri.site." + col.Handle + ".show")
 		if parent := indexPath(col.Route); parent != "" {
 			index := append(append([]SiteOption(nil), opts...), func(o *siteOptions) { o.optionalView = true })
 			route.Get(parent, Index(col.Handle, col.Handle+".index", index...)).

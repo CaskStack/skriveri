@@ -239,12 +239,12 @@ func listRules(f Field, items []string) error {
 	seen := make(map[string]bool, len(items))
 	for i, s := range items {
 		if seen[s] {
-			return Invalid("unique", "item %d (%q) appears more than once; list each value once", i, s)
+			return Invalid("unique", "item %d (%q) appears more than once; list each value once", i, s).With("item", i)
 		}
 		seen[s] = true
 	}
 	if max, ok := configInt(f, "max_items"); ok && int64(len(items)) > max {
-		return Invalid("max_items", "must have at most %d items; got %d", max, len(items))
+		return Invalid("max_items", "must have at most %d items; got %d", max, len(items)).With("max", max)
 	}
 	return nil
 }
@@ -288,7 +288,7 @@ func (t textType) Normalize(f Field, v any) (any, error) {
 	}
 	if max, ok := configInt(f, "max_length"); ok {
 		if n := utf8.RuneCountInString(s); int64(n) > max {
-			return nil, Invalid("max_length", "must be at most %d characters; got %d", max, n)
+			return nil, Invalid("max_length", "must be at most %d characters; got %d", max, n).With("max", max)
 		}
 	}
 	return s, nil
@@ -414,7 +414,7 @@ func (t selectType) Normalize(f Field, v any) (any, error) {
 		}
 		for i, s := range items {
 			if !allowed[s] {
-				return nil, Invalid("options", "item %d (%q) is not an option; use one of %s", i, s, quoteList(optionValues(opts)))
+				return nil, Invalid("options", "item %d (%q) is not an option; use one of %s", i, s, quoteList(optionValues(opts))).With("item", i).With("options", optionValues(opts))
 			}
 		}
 		if err := listRules(f, items); err != nil {
@@ -427,7 +427,7 @@ func (t selectType) Normalize(f Field, v any) (any, error) {
 		return nil, Invalid("type", "must be %s; got %s", t.Describe(f), got(v))
 	}
 	if !allowed[s] {
-		return nil, Invalid("options", "must be %s; got %q", t.Describe(f), s)
+		return nil, Invalid("options", "must be %s; got %q", t.Describe(f), s).With("options", optionValues(opts))
 	}
 	return s, nil
 }
@@ -487,7 +487,7 @@ func (d dateType) Normalize(f Field, v any) (any, error) {
 		var err error
 		if t, err = time.Parse("2006-01-02", x); err != nil {
 			if t, err = time.Parse(time.RFC3339, x); err != nil {
-				return nil, Invalid("date", "must be %s; got %q", d.Describe(f), x)
+				return nil, Invalid("date", "must be %s; got %q", d.Describe(f), x).With("time", withTime)
 			}
 		}
 	default:
@@ -495,7 +495,7 @@ func (d dateType) Normalize(f Field, v any) (any, error) {
 	}
 	t = t.UTC().Truncate(time.Second)
 	if !withTime && !midnight(t) {
-		return nil, Invalid("date", "must be %s, without a time of day; got %s", d.Describe(f), t.Format(time.RFC3339))
+		return nil, Invalid("date", "must be %s, without a time of day; got %s", d.Describe(f), t.Format(time.RFC3339)).With("time", withTime)
 	}
 	return t, nil
 }
@@ -539,10 +539,10 @@ func (t integerType) Normalize(f Field, v any) (any, error) {
 		return nil, Invalid("type", "must be %s (a number, not a string); got %s", t.Describe(f), got(v))
 	}
 	if min, ok := configInt(f, "min"); ok && i < min {
-		return nil, Invalid("min", "must be at least %d; got %d", min, i)
+		return nil, Invalid("min", "must be at least %d; got %d", min, i).With("min", min)
 	}
 	if max, ok := configInt(f, "max"); ok && i > max {
-		return nil, Invalid("max", "must be at most %d; got %d", max, i)
+		return nil, Invalid("max", "must be at most %d; got %d", max, i).With("max", max)
 	}
 	return i, nil
 }

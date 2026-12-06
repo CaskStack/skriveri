@@ -3,6 +3,7 @@ package content_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -155,6 +156,34 @@ func TestValidateErrors(t *testing.T) {
 	}
 }
 
+// Field errors carry their rule's particulars as Params, so an interface can
+// word them without parsing the message.
+func TestFieldErrorsCarryParams(t *testing.T) {
+	types := content.NewFieldTypes()
+	for _, tc := range []struct {
+		field string
+		value any
+		want  map[string]any
+	}{
+		{"title", "far too long a title", map[string]any{"max": int64(10)}},
+		{"count", 11, map[string]any{"max": int64(10)}},
+		{"count", -1, map[string]any{"min": int64(0)}},
+		{"category", "other", map[string]any{"options": []string{"news", "tips"}}},
+		{"tags", []any{"a", "a"}, map[string]any{"item": 1}},
+		{"day", "nope", map[string]any{"time": false}},
+		{"title", "", nil},
+	} {
+		_, err := blueprint().Validate(types, map[string]any{"title": "ok", "category": "news", tc.field: tc.value})
+		var verr *content.ValidationError
+		if !errors.As(err, &verr) {
+			t.Fatalf("%s: %v", tc.field, err)
+		}
+		if got := verr.For(tc.field).Params; fmt.Sprint(got) != fmt.Sprint(tc.want) {
+			t.Errorf("%s=%#v: params %#v, want %#v", tc.field, tc.value, got, tc.want)
+		}
+	}
+}
+
 func TestValidateListsEveryProblem(t *testing.T) {
 	_, err := blueprint().Validate(content.NewFieldTypes(), map[string]any{
 		"count":    "x",
@@ -299,7 +328,7 @@ func TestJSONSchema(t *testing.T) {
 			t.Errorf("%s:\n got %s\nwant %s", field, b, want)
 		}
 	}
-	check("title", `{"description":"The headline.","maxLength":10,"pattern":"^[^\\r\\n]*$","title":"Title","type":"string"}`)
+	check("title", `{"description":"The headline. Must be a single line of text of at most 10 characters.","maxLength":10,"pattern":"^[^\\r\\n]*$","title":"Title","type":"string"}`)
 	check("body", `{"contentMediaType":"text/markdown","description":"Must be a Markdown string.","type":"string"}`)
 	check("featured", `{"description":"Must be true or false.","type":"boolean"}`)
 	check("category", `{"description":"Must be one of \"news\", \"tips\".","enum":["news","tips"],"type":"string"}`)

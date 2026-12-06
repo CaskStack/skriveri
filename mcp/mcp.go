@@ -68,21 +68,29 @@ type Service interface {
 	// required, and config.
 	BlueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any
 	// EntrySummaryJSON presents an entry in a list: id, slug, title,
-	// status, date, and updated_at.
-	EntrySummaryJSON(e *content.Entry) map[string]any
-	// EntryJSON presents a whole entry: id, collection, slug, status, date,
-	// created_at, updated_at, and data. bp is the blueprint of the entry's
-	// collection.
-	EntryJSON(e *content.Entry, bp *content.Blueprint) map[string]any
+	// status, scheduled, date, and updated_at. scheduled is true for a
+	// published entry dated after the current time on the clock of the
+	// application in ctx.
+	EntrySummaryJSON(ctx context.Context, e *content.Entry) map[string]any
+	// EntryJSON presents a whole entry: id, collection, slug, status,
+	// scheduled, date, created_at, updated_at, and data. bp is the
+	// blueprint of the entry's collection.
+	EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any
 }
 
 // Problem is a piece of content or configuration that Skriveri could not
 // fully read.
 type Problem struct {
-	// Path is the file or directory with the problem.
+	// Path is the file or directory with the problem, relative to the
+	// application's base path when it is inside it.
 	Path string `json:"path"`
 	// Message says what is wrong and how to fix it.
 	Message string `json:"message"`
+	// Kind is "unreadable" when the file was skipped (an entry file with
+	// this problem is not on the site), or "invalid" when it was read and
+	// is in use, such as an entry still shown on the site although some of
+	// its values break its blueprint.
+	Kind string `json:"kind"`
 }
 
 // Options configures a server.
@@ -160,7 +168,7 @@ Entry dates are RFC 3339 in UTC, such as "2024-05-01T14:30:00Z", or YYYY-MM-DD f
 
 A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; slug_taken names the entry that has the slug. Fix the arguments and call the tool again.
 
-Call content_problems to see content files Skriveri could not read.`)
+Call content_problems to see what is wrong with the content: each problem's kind is "unreadable" (the file was skipped, so its entry is not on the site) or "invalid" (it is read and still shown, but has values that break its blueprint).`)
 
 	return b.String()
 }

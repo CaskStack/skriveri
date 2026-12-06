@@ -3,11 +3,13 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	laravel "go.laravel.com"
@@ -483,8 +485,55 @@ func TestContentProblemsAreReported(t *testing.T) {
 
 	out := a.ok("content_problems", nil)
 	problems := out["problems"].([]any)
-	if out["count"] != float64(1) || !strings.Contains(problems[0].(map[string]any)["message"].(string), `blueprint "news"`) {
+	if out["count"] != float64(1) || !strings.Contains(problems[0].(map[string]any)["message"].(string), `blueprint "news"`) || problems[0].(map[string]any)["kind"] != "invalid" {
 		t.Fatalf("got %v", out)
+	}
+}
+
+// An entry created without a date in a dated collection is dated now, and
+// a published entry dated in the future is scheduled.
+func TestEntriesAreDatedAndScheduled(t *testing.T) {
+	t.Parallel()
+	a := connect(t, mcp.Options{})
+	before := time.Now().UTC().Truncate(time.Second)
+
+	entry := a.ok("create_entry", map[string]any{"collection": "blog", "status": "published", "data": map[string]any{"title": "Now"}})["entry"].(map[string]any)
+	date, err := time.Parse(time.RFC3339, fmt.Sprint(entry["date"]))
+	if err != nil || date.Before(before) || date.After(time.Now()) || entry["scheduled"] != false {
+		t.Fatalf("entry = %v (%v)", entry, err)
+	}
+	page := a.ok("create_entry", map[string]any{"collection": "pages", "data": map[string]any{"title": "Undated"}})["entry"].(map[string]any)
+	if page["date"] != nil {
+		t.Fatalf("a page was dated: %v", page)
+	}
+	// An update never adds a date.
+	removed := a.ok("update_entry", map[string]any{"id": entry["id"], "date": nil})["entry"].(map[string]any)
+	if removed["date"] != nil {
+		t.Fatalf("an update dated the entry: %v", removed)
+	}
+
+	later := a.ok("create_entry", map[string]any{"collection": "blog", "status": "published", "date": "2999-01-01", "data": map[string]any{"title": "Later"}})["entry"].(map[string]any)
+	if later["scheduled"] != true || later["status"] != "published" {
+		t.Fatalf("entry = %v", later)
+	}
+	list := a.ok("list_entries", map[string]any{"collection": "blog", "search": "later"})["entries"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["scheduled"] != true {
+		t.Fatalf("list = %v", list)
+	}
+	draft := a.ok("update_entry", map[string]any{"id": later["id"], "status": "draft"})["entry"].(map[string]any)
+	if draft["scheduled"] != false {
+		t.Fatalf("a draft is scheduled: %v", draft)
+	}
+}
+
+// A validation error's params give its rule's particulars.
+func TestValidationErrorsCarryParams(t *testing.T) {
+	t.Parallel()
+	a := connect(t, mcp.Options{})
+	out := a.fail("create_entry", map[string]any{"collection": "blog", "data": map[string]any{"title": strings.Repeat("x", 201)}}, mcp.CodeValidationFailed)
+	fe := fieldErr(t, out, "title")
+	if fe["rule"] != "max_length" || fe["params"].(map[string]any)["max"] != float64(200) {
+		t.Fatalf("got %v", fe)
 	}
 }
 

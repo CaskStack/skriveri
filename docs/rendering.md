@@ -22,7 +22,9 @@ route.Get("/blog/{slug}", skriveri.Show("blog", "blog.show"))
 ```
 
 - `Show(collection, view, options...)` renders `view` with the entry whose slug the route's `{slug}` names. A missing slug, a draft, or a scheduled entry answers `404`. If the route also has `{id}`, `{year}`, `{month}`, or `{day}`, they must match the entry. It sets the page's title to the entry's title and, when the entry has a `description`, `excerpt`, or `summary` field, its description (see [Head metadata](#head-metadata)).
-- `Index(collection, view, options...)` renders `view` with a page of the collection's entries in its default order (the collection's `sort`, or newest first for a dated collection). The page comes from `?page=`, 20 entries to a page. Its title is the collection's title.
+- `Index(collection, view, options...)` renders `view` with a page of the collection's entries in its default order (the collection's `sort`, or newest first for a dated collection). The page comes from `?page=`, 20 entries to a page. A page past the last one answers `404`; page 1 of an empty collection is still a page. Its title is the collection's title.
+
+Laravel matches routes before it serves files from `public/`, so a route such as `/{slug}` would hide `public/robots.txt` or `public/favicon.ico`. `Show` takes care of that: when no entry matches, it serves the file from `public/` at the request's path, if there is one, before answering `404`. For the same reason, don't put a `Where` constraint on a `{slug}` that shares the top level with files: a path that fails a constraint answers `404` before `Show` runs. (`Show` checks slugs itself.)
 
 View names use dots for directories, as `web.View` does: `blog.show` is `resources/views/blog/show.html`. (`blog/show` works too.)
 
@@ -62,6 +64,28 @@ For each collection whose route pattern has `{slug}`, it adds a `Show` route ren
 `Routes` reads the collections when the application builds its routes, so **adding a collection or changing a collection's `route` needs a restart**. Entries don't: they show up as soon as they're saved, or, with the flat-file store, as soon as their file changes. `Routes` opens the content store at startup, and stops the application from starting if the collections can't be read.
 
 Mount `Show` and `Index` yourself for other view names, per-collection options, or Inertia pages.
+
+### Featured posts
+
+To list only some entries, narrow the query with `WithQuery`. A route for featured posts, given a `featured` toggle in the blog's blueprint:
+
+```go
+route.Get("/featured", skriveri.Index("blog", "blog.index",
+	skriveri.WithQuery(func(q content.EntryQuery) content.EntryQuery {
+		return q.Where("featured", content.Eq, true)
+	}),
+))
+```
+
+In a view of a page that has its own handler, such as the home page, filter in the template instead:
+
+```html
+{{range skriveriEntries "blog"}}{{if .Get "featured"}}
+    <a href="{{.URL}}">{{.Title}}</a>
+{{end}}{{end}}
+```
+
+`skriveriEntries` with a number takes the first entries before the filter, so leave the number out when you filter.
 
 ## Views
 
@@ -138,6 +162,18 @@ A `SiteEntry` has:
 
 {{template "pagination::links" .Paginator}}
 {{end}}
+```
+
+`pagination::links` is the framework's view, and its links use Tailwind CSS classes: an application without Tailwind, or whose stylesheet doesn't name those classes (see the framework's pagination guide), shows them unstyled. To style paging your own way, use the paginator directly:
+
+```html
+{{with .Paginator}}{{if gt .LastPage 1}}
+<nav aria-label="Pagination">
+    {{with .PreviousPageURL}}<a href="{{.}}" rel="prev">Newer</a>{{end}}
+    <span>Page {{.CurrentPage}} of {{.LastPage}}</span>
+    {{with .NextPageURL}}<a href="{{.}}" rel="next">Older</a>{{end}}
+</nav>
+{{end}}{{end}}
 ```
 
 The layout calls `{{head}}` in its `<head>`, as the framework's templates guide shows, so the titles and descriptions the handlers set appear.
@@ -225,3 +261,13 @@ SKRIVERI_MARKDOWN_UNSAFE_HTML=true
 or in code, `cfg.UnsafeMarkdownHTML = true`. With it on, anyone who can edit an entry can put script on your site.
 
 Rendered HTML is cached in memory per entry, field, and update time (the last 1,024 values), so pages don't render the same Markdown on every request; an updated entry renders afresh.
+
+## Testing your site
+
+Test your pages with `laraveltest`, against the content in your repository or a copy of it. A few settings make the results predictable:
+
+- Run the tests in the `testing` environment (`APP_ENV=testing`). In production Laravel answers only requests for the host in your `APP_URL` and its subdomains, and the test client's requests would get a `400`; if a test does run as production, set `APP_URL` to the host the client uses.
+- Set `APP_NAME`: titles are rendered with it (`Hello world · Acme`), so assertions on a title depend on it.
+- Use `client.TravelTo` to test scheduled entries: the site reads the time from the application's clock.
+
+The example application's `tests/tests.go` builds the application this way for every test.

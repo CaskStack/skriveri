@@ -6,7 +6,6 @@ import (
 	"github.com/caskstack/skriveri/content"
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
-	"go.laravel.com/web"
 )
 
 // Web registers the public site. Skriveri adds the control panel's routes
@@ -21,16 +20,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		Where("slug", content.ValidSlug)
 
 	// Pages answer at the top level, so /about shows content/collections/pages/about.md.
-	//
-	// Laravel matches routes before it serves files from public/, and a path
-	// that fails a route's Where constraint answers 404 rather than falling
-	// through. So /{slug} would hide public/robots.txt; serve the files that
-	// must live at the root explicitly. (Assets in subdirectories, such as
-	// /css/site.css, aren't affected: /{slug} matches one segment only.)
-	route.Get("/robots.txt", func(r *web.Request) *web.Response {
-		return web.File("public/robots.txt")
-	})
-	route.Get("/{slug}", skriveri.Show("pages", "pages.show")).
-		Name("pages.show").
-		Where("slug", content.ValidSlug)
+	// Laravel matches routes before it serves files from public/, so Show
+	// serves a file such as public/robots.txt itself when no page has its
+	// name. That is also why the route has no Where constraint: a path that
+	// fails one answers 404 before Show runs.
+	route.Get("/{slug}", skriveri.Show("pages", "pages.show")).Name("pages.show")
 }

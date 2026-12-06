@@ -210,6 +210,35 @@ func TestThePanelExplainsAStoreThatCannotOpen(t *testing.T) {
 	if len(problems) != 1 || !strings.Contains(problems[0]["message"], "cannot open the content store") || !strings.Contains(problems[0]["message"], "SKRIVERI_CONTENT_PATH") {
 		t.Fatalf("problems = %v, want the open error", problems)
 	}
+	if problems[0]["kind"] != "unreadable" {
+		t.Errorf("kind = %q, want unreadable", problems[0]["kind"])
+	}
+
+	// The other pages go to the dashboard, saying why, rather than failing.
+	for _, path := range []string{"/cp/collections/blog", "/cp/collections/blog/create", "/cp/collections/blog/01HZY3N7Q8V9W0X1Y2Z3A4B5C6"} {
+		client.WithoutRedirects().Get(path).AssertRedirect("/cp")
+		asInertia(client).Get(path).
+			AssertOK().
+			AssertInertia("Dashboard").
+			AssertFlash("error", "The content can't be read right now, so that page can't be shown. The dashboard lists what to fix.")
+	}
+}
+
+// With the database driver and no entries table, the entries pages go to
+// the dashboard, which says to run migrate.
+func TestThePanelExplainsAnUnmigratedDatabase(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeConfig(t, dir)
+	client, _ := newCMS(t, dir, nil, local, withSQLite, laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": "sqlite::memory:"}))
+
+	client.WithoutRedirects().Get("/cp/collections/blog").AssertRedirect("/cp")
+	problems := asInertia(client).Get("/cp/collections/blog").
+		AssertInertia("Dashboard").
+		Prop[[]map[string]string]("problems")
+	if len(problems) == 0 || !strings.Contains(problems[0]["message"], "run migrate") {
+		t.Fatalf("problems = %v", problems)
+	}
 }
 
 // importReport is skriveri:import's JSON output.

@@ -174,7 +174,7 @@ func TestTheMCPRouteNeedsALongToken(t *testing.T) {
 		want string
 	}{
 		{map[string]string{"SKRIVERI_MCP_ENABLED": "true"}, "SKRIVERI_MCP_TOKEN is empty"},
-		{map[string]string{"SKRIVERI_MCP_ENABLED": "true", "SKRIVERI_MCP_TOKEN": "short"}, "shorter than the 32 required"},
+		{map[string]string{"SKRIVERI_MCP_ENABLED": "true", "SKRIVERI_MCP_TOKEN": "short"}, "shorter than the 32 the MCP server's HTTP route requires"},
 		{map[string]string{"SKRIVERI_MCP_ENABLED": "true", "SKRIVERI_MCP_TOKEN": mcpToken, "SKRIVERI_MCP_PATH": "/"}, "SKRIVERI_MCP_PATH"},
 		{map[string]string{"SKRIVERI_MCP_ENABLED": "true", "SKRIVERI_MCP_TOKEN": mcpToken, "SKRIVERI_MCP_PATH": "/cp"}, "both answer at /cp"},
 	} {
@@ -186,6 +186,10 @@ func TestTheMCPRouteNeedsALongToken(t *testing.T) {
 		})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("env %v: got %v, want an error containing %q", tc.env, err, tc.want)
+		}
+		// The framework names the package; Skriveri says what to fix, once.
+		if err != nil && strings.Count(err.Error(), "skriveri:") != 1 {
+			t.Errorf("env %v: the error repeats itself: %v", tc.env, err)
 		}
 	}
 	// Without the route, the token is not needed.

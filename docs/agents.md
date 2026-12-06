@@ -128,12 +128,12 @@ The server tells the agent how to work when it connects: call `list_collections`
 | --- | --- | --- |
 | `list_collections` | none | `{collections: [{handle, title, dated, route, blueprint, count}]}` |
 | `get_collection` | `collection` | `{collection: {handle, title, dated, route, blueprint, count, default_order}, blueprint: {handle, title, fields: [{handle, type, display, instructions, required, config}]}, schema}`. `schema` is the JSON Schema (draft 2020-12) an entry's `data` must satisfy. |
-| `list_entries` | `collection`, and optionally `status` (`draft` or `published`), `search` (title or slug, ignoring case), `where: [{field, op, value}]`, `order_by: [{field, dir}]`, `limit` (1 to 100, 25 unless set), `offset` | `{collection, entries: [{id, slug, title, status, date, updated_at}], total, limit, offset, has_more}` |
-| `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, date, created_at, updated_at, data}}` |
+| `list_entries` | `collection`, and optionally `status` (`draft` or `published`), `search` (title or slug, ignoring case), `where: [{field, op, value}]`, `order_by: [{field, dir}]`, `limit` (1 to 100, 25 unless set), `offset` | `{collection, entries: [{id, slug, title, status, scheduled, date, updated_at}], total, limit, offset, has_more}` |
+| `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, data}}` |
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date` | `{entry}` as `get_entry` returns it |
 | `update_entry` | `id`, and at least one of `slug`, `status`, `date` (`null` removes it), `data` | `{entry}` |
 | `delete_entry` | `id` | `{deleted: {id, collection, slug, title}}` |
-| `content_problems` | none | `{problems: [{path, message}], count}` |
+| `content_problems` | none | `{problems: [{path, message, kind}], count}` |
 
 `where` conditions all must match. `field` is a built-in attribute (`id`, `slug`, `status`, `date`, `created_at`, `updated_at`) or a data field's handle, and `op` is one of `eq`, `ne`, `in` (value is a list), `lt`, `lte`, `gt`, `gte` (strings, numbers, and dates), or `contains` (a substring of a string field, or an item of a list field). `order_by` replaces the collection's default order, which is its `sort` setting, or newest first for a dated collection.
 
@@ -141,7 +141,9 @@ The server tells the agent how to work when it connects: call `list_collections`
 
 When `create_entry` gets no `slug`, it derives one from `data.title`: it lower-cases the title, writes common accented Latin letters without their accents (`é` becomes `e`, `æ` `ae`, `ø` `o`, `å` `a`, `ß` `ss`), turns every run of other characters into one hyphen, trims hyphens from both ends, and cuts the result to 200 characters at a hyphen. So `Hello, World!` becomes `hello-world`. If the title gives no usable slug, or the slug is already used, the call fails and the agent passes a slug of its own.
 
-Dates are RFC 3339 in UTC, such as `2024-05-01T14:30:00Z`, or `YYYY-MM-DD` for midnight UTC. In `data`, a `date` field is `YYYY-MM-DD`, or RFC 3339 when its config has `time: true`.
+Dates are RFC 3339 in UTC, such as `2024-05-01T14:30:00Z`, or `YYYY-MM-DD` for midnight UTC. `create_entry` in a dated collection without a `date` dates the entry now, by the application's clock; `update_entry` never adds a date it isn't given. `scheduled` is true for a published entry whose date is in the future: the site shows it once its date passes.
+
+A problem's `kind` is `unreadable` (the file was skipped and is not on the site) or `invalid` (the file was loaded and is still shown, but has values its blueprint doesn't allow). Its `path` is relative to the application's base path when the file is inside it. In `data`, a `date` field is `YYYY-MM-DD`, or RFC 3339 when its config has `time: true`.
 
 ## Resources
 
@@ -158,7 +160,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 
 | Code | Means | Details |
 | --- | --- | --- |
-| `validation_failed` | The entry is invalid. Every problem is listed at once. | `collection`, `entry`, `blueprint`, and `errors: [{field, rule, message}]`, where `message` says what a valid value looks like. |
+| `validation_failed` | The entry is invalid. Every problem is listed at once. | `collection`, `entry`, `blueprint`, and `errors: [{field, rule, message, params?}]`, where `message` says what a valid value looks like and `params` holds the rule's limits, such as `{"max": 200}` for `max_length`. |
 | `collection_not_found` | No collection has that handle. | `collection`, and `collections`, the handles that exist. |
 | `entry_not_found` | No entry has that ID, or that slug in the collection. | `key` |
 | `slug_taken` | Another entry in the collection has the slug. | `collection`, `slug`, and `id`, the entry that has it. |
@@ -196,7 +198,7 @@ One token grants all an agent can do; per-agent permissions, approval workflows,
 
 ## Editing the files directly
 
-An agent working in your repository doesn't need the server to change content when entries are flat files (the default driver). Entries are Markdown files with YAML front matter under `content/collections/{collection}/{slug}.md`, and blueprints and collections are YAML files, so an agent can edit them like any other file and you review the diff. Skriveri notices changes while it runs. Run `skriveri:doctor` (or the `content_problems` tool) afterwards to check that every file still reads, and `skriveri:schema {collection}` to see what an entry's data must contain.
+An agent working in your repository doesn't need the server to change content when entries are flat files (the default driver). Entries are Markdown files with YAML front matter under `content/collections/{collection}/{slug}.md`, and blueprints and collections are YAML files, so an agent can edit them like any other file and you review the diff. Skriveri notices changes while it runs. A file without an `id` or timestamps gets them written back, and the whole front matter is then rewritten in the canonical form a save writes, which drops comments in it; a save that changes nothing leaves a file as it is. Run `skriveri:doctor` (or the `content_problems` tool) afterwards to check that every file still reads, and `skriveri:schema {collection}` to see what an entry's data must contain.
 
 The MCP tools are the safer route for writes: they validate data against the blueprint before anything is written, where a hand-edited file is only checked when it is read.
 

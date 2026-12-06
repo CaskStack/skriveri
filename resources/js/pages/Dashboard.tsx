@@ -3,7 +3,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { Layout } from '../components/Layout';
 import { cpUrl } from '../lib/paths';
-import type { DashboardProps } from '../types';
+import type { DashboardProps, ProblemKind } from '../types';
 
 export default function Dashboard() {
     const { skriveri, collections = [], problems = [] } = usePage<DashboardProps>().props;
@@ -17,14 +17,17 @@ export default function Dashboard() {
                         <Icon name="alert" className="mt-0.5 size-5 text-warning" />
                         <div className="min-w-0 flex-1">
                             <h2 id="problems-title" className="font-semibold text-ink">
-                                {problems.length === 1 ? '1 content problem' : `${problems.length} content problems`}
+                                Content problems <span className="font-normal text-muted tabular-nums">({problems.length})</span>
                             </h2>
-                            <p className="mt-0.5 text-sm text-muted">These files couldn't be read. Fix them and reload the page.</p>
+                            <p className="mt-0.5 text-sm text-muted">Fix these files, then reload the page.</p>
                             <ul className="mt-3 divide-y divide-warning/20 overflow-hidden rounded-lg border border-warning/25 bg-surface">
                                 {problems.map((problem, i) => (
                                     <li key={i} className="px-3 py-2.5">
-                                        <code className="font-mono text-xs break-all text-ink">{problem.path}</code>
-                                        <p className="mt-0.5 text-sm text-muted">{problem.message}</p>
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                            <ProblemKindBadge kind={problem.kind} />
+                                            <code className="font-mono text-xs break-all text-ink">{problem.path}</code>
+                                        </div>
+                                        <p className="mt-1 text-sm text-muted">{problem.message}</p>
                                     </li>
                                 ))}
                             </ul>
@@ -92,5 +95,28 @@ export default function Dashboard() {
                 </section>
             )}
         </Layout>
+    );
+}
+
+/** Says what a problem did: the file was skipped, or it is still in use. */
+function ProblemKindBadge({ kind }: { kind: ProblemKind }) {
+    if (kind === 'invalid') {
+        return (
+            <span
+                className="inline-flex shrink-0 items-center rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning ring-1 ring-warning/25 ring-inset"
+                title="Still shown on the site, but some of its values break its blueprint."
+            >
+                Invalid values · still live
+            </span>
+        );
+    }
+
+    return (
+        <span
+            className="inline-flex shrink-0 items-center rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger ring-1 ring-danger/25 ring-inset"
+            title="Skipped: not on the site until it can be read."
+        >
+            Unreadable · not on the site
+        </span>
     );
 }

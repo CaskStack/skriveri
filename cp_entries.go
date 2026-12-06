@@ -40,7 +40,7 @@ func (c *CMS) dashboard(r *web.Request) *web.Response {
 	cols, err := c.Collections(r)
 	if err != nil {
 		// Problems reports a store that cannot open; report anything else.
-		problems = addProblem(problems, Problem{Path: c.cfg.ContentPath, Message: err.Error()})
+		problems = addProblem(problems, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
 	}
 	var countErr error
 	for _, col := range cols {
@@ -49,7 +49,7 @@ func (c *CMS) dashboard(r *web.Request) *web.Response {
 			n, countErr = c.CountEntries(r, content.NewQuery(col.Handle))
 			if countErr != nil {
 				n = 0
-				p := Problem{Path: col.Handle, Message: countErr.Error()}
+				p := c.problem(col.Handle, ProblemUnreadable, countErr.Error())
 				if c.usesDatabase() {
 					p = c.databaseProblem(countErr)
 				}
@@ -105,11 +105,12 @@ func (c *CMS) entriesIndex(r *web.Request) *web.Response {
 	q = q.WithLimit(perPage).WithOffset((filters.Page - 1) * perPage)
 	entries, total, err := c.SearchEntries(r, q, filters.Search)
 	if err != nil {
-		return web.Fail(err)
+		return c.unavailable(r, err)
 	}
+	now := clockNow(r)
 	list := make([]map[string]any, len(entries))
 	for i, e := range entries {
-		list[i] = entrySummaryJSON(e)
+		list[i] = entrySummaryJSON(e, now)
 	}
 
 	return inertia.Render("Entries/Index", inertia.Props{
@@ -144,7 +145,7 @@ func (c *CMS) entriesEdit(r *web.Request) *web.Response {
 func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry) *web.Response {
 	bp, err := c.Blueprint(r, col.Handle)
 	if err != nil {
-		return web.Fail(err)
+		return c.unavailable(r, err)
 	}
 	related := map[string]any{}
 	for _, f := range bp.Fields {
@@ -157,13 +158,13 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 		}
 		choices, err := c.entryOptions(r, handle)
 		if err != nil {
-			return web.Fail(err)
+			return c.unavailable(r, err)
 		}
 		related[f.Handle] = choices
 	}
 	var entry any
 	if e != nil {
-		entry = entryJSON(e, bp)
+		entry = entryJSON(e, bp, clockNow(r))
 	}
 
 	return inertia.Render("Entries/Edit", inertia.Props{
@@ -270,14 +271,14 @@ func (c *CMS) save(r *web.Request, e *content.Entry) *web.Response {
 		d, err := parseEntryDate(*p.Date)
 		if err != nil {
 			var invalid validation.Errors
-			invalid.Add(content.AttrDate, fmt.Sprintf("The date %q is not a valid date: use an RFC 3339 date and time, such as \"2024-05-01T14:30:00Z\", or null for none.", *p.Date))
+			invalid.Add(content.AttrDate, "Enter a valid date.")
 			return invalidResponse(r, invalid)
 		}
 		e.Date = d
 	}
 	saved, err := c.SaveEntry(r, e)
 	if err != nil {
-		return saveFailure(r, e, err)
+		return c.saveFailure(r, e, err)
 	}
 	e.ID = saved.ID
 
@@ -312,12 +313,14 @@ func parseEntryDate(s string) (time.Time, error) {
 }
 
 // saveFailure maps an error from SaveEntry to a response: validation
-// errors keyed slug, status, date, or data.<field handle>, or a failure.
-func saveFailure(r *web.Request, e *content.Entry, err error) *web.Response {
+// errors keyed slug, status, date, or data.<field handle>, worded for the
+// people using the panel (see panelMessage), or a failure.
+func (c *CMS) saveFailure(r *web.Request, e *content.Entry, err error) *web.Response {
 	var verr *content.ValidationError
 	var taken *storage.SlugTakenError
 	switch {
 	case errors.As(err, &verr):
+		bp, _ := c.Blueprint(r, e.Collection)
 		var invalid validation.Errors
 		for _, fe := range verr.Errors {
 			key := fe.Field
@@ -325,7 +328,7 @@ func saveFailure(r *web.Request, e *content.Entry, err error) *web.Response {
 				key = "data." + key
 			}
 			if len(invalid.Messages(key)) == 0 {
-				invalid.Add(key, sentence(fe.Message))
+				invalid.Add(key, panelMessage(fe, bp))
 			}
 		}
 		return invalidResponse(r, invalid)
@@ -379,10 +382,24 @@ func (c *CMS) routeCollection(r *web.Request) (*content.Collection, *web.Respons
 		return nil, web.Abort(http.StatusNotFound)
 	}
 	if err != nil {
-		return nil, web.Fail(err)
+		return nil, c.unavailable(r, err)
 	}
 
 	return col, nil
+}
+
+// unavailable answers a page that cannot read the content it shows, such
+// as when the content store cannot open or the database has no entries
+// table. A visit to a page goes to the dashboard, which lists the problem
+// and what fixes it, with the error flashed; anything else, such as a save,
+// fails as usual.
+func (c *CMS) unavailable(r *web.Request, err error) *web.Response {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead || !r.HasSession() {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "error", "The content can't be read right now, so that page can't be shown. The dashboard lists what to fix.")
+
+	return web.RedirectRoute("skriveri.dashboard")
 }
 
 // routeEntry returns the collection and entry the route names, or a 404,
@@ -397,7 +414,7 @@ func (c *CMS) routeEntry(r *web.Request) (*content.Collection, *content.Entry, *
 		return nil, nil, web.Abort(http.StatusNotFound)
 	}
 	if err != nil {
-		return nil, nil, web.Fail(err)
+		return nil, nil, c.unavailable(r, err)
 	}
 
 	return col, e, nil

@@ -99,28 +99,48 @@ func selectOptions(raw any) []map[string]string {
 	return out
 }
 
-// entrySummaryJSON returns an EntrySummary.
-func entrySummaryJSON(e *content.Entry) map[string]any {
+// entrySummaryJSON returns an EntrySummary. now is the current time on
+// the application's clock, which decides whether the entry is scheduled.
+func entrySummaryJSON(e *content.Entry, now time.Time) map[string]any {
 	return map[string]any{
 		"id":         e.ID,
 		"slug":       e.Slug,
 		"title":      entryTitle(e),
 		"status":     status(e),
+		"scheduled":  scheduled(e, now),
 		"date":       timeOrNull(e.Date),
 		"updated_at": e.UpdatedAt.UTC().Format(time.RFC3339),
 	}
 }
 
 // entryJSON returns an Entry, with its data values as the client reads
-// them.
-func entryJSON(e *content.Entry, bp *content.Blueprint) map[string]any {
+// them. now decides whether the entry is scheduled.
+func entryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {
 	return map[string]any{
-		"id":     e.ID,
-		"slug":   e.Slug,
-		"status": status(e),
-		"date":   timeOrNull(e.Date),
-		"data":   dataJSON(e.Data, bp),
+		"id":        e.ID,
+		"slug":      e.Slug,
+		"status":    status(e),
+		"scheduled": scheduled(e, now),
+		"date":      timeOrNull(e.Date),
+		"data":      dataJSON(e.Data, bp),
 	}
+}
+
+// fullEntryJSON returns an Entry with its collection and timestamps, as
+// the skriveri:entry command and the get_entry tool show it.
+func fullEntryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {
+	out := entryJSON(e, bp, now)
+	out["collection"] = e.Collection
+	out["created_at"] = e.CreatedAt.UTC().Format(time.RFC3339)
+	out["updated_at"] = e.UpdatedAt.UTC().Format(time.RFC3339)
+
+	return out
+}
+
+// scheduled reports whether e is published but dated after now, so the
+// public site does not show it until its date passes.
+func scheduled(e *content.Entry, now time.Time) bool {
+	return status(e) == string(content.StatusPublished) && e.Date.After(now)
 }
 
 func status(e *content.Entry) string {

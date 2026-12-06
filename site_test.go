@@ -2,6 +2,7 @@ package skriveri_test
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -212,7 +213,13 @@ func TestIndexListsPublicEntriesInOrderAndPages(t *testing.T) {
 			AssertDontSee("[p-03]").
 			AssertDontSee("[future]").
 			AssertSee(`?page=1`)
-		s2.Get("/blog?page=9").AssertOK().AssertViewWhere("Entries", func(e []*skriveri.SiteEntry) bool { return len(e) == 0 })
+		// Past the last page is not found; page 1 of an empty list is a page.
+		s2.Get("/blog?page=3").AssertNotFound()
+		s2.Get("/blog?page=9").AssertNotFound()
+		s3 := publicSite(t, blogRoutes())
+		s3.Get("/blog").AssertOK().AssertViewWhere("Entries", func(e []*skriveri.SiteEntry) bool { return len(e) == 0 })
+		s3.Get("/blog?page=1").AssertOK()
+		s3.Get("/blog?page=2").AssertNotFound()
 	})
 }
 
@@ -439,6 +446,44 @@ func TestRoutesIndexNeedsItsView(t *testing.T) {
 	s2.Get("/pages").AssertNotFound()
 }
 
+// A catch-all route such as /{slug} doesn't hide the files at the root of
+// the application's public directory: Show serves them when no entry
+// answers, with Routes's routes and explicit ones alike.
+func TestShowServesPublicFilesItsRouteWouldHide(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	writeFile(t, base, "public/robots.txt", "User-agent: *\nDisallow: /cp\n")
+	writeFile(t, base, "public/blog/feed.xml", "<rss/>")
+	writeFile(t, base, "public/docs/index.html", "<h1>Docs</h1>")
+	for name, routes := range map[string]func(route *routing.Router, cms *skriveri.CMS){
+		"Routes": func(route *routing.Router, cms *skriveri.CMS) {
+			writeFile(t, cms.Config().ContentPath, "collections/pages.yaml", "title: Pages\nblueprint: page\nroute: /{slug}\n")
+			cms.Routes(route)
+		},
+		"explicit": func(route *routing.Router, _ *skriveri.CMS) {
+			route.Get("/blog/{slug}", skriveri.Show("blog", "blog.show"))
+			route.Get("/{slug}", skriveri.Show("pages", "pages.show"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := publicSite(t, routes, laraveltest.Env(map[string]string{"APP_BASE_PATH": base}))
+			s.save(t, &content.Entry{Collection: "pages", Slug: "about", Data: map[string]any{"title": "About us"}})
+			s.save(t, &content.Entry{Collection: "pages", Slug: "robots", Data: map[string]any{"title": "Robots page"}})
+
+			s.Get("/about").AssertOK().AssertSee("About us")
+			s.Get("/robots.txt").AssertOK().AssertHeader("Content-Type", "text/plain; charset=utf-8").AssertSee("Disallow: /cp")
+			s.Get("/robots").AssertOK().AssertSee("Robots page")
+			s.Get("/blog/feed.xml").AssertOK().AssertSee("<rss/>")
+			s.WithoutRedirects().Get("/docs").AssertStatus(http.StatusMovedPermanently).AssertRedirect("/docs/")
+			s.Get("/docs").AssertOK().AssertSee("<h1>Docs</h1>")
+			s.Get("/nothing.txt").AssertNotFound()
+			s.Get("/no-such-page").AssertNotFound()
+			s.PostJSON("/robots.txt", nil).AssertStatus(http.StatusMethodNotAllowed)
+		})
+	}
+}
+
 func TestRoutesPanicsWithoutTheCMSRegistered(t *testing.T) {
 	t.Parallel()
 	defer func() {
@@ -585,7 +630,7 @@ func TestTheGuidesViewsRender(t *testing.T) {
 	dated(s, t, "hello", "Hello", "", day.Add(time.Hour), map[string]any{
 		"content": "Some *text*", "tags": []any{"go", "cms"}, "related": []any{other.ID},
 	})
-	s.save(t, &content.Entry{Collection: "blog", Slug: "undated", Data: map[string]any{"title": "Undated"}})
+	s.undated(t, &content.Entry{Collection: "blog", Slug: "undated", Data: map[string]any{"title": "Undated"}})
 
 	s.Get("/blog/hello").AssertOK().
 		AssertSeeHTML(`<time datetime="2024-05-01">May 1, 2024</time>`).

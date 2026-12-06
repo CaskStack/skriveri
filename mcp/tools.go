@@ -89,7 +89,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolListEntries,
 		Title:       "List and search entries",
-		Description: "List a collection's entries as summaries (id, slug, title, status, date, updated_at), with the total that match. Without order_by they come in the collection's default order (newest first for a dated collection). Filter by status, by conditions in where (all must match), and by search, which matches the title or slug ignoring case. Page with limit (default 25, at most 100) and offset. Read an entry's data with get_entry.",
+		Description: "List a collection's entries as summaries (id, slug, title, status, scheduled, date, updated_at), with the total that match. scheduled is true for a published entry dated in the future, which the site does not show until its date passes. Without order_by they come in the collection's default order (newest first for a dated collection). Filter by status, by conditions in where (all must match), and by search, which matches the title or slug ignoring case. Page with limit (default 25, at most 100) and offset. Read an entry's data with get_entry.",
 		InputSchema: objectSchema(map[string]any{
 			"collection": prop("string", "The collection's handle, such as \"blog\"."),
 			"status":     enumProp("Only entries with this status.", "draft", "published"),
@@ -134,7 +134,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolGetEntry,
 		Title:       "Get an entry",
-		Description: "Read one entry in full: id, collection, slug, status, date, created_at, updated_at, and data, its field values by handle. Pass id, or collection and slug.",
+		Description: "Read one entry in full: id, collection, slug, status, scheduled (published but dated in the future, so not yet on the site), date, created_at, updated_at, and data, its field values by handle. Pass id, or collection and slug.",
 		InputSchema: objectSchema(map[string]any{
 			"id":         prop("string", "The entry's ID, a 26-character ULID such as \"01HZY3N7Q8V9W0X1Y2Z3A4B5C6\"."),
 			"collection": prop("string", "The collection's handle, with slug, instead of id."),
@@ -147,12 +147,12 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		add(&sdk.Tool{
 			Name:        ToolCreateEntry,
 			Title:       "Create an entry",
-			Description: "Create an entry in a collection and return it. The entry is a draft unless status says \"published\"; publish only when you are asked to. data must satisfy the collection's schema (see get_collection); null, \"\" and [] mean \"no value\". When slug is omitted it is derived from data.title: " + SlugRule + ". If the title gives no usable slug, or the slug is taken, the call fails and you pass slug yourself. A failed validation lists every problem at once.",
+			Description: "Create an entry in a collection and return it. The entry is a draft unless status says \"published\"; publish only when you are asked to. In a dated collection, an entry created without a date is dated now. data must satisfy the collection's schema (see get_collection); null, \"\" and [] mean \"no value\". When slug is omitted it is derived from data.title: " + SlugRule + ". If the title gives no usable slug, or the slug is taken, the call fails and you pass slug yourself. A failed validation lists every problem at once.",
 			InputSchema: objectSchema(map[string]any{
 				"collection": prop("string", "The collection's handle, such as \"blog\"."),
 				"slug":       prop("string", "The entry's slug: lowercase letters and digits separated by single hyphens, such as \"my-first-post\", unique in the collection. Derived from data.title when omitted."),
 				"status":     enumProp("draft (the default) or published.", "draft", "published"),
-				"date":       prop("string", "The entry's publication date: RFC 3339, such as \"2024-05-01T14:30:00Z\", or YYYY-MM-DD for midnight UTC. Omit it for none."),
+				"date":       prop("string", "The entry's publication date: RFC 3339, such as \"2024-05-01T14:30:00Z\", or YYYY-MM-DD for midnight UTC. Omitted, an entry of a dated collection is dated now, and an entry of an undated collection has none. A published entry dated in the future is scheduled: the site shows it once its date passes."),
 				"data": map[string]any{
 					"type":        "object",
 					"description": "The entry's field values by field handle, as get_collection's schema describes them.",
@@ -164,7 +164,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		add(&sdk.Tool{
 			Name:        ToolUpdateEntry,
 			Title:       "Update an entry",
-			Description: "Change an entry and return it as stored. Only the arguments you pass change: slug, status, and date replace the entry's (date null removes it); data keys you pass replace those fields' values, a data key set to null removes that field, and data keys you leave out keep their values. The whole entry is validated again, and a failed validation lists every problem at once. An entry cannot move to another collection.",
+			Description: "Change an entry and return it as stored. Only the arguments you pass change: slug, status, and date replace the entry's (date null removes it, and an update never adds a date by itself); data keys you pass replace those fields' values, a data key set to null removes that field, and data keys you leave out keep their values. The whole entry is validated again, and a failed validation lists every problem at once. An entry cannot move to another collection.",
 			InputSchema: objectSchema(map[string]any{
 				"id":     prop("string", "The entry's ID, a 26-character ULID."),
 				"slug":   prop("string", "A new slug: lowercase letters and digits separated by single hyphens, unique in the collection."),
@@ -195,7 +195,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolContentProblems,
 		Title:       "List content problems",
-		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), collections whose blueprint is missing, and, when entries are stored in a database, a database Skriveri cannot use; each with its path and a message saying how to fix it. Empty when all is well.",
+		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), entries with values that break their blueprint, collections whose blueprint is missing, and, when entries are stored in a database, a database Skriveri cannot use. Each has a path (relative to the application's directory), a message saying how to fix it, and a kind: \"unreadable\" when the file was skipped, so its entry is not on the site, or \"invalid\" when it was read and is still shown on the site. Empty when all is well.",
 		InputSchema: objectSchema(nil),
 		Annotations: readOnlyHints,
 	}, t.contentProblems)
@@ -485,7 +485,7 @@ func (t *tools) listEntries(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	}
 	list := make([]map[string]any, len(entries))
 	for i, e := range entries {
-		list[i] = t.svc.EntrySummaryJSON(e)
+		list[i] = t.svc.EntrySummaryJSON(ctx, e)
 	}
 	more := args.Offset+len(entries) < total
 	summary := fmt.Sprintf("Showing %d of %s in %q", len(entries), plural(total, "matching entry", "matching entries"), args.Collection)
@@ -552,7 +552,7 @@ func (t *tools) entryJSON(ctx context.Context, e *content.Entry) (map[string]any
 		return nil, err
 	}
 
-	return t.svc.EntryJSON(e, bp), nil
+	return t.svc.EntryJSON(ctx, e, bp), nil
 }
 
 // --- create_entry ---
@@ -712,7 +712,7 @@ func (t *tools) deleteEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if err := t.svc.DeleteEntry(ctx, e.ID); err != nil {
 		return nil, err
 	}
-	summary := t.svc.EntrySummaryJSON(e)
+	summary := t.svc.EntrySummaryJSON(ctx, e)
 
 	return success(fmt.Sprintf("Deleted entry %s (%s/%s).", e.ID, e.Collection, e.Slug), map[string]any{
 		"deleted": map[string]any{"id": e.ID, "collection": e.Collection, "slug": e.Slug, "title": summary["title"]},
