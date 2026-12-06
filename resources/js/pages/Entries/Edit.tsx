@@ -70,7 +70,14 @@ function EntryForm() {
 
     const form = useForm<FormShape>(initialValues(collection, blueprint, entry));
     const errors = form.errors as Record<string, string>;
-    const errorKeys = Object.keys(errors);
+    // List problems in the order the form shows them.
+    const order = (key: string) => {
+        const handle = key.startsWith('data.') ? key.slice(5).split('.')[0] : null;
+        const index = handle === null ? -1 : blueprint.fields.findIndex((f) => f.handle === handle);
+
+        return index === -1 ? blueprint.fields.length + ['status', 'slug', 'date'].indexOf(key) + 1 : index;
+    };
+    const errorKeys = Object.keys(errors).sort((a, b) => order(a) - order(b));
     const summaryRef = useRef<HTMLDivElement>(null);
 
     const setField = useCallback(

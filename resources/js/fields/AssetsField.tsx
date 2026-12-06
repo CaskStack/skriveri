@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Icon } from '../components/Icon';
 import type { FieldProps } from './types';
 import { asStrings } from './util';
@@ -9,13 +9,20 @@ export function AssetsField({ field, id, value, onChange, error, describedBy }: 
     const list = useRef<HTMLUListElement>(null);
     const label = field.display || field.handle;
 
-    const add = () => {
-        onChange([...paths, '']);
-        // Focus the new input once it has rendered.
-        window.requestAnimationFrame(() => {
+    const focusNew = useRef(false);
+
+    // Focus the new input once it has rendered.
+    useEffect(() => {
+        if (focusNew.current) {
+            focusNew.current = false;
             const inputs = list.current?.querySelectorAll('input');
             inputs?.[inputs.length - 1]?.focus();
-        });
+        }
+    }, [paths.length]);
+
+    const add = () => {
+        focusNew.current = true;
+        onChange([...paths, '']);
     };
 
     return (

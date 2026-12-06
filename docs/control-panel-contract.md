@@ -10,9 +10,10 @@ All paths are relative to the panel's path (`/cp` by default), which every page 
 skriveri: { version: string; path: string }
 user?: { id: string }                       // absent for a guest in local development
 nav: { collections: { handle: string; title: string }[] }
-flash?: { success?: string; error?: string }
 errors: Record<string, string>              // Inertia validation errors
 ```
+
+Flash messages are not props. Handlers flash them with `inertia.Flash(r, "success", …)` or `inertia.Flash(r, "error", …)`, and pages read them from the Inertia page's `flash` field.
 
 ## Shapes
 
@@ -25,9 +26,7 @@ type Field = {
   display: string
   instructions: string
   required: boolean
-  config: Record<string, unknown>           // select: { options: {value: string; label: string}[], multiple?: boolean }
-                                            // entries: { collection: string, max?: number }
-                                            // slug: { from?: string }   (field handle to generate from)
+  config: Record<string, unknown>           // see "Field config" below
 }
 type Blueprint = { handle: string; title: string; fields: Field[] }
 
@@ -38,6 +37,24 @@ type Entry = { id: string; slug: string; status: 'draft' | 'published'; date: st
 Dates are RFC 3339 strings. `EntrySummary.title` is the entry's `title` field, or its slug when it has none.
 
 Field values in `Entry.data`: text, textarea, markdown, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths.
+
+## Field config
+
+`config` carries the keys the `content` package's field types understand, passed through as stored, with one exception: select `options` are always delivered as `{ value, label }` objects.
+
+| Field type | Config keys |
+| --- | --- |
+| text, textarea, markdown | `max_length?: number` |
+| select | `options: { value: string; label: string }[]`, `multiple?: boolean`, `max_items?: number` |
+| integer | `min?: number`, `max?: number` |
+| date | `time?: boolean` (a date and time, sent as RFC 3339, instead of `YYYY-MM-DD`) |
+| slug | `from?: string` (the field handle to generate from; `title` when unset) |
+| entries | `collection: string`, `max_items?: number` |
+| assets | `max_items?: number` |
+
+## Empty values
+
+An empty date or integer field is sent as `null`; an empty text-like field as `""`; an empty list as `[]`. The backend treats `null`, `""`, and `[]` as "no value", so a required field rejects all three.
 
 ## Routes
 
@@ -63,4 +80,6 @@ Field values in `Entry.data`: text, textarea, markdown, slug are strings; toggle
 { slug: string; status: 'draft' | 'published'; date: string | null; data: Record<string, unknown> }
 ```
 
-A failed save redirects back with Inertia validation errors keyed `slug`, `status`, `date`, or `data.<field handle>`. Each message says what a valid value looks like. A successful save flashes `flash.success`.
+`date` is an RFC 3339 string or `null`.
+
+A failed save redirects back with Inertia validation errors keyed `slug`, `status`, `date`, or `data.<field handle>`. Each message says what a valid value looks like. A successful save flashes a `success` message.

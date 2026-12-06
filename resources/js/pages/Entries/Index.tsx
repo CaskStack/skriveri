@@ -27,27 +27,27 @@ export default function EntriesIndex() {
 
     // Filtering starts again from the first page and replaces the history
     // entry, so Back leaves the list rather than undoing each keystroke.
+    const pending = useRef<number | undefined>(undefined);
+    const latest = useRef({ search, status, filters });
+    latest.current = { search, status, filters };
     const visit = (next: Partial<Filters>) => {
+        window.clearTimeout(pending.current);
+        const s = next.search ?? latest.current.search;
+        const st = next.status ?? latest.current.status;
         const query: Record<string, string> = {};
-        const s = next.search ?? search;
-        const st = next.status ?? status;
         if (s.trim() !== '') query.search = s.trim();
         if (st !== '') query.status = st;
         router.get(href, query, { preserveState: true, preserveScroll: true, replace: true });
     };
 
-    const first = useRef(true);
+    // Search as the user types, once they pause.
     useEffect(() => {
-        if (first.current) {
-            first.current = false;
+        if (search.trim() === (latest.current.filters.search ?? '')) {
             return;
         }
-        if (search.trim() === (filters.search ?? '')) {
-            return;
-        }
-        const timer = window.setTimeout(() => visit({ search }), 300);
+        pending.current = window.setTimeout(() => visit({ search }), 300);
 
-        return () => window.clearTimeout(timer);
+        return () => window.clearTimeout(pending.current);
     }, [search]);
 
     const query: Record<string, string> = {};
@@ -158,7 +158,7 @@ export default function EntriesIndex() {
                             <tbody className="divide-y divide-line">
                                 {entries.map((entry) => (
                                     <tr key={entry.id} className="group relative transition-colors hover:bg-sunken/60">
-                                        <td className="max-w-0 px-4 py-3 sm:w-1/2">
+                                        <td className="w-full max-w-0 px-4 py-3 md:w-1/2">
                                             <Link
                                                 href={cpUrl(base, 'collections', collection.handle, entry.id)}
                                                 className="block truncate rounded font-medium text-ink after:absolute after:inset-0 group-hover:text-accent focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
@@ -167,7 +167,7 @@ export default function EntriesIndex() {
                                             </Link>
                                             <span className="block truncate font-mono text-xs text-subtle">{entry.slug}</span>
                                         </td>
-                                        <td className="px-4 py-3 whitespace-nowrap">
+                                        <td className="w-px px-4 py-3 whitespace-nowrap">
                                             <StatusBadge status={entry.status} />
                                         </td>
                                         {collection.dated && (
