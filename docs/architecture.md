@@ -22,16 +22,38 @@ This document records the decisions made so far and the order of the work. Secti
 
 ```
 skriveri.go        The package: Config, New, Register, From.            Built
-cp.go              The control panel's routes and handlers.            Built
+store.go           Opening and closing the content store; Problems.    Built
+service.go         The service layer (see below).                      Built
+cp.go, cp_entries.go  The control panel's routes and handlers.         Built
+commands.go        The skriveri:* console commands.                    Built
 views/             Embedded HTML views (namespace "skriveri").         Built
 dist/              The control panel's built bundle, committed.        Built
 resources/         The control panel's React source.                   Built
-content/           Entry, Collection, Blueprint, EntryQuery types.     Planned
-storage/           The repository interfaces and contract tests.       Planned
-storage/flatfile/  The flat-file driver and its in-memory index.       Planned
+content/           Entry, Collection, Blueprint, EntryQuery, and the   Built
+                   built-in field types.
+storage/           The repository interfaces and contract tests.       Built
+storage/flatfile/  The flat-file driver and its in-memory index.       Built
 storage/database/  The database driver and its migrations.             Planned
-fieldtypes/        The built-in field types.                           Planned
 ```
+
+## The service layer (Built)
+
+Methods on `*skriveri.CMS` are the one API to content. The control panel's handlers and the console commands call them and nothing else, and the MCP server will too, so a rule added there holds everywhere:
+
+- Reading: `Collections`, `Collection`, `Blueprint` (a collection's blueprint; an empty one when its file is missing, which `Problems` reports), `Schema` (JSON Schema of an entry's data), `DefaultQuery` (the collection's sort, or newest first for a dated collection), `Entries`, `CountEntries`, `SearchEntries`, `Entry`, `EntryBySlug`.
+- Writing: `SaveEntry` checks the slug, status, and date, drops empty values (`null`, `""`, `[]` mean "no value", so a required field rejects them), and validates and normalises the data with `Blueprint.Validate`. It returns every problem at once as a `*content.ValidationError` naming the collection, entry, and blueprint, and storage errors such as `*storage.SlugTakenError` unchanged. An entry can't move between collections. `DeleteEntry`, and `CreateCollection`, which never overwrites (`ErrExists`).
+- `Problems`, `Store`, `FieldTypes`, `Close`.
+
+`SearchEntries` matches the title or slug ignoring case. The query language has only a case-sensitive `contains`, so search filters a collection's matching entries in memory for now.
+
+Console commands (`skriveri:collections`, `entries`, `entry`, `schema`, `doctor`, `make:collection`) print tables, and stable JSON with `--json`, in the control panel contract's shapes.
+
+## Configuration and the store's lifecycle (Built)
+
+- `Register` reads `SKRIVERI_CONTENT_PATH` (default `content`, resolved against `config.App.BasePath` when relative) and `SKRIVERI_WATCH` (default on), and fails the application's start for what it can check without opening anything: an empty path, a path that is a file, an invalid field type in `Config.FieldTypes`. Each call builds a fresh field type registry, so `Register` stays repeatable.
+- The store opens lazily, on the first call that reads content, under a mutex, so it opens once per `CMS` value however many goroutines ask, and an application that never reads content (most tests) opens no watcher. A failed open is returned with the path and setting to fix, and the next call tries again.
+- `Config.Store` supplies a store instead, which Skriveri never closes. This is the seam where a driver setting will choose the database driver.
+- Laravel Go gives packages no shutdown hook of their own, and `App.Close` closes only the framework's resources. Skriveri registers a tick, `skriveri:close-store`, with `RunOnShutdown` and an interval so long it never runs otherwise, so the watcher closes when a server, queue worker, or long-running command stops. One-off commands don't run ticks and simply exit. Code that builds an application by hand, as tests do, calls `(*CMS).Close`.
 
 ## The control panel (Built)
 
@@ -45,15 +67,16 @@ Two consequences to keep in mind:
 
 - **Asset version.** The panel leaves `inertia.Middleware.Version` unset, so it reports the application's own Vite manifest hash. An application's Inertia middleware checks each visit's version before the panel's runs, so the two must agree; a different panel version would turn every panel navigation into a full page load. Asset URLs carry a content hash, so browsers still fetch a new bundle after an upgrade.
 - **Sign-in.** A gate middleware runs first on the panel's route group, so it covers every panel route, and before the panel's Inertia work. `Config.Authorize` decides who may use the panel. When it is nil, the panel is open in the `local` environment (`config.App.Env`) and answers `403` in every other, like Laravel's first-party dashboards. When it is set, a guest fails with `auth.ErrUnauthenticated` (a redirect to the route named `login`, or a `401` without one, exactly as `auth.Authenticate` answers), and a signed-in user for whom `Authorize` returns false gets a `403`; an error from it fails the request. The gate checks for a guest with `auth.ID` rather than adding `auth.Authenticate`, which panics in an application without `auth.Session`. A refused Inertia visit answers `409` with `X-Inertia-Location`, so the browser reloads the page in full and shows the login or error page rather than the panel's client trying to render one of the application's pages. Panel pages receive a `user` prop with the signed-in user's `id` (from `auth.ID`); the framework has no generic way to read a name or email from an application's user type, so the panel shows nothing more yet. The assets under `/vendor/skriveri/` stay public.
+- **Pages.** The routes, pages, and props are fixed by [control-panel-contract.md](control-panel-contract.md). Saves take a JSON body, decoded with exact numbers so integer fields keep their value (the browser itself holds integers exactly only up to 2^53). A failed save redirects back with errors keyed `slug`, `status`, `date`, or `data.<field>` in the session, as the framework's validation does, but without flashing the submitted input as old input: Inertia keeps the form's state itself, and an entry's body can exceed what a cookie session holds. JSON clients get a `422`. Successful saves and deletes flash a `success` message with `inertia.Flash`. A relationship field offers at most 500 entries to pick from until the contract gains a search endpoint.
 
-## Content model (Planned)
+## Content model (Built)
 
 - **Collection**: a named set of entries (`blog`, `pages`), with a route pattern and a blueprint.
 - **Blueprint**: the fields an entry has, defined in YAML under the application's `content/blueprints/`.
 - **Entry**: an id (ULID), collection, slug, status, date, and a map of field values.
-- **Field type**: validates, stores, and presents one kind of value. The first set: text, textarea, markdown, toggle, select, date, integer, slug, entries (relationship), and assets.
+- **Field type**: validates, stores, and presents one kind of value. The first set: text, textarea, markdown, toggle, select, date, integer, slug, entries (relationship), and assets. Applications add more through `Config.FieldTypes`.
 
-## Storage (Planned)
+## Storage (Flat files built; database planned)
 
 Everything reads and writes content through repository interfaces, never files or SQL directly:
 
@@ -76,9 +99,9 @@ type EntryRepository interface {
 
 1. Package skeleton and control panel shell. **Done.**
 2. Control panel sign-in and authorization. **Done.**
-3. Content types, the repository interfaces, and the contract test suite.
-4. Flat-file driver with its index.
-5. Collections and entries in the control panel: list, create, edit, delete, with the first field types.
+3. Content types, the repository interfaces, and the contract test suite. **Done.**
+4. Flat-file driver with its index. **Done.**
+5. Collections and entries in the control panel: list, create, edit, delete, with the first field types; the service layer and console commands. **Done.**
 6. Database driver, passing the same contract tests; export and import commands.
 7. Public rendering helpers and a starter kit.
 8. The MCP server: list collections and blueprints; read, search, create, update, and delete entries.

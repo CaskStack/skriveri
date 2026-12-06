@@ -35,6 +35,12 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	)
 
 	panel.Get("/", c.dashboard).Name("dashboard")
+	panel.Get("/collections/{collection}", c.entriesIndex).Name("entries.index")
+	panel.Get("/collections/{collection}/create", c.entriesCreate).Name("entries.create")
+	panel.Post("/collections/{collection}", c.entriesStore).Name("entries.store")
+	panel.Get("/collections/{collection}/{entry}", c.entriesEdit).Name("entries.edit")
+	panel.Put("/collections/{collection}/{entry}", c.entriesUpdate).Name("entries.update")
+	panel.Delete("/collections/{collection}/{entry}", c.entriesDestroy).Name("entries.destroy")
 }
 
 // gate lets through only the visitors who may use the control panel.
@@ -109,22 +115,27 @@ func (g gate) leaveInertia(r *web.Request, res *web.Response) *web.Response {
 
 // share returns the props every control panel page receives. The user
 // prop holds the signed-in user's ID; it is absent for a guest, who sees
-// the panel only in the local environment.
+// the panel only in the local environment. nav lists the collections.
+// Flash messages are not props: handlers flash them with inertia.Flash.
 func (c *CMS) share(r *web.Request) (inertia.Props, error) {
+	cols, err := c.Collections(r)
+	if err != nil {
+		return nil, err
+	}
+	nav := make([]map[string]any, len(cols))
+	for i, col := range cols {
+		nav[i] = map[string]any{"handle": col.Handle, "title": collectionTitle(col)}
+	}
 	props := inertia.Props{
 		"skriveri": map[string]any{
 			"version": Version,
 			"path":    c.cfg.ControlPanelPath,
 		},
+		"nav": map[string]any{"collections": nav},
 	}
 	if id := auth.ID(r); id != "" {
 		props["user"] = map[string]any{"id": id}
 	}
 
 	return props, nil
-}
-
-// dashboard answers GET /cp with the control panel's home page.
-func (c *CMS) dashboard(*web.Request) *web.Response {
-	return inertia.Render("Dashboard")
 }

@@ -21,6 +21,16 @@ func newApp(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 // newAppWith builds an application whose Skriveri runs with configure.
 func newAppWith(t testing.TB, configure func(cfg *skriveri.Config), with ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
+	client, _ := newCMS(t, t.TempDir(), configure, with...)
+
+	return client
+}
+
+// newCMS builds an application whose content lives in dir, and returns the
+// installed CMS too. Watching is off, so test applications start no file
+// watchers; the CMS is closed when the test ends.
+func newCMS(t testing.TB, dir string, configure func(cfg *skriveri.Config), with ...laraveltest.Option) (*laraveltest.Client, *skriveri.CMS) {
+	t.Helper()
 
 	var cms *skriveri.CMS
 	if configure == nil {
@@ -28,10 +38,19 @@ func newAppWith(t testing.TB, configure func(cfg *skriveri.Config), with ...lara
 	} else {
 		cms = skriveri.New(configure)
 	}
+	t.Cleanup(func() {
+		if err := cms.Close(); err != nil {
+			t.Errorf("closing the CMS: %v", err)
+		}
+	})
+	with = append([]laraveltest.Option{laraveltest.Env(map[string]string{
+		"SKRIVERI_CONTENT_PATH": dir,
+		"SKRIVERI_WATCH":        "false",
+	})}, with...)
 
 	return laraveltest.New(t, laravel.Options{
 		Packages: []laravel.Package{cms},
-	}, with...)
+	}, with...), cms
 }
 
 // local runs the application in the local environment, where the control

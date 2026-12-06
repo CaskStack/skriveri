@@ -7,12 +7,21 @@ package skriveri
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/web"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // Version is the release of Skriveri an application has installed.
@@ -55,6 +64,25 @@ type Config struct {
 	//		}
 	//	})
 	Authorize func(r *web.Request) (bool, error)
+
+	// ContentPath is the directory the flat-file store keeps content in.
+	// SKRIVERI_CONTENT_PATH sets it, and it is "content" unless set. A
+	// relative path is resolved against the application's base path
+	// (config.App.BasePath, the directory that holds go.mod while you
+	// develop, or APP_BASE_PATH); after Register, [CMS.Config] reports the
+	// absolute path.
+	ContentPath string
+	// Watch keeps the flat-file store's index fresh by watching
+	// ContentPath for changes made outside the application, such as a git
+	// pull. SKRIVERI_WATCH sets it, and it is on unless set.
+	Watch bool
+	// Store, when set, is the content store Skriveri uses instead of
+	// opening the flat-file store at ContentPath. The caller owns it:
+	// Skriveri never closes a store it was given.
+	Store storage.Store
+	// FieldTypes are field types to register alongside the built-in ones.
+	// A type with the name of a built-in type replaces it.
+	FieldTypes []content.FieldType
 }
 
 // CMS is the Skriveri package and its service. Install it with
@@ -63,6 +91,13 @@ type Config struct {
 type CMS struct {
 	configure []func(cfg *Config)
 	cfg       Config
+	types     *content.FieldTypes
+
+	// storeMu guards the lazily opened store.
+	storeMu sync.Mutex
+	store   storage.Store
+	// ownsStore is true when Skriveri opened the store and must close it.
+	ownsStore bool
 }
 
 // New returns the package. Each configure function changes the settings
@@ -88,6 +123,8 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	cfg := Config{
 		ControlPanel:     env.Bool("SKRIVERI_CP_ENABLED", true),
 		ControlPanelPath: env.String("SKRIVERI_CP_PATH", "/cp"),
+		ContentPath:      env.String("SKRIVERI_CONTENT_PATH", "content"),
+		Watch:            env.Bool("SKRIVERI_WATCH", true),
 	}
 	for _, change := range c.configure {
 		change(&cfg)
@@ -96,9 +133,27 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	if cfg.ControlPanel && cfg.ControlPanelPath == "/" {
 		return fmt.Errorf("skriveri: the control panel can't answer at /: set SKRIVERI_CP_PATH to a path such as /cp")
 	}
+	if err := resolveContentPath(&cfg, app.Config().App.BasePath); err != nil {
+		return err
+	}
+	types, err := fieldTypes(cfg.FieldTypes)
+	if err != nil {
+		return err
+	}
 	c.cfg = cfg
+	c.types = types
 
 	app.Services(c)
+	app.Commands(c.commands()...)
+	// Packages get no shutdown hook of their own, but a tick marked
+	// RunOnShutdown runs once when a server, queue worker, or long-running
+	// command stops. Its interval is so long that it never runs otherwise.
+	app.Ticks(laravel.Tick{
+		Name:          closeTick,
+		Every:         time.Duration(math.MaxInt64),
+		RunOnShutdown: true,
+		Run:           func(context.Context) error { return c.Close() },
+	})
 
 	viewFiles, err := fs.Sub(views, "views")
 	if err != nil {
@@ -117,4 +172,46 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	}
 
 	return nil
+}
+
+// closeTick names the tick that closes the content store when the process
+// hosting the application shuts down.
+const closeTick = "skriveri:close-store"
+
+// resolveContentPath checks the settings that choose the content store and
+// makes ContentPath absolute.
+func resolveContentPath(cfg *Config, base string) error {
+	cfg.ContentPath = strings.TrimSpace(cfg.ContentPath)
+	if cfg.Store != nil {
+		return nil
+	}
+	if cfg.ContentPath == "" {
+		return errors.New("skriveri: the content path is empty: set SKRIVERI_CONTENT_PATH to a directory such as content")
+	}
+	if !filepath.IsAbs(cfg.ContentPath) {
+		cfg.ContentPath = filepath.Join(base, cfg.ContentPath)
+	}
+	cfg.ContentPath = filepath.Clean(cfg.ContentPath)
+	if fi, err := os.Stat(cfg.ContentPath); err == nil && !fi.IsDir() {
+		return fmt.Errorf("skriveri: the content path %s is a file, not a directory: set SKRIVERI_CONTENT_PATH to a directory", cfg.ContentPath)
+	}
+
+	return nil
+}
+
+// fieldTypes returns a new registry holding the built-in field types and
+// extra. A new registry on each call keeps Register repeatable.
+func fieldTypes(extra []content.FieldType) (*content.FieldTypes, error) {
+	types := content.NewFieldTypes()
+	for i, t := range extra {
+		if t == nil {
+			return nil, fmt.Errorf("skriveri: field type %d in Config.FieldTypes is nil", i)
+		}
+		if !content.ValidHandle(t.Name()) {
+			return nil, fmt.Errorf("skriveri: field type %d in Config.FieldTypes has the name %q, which is invalid: %s", i, t.Name(), content.HandleRule)
+		}
+		types.Register(t)
+	}
+
+	return types, nil
 }

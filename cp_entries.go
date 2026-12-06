@@ -1,0 +1,379 @@
+package skriveri
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"go.laravel.com/inertia"
+	"go.laravel.com/validation"
+	"go.laravel.com/web"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
+)
+
+// perPage is how many entries the entries index shows on a page.
+const perPage = 25
+
+// maxEntryOptions caps the entries a relationship field offers on the edit
+// page. A collection with more needs a search endpoint, which the contract
+// does not have yet.
+const maxEntryOptions = 500
+
+// dashboard answers GET / with the collections, their entry counts, and the
+// content's problems.
+func (c *CMS) dashboard(r *web.Request) *web.Response {
+	cols, err := c.Collections(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	list := make([]map[string]any, len(cols))
+	for i, col := range cols {
+		n, err := c.CountEntries(r, content.NewQuery(col.Handle))
+		if err != nil {
+			return web.Fail(err)
+		}
+		item := collectionJSON(col)
+		item["count"] = n
+		list[i] = item
+	}
+	problems := c.Problems(r)
+	if problems == nil {
+		problems = []Problem{}
+	}
+
+	return inertia.Render("Dashboard", inertia.Props{"collections": list, "problems": problems})
+}
+
+// indexQuery is the entries index's query string.
+type indexQuery struct {
+	Search string `json:"search"`
+	Status string `json:"status"`
+	Page   int    `json:"page"`
+}
+
+// entriesIndex answers GET /collections/{collection}.
+func (c *CMS) entriesIndex(r *web.Request) *web.Response {
+	col, res := c.routeCollection(r)
+	if res != nil {
+		return res
+	}
+	filters := indexQuery{Page: 1}
+	if err := r.QueryInto(&filters); err != nil {
+		return web.Fail(err)
+	}
+	filters.Search = strings.TrimSpace(filters.Search)
+	q := defaultQuery(col)
+	switch s := content.Status(filters.Status); s {
+	case content.StatusDraft, content.StatusPublished:
+		q = q.WithStatus(s)
+	default:
+		filters.Status = ""
+	}
+	filters.Page = max(filters.Page, 1)
+	q = q.WithLimit(perPage).WithOffset((filters.Page - 1) * perPage)
+	entries, total, err := c.SearchEntries(r, q, filters.Search)
+	if err != nil {
+		return web.Fail(err)
+	}
+	list := make([]map[string]any, len(entries))
+	for i, e := range entries {
+		list[i] = entrySummaryJSON(e)
+	}
+
+	return inertia.Render("Entries/Index", inertia.Props{
+		"collection": collectionJSON(col),
+		"entries":    list,
+		"filters":    map[string]any{"search": filters.Search, "status": filters.Status},
+		"pagination": map[string]any{"page": filters.Page, "per_page": perPage, "total": total},
+	})
+}
+
+// entriesCreate answers GET /collections/{collection}/create.
+func (c *CMS) entriesCreate(r *web.Request) *web.Response {
+	col, res := c.routeCollection(r)
+	if res != nil {
+		return res
+	}
+
+	return c.editPage(r, col, nil)
+}
+
+// entriesEdit answers GET /collections/{collection}/{entry}.
+func (c *CMS) entriesEdit(r *web.Request) *web.Response {
+	col, e, res := c.routeEntry(r)
+	if res != nil {
+		return res
+	}
+
+	return c.editPage(r, col, e)
+}
+
+// editPage renders Entries/Edit for e, or for a new entry when e is nil.
+func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry) *web.Response {
+	bp, err := c.Blueprint(r, col.Handle)
+	if err != nil {
+		return web.Fail(err)
+	}
+	related := map[string]any{}
+	for _, f := range bp.Fields {
+		if f.Type != "entries" {
+			continue
+		}
+		handle, _ := f.Config["collection"].(string)
+		if handle == "" {
+			handle = col.Handle
+		}
+		choices, err := c.entryOptions(r, handle)
+		if err != nil {
+			return web.Fail(err)
+		}
+		related[f.Handle] = choices
+	}
+	var entry any
+	if e != nil {
+		entry = entryJSON(e, bp)
+	}
+
+	return inertia.Render("Entries/Edit", inertia.Props{
+		"collection": collectionJSON(col),
+		"blueprint":  blueprintJSON(bp, col),
+		"entry":      entry,
+		"options":    map[string]any{"entries": related},
+	})
+}
+
+// entryOptions lists up to maxEntryOptions entries of a collection as
+// {id, title} choices, in the collection's default order. An unknown
+// collection offers none.
+func (c *CMS) entryOptions(r *web.Request, collection string) ([]map[string]string, error) {
+	out := []map[string]string{}
+	col, err := c.Collection(r, collection)
+	if errors.Is(err, storage.ErrNotFound) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	entries, err := c.Entries(r, defaultQuery(col).WithLimit(maxEntryOptions))
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		out = append(out, map[string]string{"id": e.ID, "title": entryTitle(e)})
+	}
+
+	return out, nil
+}
+
+// entriesStore answers POST /collections/{collection}.
+func (c *CMS) entriesStore(r *web.Request) *web.Response {
+	col, res := c.routeCollection(r)
+	if res != nil {
+		return res
+	}
+	e := &content.Entry{Collection: col.Handle}
+	if res := c.save(r, e); res != nil {
+		return res
+	}
+	inertia.Flash(r, "success", "Entry created.")
+
+	return web.RedirectRoute("skriveri.entries.edit", "collection", col.Handle, "entry", e.ID)
+}
+
+// entriesUpdate answers PUT /collections/{collection}/{entry}.
+func (c *CMS) entriesUpdate(r *web.Request) *web.Response {
+	col, e, res := c.routeEntry(r)
+	if res != nil {
+		return res
+	}
+	if res := c.save(r, e); res != nil {
+		return res
+	}
+	inertia.Flash(r, "success", "Entry saved.")
+	if r.Header.Get("Referer") != "" {
+		return web.Back()
+	}
+
+	return web.RedirectRoute("skriveri.entries.edit", "collection", col.Handle, "entry", e.ID)
+}
+
+// entriesDestroy answers DELETE /collections/{collection}/{entry}.
+func (c *CMS) entriesDestroy(r *web.Request) *web.Response {
+	col, e, res := c.routeEntry(r)
+	if res != nil {
+		return res
+	}
+	if err := c.DeleteEntry(r, e.ID); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return web.Abort(http.StatusNotFound)
+		}
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "success", fmt.Sprintf("Entry %q deleted.", entryTitle(e)))
+
+	return web.RedirectRoute("skriveri.entries.index", "collection", col.Handle)
+}
+
+// entryPayload is the JSON body of POST and PUT.
+type entryPayload struct {
+	Slug   string         `json:"slug"`
+	Status string         `json:"status"`
+	Date   *string        `json:"date"`
+	Data   map[string]any `json:"data"`
+}
+
+// save reads the request's payload into e and saves it through the
+// service, setting e.ID. It returns nil on success, and otherwise the
+// response to send: validation errors, or a failure.
+func (c *CMS) save(r *web.Request, e *content.Entry) *web.Response {
+	p, res := readPayload(r)
+	if res != nil {
+		return res
+	}
+	e.Slug = p.Slug
+	e.Status = content.Status(p.Status)
+	e.Data = p.Data
+	e.Date = time.Time{}
+	if p.Date != nil && *p.Date != "" {
+		d, err := parseEntryDate(*p.Date)
+		if err != nil {
+			var invalid validation.Errors
+			invalid.Add(content.AttrDate, fmt.Sprintf("The date %q is not a valid date: use an RFC 3339 date and time, such as \"2024-05-01T14:30:00Z\", or null for none.", *p.Date))
+			return invalidResponse(r, invalid)
+		}
+		e.Date = d
+	}
+	saved, err := c.SaveEntry(r, e)
+	if err != nil {
+		return saveFailure(r, e, err)
+	}
+	e.ID = saved.ID
+
+	return nil
+}
+
+// readPayload decodes the JSON body. Numbers decode as json.Number, so an
+// integer field receives the exact integer rather than a float64.
+func readPayload(r *web.Request) (*entryPayload, *web.Response) {
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, web.Fail(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	p := &entryPayload{}
+	if err := dec.Decode(p); err != nil {
+		return nil, web.Abortf(http.StatusBadRequest, `The request body must be a JSON object such as {"slug": "hello", "status": "draft", "date": null, "data": {}}: %v`, err)
+	}
+
+	return p, nil
+}
+
+// parseEntryDate reads an entry's date: RFC 3339, or YYYY-MM-DD for
+// midnight UTC.
+func parseEntryDate(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+
+	return time.Parse(time.DateOnly, s)
+}
+
+// saveFailure maps an error from SaveEntry to a response: validation
+// errors keyed slug, status, date, or data.<field handle>, or a failure.
+func saveFailure(r *web.Request, e *content.Entry, err error) *web.Response {
+	var verr *content.ValidationError
+	var taken *storage.SlugTakenError
+	switch {
+	case errors.As(err, &verr):
+		var invalid validation.Errors
+		for _, fe := range verr.Errors {
+			key := fe.Field
+			if !content.IsReserved(key) {
+				key = "data." + key
+			}
+			if len(invalid.Messages(key)) == 0 {
+				invalid.Add(key, sentence(fe.Message))
+			}
+		}
+		return invalidResponse(r, invalid)
+	case errors.As(err, &taken):
+		var invalid validation.Errors
+		invalid.Add(content.AttrSlug, fmt.Sprintf("Another entry in this collection already uses the slug %q: choose another, such as %q.", taken.Slug, taken.Slug+"-2"))
+		return invalidResponse(r, invalid)
+	case errors.Is(err, storage.ErrNotFound):
+		return web.Abort(http.StatusNotFound)
+	}
+
+	return web.Fail(fmt.Errorf("skriveri: saving entry %q in collection %q: %w", e.Slug, e.Collection, err))
+}
+
+// invalidResponse answers a failed save as the framework answers failed
+// validation: a browser or Inertia visit goes back with the errors in the
+// session, so Inertia puts them in the page's errors prop, and a JSON
+// client gets a 422.
+//
+// Unlike the framework's own redirect, it flashes no old input: Inertia
+// keeps the form's state on the client, and an entry's body can be larger
+// than a cookie session holds.
+func invalidResponse(r *web.Request, invalid validation.Errors) *web.Response {
+	if r.HasSession() && !r.ExpectsJSON() {
+		r.Session().FlashErrors("", invalid)
+		return web.Back()
+	}
+
+	return web.InvalidErrors(invalid)
+}
+
+// sentence makes a validation message read on its own under a field: "is
+// required: ..." becomes "This field is required: ...".
+func sentence(msg string) string {
+	if strings.HasPrefix(msg, "is ") || strings.HasPrefix(msg, "must ") {
+		msg = "This field " + msg
+	} else if msg != "" {
+		msg = strings.ToUpper(msg[:1]) + msg[1:]
+	}
+	if !strings.HasSuffix(msg, ".") {
+		msg += "."
+	}
+
+	return msg
+}
+
+// routeCollection returns the collection the route names, or a 404.
+func (c *CMS) routeCollection(r *web.Request) (*content.Collection, *web.Response) {
+	col, err := c.Collection(r, r.PathValue("collection"))
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil, web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return nil, web.Fail(err)
+	}
+
+	return col, nil
+}
+
+// routeEntry returns the collection and entry the route names, or a 404,
+// including for an entry of another collection.
+func (c *CMS) routeEntry(r *web.Request) (*content.Collection, *content.Entry, *web.Response) {
+	col, res := c.routeCollection(r)
+	if res != nil {
+		return nil, nil, res
+	}
+	e, err := c.Entry(r, r.PathValue("entry"))
+	if errors.Is(err, storage.ErrNotFound) || err == nil && e.Collection != col.Handle {
+		return nil, nil, web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return nil, nil, web.Fail(err)
+	}
+
+	return col, e, nil
+}
