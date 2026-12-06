@@ -190,13 +190,13 @@ For example, creating a blog post without a title and with a word for a number a
 - **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, and `delete_entry` altogether: the agent never sees them.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.
-- **Undo with Git.** With flat-file content in Git, every change an agent makes is a reviewable diff, and a deleted entry is in the history.
+- **Undo with Git.** With flat-file content in Git, every change an agent makes is a reviewable diff, and a deleted entry is in the history. With the database driver, back the database up, or snapshot it as files with `skriveri:export`.
 
 One token grants all an agent can do; per-agent permissions, approval workflows, and audit logs are not part of the MIT core.
 
 ## Editing the files directly
 
-An agent working in your repository doesn't need the server to change content. Entries are Markdown files with YAML front matter under `content/collections/{collection}/{slug}.md`, and blueprints and collections are YAML files, so an agent can edit them like any other file and you review the diff. Skriveri notices changes while it runs. Run `skriveri:doctor` (or the `content_problems` tool) afterwards to check that every file still reads, and `skriveri:schema {collection}` to see what an entry's data must contain.
+An agent working in your repository doesn't need the server to change content when entries are flat files (the default driver). Entries are Markdown files with YAML front matter under `content/collections/{collection}/{slug}.md`, and blueprints and collections are YAML files, so an agent can edit them like any other file and you review the diff. Skriveri notices changes while it runs. Run `skriveri:doctor` (or the `content_problems` tool) afterwards to check that every file still reads, and `skriveri:schema {collection}` to see what an entry's data must contain.
 
 The MCP tools are the safer route for writes: they validate data against the blueprint before anything is written, where a hand-edited file is only checked when it is read.
 

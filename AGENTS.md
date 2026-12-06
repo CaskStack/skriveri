@@ -1,6 +1,6 @@
 # Skriveri: instructions for coding agents
 
-Skriveri is a CMS package for Laravel Go (`go.laravel.com`). Read `docs/architecture.md` before changing anything: it holds the decisions and the order of work.
+Skriveri is a CMS package for Laravel Go (`go.laravel.com`). Read `docs/architecture.md` before changing anything: it holds the decisions, what is built, its known limits, and what comes next.
 
 ## Ground rules
 
@@ -25,21 +25,32 @@ Skriveri is built to be operated by agents as well as people. Every feature must
 ## Layout
 
 ```
-skriveri.go        The package: Config, New, Register, From.
-cp.go              The control panel's routes and handlers.
-content/           Content types: Entry, Collection, Blueprint, field types, queries.
-storage/           Repository interfaces; storage/storagetest holds the contract tests.
-storage/flatfile/  Flat-file driver.
-storage/database/  Database driver.
-views/, dist/      Embedded views and the control panel's built bundle.
-resources/         The control panel's React source.
+skriveri.go          The package: Config, New, Register, From; driver selection.
+store.go             Opening and closing the content store; Problems.
+service.go           The service layer: the one Go API to content.
+present.go           Content in the control panel contract's JSON shapes.
+cp.go, cp_entries.go The control panel's routes, gate, and handlers.
+commands.go          The skriveri:* console commands.
+commands_transfer.go skriveri:export and skriveri:import.
+mcp.go               Wires the MCP server: the skriveri:mcp command and HTTP route.
+site*.go, markdown.go Public site handlers, view model, view functions, Markdown.
+mcp/                 The MCP server: tools, resources, errors.
+content/             Content types: Entry, Collection, Blueprint, field types, queries.
+storage/             Repository interfaces, Compose, Copy; storage/storagetest holds the contract tests.
+storage/flatfile/    Flat-file driver.
+storage/database/    Database driver; migrations/ holds its migration.
+views/, dist/        Embedded views and the control panel's built bundle.
+resources/           The control panel's React source.
+docs/                Architecture, the control panel contract, rendering, agents.
 ```
 
 ## Verifying
 
 ```bash
-go vet ./... && go test ./...
+gofmt -l . && go vet ./... && go test -race ./...
 ```
+
+`gofmt -l` must print nothing. Set `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`) to run the database driver's tests on PostgreSQL as well as SQLite. Root-package tests that matter for both drivers run under `forEachDriver` in `database_test.go`.
 
 After changing anything in `resources/`, rebuild and commit `dist/`:
 

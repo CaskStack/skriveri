@@ -215,14 +215,15 @@ func (*importCommand) Arguments() []laravel.Argument {
 
 // importPlan is what an import changes.
 type importPlan struct {
-	Path        string           `json:"path"`
-	DryRun      bool             `json:"dry_run"`
-	Collections int              `json:"collections"`
-	Blueprints  int              `json:"blueprints"`
-	Entries     importCounts     `json:"entries"`
-	Conflicts   []slugConflict   `json:"conflicts"`
-	Skipped     []Problem        `json:"skipped"`
-	entries     []*content.Entry `json:"-"`
+	Path        string         `json:"path"`
+	DryRun      bool           `json:"dry_run"`
+	Collections int            `json:"collections"`
+	Blueprints  int            `json:"blueprints"`
+	Entries     importCounts   `json:"entries"`
+	Conflicts   []slugConflict `json:"conflicts"`
+	Skipped     []Problem      `json:"skipped"`
+	// entries are the source's entries, in collection order.
+	entries []*content.Entry
 }
 
 // importCounts counts the entries an import creates, updates, and leaves
