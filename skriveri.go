@@ -83,6 +83,33 @@ type Config struct {
 	// FieldTypes are field types to register alongside the built-in ones.
 	// A type with the name of a built-in type replaces it.
 	FieldTypes []content.FieldType
+	// UnsafeMarkdownHTML lets raw HTML in Markdown fields through to the
+	// public site's pages. It is off unless SKRIVERI_MARKDOWN_UNSAFE_HTML
+	// turns it on, so content written by agents or untrusted editors cannot
+	// inject script; turn it on only when everyone who writes content is
+	// trusted.
+	UnsafeMarkdownHTML bool
+
+	// MCP turns on the MCP server's HTTP route, through which AI agents
+	// operate content (see docs/agents.md). SKRIVERI_MCP_ENABLED sets it,
+	// and it is off unless set. The skriveri:mcp command serves the same
+	// server over standard input and output whatever this says.
+	MCP bool
+	// MCPPath is the path the MCP server answers at over HTTP.
+	// SKRIVERI_MCP_PATH sets it, and it is /skriveri/mcp unless set.
+	MCPPath string
+	// MCPToken is the secret every HTTP request to the MCP server must
+	// send as "Authorization: Bearer <token>". SKRIVERI_MCP_TOKEN sets it;
+	// it is required, at least 32 characters, when MCP is on.
+	MCPToken string
+	// MCPReadOnly leaves out the MCP tools that change content, over HTTP
+	// and standard input and output alike. SKRIVERI_MCP_READONLY sets it,
+	// and it is off unless set.
+	MCPReadOnly bool
+	// MCPRateLimit is how many requests a client may make to the MCP
+	// server's HTTP route per minute; 0 means no limit.
+	// SKRIVERI_MCP_RATE_LIMIT sets it, and it is 300 unless set.
+	MCPRateLimit int
 }
 
 // CMS is the Skriveri package and its service. Install it with
@@ -98,6 +125,9 @@ type CMS struct {
 	store   storage.Store
 	// ownsStore is true when Skriveri opened the store and must close it.
 	ownsStore bool
+
+	// site is the public site's state; see site.go.
+	site *siteState
 }
 
 // New returns the package. Each configure function changes the settings
@@ -125,6 +155,14 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		ControlPanelPath: env.String("SKRIVERI_CP_PATH", "/cp"),
 		ContentPath:      env.String("SKRIVERI_CONTENT_PATH", "content"),
 		Watch:            env.Bool("SKRIVERI_WATCH", true),
+
+		UnsafeMarkdownHTML: env.Bool("SKRIVERI_MARKDOWN_UNSAFE_HTML", false),
+
+		MCP:          env.Bool("SKRIVERI_MCP_ENABLED", false),
+		MCPPath:      env.String("SKRIVERI_MCP_PATH", "/skriveri/mcp"),
+		MCPToken:     env.String("SKRIVERI_MCP_TOKEN", ""),
+		MCPReadOnly:  env.Bool("SKRIVERI_MCP_READONLY", false),
+		MCPRateLimit: env.Int("SKRIVERI_MCP_RATE_LIMIT", 300),
 	}
 	for _, change := range c.configure {
 		change(&cfg)
@@ -145,6 +183,9 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 
 	app.Services(c)
 	app.Commands(c.commands()...)
+	if err := c.registerMCP(app, cfg); err != nil {
+		return err
+	}
 	// Packages get no shutdown hook of their own, but a tick marked
 	// RunOnShutdown runs once when a server, queue worker, or long-running
 	// command stops. Its interval is so long that it never runs otherwise.
@@ -160,6 +201,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		return err
 	}
 	app.Views(namespace, viewFiles)
+	c.registerSite(app)
 
 	assetFiles, err := fs.Sub(dist, "dist")
 	if err != nil {

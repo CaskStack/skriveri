@@ -13,6 +13,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -124,18 +125,12 @@ func NewServer(svc Service, opts Options) *sdk.Server {
 func ServeStdio(ctx context.Context, svc Service, opts Options, r io.Reader, w io.Writer) error {
 	server := NewServer(svc, opts)
 	err := server.Run(ctx, &sdk.IOTransport{Reader: io.NopCloser(r), Writer: nopWriteCloser{w}})
-	if err != nil && (ctx.Err() != nil || isClosed(err)) {
+	if err != nil && (ctx.Err() != nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe)) {
+		// The client went away, or the command was stopped.
 		return nil
 	}
 
 	return err
-}
-
-// isClosed reports whether err only says that the client went away.
-func isClosed(err error) bool {
-	msg := err.Error()
-
-	return strings.Contains(msg, "EOF") || strings.Contains(msg, "closed")
 }
 
 type nopWriteCloser struct{ io.Writer }
