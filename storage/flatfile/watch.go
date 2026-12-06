@@ -31,16 +31,23 @@ func (s *Store) startWatching() error {
 }
 
 // ignored reports whether a path is hidden (a temporary file, or a
-// directory such as .git) relative to the root.
+// directory such as .git) relative to the root, or, for a store opened
+// WithoutEntries, is an entry directory or file.
 func (s *Store) ignored(path string) bool {
 	rel, err := filepath.Rel(s.root, path)
 	if err != nil || rel == "." {
 		return false
 	}
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	for _, part := range parts {
 		if strings.HasPrefix(part, ".") {
 			return true
 		}
+	}
+	// Without entries, only the definitions directly in collections/ count:
+	// the entry directories below it, and anything in them, are ignored.
+	if s.noEntries && len(parts) >= 2 && parts[0] == "collections" {
+		return len(parts) > 2 || filepath.Ext(parts[1]) != ".yaml"
 	}
 	return false
 }

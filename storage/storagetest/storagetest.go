@@ -13,11 +13,15 @@
 //		})
 //	}
 //
+// A driver whose repositories need a context of their own, such as one that
+// carries a Laravel application, calls [RunWith] instead.
+//
 // The suite creates the collections and blueprints it needs through the
 // store's own repositories.
 package storagetest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -32,18 +36,45 @@ import (
 )
 
 // Run runs the contract suite. newStore must return a new, empty store
-// each time it is called; the suite calls it once per subtest.
+// each time it is called; the suite calls it once per subtest. The suite
+// passes each subtest's t.Context() to the store's repositories; use
+// [RunWith] for a driver that needs a context of its own.
 func Run(t *testing.T, newStore func(t *testing.T) storage.Store) {
+	t.Helper()
+	RunWith(t, func(t *testing.T) (storage.Store, context.Context) {
+		return newStore(t), t.Context()
+	})
+}
+
+// RunWith runs the contract suite for a driver whose repositories need a
+// particular context, such as one that carries a Laravel application or a
+// database connection. newStore must return a new, empty store each time it
+// is called, with the context the suite passes to every repository call on
+// that store; the suite calls it once per subtest. The context should end
+// when the subtest does, as t.Context() does:
+//
+//	storagetest.RunWith(t, func(t *testing.T) (storage.Store, context.Context) {
+//		client := laraveltest.New(t, options)
+//		return newStore(t, client), client.Context()
+//	})
+func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.Context)) {
 	t.Helper()
 	h := func(test func(t *testing.T, s *suite)) func(t *testing.T) {
 		return func(t *testing.T) {
-			s := &suite{store: newStore(t), types: content.NewFieldTypes()}
+			store, ctx := newStore(t)
+			s := &suite{store: store, ctx: ctx, types: content.NewFieldTypes()}
 			s.setup(t)
 			test(t, s)
 		}
 	}
-	t.Run("Blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
-	t.Run("Collections", func(t *testing.T) { testCollections(t, newStore(t)) })
+	plain := func(test func(t *testing.T, store storage.Store, ctx context.Context)) func(t *testing.T) {
+		return func(t *testing.T) {
+			store, ctx := newStore(t)
+			test(t, store, ctx)
+		}
+	}
+	t.Run("Blueprints", plain(testBlueprints))
+	t.Run("Collections", plain(testCollections))
 	t.Run("ConfigDelete", h(testConfigDelete))
 	t.Run("Create", h(testCreate))
 	t.Run("CreateWithID", h(testCreateWithID))
@@ -73,6 +104,8 @@ func Run(t *testing.T, newStore func(t *testing.T) storage.Store) {
 
 type suite struct {
 	store storage.Store
+	// ctx is the context every repository call uses.
+	ctx   context.Context
 	types *content.FieldTypes
 }
 
@@ -114,7 +147,7 @@ func PageBlueprint() *content.Blueprint {
 
 func (s *suite) setup(t *testing.T) {
 	t.Helper()
-	ctx := t.Context()
+	ctx := s.ctx
 	for _, b := range []*content.Blueprint{BlogBlueprint(), PageBlueprint()} {
 		if err := s.store.Blueprints().Save(ctx, b); err != nil {
 			t.Fatalf("saving blueprint %q: %v", b.Handle, err)
@@ -150,7 +183,7 @@ func (s *suite) valid(t *testing.T, collection string, data map[string]any) map[
 func (s *suite) save(t *testing.T, collection, slug string, status content.Status, data map[string]any) *content.Entry {
 	t.Helper()
 	e := &content.Entry{Collection: collection, Slug: slug, Status: status, Data: s.valid(t, collection, data)}
-	if err := s.entries().Save(t.Context(), e); err != nil {
+	if err := s.entries().Save(s.ctx, e); err != nil {
 		t.Fatalf("saving %s/%s: %v", collection, slug, err)
 	}
 	return e
@@ -158,7 +191,7 @@ func (s *suite) save(t *testing.T, collection, slug string, status content.Statu
 
 func (s *suite) find(t *testing.T, id string) *content.Entry {
 	t.Helper()
-	e, err := s.entries().Find(t.Context(), id)
+	e, err := s.entries().Find(s.ctx, id)
 	if err != nil {
 		t.Fatalf("Find(%s): %v", id, err)
 	}
@@ -218,8 +251,7 @@ func diffData(want, got map[string]any) string {
 
 // --- configuration ---
 
-func testBlueprints(t *testing.T, store storage.Store) {
-	ctx := t.Context()
+func testBlueprints(t *testing.T, store storage.Store, ctx context.Context) {
 	repo := store.Blueprints()
 	_, err := repo.Find(ctx, "blog")
 	wantNotFound(t, err, "Find before save")
@@ -299,8 +331,7 @@ func testBlueprints(t *testing.T, store storage.Store) {
 	wantNotFound(t, repo.Delete(ctx, "page"), "Delete twice")
 }
 
-func testCollections(t *testing.T, store storage.Store) {
-	ctx := t.Context()
+func testCollections(t *testing.T, store storage.Store, ctx context.Context) {
 	repo := store.Collections()
 	_, err := repo.Find(ctx, "blog")
 	wantNotFound(t, err, "Find before save")
@@ -363,7 +394,7 @@ func testCollections(t *testing.T, store storage.Store) {
 }
 
 func testConfigDelete(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	e := s.save(t, "pages", "about", "", map[string]any{"title": "About"})
 	err := s.store.Collections().Delete(ctx, "pages")
 	if !errors.Is(err, storage.ErrCollectionNotEmpty) {
@@ -419,7 +450,7 @@ func testCreate(t *testing.T, s *suite) {
 	if d := diffData(map[string]any{"title": "Hello"}, got.Data); d != "" {
 		t.Errorf("data differs:\n%s", d)
 	}
-	bySlug, err := s.entries().FindBySlug(t.Context(), "blog", "hello-world")
+	bySlug, err := s.entries().FindBySlug(s.ctx, "blog", "hello-world")
 	if err != nil || bySlug.ID != e.ID {
 		t.Errorf("FindBySlug = %v, %v; want entry %s", bySlug, err, e.ID)
 	}
@@ -435,7 +466,7 @@ func testCreate(t *testing.T, s *suite) {
 func testCreateWithID(t *testing.T, s *suite) {
 	id := content.NewID()
 	e := &content.Entry{ID: id, Collection: "pages", Slug: "imported", Data: map[string]any{"title": "Imported"}}
-	if err := s.entries().Save(t.Context(), e); err != nil {
+	if err := s.entries().Save(s.ctx, e); err != nil {
 		t.Fatal(err)
 	}
 	if e.ID != id {
@@ -449,7 +480,7 @@ func testCreateWithID(t *testing.T, s *suite) {
 func testCreateKeepsCreatedAt(t *testing.T, s *suite) {
 	created := time.Date(2020, 3, 4, 5, 6, 7, 0, time.FixedZone("x", 3600))
 	e := &content.Entry{Collection: "pages", Slug: "old", CreatedAt: created, Data: map[string]any{"title": "Old"}}
-	if err := s.entries().Save(t.Context(), e); err != nil {
+	if err := s.entries().Save(s.ctx, e); err != nil {
 		t.Fatal(err)
 	}
 	got := s.find(t, e.ID)
@@ -462,7 +493,7 @@ func testCreateKeepsCreatedAt(t *testing.T, s *suite) {
 }
 
 func testUpdate(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	e := s.save(t, "blog", "post", content.StatusDraft, map[string]any{"title": "One", "views": 1})
 	created, updated := e.CreatedAt, e.UpdatedAt
 
@@ -509,7 +540,7 @@ func testUnchangedSave(t *testing.T, s *suite) {
 	first := s.find(t, e.ID)
 	time.Sleep(1100 * time.Millisecond) // Let the clock pass a second boundary.
 	again := s.find(t, e.ID)
-	if err := s.entries().Save(t.Context(), again); err != nil {
+	if err := s.entries().Save(s.ctx, again); err != nil {
 		t.Fatal(err)
 	}
 	got := s.find(t, e.ID)
@@ -520,7 +551,7 @@ func testUnchangedSave(t *testing.T, s *suite) {
 		t.Errorf("Save wrote UpdatedAt %v back, want the unchanged %v", again.UpdatedAt, first.UpdatedAt)
 	}
 	got.Data["title"] = "Changed"
-	if err := s.entries().Save(t.Context(), got); err != nil {
+	if err := s.entries().Save(s.ctx, got); err != nil {
 		t.Fatal(err)
 	}
 	if !s.find(t, e.ID).UpdatedAt.After(first.UpdatedAt) {
@@ -529,7 +560,7 @@ func testUnchangedSave(t *testing.T, s *suite) {
 }
 
 func testReturnsCopies(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	e := s.save(t, "blog", "copy", "", map[string]any{"title": "Original", "tags": []any{"go", "cms"}})
 	// The saved entry is not aliased.
 	e.Data["title"] = "Mutated after save"
@@ -555,7 +586,7 @@ func testReturnsCopies(t *testing.T, s *suite) {
 }
 
 func testNotFound(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	_, err := s.entries().Find(ctx, content.NewID())
 	wantNotFound(t, err, "Find unknown ID")
 	_, err = s.entries().Find(ctx, "")
@@ -579,19 +610,19 @@ func testInvalidEntry(t *testing.T, s *suite) {
 		"bad collection":   {Collection: "Blog!", Slug: "x"},
 		"empty collection": {Collection: "", Slug: "x"},
 	} {
-		err := s.entries().Save(t.Context(), e)
+		err := s.entries().Save(s.ctx, e)
 		var verr *content.ValidationError
 		if !errors.As(err, &verr) || len(verr.Errors) == 0 {
 			t.Errorf("%s: Save returned %v, want a *content.ValidationError", name, err)
 		}
 	}
-	if n, _ := s.entries().Count(t.Context(), content.NewQuery("blog")); n != 0 {
+	if n, _ := s.entries().Count(s.ctx, content.NewQuery("blog")); n != 0 {
 		t.Errorf("invalid entries were stored")
 	}
 }
 
 func testUnknownCollection(t *testing.T, s *suite) {
-	err := s.entries().Save(t.Context(), &content.Entry{Collection: "nope", Slug: "x"})
+	err := s.entries().Save(s.ctx, &content.Entry{Collection: "nope", Slug: "x"})
 	wantNotFound(t, err, "Save to unknown collection")
 	var nf *storage.NotFoundError
 	if errors.As(err, &nf) && (nf.Kind != "collection" || nf.Key != "nope") {
@@ -600,7 +631,7 @@ func testUnknownCollection(t *testing.T, s *suite) {
 }
 
 func testSlugUnique(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	first := s.save(t, "blog", "taken", "", map[string]any{"title": "First"})
 	dup := &content.Entry{Collection: "blog", Slug: "taken", Data: map[string]any{"title": "Second"}}
 	err := s.entries().Save(ctx, dup)
@@ -632,7 +663,7 @@ func testSlugUnique(t *testing.T, s *suite) {
 }
 
 func testSlugRename(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	e := s.save(t, "blog", "old-slug", "", map[string]any{"title": "Rename me", "content": "Body text"})
 	e.Slug = "new-slug"
 	if err := s.entries().Save(ctx, e); err != nil {
@@ -655,7 +686,7 @@ func testSlugRename(t *testing.T, s *suite) {
 }
 
 func testDelete(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	a := s.save(t, "blog", "a", "", map[string]any{"title": "A"})
 	b := s.save(t, "blog", "b", "", map[string]any{"title": "B"})
 	if err := s.entries().Delete(ctx, a.ID); err != nil {
@@ -706,7 +737,7 @@ func testRoundTrip(t *testing.T, s *suite) {
 		t.Fatalf("event_at normalised to %v", want["event_at"])
 	}
 	e := &content.Entry{Collection: "blog", Slug: "round-trip", Data: want}
-	if err := s.entries().Save(t.Context(), e); err != nil {
+	if err := s.entries().Save(s.ctx, e); err != nil {
 		t.Fatal(err)
 	}
 	got := s.find(t, e.ID)
@@ -725,7 +756,7 @@ func testRoundTrip(t *testing.T, s *suite) {
 	e2.Data["extra_number"] = int64(7)
 	e2.Data["extra_flag"] = false
 	e2.Data["extra_list"] = []string{"x", "y"}
-	if err := s.entries().Save(t.Context(), e2); err != nil {
+	if err := s.entries().Save(s.ctx, e2); err != nil {
 		t.Fatal(err)
 	}
 	if d := diffData(e2.Data, s.find(t, e2.ID).Data); d != "" {
@@ -742,7 +773,7 @@ func testRoundTripEmptyValues(t *testing.T, s *suite) {
 		"views":   0,
 	})
 	e := &content.Entry{Collection: "blog", Slug: "empty", Data: want}
-	if err := s.entries().Save(t.Context(), e); err != nil {
+	if err := s.entries().Save(s.ctx, e); err != nil {
 		t.Fatal(err)
 	}
 	if d := diffData(want, s.find(t, e.ID).Data); d != "" {
@@ -750,7 +781,7 @@ func testRoundTripEmptyValues(t *testing.T, s *suite) {
 	}
 	// Nil data is stored as no data.
 	n := &content.Entry{Collection: "pages", Slug: "nil-data"}
-	if err := s.entries().Save(t.Context(), n); err != nil {
+	if err := s.entries().Save(s.ctx, n); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.find(t, n.ID); len(got.Data) != 0 {
@@ -770,7 +801,7 @@ func testEntryDates(t *testing.T, s *suite) {
 		{"sub-second", time.Date(2024, 3, 1, 1, 0, 0, 999, time.UTC), time.Date(2024, 3, 1, 1, 0, 0, 0, time.UTC)},
 	} {
 		e := &content.Entry{Collection: "blog", Slug: tc.slug, Date: tc.in, Data: map[string]any{"title": tc.slug}}
-		if err := s.entries().Save(t.Context(), e); err != nil {
+		if err := s.entries().Save(s.ctx, e); err != nil {
 			t.Fatal(err)
 		}
 		got := s.find(t, e.ID)
@@ -813,7 +844,7 @@ func (s *suite) fixture(t *testing.T) map[string]*content.Entry {
 	out := map[string]*content.Entry{}
 	for _, r := range rows {
 		e := &content.Entry{Collection: "blog", Slug: r.slug, Status: r.status, Date: r.date, Data: s.valid(t, "blog", r.data)}
-		if err := s.entries().Save(t.Context(), e); err != nil {
+		if err := s.entries().Save(s.ctx, e); err != nil {
 			t.Fatal(err)
 		}
 		out[r.slug] = e
@@ -832,7 +863,7 @@ func slugs(entries []*content.Entry) []string {
 
 func (s *suite) query(t *testing.T, q content.EntryQuery) []string {
 	t.Helper()
-	list, err := s.entries().Query(t.Context(), q)
+	list, err := s.entries().Query(s.ctx, q)
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
@@ -927,7 +958,7 @@ func testQueryOperators(t *testing.T, s *suite) {
 			if strings.Join(got, " ") != strings.Join(want, " ") {
 				t.Errorf("%s %s %v: got [%s], want [%s]", tc.field, tc.op, tc.value, strings.Join(got, " "), strings.Join(want, " "))
 			}
-			n, err := s.entries().Count(t.Context(), q)
+			n, err := s.entries().Count(s.ctx, q)
 			if err != nil || n != len(want) {
 				t.Errorf("Count = %d, %v; want %d", n, err, len(want))
 			}
@@ -962,7 +993,7 @@ func testQueryStatus(t *testing.T, s *suite) {
 	if got := strings.Join(s.query(t, q), " "); got != "beta delta" {
 		t.Errorf("status with condition: got %s", got)
 	}
-	if n, _ := s.entries().Count(t.Context(), content.NewQuery("blog").WithStatus(content.StatusDraft)); n != 2 {
+	if n, _ := s.entries().Count(s.ctx, content.NewQuery("blog").WithStatus(content.StatusDraft)); n != 2 {
 		t.Errorf("Count drafts = %d, want 2", n)
 	}
 }
@@ -1021,7 +1052,7 @@ func testQueryPagination(t *testing.T, s *suite) {
 		if got := strings.Join(s.query(t, q), " "); got != tc.want {
 			t.Errorf("limit %d offset %d: got %q, want %q", tc.limit, tc.offset, got, tc.want)
 		}
-		n, err := s.entries().Count(t.Context(), q)
+		n, err := s.entries().Count(s.ctx, q)
 		if err != nil || n != 5 {
 			t.Errorf("Count with limit %d offset %d = %d, %v; want 5 (Count ignores limit and offset)", tc.limit, tc.offset, n, err)
 		}
@@ -1035,7 +1066,7 @@ func testQueryPagination(t *testing.T, s *suite) {
 		t.Errorf("pages joined: %v", all)
 	}
 	filtered := content.NewQuery("blog").Where("views", content.Gte, 10).WithLimit(1)
-	if n, _ := s.entries().Count(t.Context(), filtered); n != 3 {
+	if n, _ := s.entries().Count(s.ctx, filtered); n != 3 {
 		t.Errorf("Count with condition and limit = %d, want 3", n)
 	}
 }
@@ -1046,7 +1077,7 @@ func testQueryCollectionScope(t *testing.T, s *suite) {
 	if strings.Join(got, " ") != "alpha" {
 		t.Errorf("pages: got %v, want [alpha]", got)
 	}
-	if n, _ := s.entries().Count(t.Context(), content.NewQuery("pages")); n != 1 {
+	if n, _ := s.entries().Count(s.ctx, content.NewQuery("pages")); n != 1 {
 		t.Errorf("Count pages = %d, want 1", n)
 	}
 	got = s.query(t, content.NewQuery("blog").Where("title", content.Eq, "Alpha post"))
@@ -1056,7 +1087,7 @@ func testQueryCollectionScope(t *testing.T, s *suite) {
 }
 
 func testQueryInvalid(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	s.fixture(t)
 	for name, q := range map[string]content.EntryQuery{
 		"no collection":   content.NewQuery(""),
@@ -1088,7 +1119,7 @@ func testQueryInvalid(t *testing.T, s *suite) {
 // --- concurrency ---
 
 func testConcurrentCreates(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	const workers, each = 8, 10
 	var wg sync.WaitGroup
 	errs := make(chan error, workers*each*4)
@@ -1147,7 +1178,7 @@ func testConcurrentCreates(t *testing.T, s *suite) {
 }
 
 func testConcurrentSameSlug(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	const workers = 8
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -1180,7 +1211,7 @@ func testConcurrentSameSlug(t *testing.T, s *suite) {
 }
 
 func testConcurrentUpdates(t *testing.T, s *suite) {
-	ctx := t.Context()
+	ctx := s.ctx
 	e := s.save(t, "pages", "shared", "", map[string]any{"title": "Start"})
 	const workers, each = 6, 10
 	var wg sync.WaitGroup

@@ -13,6 +13,9 @@ import (
 	"github.com/caskstack/skriveri/storage"
 )
 
+// errNoEntries is returned by entry writes on a store opened WithoutEntries.
+var errNoEntries = errors.New("skriveri: this flat-file store was opened WithoutEntries and holds configuration only; save and delete entries through the entry repository in use, such as the database driver's")
+
 // entryRepo implements storage.EntryRepository.
 type entryRepo struct{ s *Store }
 
@@ -97,6 +100,9 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		return errors.New("skriveri: cannot save a nil entry")
 	}
 	s := r.s
+	if s.noEntries {
+		return errNoEntries
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
@@ -197,6 +203,9 @@ func (r entryRepo) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	s := r.s
+	if s.noEntries {
+		return errNoEntries
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	rec, ok := s.idx.entries[id]

@@ -21,6 +21,10 @@
 // The store keeps an in-memory index built when it opens, serves every read
 // from it, and keeps it fresh by watching the directory tree. Files that
 // cannot be read are skipped and reported by [Store.Problems].
+//
+// Opened with [WithoutEntries], the store holds only blueprints and
+// collections, for use beside another entry driver through
+// [storage.Compose]; entry files are then neither read nor watched.
 package flatfile
 
 import (
@@ -56,6 +60,15 @@ func WithoutWatching() Option {
 	return func(s *Store) { s.watching = false }
 }
 
+// WithoutEntries opens the store for configuration only: blueprints and
+// collections. Entry files are neither read nor watched, the entry
+// repository is always empty, and saving or deleting an entry through it
+// returns an error. Use it when another driver, such as the database driver,
+// stores the entries, and join the two with [storage.Compose].
+func WithoutEntries() Option {
+	return func(s *Store) { s.noEntries = true }
+}
+
 // WithDebounce sets how long the store waits after the last external
 // change before it reloads. The default is 100ms.
 func WithDebounce(d time.Duration) Option {
@@ -87,8 +100,10 @@ type Store struct {
 	root     string
 	types    *content.FieldTypes
 	watching bool
-	debounce time.Duration
-	now      func() time.Time
+	// noEntries is set by WithoutEntries.
+	noEntries bool
+	debounce  time.Duration
+	now       func() time.Time
 
 	// writeMu serialises writes and reloads, so the files and the index
 	// change together.
@@ -348,6 +363,9 @@ func (s *Store) scan() (*index, error) {
 		idx.collections[h] = c
 	}
 
+	if s.noEntries {
+		return idx, nil
+	}
 	des, err := readDir(s.collectionsDir())
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: cannot read %s: %w", s.collectionsDir(), err)
