@@ -359,8 +359,6 @@ func toVal(v any) val {
 	return val{k: kOther, raw: v}
 }
 
-var timeLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"}
-
 // coerce converts a string to a time when the other side is a time.
 func coerce(a, b val) (val, val) {
 	if a.k == kTime && b.k == kString {
@@ -372,7 +370,7 @@ func coerce(a, b val) (val, val) {
 }
 
 func parseTimeVal(v val) val {
-	for _, layout := range timeLayouts {
+	for _, layout := range [...]string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"} {
 		if t, err := time.Parse(layout, v.s); err == nil {
 			return val{k: kTime, t: t}
 		}
