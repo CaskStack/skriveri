@@ -20,65 +20,69 @@ import (
 
 func TestSaveEntryNormalisesData(t *testing.T) {
 	t.Parallel()
-	s := newSite(t)
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
 
-	saved := s.save(t, &content.Entry{
-		Collection: "blog",
-		Slug:       "hello",
-		Status:     content.StatusDraft,
-		Date:       time.Date(2024, 5, 1, 14, 30, 0, 0, time.FixedZone("CEST", 2*3600)),
-		Data: map[string]any{
-			"title":        "Hello",
-			"views":        float64(42),
-			"published_on": "2024-05-01",
-			"tags":         []any{"go", "cms"},
-		},
+		saved := s.save(t, &content.Entry{
+			Collection: "blog",
+			Slug:       "hello",
+			Status:     content.StatusDraft,
+			Date:       time.Date(2024, 5, 1, 14, 30, 0, 0, time.FixedZone("CEST", 2*3600)),
+			Data: map[string]any{
+				"title":        "Hello",
+				"views":        float64(42),
+				"published_on": "2024-05-01",
+				"tags":         []any{"go", "cms"},
+			},
+		})
+		if !content.ValidID(saved.ID) {
+			t.Fatalf("ID = %q, want a ULID", saved.ID)
+		}
+		if v, ok := saved.Data["views"].(int64); !ok || v != 42 {
+			t.Errorf("views = %#v, want int64 42", saved.Data["views"])
+		}
+		if d, ok := saved.Data["published_on"].(time.Time); !ok || !d.Equal(time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)) {
+			t.Errorf("published_on = %#v, want 2024-05-01", saved.Data["published_on"])
+		}
+		if want := time.Date(2024, 5, 1, 12, 30, 0, 0, time.UTC); !saved.Date.Equal(want) {
+			t.Errorf("date = %v, want %v", saved.Date, want)
+		}
+
+		found, err := s.cms.EntryBySlug(s.ctx(), "blog", "hello")
+		if err != nil || found.ID != saved.ID {
+			t.Fatalf("EntryBySlug = %v, %v", found, err)
+		}
 	})
-	if !content.ValidID(saved.ID) {
-		t.Fatalf("ID = %q, want a ULID", saved.ID)
-	}
-	if v, ok := saved.Data["views"].(int64); !ok || v != 42 {
-		t.Errorf("views = %#v, want int64 42", saved.Data["views"])
-	}
-	if d, ok := saved.Data["published_on"].(time.Time); !ok || !d.Equal(time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)) {
-		t.Errorf("published_on = %#v, want 2024-05-01", saved.Data["published_on"])
-	}
-	if want := time.Date(2024, 5, 1, 12, 30, 0, 0, time.UTC); !saved.Date.Equal(want) {
-		t.Errorf("date = %v, want %v", saved.Date, want)
-	}
-
-	found, err := s.cms.EntryBySlug(s.ctx(), "blog", "hello")
-	if err != nil || found.ID != saved.ID {
-		t.Fatalf("EntryBySlug = %v, %v", found, err)
-	}
 }
 
 func TestSaveEntryReportsEveryProblem(t *testing.T) {
 	t.Parallel()
-	s := newSite(t)
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
 
-	_, err := s.cms.SaveEntry(s.ctx(), &content.Entry{
-		Collection: "blog",
-		Slug:       "Not A Slug",
-		Status:     "live",
-		Data:       map[string]any{"views": "many", "nope": 1},
-	})
-	var verr *content.ValidationError
-	if !errors.As(err, &verr) {
-		t.Fatalf("got %v, want a *content.ValidationError", err)
-	}
-	if verr.Collection != "blog" || verr.Blueprint != "blog" || verr.Entry != "Not A Slug" {
-		t.Errorf("error names collection %q, blueprint %q, entry %q", verr.Collection, verr.Blueprint, verr.Entry)
-	}
-	for field, rule := range map[string]string{"slug": "slug", "status": "status", "title": "required", "views": "type", "nope": "unknown"} {
-		fe := verr.For(field)
-		if fe == nil || fe.Rule != rule {
-			t.Errorf("%s: got %+v, want rule %q", field, fe, rule)
+		_, err := s.cms.SaveEntry(s.ctx(), &content.Entry{
+			Collection: "blog",
+			Slug:       "Not A Slug",
+			Status:     "live",
+			Data:       map[string]any{"views": "many", "nope": 1},
+		})
+		var verr *content.ValidationError
+		if !errors.As(err, &verr) {
+			t.Fatalf("got %v, want a *content.ValidationError", err)
 		}
-	}
-	if !strings.HasPrefix(err.Error(), "skriveri:") {
-		t.Errorf("error %q lacks the skriveri: prefix", err)
-	}
+		if verr.Collection != "blog" || verr.Blueprint != "blog" || verr.Entry != "Not A Slug" {
+			t.Errorf("error names collection %q, blueprint %q, entry %q", verr.Collection, verr.Blueprint, verr.Entry)
+		}
+		for field, rule := range map[string]string{"slug": "slug", "status": "status", "title": "required", "views": "type", "nope": "unknown"} {
+			fe := verr.For(field)
+			if fe == nil || fe.Rule != rule {
+				t.Errorf("%s: got %+v, want rule %q", field, fe, rule)
+			}
+		}
+		if !strings.HasPrefix(err.Error(), "skriveri:") {
+			t.Errorf("error %q lacks the skriveri: prefix", err)
+		}
+	})
 }
 
 // The control panel sends null for an empty date or integer, "" for empty

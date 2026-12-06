@@ -106,29 +106,31 @@ var day = time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)
 
 func TestShowRendersAPublishedEntry(t *testing.T) {
 	t.Parallel()
-	s := publicSite(t, blogRoutes())
-	other := dated(s, t, "other", "Other post", "", day, nil)
-	dated(s, t, "hello", "Hello & welcome", content.StatusPublished, day.Add(time.Hour), map[string]any{
-		"content": "# Heading\n\nSome *emphasis* and a | b\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
-		"summary": "A <short> summary",
-		"related": []any{other.ID},
-	})
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := publicSite(t, blogRoutes(), driver...)
+		other := dated(s, t, "other", "Other post", "", day, nil)
+		dated(s, t, "hello", "Hello & welcome", content.StatusPublished, day.Add(time.Hour), map[string]any{
+			"content": "# Heading\n\nSome *emphasis* and a | b\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+			"summary": "A <short> summary",
+			"related": []any{other.ID},
+		})
 
-	s.Get("/blog/hello").
-		AssertOK().
-		AssertViewIs("blog.show").
-		AssertViewHas("Entry.Title", "Hello & welcome").
-		AssertViewHas("Entry.Slug", "hello").
-		AssertViewHas("Collection.Handle", "blog").
-		AssertTitle("Hello & welcome · Acme").
-		AssertMeta("description", "A <short> summary").
-		AssertSeeHTML(`<p class="collection">Blog</p>`).
-		AssertSeeHTML(`<p class="url">/blog/hello</p>`).
-		AssertSeeHTML(`<h1>Heading</h1>`).
-		AssertSeeHTML(`<em>emphasis</em>`).
-		AssertSeeHTML(`<table>`).
-		AssertSeeHTML(`<p class="summary">A &lt;short&gt; summary</p>`).
-		AssertSeeHTML(`<a class="related" href="/blog/other">Other post</a>`)
+		s.Get("/blog/hello").
+			AssertOK().
+			AssertViewIs("blog.show").
+			AssertViewHas("Entry.Title", "Hello & welcome").
+			AssertViewHas("Entry.Slug", "hello").
+			AssertViewHas("Collection.Handle", "blog").
+			AssertTitle("Hello & welcome · Acme").
+			AssertMeta("description", "A <short> summary").
+			AssertSeeHTML(`<p class="collection">Blog</p>`).
+			AssertSeeHTML(`<p class="url">/blog/hello</p>`).
+			AssertSeeHTML(`<h1>Heading</h1>`).
+			AssertSeeHTML(`<em>emphasis</em>`).
+			AssertSeeHTML(`<table>`).
+			AssertSeeHTML(`<p class="summary">A &lt;short&gt; summary</p>`).
+			AssertSeeHTML(`<a class="related" href="/blog/other">Other post</a>`)
+	})
 }
 
 func TestShowAnswers404ForWhatIsNotPublic(t *testing.T) {
@@ -176,40 +178,42 @@ func TestIncludeFutureShowsScheduledEntriesButNotDrafts(t *testing.T) {
 
 func TestIndexListsPublicEntriesInOrderAndPages(t *testing.T) {
 	t.Parallel()
-	s := publicSite(t, blogRoutes())
-	for i := range 25 {
-		st := content.StatusPublished
-		if i%5 == 0 {
-			st = content.StatusDraft
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := publicSite(t, blogRoutes(), driver...)
+		for i := range 25 {
+			st := content.StatusPublished
+			if i%5 == 0 {
+				st = content.StatusDraft
+			}
+			dated(s, t, fmt.Sprintf("post-%02d", i), fmt.Sprintf("Post %02d", i), st, day.AddDate(0, 0, i), nil)
 		}
-		dated(s, t, fmt.Sprintf("post-%02d", i), fmt.Sprintf("Post %02d", i), st, day.AddDate(0, 0, i), nil)
-	}
-	// 20 public posts, newest first: post-24 ... post-01, skipping drafts.
-	s.Get("/blog").
-		AssertOK().
-		AssertViewIs("blog.index").
-		AssertTitle("Blog · Acme").
-		AssertViewHas("Paginator.Total", 20).
-		AssertViewWhere("Entries", func(entries []*skriveri.SiteEntry) bool {
-			return len(entries) == 20 && entries[0].Slug == "post-24" && entries[19].Slug == "post-01"
-		}).
-		AssertSee("page 1 of 1, 20 in all").
-		AssertDontSee("post-00").
-		AssertDontSee("post-05")
+		// 20 public posts, newest first: post-24 ... post-01, skipping drafts.
+		s.Get("/blog").
+			AssertOK().
+			AssertViewIs("blog.index").
+			AssertTitle("Blog · Acme").
+			AssertViewHas("Paginator.Total", 20).
+			AssertViewWhere("Entries", func(entries []*skriveri.SiteEntry) bool {
+				return len(entries) == 20 && entries[0].Slug == "post-24" && entries[19].Slug == "post-01"
+			}).
+			AssertSee("page 1 of 1, 20 in all").
+			AssertDontSee("post-00").
+			AssertDontSee("post-05")
 
-	s2 := publicSite(t, blogRoutes(skriveri.PerPage(7)))
-	for i := range 10 {
-		dated(s2, t, fmt.Sprintf("p-%02d", i), "P", "", day.AddDate(0, 0, i), nil)
-	}
-	dated(s2, t, "future", "F", "", time.Now().AddDate(1, 0, 0), nil)
-	s2.Get("/blog?page=2").
-		AssertOK().
-		AssertSee("page 2 of 2, 10 in all").
-		AssertSeeInOrder("[p-02]", "[p-01]", "[p-00]").
-		AssertDontSee("[p-03]").
-		AssertDontSee("[future]").
-		AssertSee(`?page=1`)
-	s2.Get("/blog?page=9").AssertOK().AssertViewWhere("Entries", func(e []*skriveri.SiteEntry) bool { return len(e) == 0 })
+		s2 := publicSite(t, blogRoutes(skriveri.PerPage(7)))
+		for i := range 10 {
+			dated(s2, t, fmt.Sprintf("p-%02d", i), "P", "", day.AddDate(0, 0, i), nil)
+		}
+		dated(s2, t, "future", "F", "", time.Now().AddDate(1, 0, 0), nil)
+		s2.Get("/blog?page=2").
+			AssertOK().
+			AssertSee("page 2 of 2, 10 in all").
+			AssertSeeInOrder("[p-02]", "[p-01]", "[p-00]").
+			AssertDontSee("[p-03]").
+			AssertDontSee("[future]").
+			AssertSee(`?page=1`)
+		s2.Get("/blog?page=9").AssertOK().AssertViewWhere("Entries", func(e []*skriveri.SiteEntry) bool { return len(e) == 0 })
+	})
 }
 
 func TestTheCollectionsSortOrdersTheIndex(t *testing.T) {
@@ -296,21 +300,23 @@ func TestRenderedMarkdownFollowsAnUpdate(t *testing.T) {
 
 func TestViewFunctionsReadContent(t *testing.T) {
 	t.Parallel()
-	s := publicSite(t, blogRoutes())
-	dated(s, t, "one", "One", "", day, nil)
-	dated(s, t, "two", "Two", "", day.Add(time.Hour), nil)
-	dated(s, t, "three", "Three", "", day.Add(2*time.Hour), nil)
-	dated(s, t, "draft", "Draft", content.StatusDraft, day.Add(3*time.Hour), nil)
-	s.save(t, &content.Entry{Collection: "pages", Slug: "about", Data: map[string]any{"title": "About", "content": "About **us**"}})
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := publicSite(t, blogRoutes(), driver...)
+		dated(s, t, "one", "One", "", day, nil)
+		dated(s, t, "two", "Two", "", day.Add(time.Hour), nil)
+		dated(s, t, "three", "Three", "", day.Add(2*time.Hour), nil)
+		dated(s, t, "draft", "Draft", content.StatusDraft, day.Add(3*time.Hour), nil)
+		s.save(t, &content.Entry{Collection: "pages", Slug: "about", Data: map[string]any{"title": "About", "content": "About **us**"}})
 
-	s.Get("/").AssertOK().
-		AssertSeeInOrder("[three] Three", "[two] Two").
-		AssertDontSee("[one]").
-		AssertDontSee("[draft]").
-		AssertSeeHTML("<section><p>About <strong>us</strong></p>").
-		AssertDontSee("never").
-		AssertSeeHTML("<em>hi</em>").
-		AssertDontSeeHTML("<b>raw</b>")
+		s.Get("/").AssertOK().
+			AssertSeeInOrder("[three] Three", "[two] Two").
+			AssertDontSee("[one]").
+			AssertDontSee("[draft]").
+			AssertSeeHTML("<section><p>About <strong>us</strong></p>").
+			AssertDontSee("never").
+			AssertSeeHTML("<em>hi</em>").
+			AssertDontSeeHTML("<b>raw</b>")
+	})
 }
 
 func TestPublicHelpersNeverShowDrafts(t *testing.T) {
@@ -390,25 +396,28 @@ func TestShowChecksTheDateInTheRoute(t *testing.T) {
 
 func TestRoutesMountsEveryRoutedCollection(t *testing.T) {
 	t.Parallel()
-	s := publicSite(t, func(route *routing.Router, cms *skriveri.CMS) { cms.Routes(route, skriveri.PerPage(1)) })
-	dated(s, t, "hello", "Hello", "", day, nil)
-	dated(s, t, "older", "Older", "", day.Add(-time.Hour), nil)
-	dated(s, t, "draft", "Draft", content.StatusDraft, day, nil)
+	// Routes reads the collections at startup, without a request.
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := publicSite(t, func(route *routing.Router, cms *skriveri.CMS) { cms.Routes(route, skriveri.PerPage(1)) }, driver...)
+		dated(s, t, "hello", "Hello", "", day, nil)
+		dated(s, t, "older", "Older", "", day.Add(-time.Hour), nil)
+		dated(s, t, "draft", "Draft", content.StatusDraft, day, nil)
 
-	s.Get("/blog/hello").AssertOK().AssertViewIs("blog.show")
-	s.Get("/blog/draft").AssertNotFound()
-	s.Get("/blog/Bad_Slug").AssertNotFound()
-	s.Get("/blog").AssertOK().AssertViewIs("blog.index").AssertSee("[hello]").AssertDontSee("[older]")
-	s.Get("/blog?page=2").AssertOK().AssertSee("[older]")
-	// pages has no route, so it gets none.
-	s.Get("/pages/about").AssertNotFound()
+		s.Get("/blog/hello").AssertOK().AssertViewIs("blog.show")
+		s.Get("/blog/draft").AssertNotFound()
+		s.Get("/blog/Bad_Slug").AssertNotFound()
+		s.Get("/blog").AssertOK().AssertViewIs("blog.index").AssertSee("[hello]").AssertDontSee("[older]")
+		s.Get("/blog?page=2").AssertOK().AssertSee("[older]")
+		// pages has no route, so it gets none.
+		s.Get("/pages/about").AssertNotFound()
 
-	if link := s.Route("skriveri.site.blog.show", "slug", "hello"); !strings.HasSuffix(link, "/blog/hello") {
-		t.Errorf("the show route's URL = %q", link)
-	}
-	if link := s.Route("skriveri.site.blog.index"); !strings.HasSuffix(link, "/blog") {
-		t.Errorf("the index route's URL = %q", link)
-	}
+		if link := s.Route("skriveri.site.blog.show", "slug", "hello"); !strings.HasSuffix(link, "/blog/hello") {
+			t.Errorf("the show route's URL = %q", link)
+		}
+		if link := s.Route("skriveri.site.blog.index"); !strings.HasSuffix(link, "/blog") {
+			t.Errorf("the index route's URL = %q", link)
+		}
+	})
 }
 
 // The index Routes adds answers 404 until the application has its view.

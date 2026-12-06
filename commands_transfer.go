@@ -1,0 +1,425 @@
+package skriveri
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/console"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
+	"github.com/caskstack/skriveri/storage/flatfile"
+)
+
+// The skriveri:export and skriveri:import commands move content between
+// the active store and a flat-file content directory, through the
+// repository interfaces only (storage.Copy), so they work whichever driver
+// is in use. Moving from flat files to the database is: set
+// SKRIVERI_DRIVER=database, run migrate, then skriveri:import content.
+
+// pathArgument resolves a directory given on the command line against the
+// application's base path, as SKRIVERI_CONTENT_PATH is.
+func (c *CMS) pathArgument(arg string) (string, error) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return "", errors.New("skriveri: the path is empty: give a directory, such as content-export")
+	}
+	if !filepath.IsAbs(arg) {
+		arg = filepath.Join(c.basePath, arg)
+	}
+
+	return filepath.Clean(arg), nil
+}
+
+// samePath reports whether a and b name the same directory, following
+// symbolic links where they exist.
+func samePath(a, b string) bool {
+	resolve := func(p string) string {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		return filepath.Clean(p)
+	}
+
+	return resolve(a) == resolve(b)
+}
+
+// activeEntriesDir returns the directory the active store keeps its entry
+// files in, or "" when it keeps entries elsewhere, such as in a database.
+func (c *CMS) activeEntriesDir(s storage.Store) string {
+	if rooted, ok := s.(interface{ Root() string }); ok {
+		return rooted.Root()
+	}
+	if c.cfg.Store == nil && c.cfg.Driver == DriverFlatFile {
+		return c.cfg.ContentPath
+	}
+
+	return ""
+}
+
+// databaseError returns err, explaining it first when entries live in the
+// database, whose table migrate may not have created yet.
+func (c *CMS) databaseError(con *console.Console, err error) error {
+	var taken *storage.SlugTakenError
+	if !c.usesDatabase() || errors.As(err, &taken) || errors.Is(err, storage.ErrNotFound) {
+		return err
+	}
+	con.Error(c.databaseProblem(err).Message)
+
+	return console.Exit(1)
+}
+
+// keepDefinitions is a store whose collections and blueprints are left as
+// they are: saving one does nothing. Export and import copy into it when the
+// other side is the very directory the active configuration lives in, so
+// the copy doesn't rewrite those files and lose their comments and layout.
+type keepDefinitions struct{ storage.Store }
+
+func (s keepDefinitions) Collections() storage.CollectionRepository {
+	return keptCollections{s.Store.Collections()}
+}
+
+func (s keepDefinitions) Blueprints() storage.BlueprintRepository {
+	return keptBlueprints{s.Store.Blueprints()}
+}
+
+type keptCollections struct{ storage.CollectionRepository }
+
+func (keptCollections) Save(context.Context, *content.Collection) error { return nil }
+
+type keptBlueprints struct{ storage.BlueprintRepository }
+
+func (keptBlueprints) Save(context.Context, *content.Blueprint) error { return nil }
+
+// configDir reports whether dir is the content path, where the active
+// store's collections and blueprints live.
+func (c *CMS) configDir(dir string) bool {
+	return c.cfg.Store == nil && samePath(dir, c.cfg.ContentPath)
+}
+
+// transferCounts counts what a copy covers.
+type transferCounts struct {
+	Collections int `json:"collections"`
+	Blueprints  int `json:"blueprints"`
+}
+
+func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, error) {
+	cols, err := s.Collections().All(ctx)
+	if err != nil {
+		return transferCounts{}, err
+	}
+	bps, err := s.Blueprints().All(ctx)
+	if err != nil {
+		return transferCounts{}, err
+	}
+
+	return transferCounts{Collections: len(cols), Blueprints: len(bps)}, nil
+}
+
+// exportCommand writes the active store's content to a flat-file content
+// directory.
+type exportCommand struct {
+	cms  *CMS
+	json bool
+}
+
+func (*exportCommand) Name() string { return "skriveri:export" }
+func (*exportCommand) Description() string {
+	return "Write every collection, blueprint, and entry to a flat-file content directory, ready to commit to Git (--json for machine-readable output)"
+}
+
+func (cmd *exportCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, entries} of what was written`)
+}
+
+func (*exportCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "path", Description: "The directory to write to, such as content-export; relative to the application's base path. It is created if needed.", Required: true}}
+}
+
+func (cmd *exportCommand) Run(ctx context.Context, con *console.Console) error {
+	dir, err := cmd.cms.pathArgument(con.Args[0])
+	if err != nil {
+		con.Error(err.Error())
+		return console.Exit(2)
+	}
+	src, err := cmd.cms.Store()
+	if err != nil {
+		return err
+	}
+	if active := cmd.cms.activeEntriesDir(src); active != "" && samePath(dir, active) {
+		con.Errorf("skriveri: %s is the active content directory, which already holds these entries: export to another directory, such as content-export.", dir)
+		return console.Exit(2)
+	}
+	if fi, err := os.Stat(dir); err == nil && !fi.IsDir() {
+		con.Errorf("skriveri: %s is a file, not a directory: give a directory to export to.", dir)
+		return console.Exit(2)
+	}
+	files, err := flatfile.Open(dir, flatfile.WithoutWatching(), flatfile.WithFieldTypes(cmd.cms.types))
+	if err != nil {
+		return err
+	}
+	defer files.Close()
+	var dst storage.Store = files
+	if cmd.cms.configDir(dir) {
+		// The collections and blueprints are already there.
+		dst = keepDefinitions{files}
+	}
+	n, err := storage.Copy(ctx, dst, src)
+	if err != nil {
+		return cmd.cms.databaseError(con, fmt.Errorf("skriveri: export to %s stopped after %d entries: %w", dir, n, err))
+	}
+	counts, err := countDefinitions(ctx, src)
+	if err != nil {
+		return err
+	}
+	if cmd.json {
+		return writeJSON(con, map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "entries": n})
+	}
+	con.Successf("Exported %d entries, %d collections, and %d blueprints to %s.", n, counts.Collections, counts.Blueprints, dir)
+
+	return nil
+}
+
+// importCommand copies a flat-file content directory into the active
+// store.
+type importCommand struct {
+	cms    *CMS
+	json   bool
+	dryRun bool
+}
+
+func (*importCommand) Name() string { return "skriveri:import" }
+func (*importCommand) Description() string {
+	return "Copy the collections, blueprints, and entries of a flat-file content directory into the active store (--dry-run to preview, --json for machine-readable output)"
+}
+
+func (cmd *importCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, dry_run, collections, blueprints, entries: {total, created, updated, unchanged}, conflicts, skipped}`)
+	flags.BoolVar(&cmd.dryRun, "dry-run", false, "Report what the import would change without changing anything")
+}
+
+func (*importCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "path", Description: "The content directory to read, such as content; relative to the application's base path", Required: true}}
+}
+
+// importPlan is what an import changes.
+type importPlan struct {
+	Path        string           `json:"path"`
+	DryRun      bool             `json:"dry_run"`
+	Collections int              `json:"collections"`
+	Blueprints  int              `json:"blueprints"`
+	Entries     importCounts     `json:"entries"`
+	Conflicts   []slugConflict   `json:"conflicts"`
+	Skipped     []Problem        `json:"skipped"`
+	entries     []*content.Entry `json:"-"`
+}
+
+// importCounts counts the entries an import creates, updates, and leaves
+// unchanged.
+type importCounts struct {
+	Total     int `json:"total"`
+	Created   int `json:"created"`
+	Updated   int `json:"updated"`
+	Unchanged int `json:"unchanged"`
+}
+
+// slugConflict is an entry to import whose slug another entry of the
+// active store already uses.
+type slugConflict struct {
+	ID         string `json:"id"`
+	Collection string `json:"collection"`
+	Slug       string `json:"slug"`
+	// TakenBy is the ID of the active store's entry with the slug.
+	TakenBy string `json:"taken_by"`
+	Message string `json:"message"`
+}
+
+func (cmd *importCommand) Run(ctx context.Context, con *console.Console) error {
+	dir, err := cmd.cms.pathArgument(con.Args[0])
+	if err != nil {
+		con.Error(err.Error())
+		return console.Exit(2)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		con.Errorf("skriveri: %s is not a directory: give a flat-file content directory, one with collections/ and blueprints/ in it, such as content.", dir)
+		return console.Exit(2)
+	}
+	dst, err := cmd.cms.Store()
+	if err != nil {
+		return err
+	}
+	if active := cmd.cms.activeEntriesDir(dst); active != "" && samePath(dir, active) {
+		con.Errorf("skriveri: %s is the active content directory, so its entries are already in the active store: there is nothing to import. To move them to the database, set SKRIVERI_DRIVER=database and run migrate first.", dir)
+		return console.Exit(2)
+	}
+	src, err := flatfile.Open(dir, flatfile.WithoutWatching(), flatfile.WithFieldTypes(cmd.cms.types))
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	plan, err := planImport(ctx, dst, src)
+	if err != nil {
+		return cmd.cms.databaseError(con, err)
+	}
+	plan.Path, plan.DryRun = dir, cmd.dryRun
+	if cmd.cms.configDir(dir) {
+		// Importing the entry files beside the active configuration, as
+		// when moving to the database: the collections and blueprints are
+		// already in place, so they are not rewritten.
+		dst = keepDefinitions{dst}
+		plan.Collections, plan.Blueprints = 0, 0
+	}
+	if len(plan.Conflicts) == 0 && !cmd.dryRun {
+		if _, err := storage.Copy(ctx, dst, src); err != nil {
+			return cmd.cms.databaseError(con, fmt.Errorf("skriveri: import from %s stopped: %w", dir, err))
+		}
+	}
+
+	if cmd.json {
+		if err := writeJSON(con, plan); err != nil {
+			return err
+		}
+	} else {
+		cmd.report(con, plan)
+	}
+	if len(plan.Conflicts) > 0 {
+		con.Errorf("Nothing was imported: %d entries use a slug that another entry already uses in the active store. Rename one of each pair, or delete the active store's entry, and import again.", len(plan.Conflicts))
+		return console.Exit(1)
+	}
+
+	return nil
+}
+
+// report prints the plan for people.
+func (cmd *importCommand) report(con *console.Console, plan *importPlan) {
+	for _, p := range plan.Skipped {
+		con.Warnf("Skipped %s: %s", p.Path, p.Message)
+	}
+	for _, c := range plan.Conflicts {
+		con.Error(c.Message)
+	}
+	if len(plan.Conflicts) > 0 {
+		return
+	}
+	e := plan.Entries
+	verb := "Imported"
+	if plan.DryRun {
+		verb = "Would import"
+	}
+	con.Table([]string{"Entries", "Count"}, [][]string{
+		{"created", fmt.Sprint(e.Created)},
+		{"updated", fmt.Sprint(e.Updated)},
+		{"unchanged", fmt.Sprint(e.Unchanged)},
+		{"total", fmt.Sprint(e.Total)},
+	})
+	if plan.Collections+plan.Blueprints > 0 {
+		con.Successf("%s %d entries, %d collections, and %d blueprints from %s.", verb, e.Total, plan.Collections, plan.Blueprints, plan.Path)
+	} else {
+		con.Successf("%s %d entries from %s.", verb, e.Total, plan.Path)
+	}
+	if plan.DryRun {
+		con.Info("This was a dry run: nothing changed. Run the command again without --dry-run to import.")
+	}
+}
+
+// planImport works out what copying src into dst changes, and which
+// entries' slugs are taken in dst by entries src does not have.
+func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error) {
+	counts, err := countDefinitions(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	plan := &importPlan{Collections: counts.Collections, Blueprints: counts.Blueprints, Conflicts: []slugConflict{}, Skipped: []Problem{}}
+	if pr, ok := src.(problemReporter); ok {
+		for _, p := range pr.Problems() {
+			plan.Skipped = append(plan.Skipped, Problem{Path: p.Path, Message: p.Err.Error()})
+		}
+	}
+	cols, err := src.Collections().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string]bool{}
+	for _, col := range cols {
+		list, err := src.Entries().Query(ctx, content.NewQuery(col.Handle))
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range list {
+			ids[e.ID] = true
+		}
+		plan.entries = append(plan.entries, list...)
+	}
+	for _, e := range plan.entries {
+		plan.Entries.Total++
+		existing, err := dst.Entries().Find(ctx, e.ID)
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+			plan.Entries.Created++
+		case err != nil:
+			return nil, err
+		case sameEntry(existing, e):
+			plan.Entries.Unchanged++
+			continue
+		default:
+			plan.Entries.Updated++
+		}
+		if existing != nil && existing.Collection == e.Collection && existing.Slug == e.Slug {
+			continue
+		}
+		holder, err := dst.Entries().FindBySlug(ctx, e.Collection, e.Slug)
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+		case err != nil:
+			return nil, err
+		case holder.ID != e.ID && !ids[holder.ID]:
+			plan.Conflicts = append(plan.Conflicts, slugConflict{
+				ID: e.ID, Collection: e.Collection, Slug: e.Slug, TakenBy: holder.ID,
+				Message: fmt.Sprintf("skriveri: entry %s (%s/%s) cannot be imported: entry %s already uses the slug %q in collection %q", e.ID, e.Collection, e.Slug, holder.ID, e.Slug, e.Collection),
+			})
+		}
+	}
+
+	return plan, nil
+}
+
+// sameEntry reports whether saving b over a would change nothing a store
+// keeps: the collection, slug, status, date, and data. Data is compared as
+// JSON, so the same value read by two drivers compares equal.
+func sameEntry(a, b *content.Entry) bool {
+	if a.Collection != b.Collection || a.Slug != b.Slug || status(a) != status(b) || !a.Date.Equal(b.Date) {
+		return false
+	}
+	ja, errA := json.Marshal(normalTimes(a.Data))
+	jb, errB := json.Marshal(normalTimes(b.Data))
+
+	return errA == nil && errB == nil && string(ja) == string(jb)
+}
+
+// normalTimes returns data with its top-level times in UTC, so a time's
+// location does not make two equal values differ.
+func normalTimes(data map[string]any) map[string]any {
+	out := make(map[string]any, len(data))
+	for k, v := range data {
+		if t, ok := v.(time.Time); ok {
+			out[k] = t.UTC()
+			continue
+		}
+		out[k] = v
+	}
+
+	return out
+}

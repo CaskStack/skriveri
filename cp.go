@@ -115,16 +115,17 @@ func (g gate) leaveInertia(r *web.Request, res *web.Response) *web.Response {
 
 // share returns the props every control panel page receives. The user
 // prop holds the signed-in user's ID; it is absent for a guest, who sees
-// the panel only in the local environment. nav lists the collections.
-// Flash messages are not props: handlers flash them with inertia.Flash.
+// the panel only in the local environment. nav lists the collections, and
+// is empty when they cannot be read, such as when the content store cannot
+// open, so the panel still renders and the dashboard can explain the
+// problem. Flash messages are not props: handlers flash them with
+// inertia.Flash.
 func (c *CMS) share(r *web.Request) (inertia.Props, error) {
-	cols, err := c.Collections(r)
-	if err != nil {
-		return nil, err
-	}
-	nav := make([]map[string]any, len(cols))
-	for i, col := range cols {
-		nav[i] = map[string]any{"handle": col.Handle, "title": collectionTitle(col)}
+	nav := []map[string]any{}
+	if cols, err := c.Collections(r); err == nil {
+		for _, col := range cols {
+			nav = append(nav, map[string]any{"handle": col.Handle, "title": collectionTitle(col)})
+		}
 	}
 	props := inertia.Props{
 		"skriveri": map[string]any{

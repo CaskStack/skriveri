@@ -9,7 +9,7 @@ import { asStrings, configNumber, configString } from './util';
 export function EntriesField({ field, id, value, onChange, entryOptions, error, describedBy }: FieldProps) {
     const options = entryOptions[field.handle] ?? [];
     const selected = asStrings(value);
-    const max = configNumber(field.config, 'max');
+    const max = configNumber(field.config, 'max_items');
     const full = max !== undefined && selected.length >= max;
     const byId = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
 

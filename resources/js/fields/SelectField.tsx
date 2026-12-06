@@ -1,11 +1,13 @@
 import type { FieldProps } from './types';
-import { asString, asStrings, selectOptions } from './util';
+import { asString, asStrings, configNumber, selectOptions } from './util';
 
 export function SelectField({ field, id, value, onChange, error, describedBy }: FieldProps) {
     const options = selectOptions(field.config);
 
     if (field.config.multiple === true) {
         const selected = asStrings(value);
+        const max = configNumber(field.config, 'max_items');
+        const full = max !== undefined && selected.length >= max;
         const toggle = (option: string) =>
             onChange(
                 selected.includes(option)
@@ -21,6 +23,7 @@ export function SelectField({ field, id, value, onChange, error, describedBy }: 
                             type="checkbox"
                             className="size-4 rounded border-line-strong accent-(--sk-accent)"
                             checked={selected.includes(option.value)}
+                            disabled={full && !selected.includes(option.value)}
                             onChange={() => toggle(option.value)}
                             aria-invalid={error ? true : undefined}
                         />
@@ -28,6 +31,11 @@ export function SelectField({ field, id, value, onChange, error, describedBy }: 
                     </label>
                 ))}
                 {options.length === 0 && <p className="text-sm text-subtle">This field has no options.</p>}
+                {full && options.length > 0 && (
+                    <p className="text-xs text-subtle sm:col-span-2">
+                        The maximum of {max} {max === 1 ? 'option is' : 'options are'} selected.
+                    </p>
+                )}
             </div>
         );
     }

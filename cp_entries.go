@@ -27,28 +27,53 @@ const perPage = 25
 const maxEntryOptions = 500
 
 // dashboard answers GET / with the collections, their entry counts, and the
-// content's problems.
+// content's problems. It renders even when the content cannot be read, such
+// as when the store cannot open or the database has no entries table, and
+// lists why among the problems, so the panel explains what to fix rather
+// than failing.
 func (c *CMS) dashboard(r *web.Request) *web.Response {
-	cols, err := c.Collections(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	list := make([]map[string]any, len(cols))
-	for i, col := range cols {
-		n, err := c.CountEntries(r, content.NewQuery(col.Handle))
-		if err != nil {
-			return web.Fail(err)
-		}
-		item := collectionJSON(col)
-		item["count"] = n
-		list[i] = item
-	}
 	problems := c.Problems(r)
 	if problems == nil {
 		problems = []Problem{}
 	}
+	list := []map[string]any{}
+	cols, err := c.Collections(r)
+	if err != nil {
+		// Problems reports a store that cannot open; report anything else.
+		problems = addProblem(problems, Problem{Path: c.cfg.ContentPath, Message: err.Error()})
+	}
+	var countErr error
+	for _, col := range cols {
+		n := 0
+		if countErr == nil {
+			n, countErr = c.CountEntries(r, content.NewQuery(col.Handle))
+			if countErr != nil {
+				n = 0
+				p := Problem{Path: col.Handle, Message: countErr.Error()}
+				if c.usesDatabase() {
+					p = c.databaseProblem(countErr)
+				}
+				problems = addProblem(problems, p)
+			}
+		}
+		item := collectionJSON(col)
+		item["count"] = n
+		list = append(list, item)
+	}
 
 	return inertia.Render("Dashboard", inertia.Props{"collections": list, "problems": problems})
+}
+
+// addProblem appends p unless a problem with the same path or message is
+// already listed.
+func addProblem(problems []Problem, p Problem) []Problem {
+	for _, q := range problems {
+		if q.Path == p.Path || q.Message == p.Message {
+			return problems
+		}
+	}
+
+	return append(problems, p)
 }
 
 // indexQuery is the entries index's query string.

@@ -195,7 +195,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolContentProblems,
 		Title:       "List content problems",
-		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter) and collections whose blueprint is missing, each with its path and a message saying how to fix it. Empty when all is well.",
+		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), collections whose blueprint is missing, and, when entries are stored in a database, a database Skriveri cannot use; each with its path and a message saying how to fix it. Empty when all is well.",
 		InputSchema: objectSchema(nil),
 		Annotations: readOnlyHints,
 	}, t.contentProblems)

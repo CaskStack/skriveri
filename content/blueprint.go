@@ -2,6 +2,7 @@ package content
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 )
@@ -119,8 +120,15 @@ func (b *Blueprint) fieldHandles() string {
 	return strings.Join(hs, ", ")
 }
 
-func isEmptyValue(v any) bool {
+// IsEmpty reports whether a field value means "no value": nil, the empty
+// string, or an empty list (a slice or array of any element type). false
+// and 0 are values. A required field rejects an empty value, and the
+// service layer drops empty values before it saves an entry, so null, "",
+// and [] all mean the same.
+func IsEmpty(v any) bool {
 	switch x := v.(type) {
+	case nil:
+		return true
 	case string:
 		return x == ""
 	case []string:
@@ -128,7 +136,8 @@ func isEmptyValue(v any) bool {
 	case []any:
 		return len(x) == 0
 	}
-	return false
+	rv := reflect.ValueOf(v)
+	return (rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array) && rv.Len() == 0
 }
 
 // Validate checks data against the blueprint and returns the normalised
@@ -161,7 +170,7 @@ func (b *Blueprint) Validate(types *FieldTypes, data map[string]any) (map[string
 			verr.add(f.Handle, fe.Rule, fe.Message)
 			continue
 		}
-		if f.Required && isEmptyValue(nv) {
+		if f.Required && IsEmpty(nv) {
 			verr.add(f.Handle, "required", "is required and must not be empty: provide "+ft.Describe(f))
 			continue
 		}

@@ -65,46 +65,48 @@ func TestAnEmptySiteHasNoProblems(t *testing.T) {
 
 func TestTheIndexPagesSearchesAndFilters(t *testing.T) {
 	t.Parallel()
-	s := newSite(t)
-	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
-	for i := range 30 {
-		st := content.StatusPublished
-		if i%3 == 0 {
-			st = content.StatusDraft
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+		for i := range 30 {
+			st := content.StatusPublished
+			if i%3 == 0 {
+				st = content.StatusDraft
+			}
+			s.save(t, &content.Entry{Collection: "blog", Slug: fmt.Sprintf("post-%02d", i), Status: st, Date: start.AddDate(0, 0, i), Data: map[string]any{"title": fmt.Sprintf("Post %02d", i)}})
 		}
-		s.save(t, &content.Entry{Collection: "blog", Slug: fmt.Sprintf("post-%02d", i), Status: st, Date: start.AddDate(0, 0, i), Data: map[string]any{"title": fmt.Sprintf("Post %02d", i)}})
-	}
-	s.post(t, "special", "Hello World", content.StatusDraft)
+		s.post(t, "special", "Hello World", content.StatusDraft)
 
-	// Newest first: the undated entry sorts last.
-	s.Get("/cp/collections/blog").
-		AssertOK().
-		AssertInertia("Entries/Index").
-		AssertProp("collection.handle", "blog").
-		AssertProp("filters", map[string]any{"search": "", "status": ""}).
-		AssertProp("pagination", map[string]any{"page": 1, "per_page": 25, "total": 31}).
-		AssertProp("entries.0.slug", "post-29").
-		AssertProp("entries.0.title", "Post 29").
-		AssertProp("entries.0.date", "2024-01-30T00:00:00Z").
-		AssertProp("entries.24.slug", "post-05")
-	s.Get("/cp/collections/blog?page=2").
-		AssertProp("pagination.page", 2).
-		AssertProp("entries.5.slug", "special").
-		AssertProp("entries.5.date", nil).
-		AssertPropMissing("entries.6")
+		// Newest first: the undated entry sorts last.
+		s.Get("/cp/collections/blog").
+			AssertOK().
+			AssertInertia("Entries/Index").
+			AssertProp("collection.handle", "blog").
+			AssertProp("filters", map[string]any{"search": "", "status": ""}).
+			AssertProp("pagination", map[string]any{"page": 1, "per_page": 25, "total": 31}).
+			AssertProp("entries.0.slug", "post-29").
+			AssertProp("entries.0.title", "Post 29").
+			AssertProp("entries.0.date", "2024-01-30T00:00:00Z").
+			AssertProp("entries.24.slug", "post-05")
+		s.Get("/cp/collections/blog?page=2").
+			AssertProp("pagination.page", 2).
+			AssertProp("entries.5.slug", "special").
+			AssertProp("entries.5.date", nil).
+			AssertPropMissing("entries.6")
 
-	s.Get("/cp/collections/blog?search=hello+WORLD").
-		AssertProp("entries.0.slug", "special").
-		AssertProp("pagination.total", 1).
-		AssertProp("filters.search", "hello WORLD")
-	s.Get("/cp/collections/blog?search=POST-0").AssertProp("pagination.total", 10)
-	s.Get("/cp/collections/blog?status=draft").
-		AssertProp("filters.status", "draft").
-		AssertProp("pagination.total", 11)
-	s.Get("/cp/collections/blog?status=draft&search=post").AssertProp("pagination.total", 10)
-	s.Get("/cp/collections/blog?status=bogus&page=abc").
-		AssertProp("filters.status", "").
-		AssertProp("pagination.page", 1)
+		s.Get("/cp/collections/blog?search=hello+WORLD").
+			AssertProp("entries.0.slug", "special").
+			AssertProp("pagination.total", 1).
+			AssertProp("filters.search", "hello WORLD")
+		s.Get("/cp/collections/blog?search=POST-0").AssertProp("pagination.total", 10)
+		s.Get("/cp/collections/blog?status=draft").
+			AssertProp("filters.status", "draft").
+			AssertProp("pagination.total", 11)
+		s.Get("/cp/collections/blog?status=draft&search=post").AssertProp("pagination.total", 10)
+		s.Get("/cp/collections/blog?status=bogus&page=abc").
+			AssertProp("filters.status", "").
+			AssertProp("pagination.page", 1)
+	})
 }
 
 func TestTheCreatePageDescribesTheBlueprint(t *testing.T) {
@@ -159,113 +161,115 @@ func TestSelectOptionsBecomeValueLabelObjects(t *testing.T) {
 // The whole editing cycle, as the panel's client drives it.
 func TestCreatingEditingAndDeletingAnEntry(t *testing.T) {
 	t.Parallel()
-	s := newSite(t)
-	visit := asInertia(s.Client).WithoutRedirects()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		visit := asInertia(s.Client).WithoutRedirects()
 
-	// Invalid: errors go back to the form, keyed as the contract says.
-	visit.From("/cp/collections/blog/create").
-		PostJSON("/cp/collections/blog", payload("Bad Slug", "live", "yesterday", map[string]any{"views": 1.5, "title": ""})).
-		AssertUnprocessable()
-	res := s.WithHeader("Referer", "/cp/collections/blog/create").WithHeader("X-Inertia", "true").WithoutRedirects().
-		PostBody("/cp/collections/blog", "application/json", []byte(`{"slug": "Bad Slug", "status": "live", "date": null, "data": {"views": 1.5, "title": "", "nope": 1}}`))
-	res.AssertRedirect("/cp/collections/blog/create").
-		AssertRedirectBackWithErrors("slug", "status", "data.title", "data.views", "data.nope").
-		AssertInvalidMessage("data.title", "This field is required").
-		AssertSessionMissingInput("data")
-	errs := asInertia(s.Client).Get("/cp/collections/blog/create").
-		AssertInertia("Entries/Edit").
-		AssertProp("errors.slug", `Slug "Bad Slug" is invalid: use lowercase letters and digits separated by single hyphens, such as "my-first-post".`).
-		AssertPropMissing("errors.date").
-		Prop[map[string]string]("errors")
-	if got := errs["data.title"]; got != "This field is required: provide a single line of text of at most 200 characters." {
-		t.Errorf("errors[data.title] = %q", got)
-	}
-	if len(errs) != 5 {
-		t.Errorf("errors = %v, want slug, status, data.title, data.views, data.nope", errs)
-	}
+		// Invalid: errors go back to the form, keyed as the contract says.
+		visit.From("/cp/collections/blog/create").
+			PostJSON("/cp/collections/blog", payload("Bad Slug", "live", "yesterday", map[string]any{"views": 1.5, "title": ""})).
+			AssertUnprocessable()
+		res := s.WithHeader("Referer", "/cp/collections/blog/create").WithHeader("X-Inertia", "true").WithoutRedirects().
+			PostBody("/cp/collections/blog", "application/json", []byte(`{"slug": "Bad Slug", "status": "live", "date": null, "data": {"views": 1.5, "title": "", "nope": 1}}`))
+		res.AssertRedirect("/cp/collections/blog/create").
+			AssertRedirectBackWithErrors("slug", "status", "data.title", "data.views", "data.nope").
+			AssertInvalidMessage("data.title", "This field is required").
+			AssertSessionMissingInput("data")
+		errs := asInertia(s.Client).Get("/cp/collections/blog/create").
+			AssertInertia("Entries/Edit").
+			AssertProp("errors.slug", `Slug "Bad Slug" is invalid: use lowercase letters and digits separated by single hyphens, such as "my-first-post".`).
+			AssertPropMissing("errors.date").
+			Prop[map[string]string]("errors")
+		if got := errs["data.title"]; got != "This field is required: provide a single line of text of at most 200 characters." {
+			t.Errorf("errors[data.title] = %q", got)
+		}
+		if len(errs) != 5 {
+			t.Errorf("errors = %v, want slug, status, data.title, data.views, data.nope", errs)
+		}
 
-	// A bad entry date.
-	asInertia(s.Client).WithoutRedirects().From("/cp/collections/blog/create").
-		PostBody("/cp/collections/blog", "application/json", []byte(`{"slug": "ok", "status": "draft", "date": "yesterday", "data": {"title": "x"}}`)).
-		AssertRedirectBackWithErrors("date")
+		// A bad entry date.
+		asInertia(s.Client).WithoutRedirects().From("/cp/collections/blog/create").
+			PostBody("/cp/collections/blog", "application/json", []byte(`{"slug": "ok", "status": "draft", "date": "yesterday", "data": {"title": "x"}}`)).
+			AssertRedirectBackWithErrors("date")
 
-	// Valid: created, then sent to the edit page with a flash.
-	body := `{"slug": "hello", "status": "draft", "date": "2024-05-01T14:30:00+02:00", "data": {
+		// Valid: created, then sent to the edit page with a flash.
+		body := `{"slug": "hello", "status": "draft", "date": "2024-05-01T14:30:00+02:00", "data": {
 		"title": "Hello", "views": 9007199254740991, "published_on": "2024-05-01", "event_at": "2024-05-01T14:30:00+02:00",
 		"summary": "", "tags": [], "featured": false, "content": "# Hi\n\nThere."}}`
-	created := asInertia(s.Client).WithoutRedirects().From("/cp/collections/blog/create").
-		PostBody("/cp/collections/blog", "application/json", []byte(body)).
-		AssertStatus(http.StatusFound)
-	e, err := s.cms.EntryBySlug(s.ctx(), "blog", "hello")
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit := "/cp/collections/blog/" + e.ID
-	created.AssertRedirect(edit)
-	if v := e.Data["views"]; v != int64(9007199254740991) {
-		t.Fatalf("views = %#v, want the exact integer", v)
-	}
-	if _, ok := e.Data["summary"]; ok {
-		t.Fatalf("an empty summary was stored: %#v", e.Data)
-	}
+		created := asInertia(s.Client).WithoutRedirects().From("/cp/collections/blog/create").
+			PostBody("/cp/collections/blog", "application/json", []byte(body)).
+			AssertStatus(http.StatusFound)
+		e, err := s.cms.EntryBySlug(s.ctx(), "blog", "hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		edit := "/cp/collections/blog/" + e.ID
+		created.AssertRedirect(edit)
+		if v := e.Data["views"]; v != int64(9007199254740991) {
+			t.Fatalf("views = %#v, want the exact integer", v)
+		}
+		if _, ok := e.Data["summary"]; ok {
+			t.Fatalf("an empty summary was stored: %#v", e.Data)
+		}
 
-	page := asInertia(s.Client).Get(edit).
-		AssertOK().
-		AssertInertia("Entries/Edit").
-		AssertFlash("success", "Entry created.").
-		AssertProp("entry.id", e.ID).
-		AssertProp("entry.slug", "hello").
-		AssertProp("entry.status", "draft").
-		AssertProp("entry.date", "2024-05-01T12:30:00Z").
-		AssertProp("entry.data.published_on", "2024-05-01").
-		AssertProp("entry.data.event_at", "2024-05-01T12:30:00Z").
-		AssertProp("entry.data.featured", false).
-		AssertProp("entry.data.content", "# Hi\n\nThere.").
-		AssertPropMissing("entry.data.tags")
-	data := page.Prop[map[string]any]("entry.data")
+		page := asInertia(s.Client).Get(edit).
+			AssertOK().
+			AssertInertia("Entries/Edit").
+			AssertFlash("success", "Entry created.").
+			AssertProp("entry.id", e.ID).
+			AssertProp("entry.slug", "hello").
+			AssertProp("entry.status", "draft").
+			AssertProp("entry.date", "2024-05-01T12:30:00Z").
+			AssertProp("entry.data.published_on", "2024-05-01").
+			AssertProp("entry.data.event_at", "2024-05-01T12:30:00Z").
+			AssertProp("entry.data.featured", false).
+			AssertProp("entry.data.content", "# Hi\n\nThere.").
+			AssertPropMissing("entry.data.tags")
+		data := page.Prop[map[string]any]("entry.data")
 
-	// Sending the page's own data back changes nothing: the round trip is
-	// lossless, integers and dates included.
-	before := e.UpdatedAt
-	s.Travel(time.Hour)
-	asInertia(s.Client).WithoutRedirects().From(edit).
-		PutBody(edit, "application/json", jsonBody(t, payload("hello", "draft", page.Prop[string]("entry.date"), data))).
-		AssertRedirect(edit)
-	again, _ := s.cms.Entry(s.ctx(), e.ID)
-	if !reflect.DeepEqual(again.Data, e.Data) || !again.Date.Equal(e.Date) || !again.UpdatedAt.Equal(before) {
-		t.Fatalf("a round trip changed the entry:\n%#v\n%#v", e.Data, again.Data)
-	}
+		// Sending the page's own data back changes nothing: the round trip is
+		// lossless, integers and dates included.
+		before := e.UpdatedAt
+		s.Travel(time.Hour)
+		asInertia(s.Client).WithoutRedirects().From(edit).
+			PutBody(edit, "application/json", jsonBody(t, payload("hello", "draft", page.Prop[string]("entry.date"), data))).
+			AssertRedirect(edit)
+		again, _ := s.cms.Entry(s.ctx(), e.ID)
+		if !reflect.DeepEqual(again.Data, e.Data) || !again.Date.Equal(e.Date) || !again.UpdatedAt.Equal(before) {
+			t.Fatalf("a round trip changed the entry:\n%#v\n%#v", e.Data, again.Data)
+		}
 
-	// Update: back to the page with a flash.
-	data["title"] = "Hello again"
-	data["views"] = 3
-	asInertia(s.Client).WithoutRedirects().From(edit).
-		PutBody(edit, "application/json", jsonBody(t, payload("hello-again", "published", nil, data))).
-		AssertRedirect(edit)
-	asInertia(s.Client).Get(edit).
-		AssertFlash("success", "Entry saved.").
-		AssertProp("entry.slug", "hello-again").
-		AssertProp("entry.status", "published").
-		AssertProp("entry.date", nil).
-		AssertProp("entry.data.views", 3).
-		AssertProp("entry.data.title", "Hello again")
+		// Update: back to the page with a flash.
+		data["title"] = "Hello again"
+		data["views"] = 3
+		asInertia(s.Client).WithoutRedirects().From(edit).
+			PutBody(edit, "application/json", jsonBody(t, payload("hello-again", "published", nil, data))).
+			AssertRedirect(edit)
+		asInertia(s.Client).Get(edit).
+			AssertFlash("success", "Entry saved.").
+			AssertProp("entry.slug", "hello-again").
+			AssertProp("entry.status", "published").
+			AssertProp("entry.date", nil).
+			AssertProp("entry.data.views", 3).
+			AssertProp("entry.data.title", "Hello again")
 
-	// A taken slug.
-	other := s.post(t, "taken", "Taken", "")
-	asInertia(s.Client).WithoutRedirects().From(edit).
-		PutBody(edit, "application/json", jsonBody(t, payload("taken", "published", nil, data))).
-		AssertRedirectBackWithErrors("slug").
-		AssertInvalidMessage("slug", `already uses the slug "taken"`)
-	_ = other
+		// A taken slug.
+		other := s.post(t, "taken", "Taken", "")
+		asInertia(s.Client).WithoutRedirects().From(edit).
+			PutBody(edit, "application/json", jsonBody(t, payload("taken", "published", nil, data))).
+			AssertRedirectBackWithErrors("slug").
+			AssertInvalidMessage("slug", `already uses the slug "taken"`)
+		_ = other
 
-	// Delete: back to the index with a flash.
-	asInertia(s.Client).WithoutRedirects().Delete(edit).
-		AssertStatus(http.StatusSeeOther).
-		AssertRedirect("/cp/collections/blog")
-	asInertia(s.Client).Get("/cp/collections/blog").
-		AssertFlash("success", `Entry "Hello again" deleted.`).
-		AssertProp("pagination.total", 1)
-	s.Get(edit).AssertNotFound()
+		// Delete: back to the index with a flash.
+		asInertia(s.Client).WithoutRedirects().Delete(edit).
+			AssertStatus(http.StatusSeeOther).
+			AssertRedirect("/cp/collections/blog")
+		asInertia(s.Client).Get("/cp/collections/blog").
+			AssertFlash("success", `Entry "Hello again" deleted.`).
+			AssertProp("pagination.total", 1)
+		s.Get(edit).AssertNotFound()
+	})
 }
 
 func TestUnknownCollectionsAndEntriesAreNotFound(t *testing.T) {
@@ -344,14 +348,16 @@ func TestTheGateGuardsEveryPanelRoute(t *testing.T) {
 // is stored as sent.
 func TestIntegersAreReadExactly(t *testing.T) {
 	t.Parallel()
-	s := newSite(t)
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
 
-	s.PostBody("/cp/collections/blog", "application/json", []byte(`{"slug": "big", "status": "draft", "date": null, "data": {"title": "Big", "views": 9007199254740993}}`))
-	e, err := s.cms.EntryBySlug(s.ctx(), "blog", "big")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.Data["views"] != int64(9007199254740993) {
-		t.Fatalf("views = %#v", e.Data["views"])
-	}
+		s.PostBody("/cp/collections/blog", "application/json", []byte(`{"slug": "big", "status": "draft", "date": null, "data": {"title": "Big", "views": 9007199254740993}}`))
+		e, err := s.cms.EntryBySlug(s.ctx(), "blog", "big")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Data["views"] != int64(9007199254740993) {
+			t.Fatalf("views = %#v", e.Data["views"])
+		}
+	})
 }

@@ -537,3 +537,16 @@ func TestEntryValue(t *testing.T) {
 		}
 	}
 }
+
+func TestIsEmpty(t *testing.T) {
+	for _, v := range []any{nil, "", []string{}, []any{}, []int64(nil), [0]string{}} {
+		if !content.IsEmpty(v) {
+			t.Errorf("IsEmpty(%#v) = false, want true", v)
+		}
+	}
+	for _, v := range []any{false, 0, int64(0), " ", []string{""}, []any{nil}, map[string]any{}} {
+		if content.IsEmpty(v) {
+			t.Errorf("IsEmpty(%#v) = true, want false", v)
+		}
+	}
+}

@@ -10,7 +10,7 @@ export function TextField({ field, id, value, onChange, error, describedBy }: Fi
             value={asString(value)}
             onChange={(event) => onChange(event.target.value)}
             placeholder={configString(field.config, 'placeholder')}
-            maxLength={configNumber(field.config, 'character_limit')}
+            maxLength={configNumber(field.config, 'max_length')}
             required={field.required}
             aria-invalid={error ? true : undefined}
             aria-describedby={describedBy}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,39 +72,41 @@ func TestTheMCPRouteNeedsTheToken(t *testing.T) {
 
 func TestTheMCPRouteServesAnAgentWithTheToken(t *testing.T) {
 	t.Parallel()
-	s := newSite(t, mcpOn)
-	s.post(t, "hello", "Hello", "")
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, append(driver, mcpOn)...)
+		s.post(t, "hello", "Hello", "")
 
-	res := rpc(s.Client, mcpToken, initialize).AssertOK()
-	var init struct {
-		Result struct {
-			ServerInfo   struct{ Name string } `json:"serverInfo"`
-			Instructions string                `json:"instructions"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(res.Body), &init); err != nil || init.Result.ServerInfo.Name != "skriveri" || init.Result.Instructions == "" {
-		t.Fatalf("initialize answered %s (%v)", res.Body, err)
-	}
-	if res.Header.Get("Mcp-Session-Id") != "" {
-		t.Fatal("the stateless server started a session")
-	}
+		res := rpc(s.Client, mcpToken, initialize).AssertOK()
+		var init struct {
+			Result struct {
+				ServerInfo   struct{ Name string } `json:"serverInfo"`
+				Instructions string                `json:"instructions"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(res.Body), &init); err != nil || init.Result.ServerInfo.Name != "skriveri" || init.Result.Instructions == "" {
+			t.Fatalf("initialize answered %s (%v)", res.Body, err)
+		}
+		if res.Header.Get("Mcp-Session-Id") != "" {
+			t.Fatal("the stateless server started a session")
+		}
 
-	res = rpc(s.Client.WithHeader("Mcp-Protocol-Version", "2025-06-18"), mcpToken,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_entries","arguments":{"collection":"blog"}}}`).AssertOK()
-	var call struct {
-		Result struct {
-			IsError           bool `json:"isError"`
-			StructuredContent struct {
-				Total   int `json:"total"`
-				Entries []struct {
-					Slug string `json:"slug"`
-				} `json:"entries"`
-			} `json:"structuredContent"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(res.Body), &call); err != nil || call.Result.IsError || call.Result.StructuredContent.Total != 1 || call.Result.StructuredContent.Entries[0].Slug != "hello" {
-		t.Fatalf("tools/call answered %s (%v)", res.Body, err)
-	}
+		res = rpc(s.Client.WithHeader("Mcp-Protocol-Version", "2025-06-18"), mcpToken,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_entries","arguments":{"collection":"blog"}}}`).AssertOK()
+		var call struct {
+			Result struct {
+				IsError           bool `json:"isError"`
+				StructuredContent struct {
+					Total   int `json:"total"`
+					Entries []struct {
+						Slug string `json:"slug"`
+					} `json:"entries"`
+				} `json:"structuredContent"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(res.Body), &call); err != nil || call.Result.IsError || call.Result.StructuredContent.Total != 1 || call.Result.StructuredContent.Entries[0].Slug != "hello" {
+			t.Fatalf("tools/call answered %s (%v)", res.Body, err)
+		}
+	})
 }
 
 // laravelTransport sends an HTTP client's requests to a test application.
@@ -201,6 +204,11 @@ func TestTheMCPRouteNeedsALongToken(t *testing.T) {
 // process's standard input and output, with content in that directory.
 const stdioHelperDir = "SKRIVERI_TEST_MCP_STDIO_DIR"
 
+// stdioHelperDatabase names the environment variable that gives
+// TestMCPCommandHelperProcess the database driver, with the database at
+// that URL.
+const stdioHelperDatabase = "SKRIVERI_TEST_MCP_STDIO_DATABASE"
+
 // TestMCPCommandHelperProcess is the agent's side of
 // TestTheMCPCommandServesOverStdio, which runs this test binary as the
 // command an MCP client launches.
@@ -209,18 +217,39 @@ func TestMCPCommandHelperProcess(t *testing.T) {
 	if dir == "" {
 		t.Skip("run by TestTheMCPCommandServesOverStdio")
 	}
-	client, _ := newCMS(t, dir, nil)
+	var with []laraveltest.Option
+	if url := os.Getenv(stdioHelperDatabase); url != "" {
+		with = append(with, withSQLite, laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": url}))
+	}
+	client, _ := newCMS(t, dir, nil, with...)
 	client.Command("skriveri:mcp --read-only").AssertSuccessful().AssertNoOutput()
 }
 
 func TestTheMCPCommandServesOverStdio(t *testing.T) {
 	t.Parallel()
-	s := newSite(t)
+	t.Run("flatfile", func(t *testing.T) {
+		t.Parallel()
+		s := newSite(t)
+		testMCPOverStdio(t, s, nil)
+	})
+	// The command's context carries the application, so the database
+	// driver can query from inside the server's tool calls.
+	t.Run("database", func(t *testing.T) {
+		t.Parallel()
+		url := "sqlite://" + filepath.Join(t.TempDir(), "app.sqlite")
+		s := newSite(t, withSQLite, laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": url}))
+		s.Command("migrate --force").AssertSuccessful()
+		testMCPOverStdio(t, s, []string{stdioHelperDatabase + "=" + url})
+	})
+}
+
+func testMCPOverStdio(t *testing.T, s *site, env []string) {
+	t.Helper()
 	s.post(t, "hello", "Hello", "")
 	ctx := context.Background()
 
 	cmd := exec.Command(os.Args[0], "-test.run=^TestMCPCommandHelperProcess$", "-test.count=1")
-	cmd.Env = append(os.Environ(), stdioHelperDir+"="+s.dir)
+	cmd.Env = append(append(os.Environ(), stdioHelperDir+"="+s.dir), env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v1"}, nil)

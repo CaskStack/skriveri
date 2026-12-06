@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 
 	"github.com/caskstack/skriveri/content"
@@ -271,29 +270,17 @@ func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 	return s.Entries().Find(ctx, ent.ID)
 }
 
-// withoutEmpty returns data without its empty values: nil, "", and empty
-// lists. false and 0 are values.
+// withoutEmpty returns data without its empty values, as content.IsEmpty
+// defines them: nil, "", and empty lists. false and 0 are values.
 func withoutEmpty(data map[string]any) map[string]any {
 	out := make(map[string]any, len(data))
 	for k, v := range data {
-		if !isEmpty(v) {
+		if !content.IsEmpty(v) {
 			out[k] = v
 		}
 	}
 
 	return out
-}
-
-func isEmpty(v any) bool {
-	if v == nil {
-		return true
-	}
-	if s, ok := v.(string); ok {
-		return s == ""
-	}
-	rv := reflect.ValueOf(v)
-
-	return rv.Kind() == reflect.Slice && rv.Len() == 0
 }
 
 // DeleteEntry deletes the entry with the given ID, or returns an error

@@ -51,6 +51,7 @@ export function MarkdownField({ field, id, value, onChange, error, describedBy }
                     value={text}
                     onChange={(event) => onChange(event.target.value)}
                     placeholder={configString(field.config, 'placeholder')}
+                    maxLength={configNumber(field.config, 'max_length')}
                     required={field.required}
                     spellCheck
                     aria-invalid={error ? true : undefined}

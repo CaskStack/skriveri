@@ -30,6 +30,8 @@ func (c *CMS) commands() []laravel.Command {
 		&schemaCommand{cms: c},
 		&doctorCommand{cms: c},
 		&makeCollectionCommand{cms: c},
+		&exportCommand{cms: c},
+		&importCommand{cms: c},
 	}
 }
 

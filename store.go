@@ -8,6 +8,7 @@ import (
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
+	"github.com/caskstack/skriveri/storage/database"
 	"github.com/caskstack/skriveri/storage/flatfile"
 )
 
@@ -16,9 +17,17 @@ import (
 // The store opens at most once per CMS value, whichever goroutine asks
 // first, so an application that never touches its content (or a test that
 // builds many applications) opens no files and starts no watcher. When
-// [Config.Store] is set, Store returns it. Otherwise it opens the flat-file
-// store at [Config.ContentPath], watching it unless [Config.Watch] is off.
-// A failed open is not remembered: the next call tries again.
+// [Config.Store] is set, Store returns it. Otherwise it opens the store
+// [Config.Driver] chooses: the flat-file store at [Config.ContentPath], or
+// the database store, whose collections and blueprints come from the files
+// at ContentPath and whose entries live in the database. The files are
+// watched unless [Config.Watch] is off. A failed open is not remembered:
+// the next call tries again.
+//
+// The database store holds no connection of its own: like the rest of
+// Laravel Go, it queries the database that the context of each call
+// carries, so call its repositories with a request's, command's, or job's
+// context.
 func (c *CMS) Store() (storage.Store, error) {
 	c.storeMu.Lock()
 	defer c.storeMu.Unlock()
@@ -30,19 +39,31 @@ func (c *CMS) Store() (storage.Store, error) {
 	}
 	if c.cfg.Store != nil {
 		c.store = c.cfg.Store
+		c.reporter, _ = c.store.(problemReporter)
 		return c.store, nil
 	}
-	// The seam for more drivers: a later Config setting chooses between
-	// the flat-file store and others here.
 	opts := []flatfile.Option{flatfile.WithFieldTypes(c.types)}
 	if !c.cfg.Watch {
 		opts = append(opts, flatfile.WithoutWatching())
+	}
+	if c.cfg.Driver == DriverDatabase {
+		files, err := flatfile.Open(c.cfg.ContentPath, append(opts, flatfile.WithoutEntries())...)
+		if err != nil {
+			return nil, fmt.Errorf("skriveri: cannot open the collections and blueprints at %s (SKRIVERI_CONTENT_PATH): %w", c.cfg.ContentPath, err)
+		}
+		dbOpts := []database.Option{database.WithFieldTypes(c.types)}
+		if c.cfg.DatabaseConnection != "" {
+			dbOpts = append(dbOpts, database.WithConnection(c.cfg.DatabaseConnection))
+		}
+		c.store, c.reporter, c.ownsStore = database.NewStore(files, dbOpts...), files, true
+
+		return c.store, nil
 	}
 	s, err := flatfile.Open(c.cfg.ContentPath, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: cannot open the content store at %s (SKRIVERI_CONTENT_PATH): %w", c.cfg.ContentPath, err)
 	}
-	c.store, c.ownsStore = s, true
+	c.store, c.reporter, c.ownsStore = s, s, true
 
 	return c.store, nil
 }
@@ -79,15 +100,18 @@ type problemReporter interface {
 }
 
 // Problems lists what is wrong with the content: files the store could not
-// read, and collections whose blueprint does not exist. When the store
-// cannot open, that is the only problem.
+// read, collections whose blueprint does not exist, and, with the database
+// driver, a database Skriveri cannot read entries from (such as one where
+// migrate has not created the entries table). With the database driver the
+// files are only collections and blueprints: entry files under the content
+// path are not read. When the store cannot open, that is the only problem.
 func (c *CMS) Problems(ctx context.Context) []Problem {
 	s, err := c.Store()
 	if err != nil {
 		return []Problem{{Path: c.cfg.ContentPath, Message: err.Error()}}
 	}
 	var out []Problem
-	if pr, ok := s.(problemReporter); ok {
+	if pr := c.problemReporter(); pr != nil {
 		for _, p := range pr.Problems() {
 			out = append(out, Problem{Path: p.Path, Message: p.Err.Error()})
 		}
@@ -96,25 +120,75 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	if err != nil {
 		return append(out, Problem{Path: c.cfg.ContentPath, Message: err.Error()})
 	}
+	configPath := ""
+	if c.cfg.Store == nil {
+		configPath = c.cfg.ContentPath
+	}
 	for _, col := range cols {
 		h := col.BlueprintHandle()
 		if _, err := s.Blueprints().Find(ctx, h); errors.Is(err, storage.ErrNotFound) {
 			out = append(out, Problem{
-				Path:    blueprintPath(s, h),
+				Path:    blueprintPath(s, configPath, h),
 				Message: fmt.Sprintf("skriveri: collection %q uses blueprint %q, which does not exist: create it, or set the collection's blueprint to an existing one", col.Handle, h),
 			})
+		}
+	}
+	if c.usesDatabase() && len(cols) > 0 {
+		// One count shows whether the database is reachable and migrated.
+		if _, err := s.Entries().Count(ctx, content.NewQuery(cols[0].Handle)); err != nil {
+			out = append(out, c.databaseProblem(err))
 		}
 	}
 
 	return out
 }
 
+// usesDatabase reports whether entries live in the database driver that
+// Skriveri opened, rather than in files or a store of the application's.
+func (c *CMS) usesDatabase() bool {
+	return c.cfg.Store == nil && c.cfg.Driver == DriverDatabase
+}
+
+// databasePath names where the database driver keeps entries, for a
+// Problem's path.
+func (c *CMS) databasePath() string {
+	if c.cfg.DatabaseConnection != "" {
+		return "database connection " + c.cfg.DatabaseConnection + ", table " + database.Table
+	}
+
+	return "database, table " + database.Table
+}
+
+// databaseProblem explains an error reading entries from the database.
+func (c *CMS) databaseProblem(err error) Problem {
+	return Problem{
+		Path:    c.databasePath(),
+		Message: fmt.Sprintf("skriveri: cannot use the entries in the database (SKRIVERI_DRIVER=database): %v; check the application's database settings (DATABASE_URL, or SKRIVERI_DB_CONNECTION), and run migrate to create the %s table", err, database.Table),
+	}
+}
+
+// problemReporter returns what reports the store's unreadable files: the
+// flat-file store, or with the database driver the files that hold its
+// collections and blueprints. It is nil for a store of the application's
+// that reports none.
+func (c *CMS) problemReporter() problemReporter {
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+
+	return c.reporter
+}
+
 // blueprintPath returns where a blueprint's file lives, as precisely as the
-// store allows.
-func blueprintPath(s storage.Store, handle string) string {
+// store allows: below the store's root when it has one, and otherwise below
+// the content path, which holds the configuration of the stores Skriveri
+// opens.
+func blueprintPath(s storage.Store, contentPath, handle string) string {
 	rel := filepath.Join("blueprints", handle+".yaml")
 	if rooted, ok := s.(interface{ Root() string }); ok {
 		return filepath.Join(rooted.Root(), rel)
+	}
+	if contentPath != "" {
+		return filepath.Join(contentPath, rel)
 	}
 
 	return rel

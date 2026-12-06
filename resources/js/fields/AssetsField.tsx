@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { Icon } from '../components/Icon';
 import type { FieldProps } from './types';
-import { asStrings } from './util';
+import { asStrings, configNumber } from './util';
 
 // Asset paths as a list of inputs until there is an asset browser.
 export function AssetsField({ field, id, value, onChange, error, describedBy }: FieldProps) {
     const paths = Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v : '')) : asStrings(value);
     const list = useRef<HTMLUListElement>(null);
     const label = field.display || field.handle;
+    const max = configNumber(field.config, 'max_items');
+    const full = max !== undefined && paths.length >= max;
 
     const focusNew = useRef(false);
 
@@ -53,10 +55,16 @@ export function AssetsField({ field, id, value, onChange, error, describedBy }: 
                     ))}
                 </ul>
             )}
-            <button type="button" className="sk-btn sk-btn-secondary" onClick={add} id={paths.length === 0 ? id : undefined}>
-                <Icon name="plus" />
-                Add path
-            </button>
+            {full ? (
+                <p className="text-xs text-subtle">
+                    The maximum of {max} {max === 1 ? 'path is' : 'paths are'} added.
+                </p>
+            ) : (
+                <button type="button" className="sk-btn sk-btn-secondary" onClick={add} id={paths.length === 0 ? id : undefined}>
+                    <Icon name="plus" />
+                    Add path
+                </button>
+            )}
         </div>
     );
 }
