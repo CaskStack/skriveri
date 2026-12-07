@@ -39,7 +39,7 @@ func TestThePanelSavesWithAMessage(t *testing.T) {
 		post := s.post(t, "hello", "Hello", content.StatusDraft)
 		body := payload("hello", "draft", nil, map[string]any{"title": "Hello again"})
 		body["message"] = "Friendlier title"
-		asInertia(s.with("super")).PutJSON("/cp/collections/blog/"+post.ID, body).AssertRedirect("/cp/collections/blog/"+post.ID)
+		asInertia(s.with("super")).PutJSON("/cp/collections/blog/"+post.ID, body).AssertRedirect("/cp/collections/blog/" + post.ID)
 
 		list := s.revisions(t, content.EntrySubject("blog", post.ID))
 		if len(list) != 2 || list[0].Message != "Friendlier title" || list[0].ActorID != "u1" || list[0].ActorName != "Ada Lovelace" {
@@ -84,7 +84,7 @@ func TestTheHistoryEndpoints(t *testing.T) {
 			AssertJSONPath("revisions.0.message", nil)
 		api.Get(url+"?page=2").AssertOK().AssertJSONCount("revisions", 3).AssertJSONPath("revisions.2.action", "created")
 		api.Get(url+"?page=0").AssertUnprocessable().AssertJSONPath("code", "invalid_arguments")
-		asJSON(s.with("super")).Get("/cp/collections/nowhere/" + post.ID + "/revisions").AssertNotFound().AssertJSONPath("code", "collection_not_found")
+		asJSON(s.with("super")).Get("/cp/collections/nowhere/"+post.ID+"/revisions").AssertNotFound().AssertJSONPath("code", "collection_not_found")
 		asJSON(s.with("nobody")).Get(url).AssertForbidden().AssertJSONPath("code", "forbidden")
 
 		api.Get("/cp/globals/site/revisions").AssertOK().AssertJSONPath("pagination.total", float64(0))
@@ -123,7 +123,7 @@ func TestTheRevisionEndpointComparesAndRestores(t *testing.T) {
 			})
 		viewer.Get("/cp/revisions/"+list[0].ID+"?against=previous").AssertOK().AssertJSONPath("diff.older.id", first)
 		viewer.Get("/cp/revisions/01J00000000000000000000000").AssertNotFound().AssertJSONPath("code", "revision_not_found")
-		asJSON(s.with("nobody")).Get("/cp/revisions/"+first).AssertForbidden()
+		asJSON(s.with("nobody")).Get("/cp/revisions/" + first).AssertForbidden()
 		asJSON(s.with("writer")).Get("/cp/revisions/"+first).AssertOK().AssertJSONPath("can_restore", true)
 
 		// Restoring.
