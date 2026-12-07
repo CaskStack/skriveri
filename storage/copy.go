@@ -10,13 +10,15 @@ import (
 // copyPage is how many entries Copy reads from the source at a time.
 const copyPage = 500
 
-// Copy copies every blueprint, collection, and entry from src to dst
+// Copy copies every blueprint, collection, global set, and entry from src to dst
 // through the repository interfaces only, so it moves content between any
 // two drivers (for example, flat files to a database and back). It returns
 // the number of entries copied.
 //
-// Blueprints and collections are saved first, replacing definitions with
-// the same handles in dst. Entries are saved collection by collection in ID
+// Blueprints, collections, and global set definitions are saved first,
+// replacing definitions with the same handles in dst; then the stored
+// values of each global set, which an unchanged value in dst leaves as it
+// is. Entries are saved collection by collection in ID
 // order and keep their IDs, slugs, statuses, dates, data, and CreatedAt, so
 // copying again updates the same entries rather than duplicating them. An
 // entry whose content is unchanged in dst is left as it is. UpdatedAt is
@@ -46,6 +48,9 @@ func Copy(ctx context.Context, dst, src Store) (int, error) {
 			return 0, fmt.Errorf("skriveri: copy: cannot save collection %q: %w", c.Handle, err)
 		}
 	}
+	if err := copyGlobals(ctx, dst, src); err != nil {
+		return 0, err
+	}
 	n := 0
 	for _, c := range collections {
 		for offset := 0; ; offset += copyPage {
@@ -65,4 +70,28 @@ func Copy(ctx context.Context, dst, src Store) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// copyGlobals copies the global set definitions, then their stored values.
+func copyGlobals(ctx context.Context, dst, src Store) error {
+	sets, err := src.GlobalSets().All(ctx)
+	if err != nil {
+		return fmt.Errorf("skriveri: copy: cannot list global sets: %w", err)
+	}
+	for _, g := range sets {
+		if err := dst.GlobalSets().Save(ctx, g); err != nil {
+			return fmt.Errorf("skriveri: copy: cannot save global set %q: %w", g.Handle, err)
+		}
+	}
+	values, err := src.Globals().All(ctx)
+	if err != nil {
+		return fmt.Errorf("skriveri: copy: cannot read the values of the global sets: %w", err)
+	}
+	for _, v := range values {
+		if err := dst.Globals().Save(ctx, v); err != nil {
+			return fmt.Errorf("skriveri: copy: cannot save the values of global set %q: %w", v.Handle, err)
+		}
+	}
+
+	return nil
 }

@@ -95,6 +95,10 @@ type Store interface {
 	Collections() CollectionRepository
 	// Blueprints returns the blueprint repository.
 	Blueprints() BlueprintRepository
+	// GlobalSets returns the global set definition repository.
+	GlobalSets() GlobalSetRepository
+	// Globals returns the repository of global sets' values.
+	Globals() GlobalRepository
 	// Close releases the store's resources, such as file watchers.
 	Close() error
 }
@@ -115,7 +119,7 @@ var (
 // NotFoundError reports that an entry, collection, or blueprint does not
 // exist. It matches [ErrNotFound] with errors.Is.
 type NotFoundError struct {
-	// Kind is "entry", "collection", or "blueprint".
+	// Kind is "entry", "collection", "blueprint", or "global set".
 	Kind string
 	// Key identifies what was looked up: an ID, a handle, or
 	// "collection/slug".

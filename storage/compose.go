@@ -30,14 +30,32 @@ import (
 //     repository's to refuse: give it config's collection repository (the
 //     database driver takes one for that reason).
 //
+// Global set definitions come from config too. Their values come from the
+// repository [WithGlobals] gives, or else from config.
+//
 // Close closes config, then entries if it implements [io.Closer].
-func Compose(config Store, entries EntryRepository) Store {
-	return &composed{config: config, entries: entries}
+func Compose(config Store, entries EntryRepository, opts ...ComposeOption) Store {
+	s := &composed{config: config, entries: entries}
+	for _, opt := range opts {
+		opt(s)
+	}
+
+	return s
+}
+
+// ComposeOption configures a store [Compose] returns.
+type ComposeOption func(*composed)
+
+// WithGlobals makes the composed store keep global sets' values in globals,
+// such as the database driver's repository, rather than in config.
+func WithGlobals(globals GlobalRepository) ComposeOption {
+	return func(s *composed) { s.globals = globals }
 }
 
 type composed struct {
 	config  Store
 	entries EntryRepository
+	globals GlobalRepository
 }
 
 func (s *composed) Entries() EntryRepository { return s.entries }
@@ -47,6 +65,16 @@ func (s *composed) Collections() CollectionRepository {
 }
 
 func (s *composed) Blueprints() BlueprintRepository { return s.config.Blueprints() }
+
+func (s *composed) GlobalSets() GlobalSetRepository { return s.config.GlobalSets() }
+
+func (s *composed) Globals() GlobalRepository {
+	if s.globals != nil {
+		return s.globals
+	}
+
+	return s.config.Globals()
+}
 
 func (s *composed) Close() error {
 	err := s.config.Close()

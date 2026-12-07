@@ -2,8 +2,10 @@
 // stores entries in the application's own database through Laravel Go's
 // database layer (package go.laravel.com/db), in one table,
 // skriveri_entries, which the migrations in storage/database/migrations
-// create when the application runs migrate. Collections and blueprints are
-// configuration, which always stays in YAML files: open a flat-file store
+// create when the application runs migrate, and the values of global sets
+// in another, skriveri_globals (see [Globals]). Collections, blueprints,
+// and global set definitions are configuration, which always stays in
+// YAML files: open a flat-file store
 // with flatfile.WithoutEntries for them and join the two with [NewStore]
 // (or [storage.Compose] and [NewEntries]).
 //
@@ -173,10 +175,13 @@ func NewEntries(collections storage.CollectionRepository, blueprints storage.Blu
 //	store := database.NewStore(config)
 //
 // It is storage.Compose(config, NewEntries(config.Collections(),
-// config.Blueprints(), opts...)), so deleting a collection that has
-// entries in the database fails with [storage.ErrCollectionNotEmpty].
+// config.Blueprints(), opts...)), with the values of global sets in the
+// database too ([NewGlobals], given with [storage.WithGlobals]), so
+// deleting a collection that has entries in the database fails with
+// [storage.ErrCollectionNotEmpty].
 func NewStore(config storage.Store, opts ...Option) storage.Store {
-	return storage.Compose(config, NewEntries(config.Collections(), config.Blueprints(), opts...))
+	return storage.Compose(config, NewEntries(config.Collections(), config.Blueprints(), opts...),
+		storage.WithGlobals(NewGlobals(config.GlobalSets(), config.Blueprints(), opts...)))
 }
 
 // conn returns the context to run queries with and its database's dialect,
