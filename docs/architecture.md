@@ -10,7 +10,10 @@ This document records the decisions, how the pieces fit, what is built, its know
 | --- | --- | --- |
 | Shape | A Laravel Go package (`laravel.Package`), installed with `go get` and one line in `bootstrap/app.go` | It is the framework's own extension point and covers routes, views, assets, migrations, commands, jobs, and services. A starter kit comes later. |
 | Module path | `github.com/caskstack/skriveri` | Lowercase, as Go imports expect. It can move to a custom domain before 1.0. |
-| Licence | MIT core | A paid Pro tier can follow, as a separate module. |
+| Licence | MIT core | A paid Pro tier follows, as a separate module that calls the service layer. |
+| Pro charging | Bought once per production site, with a yearly renewal for updates and support; development sites are free | It is how Statamic Pro is sold, so agencies already know the model. Prices are not set yet. |
+| Multi-site | Pro: several sites from one installation, each site licensed. The site an entry belongs to is part of the core's content format, with one site by default | One person runs one site; organisations run several. With the field in the core, Pro needs no fork, and a Pro site's content can be read and exported without a licence. |
+| Multilingual | Core: any number of languages on a site. It is a separate feature from multi-site, and a language is never a site | Sites in more than one language are common among the individual developers the core is for. |
 | Content storage | Flat files and a database, behind one interface, chosen by `SKRIVERI_DRIVER` | Flat files in Git are the main draw; a database suits larger sites. |
 | Configuration storage | Always files | Blueprints, collections, and site settings belong in version control whichever content driver is in use. |
 | Control panel | Inertia and React, pre-built and embedded | It matches what new Laravel Go applications ship with, and applications need no Node to install Skriveri. |
@@ -130,7 +133,7 @@ The `mcp` package builds a Model Context Protocol server on the service layer (t
 - **MySQL and MariaDB are untested** with the database driver (and its migration).
 - **`cms.Routes` needs a restart** to pick up a new collection or a changed collection route; entries need none. It replaces hand-written routes for the same collection rather than adding to them: an application that has both stops at startup with a route pattern conflict.
 - **Relationship fields** offer at most 500 entries in the panel.
-- **Not yet:** asset uploads (assets are paths), taxonomies, globals, revisions, roles and per-user permissions, and multi-site.
+- **Not yet:** asset uploads (assets are paths), taxonomies, globals, revisions, roles and per-user permissions, multilingual content, and multi-site.
 
 ## What's built
 
@@ -148,7 +151,8 @@ The `mcp` package builds a Model Context Protocol server on the service layer (t
 2. Asset uploads and an asset browser in the panel.
 3. A search endpoint for relationship fields, and search pushed down to the store.
 4. Data-field conditions in SQL for the database driver, and MySQL support.
-5. Taxonomies, globals, revisions, roles, and multi-site.
+5. Taxonomies, globals, revisions, and roles.
+6. A site and a language on entries, in the content format and both drivers, before the format is fixed at 1.0; then multilingual content in the core, and multi-site in Pro.
 
 ## Tracking Laravel Go
 
