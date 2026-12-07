@@ -1,0 +1,193 @@
+package skriveri
+
+import (
+	"reflect"
+	"time"
+
+	"github.com/caskstack/skriveri/content"
+)
+
+// These functions turn content into the JSON shapes of
+// docs/control-panel-contract.md. The console commands' --json output uses
+// the same shapes, so people, the panel, and agents see content alike.
+
+// collectionJSON returns a Collection.
+func collectionJSON(col *content.Collection) map[string]any {
+	var route any
+	if col.Route != "" {
+		route = col.Route
+	}
+
+	return map[string]any{
+		"handle":    col.Handle,
+		"title":     collectionTitle(col),
+		"dated":     col.Dated,
+		"route":     route,
+		"blueprint": col.BlueprintHandle(),
+	}
+}
+
+// blueprintJSON returns a Blueprint. col names the collection the
+// blueprint is shown for; an entries field without a collection picks from
+// it.
+func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any {
+	fields := make([]map[string]any, len(bp.Fields))
+	for i, f := range bp.Fields {
+		display := f.Display
+		if display == "" {
+			display = titleize(f.Handle)
+		}
+		fields[i] = map[string]any{
+			"handle":       f.Handle,
+			"type":         f.Type,
+			"display":      display,
+			"instructions": f.Instructions,
+			"required":     f.Required,
+			"config":       fieldConfig(f, col),
+		}
+	}
+	title := bp.Title
+	if title == "" {
+		title = collectionTitle(col)
+	}
+
+	return map[string]any{"handle": bp.Handle, "title": title, "fields": fields}
+}
+
+// fieldConfig returns a field's config as stored, except that a select
+// field's options are always {value, label} objects, and an entries field
+// always names its collection.
+func fieldConfig(f content.Field, col *content.Collection) map[string]any {
+	cfg := content.CloneData(f.Config)
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	switch f.Type {
+	case "select":
+		cfg["options"] = selectOptions(cfg["options"])
+	case "entries":
+		if s, _ := cfg["collection"].(string); s == "" {
+			cfg["collection"] = col.Handle
+		}
+	}
+
+	return cfg
+}
+
+// selectOptions converts a select field's stored options, a list of values
+// or of {value, label} objects, to {value, label} objects.
+func selectOptions(raw any) []map[string]string {
+	out := []map[string]string{}
+	rv := reflect.ValueOf(raw)
+	if rv.Kind() != reflect.Slice && rv.Kind() != reflect.Array {
+		return out
+	}
+	for i := range rv.Len() {
+		switch item := rv.Index(i).Interface().(type) {
+		case string:
+			out = append(out, map[string]string{"value": item, "label": item})
+		case map[string]any:
+			value, _ := item["value"].(string)
+			label, _ := item["label"].(string)
+			if label == "" {
+				label = value
+			}
+			out = append(out, map[string]string{"value": value, "label": label})
+		}
+	}
+
+	return out
+}
+
+// entrySummaryJSON returns an EntrySummary. now is the current time on
+// the application's clock, which decides whether the entry is scheduled.
+func entrySummaryJSON(e *content.Entry, now time.Time) map[string]any {
+	return map[string]any{
+		"id":         e.ID,
+		"slug":       e.Slug,
+		"title":      entryTitle(e),
+		"status":     status(e),
+		"scheduled":  scheduled(e, now),
+		"date":       timeOrNull(e.Date),
+		"updated_at": e.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+// entryJSON returns an Entry, with its data values as the client reads
+// them. now decides whether the entry is scheduled.
+func entryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {
+	return map[string]any{
+		"id":        e.ID,
+		"slug":      e.Slug,
+		"status":    status(e),
+		"scheduled": scheduled(e, now),
+		"date":      timeOrNull(e.Date),
+		"data":      dataJSON(e.Data, bp),
+	}
+}
+
+// fullEntryJSON returns an Entry with its collection and timestamps, as
+// the skriveri:entry command and the get_entry tool show it.
+func fullEntryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {
+	out := entryJSON(e, bp, now)
+	out["collection"] = e.Collection
+	out["created_at"] = e.CreatedAt.UTC().Format(time.RFC3339)
+	out["updated_at"] = e.UpdatedAt.UTC().Format(time.RFC3339)
+
+	return out
+}
+
+// scheduled reports whether e is published but dated after now, so the
+// public site does not show it until its date passes.
+func scheduled(e *content.Entry, now time.Time) bool {
+	return status(e) == string(content.StatusPublished) && e.Date.After(now)
+}
+
+func status(e *content.Entry) string {
+	if e.Status == "" {
+		return string(content.StatusPublished)
+	}
+
+	return string(e.Status)
+}
+
+func timeOrNull(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+
+	return t.UTC().Format(time.RFC3339)
+}
+
+// dataJSON returns an entry's data for JSON. Normalised values encode as
+// they are, except times: a date field without config "time" becomes
+// YYYY-MM-DD, any other time RFC 3339 in UTC. Both forms parse back to the
+// same value, so a value survives a round trip through the control panel.
+func dataJSON(data map[string]any, bp *content.Blueprint) map[string]any {
+	out := make(map[string]any, len(data))
+	for k, v := range data {
+		t, ok := v.(time.Time)
+		if !ok {
+			out[k] = v
+			continue
+		}
+		withTime := true
+		if f, ok := bp.Field(k); ok && f.Type == "date" {
+			withTime, _ = f.Config["time"].(bool)
+		}
+		out[k] = formatDate(t, withTime)
+	}
+
+	return out
+}
+
+// formatDate writes t as YYYY-MM-DD when withTime is false and t is
+// midnight UTC, and as RFC 3339 in UTC otherwise.
+func formatDate(t time.Time, withTime bool) string {
+	t = t.UTC()
+	if !withTime && t.Equal(t.Truncate(24*time.Hour)) {
+		return t.Format(time.DateOnly)
+	}
+
+	return t.Format(time.RFC3339)
+}

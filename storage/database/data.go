@@ -1,0 +1,142 @@
+package database
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/caskstack/skriveri/content"
+)
+
+// encodeData writes an entry's data as the JSON stored in the data column.
+// Times are written in UTC, truncated to the second, as RFC 3339 strings,
+// as the flat-file driver writes them; nil data is an empty object. Map
+// keys come out sorted, so equal data always encodes to equal bytes.
+func encodeData(data map[string]any) (string, error) {
+	if data == nil {
+		return "{}", nil
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(prepare(data)); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
+}
+
+// prepare returns a copy of v with every time.Time in UTC truncated to the
+// second, so the encoding does not depend on a time's location.
+func prepare(v any) any {
+	switch x := v.(type) {
+	case time.Time:
+		return x.UTC().Truncate(time.Second)
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			out[k] = prepare(item)
+		}
+		return out
+	case []any:
+		if x == nil {
+			return x
+		}
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = prepare(item)
+		}
+		return out
+	}
+	return v
+}
+
+// decodeData reads the data column generically: see genericValue.
+func decodeData(raw string) (map[string]any, error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		return nil, err
+	}
+	if dec.More() {
+		return nil, fmt.Errorf("unexpected data after the JSON object")
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = genericValue(v)
+	}
+	return out, nil
+}
+
+// genericValue converts decoded JSON to Skriveri's normalised Go types
+// where the JSON says which one is meant: a number written without a
+// fraction or exponent that fits int64 becomes int64, any other number
+// float64; a list whose items are all strings (including an empty list)
+// becomes []string, any other list []any; objects become map[string]any.
+// Strings stay strings, even when they look like dates.
+func genericValue(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		s := x.String()
+		if !strings.ContainsAny(s, ".eE") {
+			if i, err := x.Int64(); err == nil {
+				return i
+			}
+		}
+		f, err := x.Float64()
+		if err != nil || math.IsInf(f, 0) {
+			return s
+		}
+		return f
+	case []any:
+		strs := make([]string, 0, len(x))
+		out := make([]any, len(x))
+		allStrings := true
+		for i, item := range x {
+			out[i] = genericValue(item)
+			if s, ok := item.(string); ok {
+				strs = append(strs, s)
+			} else {
+				allStrings = false
+			}
+		}
+		if allStrings {
+			return strs
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			out[k] = genericValue(item)
+		}
+		return out
+	}
+	return v
+}
+
+// normalise passes the values of the blueprint's fields through their
+// field types, so they come back with the types the field type gives them
+// (a date field's string becomes a time.Time). A value its field type
+// refuses, for example after the blueprint changed, is kept as decoded, as
+// the flat-file driver keeps it.
+func normalise(data map[string]any, bp *content.Blueprint, types *content.FieldTypes) {
+	if bp == nil {
+		return
+	}
+	for _, f := range bp.Fields {
+		v, ok := data[f.Handle]
+		if !ok || v == nil {
+			continue
+		}
+		ft, ok := types.Get(f.Type)
+		if !ok {
+			continue
+		}
+		if nv, err := ft.Normalize(f, v); err == nil {
+			data[f.Handle] = nv
+		}
+	}
+}

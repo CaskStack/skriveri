@@ -1,0 +1,233 @@
+package flatfile
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"time"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
+)
+
+// errNoEntries is returned by entry writes on a store opened WithoutEntries.
+var errNoEntries = errors.New("skriveri: this flat-file store was opened WithoutEntries and holds configuration only; save and delete entries through the entry repository in use, such as the database driver's")
+
+// entryRepo implements storage.EntryRepository.
+type entryRepo struct{ s *Store }
+
+func (r entryRepo) Find(ctx context.Context, id string) (*content.Entry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	rec, ok := r.s.idx.entries[id]
+	if !ok {
+		return nil, &storage.NotFoundError{Kind: "entry", Key: id}
+	}
+	return rec.entry.Clone(), nil
+}
+
+func (r entryRepo) FindBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	if id, ok := r.s.idx.slugs[collection][slug]; ok {
+		return r.s.idx.entries[id].entry.Clone(), nil
+	}
+	return nil, &storage.NotFoundError{Kind: "entry", Key: collection + "/" + slug}
+}
+
+// matching returns the index's entries that match q, sorted but not
+// paginated. It must be called with mu held.
+func (r entryRepo) matching(q content.EntryQuery) ([]*content.Entry, error) {
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	idx := r.s.idx
+	if _, ok := idx.collections[q.Collection]; !ok {
+		return nil, &storage.NotFoundError{Kind: "collection", Key: q.Collection}
+	}
+	var out []*content.Entry
+	for _, id := range idx.slugs[q.Collection] {
+		if e := idx.entries[id].entry; q.Match(e) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (r entryRepo) Query(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	found, err := r.matching(q)
+	if err != nil {
+		return nil, err
+	}
+	q.Sort(found)
+	found = q.Paginate(found)
+	out := make([]*content.Entry, len(found))
+	for i, e := range found {
+		out[i] = e.Clone()
+	}
+	return out, nil
+}
+
+func (r entryRepo) Count(ctx context.Context, q content.EntryQuery) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	found, err := r.matching(q)
+	return len(found), err
+}
+
+func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if e == nil {
+		return errors.New("skriveri: cannot save a nil entry")
+	}
+	s := r.s
+	if s.noEntries {
+		return errNoEntries
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	ent := e.Clone()
+	if ent.Status == "" {
+		ent.Status = content.StatusPublished
+	}
+	if !ent.Date.IsZero() {
+		ent.Date = ent.Date.UTC().Truncate(time.Second)
+	}
+	if err := ent.Check(); err != nil {
+		return err
+	}
+	idx := s.idx // Only writers replace or change idx, and we hold writeMu.
+	c, ok := idx.collections[ent.Collection]
+	if !ok {
+		return &storage.NotFoundError{Kind: "collection", Key: ent.Collection}
+	}
+	bp := idx.blueprintFor(c)
+
+	var existing *record
+	if ent.ID == "" {
+		ent.ID = content.NewID()
+	} else {
+		existing = idx.entries[ent.ID]
+	}
+	if id, taken := idx.slugs[ent.Collection][ent.Slug]; taken && id != ent.ID {
+		return &storage.SlugTakenError{Collection: ent.Collection, Slug: ent.Slug, ID: id}
+	}
+	path, err := s.writableEntryPath(ent.Collection, ent.Slug)
+	if err != nil {
+		return err
+	}
+	now := s.now().UTC().Truncate(time.Second)
+
+	if existing != nil {
+		ent.CreatedAt = existing.entry.CreatedAt
+		ent.UpdatedAt = existing.entry.UpdatedAt
+		// Compare what each would write rather than the file itself, so a
+		// save that changes nothing leaves a hand-written file, whose keys
+		// may come in another order or carry comments, as it is.
+		same, err := render(ent, bp)
+		if err != nil {
+			return err
+		}
+		was, err := render(existing.entry, bp)
+		if err != nil {
+			return err
+		}
+		if path == existing.path && bytes.Equal(same, was) {
+			writeBack(e, ent)
+			return nil
+		}
+		ent.UpdatedAt = now
+	} else {
+		if ent.CreatedAt.IsZero() {
+			ent.CreatedAt = now
+		} else {
+			ent.CreatedAt = ent.CreatedAt.UTC().Truncate(time.Second)
+		}
+		ent.UpdatedAt = now
+	}
+
+	raw, err := render(ent, bp)
+	if err != nil {
+		return err
+	}
+	// Parse what will be written, so the index holds exactly what a reload
+	// would read.
+	p, err := parse(raw, ent.Collection, ent.Slug, bp, s.types)
+	if err != nil {
+		return fmt.Errorf("skriveri: entry %q in collection %q could not be read back after rendering: %w", ent.Slug, ent.Collection, err)
+	}
+	if err := content.WriteFileAtomic(path, raw); err != nil {
+		return fmt.Errorf("skriveri: cannot write entry %q in collection %q: %w", ent.Slug, ent.Collection, err)
+	}
+	if existing != nil && existing.path != path {
+		if err := os.Remove(existing.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("skriveri: entry %q was written to %s but its old file %s could not be removed: %w", ent.Slug, path, existing.path, err)
+		}
+	}
+
+	rec := &record{entry: p.entry, path: path, raw: raw}
+	s.mu.Lock()
+	if existing != nil {
+		idx.remove(existing)
+		delete(idx.problems, existing.path)
+	}
+	idx.put(rec)
+	delete(idx.problems, path)
+	idx.warn(path, p.warnings...)
+	s.mu.Unlock()
+	writeBack(e, ent)
+	return nil
+}
+
+// writeBack copies the attributes Save assigns to the caller's entry.
+func writeBack(dst, src *content.Entry) {
+	dst.ID = src.ID
+	dst.Status = src.Status
+	dst.Date = src.Date
+	dst.CreatedAt = src.CreatedAt
+	dst.UpdatedAt = src.UpdatedAt
+}
+
+func (r entryRepo) Delete(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s := r.s
+	if s.noEntries {
+		return errNoEntries
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	rec, ok := s.idx.entries[id]
+	if !ok {
+		return &storage.NotFoundError{Kind: "entry", Key: id}
+	}
+	if err := os.Remove(rec.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("skriveri: cannot delete entry %s: %w", id, err)
+	}
+	s.mu.Lock()
+	s.idx.remove(rec)
+	delete(s.idx.problems, rec.path)
+	s.mu.Unlock()
+	return nil
+}

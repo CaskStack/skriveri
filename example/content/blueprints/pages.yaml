@@ -1,0 +1,9 @@
+title: Page
+fields:
+  - handle: title
+    type: text
+    display: Title
+    required: true
+  - handle: content
+    type: markdown
+    display: Content

@@ -1,0 +1,30 @@
+{{template "layout" .}}
+
+{{define "content"}}
+{{with .Entry}}
+<article class="post">
+    <header class="post-header">
+        <p class="meta">
+            <a href="/blog">Blog</a>
+            {{with .Get "category"}}<span class="tag">{{title .}}</span>{{end}}
+            {{if not .Date.IsZero}}<time datetime="{{date "2006-01-02" .Date}}">{{date "January 2, 2006" .Date}}</time>{{end}}
+        </p>
+        <h1>{{.Title}}</h1>
+        {{with .Get "excerpt"}}<p class="lead">{{.}}</p>{{end}}
+    </header>
+
+    <div class="prose">
+        {{.Content}}
+    </div>
+
+    {{with .Related "related"}}
+    <aside class="related" aria-labelledby="related-heading">
+        <h2 id="related-heading" class="section-title">Related posts</h2>
+        <div class="post-list">
+            {{range .}}{{template "partials.post-card" .}}{{end}}
+        </div>
+    </aside>
+    {{end}}
+</article>
+{{end}}
+{{end}}

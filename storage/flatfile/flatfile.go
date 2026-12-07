@@ -1,0 +1,580 @@
+// Package flatfile is Skriveri's flat-file storage driver.
+//
+// Content lives under a root directory, normally the application's
+// content/ directory:
+//
+//	blueprints/<handle>.yaml           blueprint definitions
+//	collections/<handle>.yaml          collection definitions
+//	collections/<handle>/<slug>.md     one entry per file
+//
+// An entry file is Markdown with YAML front matter. The front matter keys
+// come in a fixed order: id, status, date (when set), created_at,
+// updated_at, then data fields in blueprint order, then any other data
+// fields sorted by key. The "content" field is the file body rather than a
+// front matter key, unless the blueprint defines "content" as a field of a
+// type other than markdown. The slug is the file name.
+//
+// Files may be written by hand or by an agent: a file without an id (or
+// without timestamps) is given them on load, and a missing status means
+// published. Giving a file its id rewrites it in exactly the form a save
+// writes (the key order above), so the next save leaves it as it is; the
+// rewrite drops comments and formatting in its front matter. A file whose
+// body is ignored (see [Store.Problems]) only has the missing keys inserted
+// at the top of its front matter, so nothing in it is lost.
+//
+// The store keeps an in-memory index built when it opens, serves every read
+// from it, and keeps it fresh by watching the directory tree. Files that
+// cannot be read are skipped and reported by [Store.Problems].
+//
+// Opened with [WithoutEntries], the store holds only blueprints and
+// collections, for use beside another entry driver through
+// [storage.Compose]; entry files are then neither read nor watched.
+package flatfile
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
+)
+
+// Option configures a [Store].
+type Option func(*Store)
+
+// WithFieldTypes sets the field type registry used to normalise field
+// values when files are read. The default is [content.NewFieldTypes].
+func WithFieldTypes(types *content.FieldTypes) Option {
+	return func(s *Store) { s.types = types }
+}
+
+// WithoutWatching turns off watching the directory for external changes.
+// Changes made by other processes then appear only after [Store.Reload].
+func WithoutWatching() Option {
+	return func(s *Store) { s.watching = false }
+}
+
+// WithoutEntries opens the store for configuration only: blueprints and
+// collections. Entry files are neither read nor watched, the entry
+// repository is always empty, and saving or deleting an entry through it
+// returns an error. Use it when another driver, such as the database driver,
+// stores the entries, and join the two with [storage.Compose].
+func WithoutEntries() Option {
+	return func(s *Store) { s.noEntries = true }
+}
+
+// WithDebounce sets how long the store waits after the last external
+// change before it reloads. The default is 100ms.
+func WithDebounce(d time.Duration) Option {
+	return func(s *Store) { s.debounce = d }
+}
+
+// WithClock sets the function that supplies the current time for
+// timestamps. The default is time.Now.
+func WithClock(now func() time.Time) Option {
+	return func(s *Store) { s.now = now }
+}
+
+// ProblemKind says what a [Problem] did to the file it is about.
+type ProblemKind string
+
+const (
+	// ProblemUnreadable means the file could not be read, so the store
+	// skipped it: an entry file with this problem is not in the store, and
+	// so not on the site.
+	ProblemUnreadable ProblemKind = "unreadable"
+	// ProblemInvalid means the file was read and is in use, but something
+	// in it needs fixing, such as a field value that breaks the entry's
+	// blueprint, which is kept as written. A blueprint change therefore
+	// never takes content offline.
+	ProblemInvalid ProblemKind = "invalid"
+)
+
+// Problem is a file the store could not fully read.
+type Problem struct {
+	// Path is the file's path: the root joined with its relative path.
+	Path string
+	// Kind says whether the file was skipped or is in use despite the
+	// problem.
+	Kind ProblemKind
+	// Err says what is wrong.
+	Err error
+}
+
+// String returns "path: error".
+func (p Problem) String() string {
+	return p.Path + ": " + p.Err.Error()
+}
+
+// Store is a flat-file content store. It implements [storage.Store]. All
+// methods are safe for concurrent use.
+type Store struct {
+	root     string
+	types    *content.FieldTypes
+	watching bool
+	// noEntries is set by WithoutEntries.
+	noEntries bool
+	debounce  time.Duration
+	now       func() time.Time
+
+	// writeMu serialises writes and reloads, so the files and the index
+	// change together.
+	writeMu sync.Mutex
+	// mu guards idx. Writers hold writeMu and take mu only to change idx.
+	mu  sync.RWMutex
+	idx *index
+
+	watcher   *fsnotify.Watcher
+	stop      chan struct{}
+	watchDone chan struct{}
+	closeOnce sync.Once
+}
+
+var _ storage.Store = (*Store)(nil)
+
+// record is one indexed entry.
+type record struct {
+	entry *content.Entry
+	path  string
+	raw   []byte
+}
+
+// index is the in-memory view of the root directory.
+type index struct {
+	entries     map[string]*record           // by ID
+	slugs       map[string]map[string]string // collection → slug → ID
+	collections map[string]*content.Collection
+	blueprints  map[string]*content.Blueprint
+	problems    map[string][]problem // by path
+}
+
+// problem is one problem with a file.
+type problem struct {
+	kind ProblemKind
+	err  error
+}
+
+func newIndex() *index {
+	return &index{
+		entries:     map[string]*record{},
+		slugs:       map[string]map[string]string{},
+		collections: map[string]*content.Collection{},
+		blueprints:  map[string]*content.Blueprint{},
+		problems:    map[string][]problem{},
+	}
+}
+
+// report records a problem that kept a file from being read, prefixing
+// the error with "skriveri:" when it lacks it.
+func (x *index) report(path string, errs ...error) {
+	x.add(path, ProblemUnreadable, errs)
+}
+
+// warn records a problem with a file that was read and is in use.
+func (x *index) warn(path string, errs ...error) {
+	x.add(path, ProblemInvalid, errs)
+}
+
+func (x *index) add(path string, kind ProblemKind, errs []error) {
+	for _, err := range errs {
+		if !strings.HasPrefix(err.Error(), "skriveri:") {
+			err = fmt.Errorf("skriveri: %w", err)
+		}
+		x.problems[path] = append(x.problems[path], problem{kind: kind, err: err})
+	}
+}
+
+func (x *index) put(r *record) {
+	x.entries[r.entry.ID] = r
+	m := x.slugs[r.entry.Collection]
+	if m == nil {
+		m = map[string]string{}
+		x.slugs[r.entry.Collection] = m
+	}
+	m[r.entry.Slug] = r.entry.ID
+}
+
+func (x *index) remove(r *record) {
+	delete(x.entries, r.entry.ID)
+	if m := x.slugs[r.entry.Collection]; m != nil && m[r.entry.Slug] == r.entry.ID {
+		delete(m, r.entry.Slug)
+	}
+}
+
+// blueprintFor returns the collection's blueprint, or an empty blueprint
+// with its handle when none is defined.
+func (x *index) blueprintFor(c *content.Collection) *content.Blueprint {
+	if bp, ok := x.blueprints[c.BlueprintHandle()]; ok {
+		return bp
+	}
+	return &content.Blueprint{Handle: c.BlueprintHandle()}
+}
+
+// Open opens the store rooted at root, creating the directory if needed,
+// reads every file into the index, and starts watching for changes unless
+// [WithoutWatching] is given. Call [Store.Close] when done.
+func Open(root string, opts ...Option) (*Store, error) {
+	s := &Store{
+		root:     root,
+		types:    content.NewFieldTypes(),
+		watching: true,
+		debounce: 100 * time.Millisecond,
+		now:      time.Now,
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, fmt.Errorf("skriveri: cannot create content directory %s: %w", root, err)
+	}
+	if err := s.Reload(); err != nil {
+		return nil, err
+	}
+	if s.watching {
+		if err := s.startWatching(); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// Root returns the store's root directory.
+func (s *Store) Root() string { return s.root }
+
+// Entries returns the entry repository.
+func (s *Store) Entries() storage.EntryRepository { return entryRepo{s} }
+
+// Collections returns the collection repository.
+func (s *Store) Collections() storage.CollectionRepository { return collectionRepo{s} }
+
+// Blueprints returns the blueprint repository.
+func (s *Store) Blueprints() storage.BlueprintRepository { return blueprintRepo{s} }
+
+// Problems returns the files that could not be fully read at the last
+// reload or write, sorted by path. A file whose problem stopped it loading
+// is not in the index, and its problem is [ProblemUnreadable]; a file with
+// an invalid field value is, with the value as written, and its problem is
+// [ProblemInvalid].
+func (s *Store) Problems() []Problem {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []Problem
+	for path, list := range s.idx.problems {
+		for _, p := range list {
+			out = append(out, Problem{Path: path, Kind: p.kind, Err: p.err})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Problem) int { return cmp.Compare(a.Path, b.Path) })
+	return out
+}
+
+// Close stops watching the directory. The store can still be used, but no
+// longer sees external changes until [Store.Reload] is called.
+func (s *Store) Close() error {
+	var err error
+	s.closeOnce.Do(func() {
+		if s.watcher == nil {
+			return
+		}
+		close(s.stop)
+		err = s.watcher.Close()
+		<-s.watchDone
+	})
+	return err
+}
+
+// Reload rebuilds the index from the files on disk. It returns an error
+// only when the root directory cannot be read; problems with single files
+// are reported by [Store.Problems].
+func (s *Store) Reload() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.reloadLocked()
+}
+
+func (s *Store) reloadLocked() error {
+	idx, err := s.scan()
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.idx = idx
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Store) blueprintsDir() string  { return filepath.Join(s.root, "blueprints") }
+func (s *Store) collectionsDir() string { return filepath.Join(s.root, "collections") }
+
+func (s *Store) blueprintPath(handle string) string {
+	return filepath.Join(s.blueprintsDir(), handle+".yaml")
+}
+
+func (s *Store) collectionPath(handle string) string {
+	return filepath.Join(s.collectionsDir(), handle+".yaml")
+}
+
+func (s *Store) entryPath(collection, slug string) string {
+	return filepath.Join(s.collectionsDir(), collection, slug+".md")
+}
+
+// element returns name when it can be one element of a file path: it has
+// no path separator and no "..", so a path joined from it stays inside the
+// directory it is joined to. Handles and slugs are validated long before
+// they reach a path; this is the last check before one is written or
+// removed.
+func element(name string) (string, error) {
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "..") {
+		return "", fmt.Errorf("skriveri: %q can't be used in a file name: use lowercase letters, digits, and hyphens", name)
+	}
+	return name, nil
+}
+
+// writableBlueprintPath is blueprintPath for a handle a caller supplied.
+func (s *Store) writableBlueprintPath(handle string) (string, error) {
+	handle, err := element(handle)
+	if err != nil {
+		return "", err
+	}
+	return s.blueprintPath(handle), nil
+}
+
+// writableCollectionPath is collectionPath for a handle a caller supplied.
+func (s *Store) writableCollectionPath(handle string) (string, error) {
+	handle, err := element(handle)
+	if err != nil {
+		return "", err
+	}
+	return s.collectionPath(handle), nil
+}
+
+// writableEntryPath is entryPath for a collection and slug a caller
+// supplied.
+func (s *Store) writableEntryPath(collection, slug string) (string, error) {
+	collection, err := element(collection)
+	if err != nil {
+		return "", err
+	}
+	slug, err = element(slug)
+	if err != nil {
+		return "", err
+	}
+	return s.entryPath(collection, slug), nil
+}
+
+// readDir lists a directory, treating a missing one as empty.
+func readDir(dir string) ([]os.DirEntry, error) {
+	des, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return des, err
+}
+
+// yamlFiles lists the handles of the .yaml files in dir, reporting files
+// whose names are not valid handles.
+func yamlFiles(dir, kind string, idx *index) ([]string, error) {
+	des, err := readDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("skriveri: cannot read %s: %w", dir, err)
+	}
+	var handles []string
+	for _, de := range des {
+		name := de.Name()
+		if de.IsDir() || strings.HasPrefix(name, ".") || filepath.Ext(name) != ".yaml" {
+			continue
+		}
+		h := strings.TrimSuffix(name, ".yaml")
+		if !content.ValidHandle(h) {
+			path := filepath.Join(dir, name)
+			idx.report(path, fmt.Errorf("%q is not a valid %s handle: %s; rename the file", h, kind, content.HandleRule))
+			continue
+		}
+		handles = append(handles, h)
+	}
+	return handles, nil
+}
+
+// scan reads the whole tree into a new index. It is called with writeMu
+// held, because it may write IDs back to hand-written files.
+func (s *Store) scan() (*index, error) {
+	idx := newIndex()
+	if _, err := os.Stat(s.root); err != nil {
+		return nil, fmt.Errorf("skriveri: cannot read content directory: %w", err)
+	}
+
+	bps, err := yamlFiles(s.blueprintsDir(), "blueprint", idx)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range bps {
+		path := s.blueprintPath(h)
+		bp, err := content.LoadBlueprint(path)
+		if err != nil {
+			idx.report(path, err)
+			continue
+		}
+		if err := bp.Check(s.types); err != nil {
+			// Keep the blueprint so its entries keep their layout, but report it.
+			idx.warn(path, err)
+		}
+		idx.blueprints[h] = bp
+	}
+
+	cols, err := yamlFiles(s.collectionsDir(), "collection", idx)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range cols {
+		path := s.collectionPath(h)
+		c, err := content.LoadCollection(path)
+		if err != nil {
+			idx.report(path, err)
+			continue
+		}
+		idx.collections[h] = c
+	}
+
+	if s.noEntries {
+		return idx, nil
+	}
+	des, err := readDir(s.collectionsDir())
+	if err != nil {
+		return nil, fmt.Errorf("skriveri: cannot read %s: %w", s.collectionsDir(), err)
+	}
+	for _, de := range des {
+		if !de.IsDir() || strings.HasPrefix(de.Name(), ".") {
+			continue
+		}
+		dir := filepath.Join(s.collectionsDir(), de.Name())
+		c, ok := idx.collections[de.Name()]
+		if !ok {
+			if hasEntryFiles(dir) {
+				idx.report(dir, fmt.Errorf("entries were found but collection %q is not defined: add %s", de.Name(), s.collectionPath(de.Name())))
+			}
+			continue
+		}
+		if err := s.scanCollection(idx, c, dir); err != nil {
+			idx.report(dir, err)
+		}
+	}
+	return idx, nil
+}
+
+func hasEntryFiles(dir string) bool {
+	des, _ := readDir(dir)
+	for _, de := range des {
+		if !de.IsDir() && filepath.Ext(de.Name()) == ".md" && !strings.HasPrefix(de.Name(), ".") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) scanCollection(idx *index, c *content.Collection, dir string) error {
+	des, err := readDir(dir)
+	if err != nil {
+		return err
+	}
+	bp := idx.blueprintFor(c)
+	for _, de := range des {
+		name := de.Name()
+		if de.IsDir() || strings.HasPrefix(name, ".") || filepath.Ext(name) != ".md" {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		slug := strings.TrimSuffix(name, ".md")
+		if !content.ValidSlug(slug) {
+			idx.report(path, fmt.Errorf("file name %q is not a valid slug: %s; rename the file", slug, content.SlugRule))
+			continue
+		}
+		rec, warnings, err := s.loadEntry(c, bp, path, slug)
+		if err != nil {
+			idx.report(path, err)
+			continue
+		}
+		if other, dup := idx.entries[rec.entry.ID]; dup {
+			idx.report(path, fmt.Errorf("id %s is already used by %s; the file is skipped: remove its id line to give it a new one", rec.entry.ID, other.path))
+			continue
+		}
+		if len(warnings) > 0 {
+			idx.warn(path, warnings...)
+		}
+		idx.put(rec)
+	}
+	return nil
+}
+
+// loadEntry reads one entry file, giving it an ID and timestamps if it
+// lacks them.
+func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, slug string) (*record, []error, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := parse(raw, c.Handle, slug, bp, s.types)
+	if err != nil {
+		return nil, nil, err
+	}
+	warnings := p.warnings
+	if len(p.missing) == 0 {
+		return &record{entry: p.entry, path: path, raw: raw}, warnings, nil
+	}
+
+	// Backfill the ID and timestamps, and write them to the file.
+	e := p.entry
+	var stamp time.Time
+	if fi, err := os.Stat(path); err == nil {
+		stamp = fi.ModTime()
+	} else {
+		stamp = s.now()
+	}
+	stamp = stamp.UTC().Truncate(time.Second)
+	var lines []string
+	for _, k := range p.missing {
+		switch k {
+		case keyID:
+			e.ID = content.NewID()
+			lines = append(lines, keyID+": "+e.ID)
+		case keyCreatedAt:
+			e.CreatedAt = stamp
+			lines = append(lines, keyCreatedAt+": "+formatTime(stamp))
+		case keyUpdatedAt:
+			e.UpdatedAt = stamp
+			lines = append(lines, keyUpdatedAt+": "+formatTime(stamp))
+		}
+	}
+	var out []byte
+	if p.bodyIgnored && !p.emptyKeys {
+		// Writing the entry would drop the body it ignores, so only insert
+		// the keys. (A key present but empty can't be inserted without
+		// duplicating it.)
+		out = insertKeys(raw, lines)
+	} else {
+		// Write the file as a save would, so the next save that changes
+		// nothing leaves it as it is.
+		if out, err = render(e, bp); err != nil {
+			return nil, nil, err
+		}
+		canonical, err := parse(out, c.Handle, slug, bp, s.types)
+		if err != nil {
+			return nil, nil, fmt.Errorf("the entry could not be read back after giving it its %s: %w", strings.Join(p.missing, ", "), err)
+		}
+		e, warnings = canonical.entry, canonical.warnings
+	}
+	if err := content.WriteFileAtomic(path, out); err != nil {
+		warnings = append(warnings, fmt.Errorf("could not write the assigned %s back to the file, so it will change on the next load: %w", strings.Join(p.missing, ", "), err))
+		return &record{entry: e, path: path, raw: raw}, warnings, nil
+	}
+	return &record{entry: e, path: path, raw: out}, warnings, nil
+}

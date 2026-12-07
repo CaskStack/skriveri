@@ -1,0 +1,267 @@
+# Skriveri
+
+A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints, a control panel, public rendering helpers, and an MCP server for AI agents, installed as one package.
+
+> **Status: 0.1.0, beta.** The first complete version works end to end: collections, blueprints, and entries in the control panel, from the console, and through the MCP server; flat-file and database storage with export and import between them; and handlers and view functions for your public site. Expect breaking changes before 1.0. Laravel Go itself is in beta too, so Skriveri pins a specific framework version and follows its upgrades. See [docs/architecture.md](docs/architecture.md) for what is built, its known limits, and what comes next.
+
+Skriveri is not affiliated with or endorsed by Laravel.
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Settings](#settings)
+- [Who can use the control panel](#who-can-use-the-control-panel)
+- [Content files](#content-files)
+- [Storage drivers](#storage-drivers)
+- [Console commands](#console-commands)
+- [Rendering your site](#rendering-your-site)
+- [Agents](#agents)
+- [Using content from Go](#using-content-from-go)
+- [Developing](#developing)
+
+## Install
+
+Skriveri needs Go 1.27 or later and a Laravel Go application.
+
+```bash
+go get github.com/caskstack/skriveri
+```
+
+List the package in `bootstrap/app.go`:
+
+```go
+import "github.com/caskstack/skriveri"
+
+func Options() laravel.Options {
+    return laravel.Options{
+        Packages: []laravel.Package{skriveri.New()},
+        // ...
+    }
+}
+```
+
+## Quick start
+
+1. Make a collection. This writes `content/collections/blog.yaml` and a starter blueprint, `content/blueprints/blog.yaml`, with a required `title` and a Markdown `content` field:
+
+   ```bash
+   laravel skriveri:make:collection blog --dated
+   ```
+
+2. Start your application with `APP_ENV=local` (`laravel serve`) and open `/cp`. Write a post and publish it.
+
+3. Show it on your site. Add routes in `routes/web.go`, and views `resources/views/blog/index.html` and `resources/views/blog/show.html`:
+
+   ```go
+   route.Get("/blog", skriveri.Index("blog", "blog.index"))
+   route.Get("/blog/{slug}", skriveri.Show("blog", "blog.show"))
+   ```
+
+   ```html
+   <!-- resources/views/blog/show.html -->
+   <h1>{{.Entry.Title}}</h1>
+   {{.Entry.Content}}
+   ```
+
+   See [docs/rendering.md](docs/rendering.md) for the index view, pagination, and mounting every routed collection at once.
+
+## Settings
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SKRIVERI_CP_ENABLED` | `true` | Turns the control panel's routes on or off. |
+| `SKRIVERI_CP_PATH` | `/cp` | The path the control panel answers at. |
+| `SKRIVERI_DRIVER` | `flatfile` | Where entries are stored: `flatfile` (Markdown files) or `database` (your application's database). See [Storage drivers](#storage-drivers). |
+| `SKRIVERI_DB_CONNECTION` | (none) | With the database driver, the named database connection (one of `config.Database.Connections`) to store entries in, instead of the default database. |
+| `SKRIVERI_CONTENT_PATH` | `content` | The directory that holds collections and blueprints, and with the flat-file driver the entries too. A relative path is resolved against your application's base path (the directory with `go.mod` while you develop, or `APP_BASE_PATH`). |
+| `SKRIVERI_WATCH` | `true` | Watches the content directory, so files changed outside the application (a `git pull`, an editor, an agent) show up without a restart. Turn it off in tests. |
+| `SKRIVERI_MARKDOWN_UNSAFE_HTML` | `false` | Lets raw HTML in Markdown fields through to your public pages. Turn it on only when everyone who writes content is trusted. |
+| `SKRIVERI_MCP_ENABLED` | `false` | Turns the MCP server's HTTP route on. The `skriveri:mcp` command works either way. |
+| `SKRIVERI_MCP_PATH` | `/skriveri/mcp` | The path the MCP server's HTTP route answers at. |
+| `SKRIVERI_MCP_TOKEN` | (none) | The bearer token every MCP HTTP request must send. Required, at least 32 characters, when the route is on. |
+| `SKRIVERI_MCP_READONLY` | `false` | Leaves out the MCP tools that change content. |
+| `SKRIVERI_MCP_RATE_LIMIT` | `300` | Requests a client may make to the MCP HTTP route per minute; `0` turns the limit off. |
+
+Each has a field in `skriveri.Config`. To set a value in code, pass a function to `skriveri.New`:
+
+```go
+skriveri.New(func(cfg *skriveri.Config) {
+    cfg.ControlPanelPath = "/admin"
+})
+```
+
+Three settings exist only in code:
+
+- `Authorize` decides who may use the control panel (see below).
+- `Store` supplies a content store of your own (any `storage.Store`) instead of the one `SKRIVERI_DRIVER` chooses. Skriveri uses it as given and never closes it.
+- `FieldTypes` adds field types (`content.FieldType` values) to the built-in ones. A type with a built-in type's name replaces it.
+
+Skriveri checks its settings when your application starts: an unknown driver, a database connection your application doesn't define, an empty content path, a content path that is a file, an invalid field type, or an MCP route without a long enough token stops the application with an error that says what to set. It opens the content directory, and the database, the first time something reads content, not at startup.
+
+## Who can use the control panel
+
+Out of the box, the control panel is open to everyone in the `local` environment and closed to everyone in every other environment, so a deploy that forgets to configure access answers `403 Forbidden` rather than opening the panel.
+
+To decide who may use it, set `Authorize`. Skriveri then sends guests to sign in first, through your application's route named `login` (as `auth.Authenticate` does; without that route they get a `401`), and lets a signed-in user in only when `Authorize` returns true. Anyone else gets a `403`. It needs the `auth.Session` middleware in your `web` group, which new applications have:
+
+```go
+skriveri.New(func(cfg *skriveri.Config) {
+    cfg.Authorize = func(r *web.Request) (bool, error) {
+        return r.User[models.User]().IsAdmin, nil
+    }
+})
+```
+
+`Authorize` replaces the default in every environment, `local` included. An error it returns fails the request as a server error. The panel's assets under `/vendor/skriveri/` are public static files and are served to anyone.
+
+## Content files
+
+Collections and blueprints are always YAML files under the content directory, whichever driver stores the entries, so your content model lives in Git. With the flat-file driver, entries are files there too:
+
+```text
+content/
+├── blueprints/
+│   └── blog.yaml          the fields a blog entry has
+└── collections/
+    ├── blog.yaml          the blog collection's settings
+    └── blog/
+        └── hello-world.md one entry per file; the file name is the slug
+```
+
+A collection names its blueprint (its own handle unless set), and may be dated, have a URL pattern, and a default sort:
+
+```yaml
+# content/collections/blog.yaml
+title: Blog
+route: /blog/{slug}
+dated: true
+```
+
+A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), and `assets` (file paths):
+
+```yaml
+# content/blueprints/blog.yaml
+title: Blog post
+fields:
+  - handle: title
+    type: text
+    display: Title
+    required: true
+    config:
+      max_length: 120
+  - handle: category
+    type: select
+    config:
+      options: [news, tips]
+  - handle: content
+    type: markdown
+```
+
+An entry is Markdown with YAML front matter. The `content` field is the file's body. Skriveri writes the keys in a fixed order, so saves make clean diffs, and a file you write without an `id` or timestamps gets them added on load. Adding them rewrites the front matter in that fixed order, so comments in it are dropped; a save that changes nothing leaves a file exactly as it is:
+
+```markdown
+---
+id: 01HZY3N7Q8V9W0X1Y2Z3A4B5C6
+status: published
+date: 2024-05-01
+created_at: 2024-05-01T09:12:00Z
+updated_at: 2024-05-02T16:40:00Z
+title: Hello, world
+category: news
+---
+
+The first post.
+```
+
+Run `skriveri:doctor` to list content problems, and what to fix in each: files Skriveri could not read, which are skipped and not on your site (`unreadable`), and files it read that have values their blueprint doesn't allow, which are still shown (`invalid`). The control panel's dashboard lists the same problems.
+
+## Storage drivers
+
+| Driver | Entries live in | Suits |
+| --- | --- | --- |
+| `flatfile` (default) | Markdown files under `content/collections/` | Sites whose content belongs in Git: reviewed in pull requests, edited by hand or by an agent. |
+| `database` | The `skriveri_entries` table of your application's database (PostgreSQL or SQLite) | Larger sites, or content edited only through the panel and the API. |
+
+An application that uses only flat files needs no database at all. Skriveri registers the migration for its entries table either way, so `migrate` creates the table in any application that has a database, and switching drivers later needs no code change. So an application with flat-file content and a database gets an unused, empty `skriveri_entries` table when you run `migrate`; leave it, and it is there if you switch. MySQL and MariaDB are untested.
+
+To move from flat files to the database:
+
+```bash
+# 1. In .env: SKRIVERI_DRIVER=database
+laravel migrate                          # 2. create the skriveri_entries table
+laravel skriveri:import content --dry-run  # 3. see what would change
+laravel skriveri:import content          # 4. copy the entries into the database
+```
+
+The entry files stay where they are; with the database driver Skriveri no longer reads them, so delete them once you're happy. To go back, or to snapshot the database as files you can commit, export:
+
+```bash
+laravel skriveri:export content-export
+```
+
+Export writes every collection, blueprint, and entry to the directory, creating it if needed, so it is a complete content directory; to return to flat files, export to `content` (with the database driver active), then set `SKRIVERI_DRIVER=flatfile`. Import copies another directory's collections and blueprints too, replacing those with the same handles (the active content directory's own files are never rewritten), and refuses, changing nothing, when an entry's slug is already used by a different entry; it names both. Both keep each entry's ID, slug, status, date, data, and `created_at`, but **`updated_at` becomes the time of the copy** for every entry written. Entries in the destination that the source lacks are left alone.
+
+## Console commands
+
+Every command prints a table or message for people and, with `--json`, stable JSON for scripts and agents. Each command's `--help` describes its JSON. With `--json`, errors are JSON too: `{"error": {"code": "collection_not_found", "message": "..."}}`, with a non-zero exit status. A published entry whose date is still to come is listed as `scheduled`. Run them with `laravel <command>` while you develop, or your built binary (`./app <command>`) in production.
+
+| Command | What it does | `--json` output |
+| --- | --- | --- |
+| `skriveri:collections` | Lists collections with their entry counts. | `[{handle, title, dated, route, blueprint, count}]` |
+| `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
+| `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |
+| `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
+| `skriveri:doctor` | Lists content problems. Exits with status 1 when there are any. | `[{path, message, kind}]` |
+| `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`. Never overwrites. | `{collection, blueprint}` |
+| `skriveri:export {path}` | Writes every collection, blueprint, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, entries}` |
+| `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, entries: {total, created, updated, unchanged}, conflicts, skipped}` |
+| `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |
+
+Paths given to `skriveri:export` and `skriveri:import` are resolved against your application's base path, as `SKRIVERI_CONTENT_PATH` is. Dates in JSON are RFC 3339 strings, or `null`; a `date` field without a time is `YYYY-MM-DD`.
+
+## Rendering your site
+
+Skriveri doesn't take over your routes. You declare the pages that show content with its handlers (`skriveri.Show`, `skriveri.Index`, or `ShowPage` and `IndexPage` for an Inertia frontend), render them with your own views, and read content anywhere in a view with `skriveriEntries`, `skriveriEntry`, and `skriveriMarkdown`. Only published entries whose date has come are shown. `cms.Routes(route)` can mount every collection that has a `route` at once. See [docs/rendering.md](docs/rendering.md).
+
+## Agents
+
+Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, held to the same validation as people. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
+
+## Using content from Go
+
+Your handlers, jobs, and commands reach the same service the control panel, the commands, and the MCP server use:
+
+```go
+cms := skriveri.From(r)
+
+posts, total, err := cms.Published(r, content.NewQuery("blog").WithLimit(10))
+post, err := cms.EntryBySlug(r, "blog", "hello-world")
+
+saved, err := cms.SaveEntry(r, &content.Entry{
+    Collection: "blog",
+    Slug:       "second-post",
+    Data:       map[string]any{"title": "Second post"},
+})
+```
+
+Pass the request's (or command's, or job's) context: the database driver queries the database it carries. `SaveEntry` validates the entry against its blueprint and returns a `*content.ValidationError` that names every field that failed and what a valid value looks like.
+
+## Developing
+
+```bash
+go vet ./... && go test ./...
+```
+
+The database driver's tests run on SQLite, and on PostgreSQL too when `SKRIVERI_TEST_POSTGRES_URL` names a database, such as `postgres://postgres@127.0.0.1/skriveri_test`.
+
+The control panel is a React and Inertia application in `resources/js`. Its build output in `dist/` is committed and embedded in the Go package, so applications that install Skriveri don't need Node. After changing the frontend, rebuild and commit `dist/`:
+
+```bash
+npm install
+npm run build
+```
+
+See [AGENTS.md](AGENTS.md) for the conventions, and [docs/control-panel-contract.md](docs/control-panel-contract.md) for the contract between the panel's Go handlers and its React pages.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
