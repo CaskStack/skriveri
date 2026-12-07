@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +126,38 @@ func TestUploadedAssetsAreServedFromThePublicDisk(t *testing.T) {
 		t.Fatalf("asset = %+v", asset)
 	}
 	client.Get("/storage/assets/images/cover-photo.txt").AssertOK().AssertSee("hello")
+	client.Command("skriveri:doctor").AssertSuccessful()
+}
+
+func TestTheLayoutShowsTheSiteGlobals(t *testing.T) {
+	client := tests.New(t)
+
+	client.Get("/").
+		AssertOK().
+		AssertSee(`<span>Skriveri</span>`).
+		AssertSee(`<span class="brand-tagline">A CMS for Laravel Go</span>`).
+		AssertSee("<p>Content lives in <code>content/</code> as Markdown files.</p>")
+	client.Get("/no-such-page").AssertNotFound().AssertSee("<p>An example site for Skriveri, a CMS for Laravel Go.</p>")
+}
+
+func TestAChangedGlobalShowsOnEveryPage(t *testing.T) {
+	// A copy of the content, so the test never writes to content/.
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../../content")); err != nil {
+		t.Fatal(err)
+	}
+	client := tests.New(t, laraveltest.Env(map[string]string{"SKRIVERI_CONTENT_PATH": dir}))
+	cms := skriveri.From(client.Context())
+
+	if _, err := cms.UpdateGlobal(client.Context(), "site", map[string]any{"site_name": "Acme", "tagline": nil, "footer": "Made by **Acme**."}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/blog", "/about"} {
+		client.Get(path).
+			AssertOK().
+			AssertSee("<span>Acme</span>").
+			AssertDontSee("brand-tagline").
+			AssertSee("<p>Made by <strong>Acme</strong>.</p>")
+	}
 	client.Command("skriveri:doctor").AssertSuccessful()
 }

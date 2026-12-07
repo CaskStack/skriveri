@@ -210,7 +210,9 @@ function LinkedEntry({
             ) : (
                 <Spinner className="size-3.5 shrink-0 text-subtle" />
             )}
-            <span className="flex min-w-0 flex-1 items-center gap-2">
+            {/* w-0 with flex-1: the row takes its width from the field, and a
+                long title truncates rather than widening the page. */}
+            <span className="flex w-0 min-w-0 flex-1 items-center gap-2">
                 {option ? (
                     <>
                         <span className="truncate text-sm text-ink">{option.title}</span>

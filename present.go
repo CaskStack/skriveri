@@ -30,7 +30,7 @@ func collectionJSON(col *content.Collection) map[string]any {
 
 // blueprintJSON returns a Blueprint. col names the collection the
 // blueprint is shown for; an entries field without a collection picks from
-// it.
+// it. col is nil for a global set's blueprint.
 func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any {
 	fields := make([]map[string]any, len(bp.Fields))
 	for i, f := range bp.Fields {
@@ -48,8 +48,10 @@ func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]an
 		}
 	}
 	title := bp.Title
-	if title == "" {
+	if title == "" && col != nil {
 		title = collectionTitle(col)
+	} else if title == "" {
+		title = titleize(bp.Handle)
 	}
 
 	return map[string]any{"handle": bp.Handle, "title": title, "fields": fields}
@@ -67,7 +69,7 @@ func fieldConfig(f content.Field, col *content.Collection) map[string]any {
 	case "select":
 		cfg["options"] = selectOptions(cfg["options"])
 	case "entries":
-		if s, _ := cfg["collection"].(string); s == "" {
+		if s, _ := cfg["collection"].(string); s == "" && col != nil {
 			cfg["collection"] = col.Handle
 		}
 	}

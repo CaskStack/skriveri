@@ -105,6 +105,14 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("Taxonomies", plain(testTaxonomies))
 	t.Run("Terms", h(testTerms))
 	t.Run("CountItems", h(testCountItems))
+	t.Run("GlobalSets", h(testGlobalSets))
+	t.Run("GlobalsMissingValues", h(testGlobalsMissingValues))
+	t.Run("GlobalsRoundTrip", h(testGlobalsRoundTrip))
+	t.Run("GlobalsReplace", h(testGlobalsReplace))
+	t.Run("GlobalsUnchangedSave", h(testGlobalsUnchangedSave))
+	t.Run("GlobalsInvalid", h(testGlobalsInvalid))
+	t.Run("GlobalsReturnsCopies", h(testGlobalsReturnsCopies))
+	t.Run("GlobalsConcurrentSaves", h(testGlobalsConcurrentSaves))
 }
 
 type suite struct {

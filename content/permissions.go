@@ -115,6 +115,12 @@ type Permission struct {
 	// Taxonomy is the taxonomy a term permission names, or "" for one
 	// about every taxonomy, or any other permission.
 	Taxonomy string
+	// GlobalAction is the action of a globals permission (view or edit),
+	// and "" for any other; see [GlobalPermission].
+	GlobalAction EntryAction
+	// Global is the global set a globals permission names, or "" for one
+	// about every set, or any other permission.
+	Global string
 }
 
 // IsEntry reports whether p is about entries.
@@ -193,6 +199,9 @@ const termPermissionTemplate = "<view|edit|delete> <taxonomy> terms"
 //   - view assets, upload assets, delete assets, and manage asset
 //     folders. Every one but view implies view.
 //   - view problems: what is wrong with the content.
+//   - view globals and edit globals: every global set's values; and the
+//     same with a set's handle, such as "edit site globals", for one set.
+//     edit implies view. See [GlobalPermission].
 //
 // Case and runs of spaces do not matter. A permission string that is none
 // of these is a *PermissionError. ParsePermission does not check that a
@@ -225,6 +234,9 @@ func ParsePermission(s string) (Permission, error) {
 		}
 		return p, nil
 	}
+	if gp, ok, err := parseGlobalPermission(s, words, name); ok {
+		return gp, err
+	}
 
 	return Permission{}, &PermissionError{Permission: s, Valid: invalidPermissionHint()}
 }
@@ -234,8 +246,9 @@ func ParsePermission(s string) (Permission, error) {
 func invalidPermissionHint() []string {
 	out := ValidPermissions(nil)
 	out = slices.Insert(out, 1+len(EntryActions)+len(TermActions), termPermissionTemplate)
+	out = slices.Insert(out, 1+len(EntryActions), permissionTemplate)
 
-	return slices.Insert(out, 1+len(EntryActions), permissionTemplate)
+	return append(out, globalPermissionHint()...)
 }
 
 // PermissionSet is what a set of permissions allows, with implications
@@ -252,11 +265,14 @@ type PermissionSet struct {
 	terms    map[TermAction]map[string]bool
 	assets   map[string]bool
 	problems bool
+	// globals maps a globals action to the sets it is allowed on, with ""
+	// for every set.
+	globals map[EntryAction]map[string]bool
 }
 
 // NewPermissionSet returns what the permissions allow together.
 func NewPermissionSet(perms ...Permission) *PermissionSet {
-	s := &PermissionSet{entries: map[EntryAction]map[string]bool{}, terms: map[TermAction]map[string]bool{}, assets: map[string]bool{}}
+	s := &PermissionSet{entries: map[EntryAction]map[string]bool{}, terms: map[TermAction]map[string]bool{}, assets: map[string]bool{}, globals: map[EntryAction]map[string]bool{}}
 	for _, p := range perms {
 		s.add(p)
 	}
@@ -287,6 +303,8 @@ func (s *PermissionSet) add(p Permission) {
 	case slices.Contains(AssetPermissions, p.Name):
 		s.assets[p.Name] = true
 		s.assets[PermViewAssets] = true
+	case p.IsGlobals():
+		s.addGlobals(p)
 	}
 }
 
@@ -353,6 +371,8 @@ func (s *PermissionSet) Allows(p Permission) bool {
 		return s.terms[p.TermAction][""]
 	case p.IsTerm():
 		return s.CanTerms(p.TermAction, p.Taxonomy)
+	case p.IsGlobals():
+		return s.allowsGlobals(p)
 	}
 
 	return s.assets[p.Name]

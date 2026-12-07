@@ -195,6 +195,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 		}
 	}
 	out = append(out, c.taxonomyProblems(ctx, s, configPath, cols, taxonomies)...)
+	out = append(out, c.globalProblems(ctx, s, configPath)...)
 	if c.usesDatabase() && len(cols) > 0 {
 		// One count shows whether the database is reachable and migrated.
 		if _, err := s.Entries().Count(ctx, content.NewQuery(cols[0].Handle)); err != nil {

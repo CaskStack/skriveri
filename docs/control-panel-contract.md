@@ -10,7 +10,7 @@ All paths are relative to the panel's path (`/cp` by default), which every page 
 skriveri: { version: string; path: string }
 user?: { id: string; name?: string; email?: string }  // absent for a guest in local development; name and email only from Config.User
 can?: Abilities                             // only when Config.User is set; absent means the user may do everything
-nav: { collections: { handle: string; title: string }[]; assets: { url: string } }  // assets.url: the Assets page's path, such as "/cp/assets"
+nav: { collections: { handle: string; title: string }[]; globals: { handle: string; title: string }[]; assets: { url: string } }  // assets.url: the Assets page's path, such as "/cp/assets"; globals: see Globals
 nav.taxonomies: { handle: string; title: string }[]  // the taxonomies whose terms the user may view; see Taxonomies
 errors: Record<string, string>              // Inertia validation errors
 ```
@@ -21,6 +21,7 @@ type Abilities = {
   assets: { view: boolean; upload: boolean; delete: boolean; folders: boolean }  // folders: create and delete folders, upload into a new one
   problems: boolean                         // the dashboard's problems
   taxonomies: Record<string, { view: boolean; edit: boolean; delete: boolean }>  // only taxonomies the user may view; edit and delete imply view
+  globals: Record<string, { view: boolean; edit: boolean }>  // only global sets the user may view
 }
 ```
 
@@ -165,6 +166,34 @@ Errors are `{ message, code, errors? }`, as on the asset endpoints:
 A failed save redirects back with Inertia validation errors keyed `slug`, `status`, `date`, or `data.<field handle>`. Each message is written for a person, from the failed rule and the field's config (such as "Must be 80 characters or fewer." or "Choose one of: Draft, Review."). The MCP server, the console commands, and the Go API keep the precise messages, which say what a valid value looks like.
 
 A save that changes nothing leaves the entry as it is: its file stays byte-identical and `updated_at` doesn't move. The panel sends `null` for an optional field the entry has no value for and the editor left untouched, so an untouched toggle isn't saved as `false`. A successful save flashes a `success` message.
+
+## Globals
+
+A global set's values are edited on a page of their own. The shared prop `nav.globals` lists the sets the user may view, `[{handle, title}]`, sorted by handle; the sidebar shows them under "Globals" when there are any.
+
+### Shapes
+
+```ts
+type GlobalSet = {
+  handle: string;
+  title: string;            // the definition's title, or the handle made readable
+  blueprint: string;        // the blueprint's handle
+  updated_at: string | null; // RFC 3339; null before the values are first saved
+};
+```
+
+### Routes
+
+| Method | Path | Page or response | Props or body |
+|---|---|---|---|
+| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>}` |
+| PUT | `/globals/{global}` | redirect back, with a `success` flash | `{data: Record<string, unknown>}`: every value; a value left out or empty has no value afterwards |
+
+Route names are `skriveri.globals.edit` and `skriveri.globals.update`. An unknown set answers `404`; a set the user may not view answers the `Forbidden` page (`view <set> globals`), and a save they may not make answers it with `edit <set> globals`. A failed save goes back with errors keyed `data.<field>`, worded for people as an entry's are, and a JSON client gets a `422`. Empty values mean "no value", as on entries. An `entries` field of a global set must name its `collection` in its config: a set has no collection of its own to fall back on, so one without links to a collection that doesn't exist (`access: "missing"`).
+
+### Shared prop
+
+With `Config.User`, `can.globals` maps each set the user may view to `{view: boolean, edit: boolean}`; the page is read-only without `edit`. Without `Config.User`, everyone may do everything.
 
 ## Assets
 

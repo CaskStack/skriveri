@@ -143,6 +143,16 @@ func permissionDescription(s string) string {
 			return "Delete " + which + ", and remove them from every entry; implies view"
 		}
 	}
+	if p.IsGlobals() {
+		which := "every global set's values"
+		if p.Global != "" {
+			which = "the " + p.Global + " global set's values"
+		}
+		if p.GlobalAction == content.ActionEdit {
+			return "Change " + which + "; implies view"
+		}
+		return "Read " + which
+	}
 	switch p.Name {
 	case content.PermSuper:
 		return "Everything"

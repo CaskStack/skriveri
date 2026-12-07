@@ -234,6 +234,36 @@ Any view can read content without a handler of its own:
 
 An unknown collection fails the render, so a typo shows up in your tests.
 
+## Globals
+
+`skriveriGlobal` reads a global set's values (see [Global sets](../README.md#global-sets)), so a layout can show the site's name and footer on every page:
+
+```html
+{{- $site := skriveriGlobal "site" -}}
+<header>
+    {{with $site.Asset "logo"}}<img src="{{.URL}}" alt="">{{end}}
+    <a href="/">{{$site.Get "site_name"}}</a>
+    {{if $site.Has "tagline"}}<p>{{$site.Get "tagline"}}</p>{{end}}
+</header>
+...
+<footer>{{$site.HTML "footer"}}</footer>
+```
+
+It returns a `*skriveri.SiteGlobal`, whose methods match `SiteEntry`'s:
+
+| Field or method | Returns |
+| --- | --- |
+| `.Handle`, `.Title`, `.UpdatedAt`, `.Data` | The set's handle and title, when its values last changed (zero before the first save), and the values by field handle. |
+| `.Get "field"` | A field's value, or nothing. |
+| `.Has "field"` | Whether the field has a value. Empty values are never stored, so a value is never `""` or an empty list. |
+| `.HTML "field"` | A `markdown` field rendered to HTML, with the same safety setting and cache as an entry's (keyed by set, field, and update time); any other field's value escaped as text. |
+| `.Assets "field"`, `.Asset "field"` | An `assets` field's assets with their public URLs, as on an entry. |
+| `.Related "field"` | The public entries an `entries` field links to, in order, leaving out drafts, scheduled entries, and entries that no longer exist. |
+
+A set with no values yet renders as empty, so a layout works before anyone has saved one. An unknown set fails the render, so a typo shows up in your tests.
+
+It is cheap enough to call on every request: each render reads a set once, however often the template asks for it (the result is kept for the rest of that render), the flat-file driver serves it from its in-memory index, and the database driver reads one row. A change shows on the next render; there is no cache to clear.
+
 ## Assets
 
 An `assets` field holds paths relative to the assets root (`SKRIVERI_ASSETS_PATH` on the `SKRIVERI_ASSETS_DISK` disk), such as `images/cover.jpg`. A `SiteEntry` turns them into links:

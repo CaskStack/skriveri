@@ -137,6 +137,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	if te := termValidation(err); te != nil {
 		return te
 	}
+	if ge := t.globalFailure(ctx, err); ge != nil {
+		return ge
+	}
 	switch {
 	case errors.As(err, &te):
 		return te

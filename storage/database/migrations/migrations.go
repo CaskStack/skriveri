@@ -1,5 +1,5 @@
 // Package migrations holds the migrations of Skriveri's database storage
-// driver: the skriveri_entries table and the skriveri_terms table. An
+// driver: the skriveri_entries, skriveri_terms, and skriveri_globals tables. An
 // application that stores content in its database registers them in a
 // package's Register method, or in its own list:
 //
@@ -25,6 +25,7 @@ var All = []db.Migration{
 	{Name: "2026_12_06_000000_create_skriveri_entries_table", Run: createSkriveriEntriesTable},
 	{Name: "2026_12_07_000000_add_search_to_skriveri_entries_table", Run: addSearchToSkriveriEntriesTable},
 	{Name: "2026_12_08_000000_create_skriveri_terms_table", Run: createSkriveriTermsTable},
+	{Name: "2026_12_08_000100_create_skriveri_globals_table", Run: createSkriveriGlobalsTable},
 }
 
 // createSkriveriEntriesTable creates the skriveri_entries table. Its text
@@ -132,4 +133,30 @@ func addSearchToSkriveriEntriesTable(ctx context.Context) error {
 		}
 		after = rows[len(rows)-1].ID
 	}
+}
+
+// createSkriveriGlobalsTable creates the skriveri_globals table, which
+// holds the values of global sets: one row per set, keyed by the set's
+// handle, with its values as a JSON object. The handle compares byte-wise,
+// as the entries table's text columns do.
+func createSkriveriGlobalsTable(ctx context.Context) error {
+	dialect := db.From(ctx).Dialect()
+	collation := map[db.Dialect]string{
+		db.Postgres: "C",
+		db.MySQL:    "utf8mb4_0900_bin",
+		db.MariaDB:  "utf8mb4_nopad_bin",
+	}[dialect]
+
+	return schema.Create(ctx, "skriveri_globals", func(table *schema.Blueprint) {
+		if dialect == db.MySQL || dialect == db.MariaDB {
+			table.Charset("utf8mb4")
+		}
+		handle := table.String("handle").Length(64)
+		if collation != "" {
+			handle.Collation(collation)
+		}
+		handle.Primary()
+		table.JSONB("data")
+		table.Timestamp("updated_at")
+	})
 }

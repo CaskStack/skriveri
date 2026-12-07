@@ -56,6 +56,7 @@ func TestThePanelSharesTheUserAndWhatTheyCanDo(t *testing.T) {
 			"assets":     map[string]bool{"view": true, "upload": true, "delete": false, "folders": false},
 			"problems":   false,
 			"taxonomies": map[string]any{},
+			"globals":    map[string]any{},
 		})
 
 	// nav lists only the collections the user may view.

@@ -1,12 +1,14 @@
 // Package database is Skriveri's database storage driver for content. It
-// stores entries, and the stored data of terms, in the application's own
-// database through Laravel Go's database layer (package go.laravel.com/db),
-// in the tables skriveri_entries and skriveri_terms, which the migrations
-// in storage/database/migrations create when the application runs
-// migrate. Collections, blueprints, and taxonomies are configuration,
-// which always stays in YAML files: open a flat-file store with
-// flatfile.WithoutEntries for them and join the two with [NewStore] (or
-// [storage.Compose], [NewEntries], and [NewTerms]).
+// stores entries, the stored data of terms, and the values of global sets
+// in the application's own database through Laravel Go's database layer
+// (package go.laravel.com/db), in the tables skriveri_entries,
+// skriveri_terms, and skriveri_globals (see [Globals]), which the
+// migrations in storage/database/migrations create when the application
+// runs migrate. Collections, blueprints, taxonomies, and global set
+// definitions are configuration, which always stays in YAML files: open a
+// flat-file store with flatfile.WithoutEntries for them and join the two
+// with [NewStore] (or [storage.Compose], [NewEntries], [NewTerms], and
+// [NewGlobals]).
 //
 // SQLite, PostgreSQL, MySQL 8, and MariaDB 10.11 and later are supported
 // and tested.
@@ -175,13 +177,15 @@ func NewEntries(collections storage.CollectionRepository, blueprints storage.Blu
 //
 // It is storage.Compose(config, NewEntries(config.Collections(),
 // config.Blueprints(), opts...), storage.WithTerms(NewTerms(
-// config.Taxonomies(), config.Blueprints(), opts...))), so deleting a
-// collection that has entries in the database fails with
-// [storage.ErrCollectionNotEmpty], and deleting a taxonomy that has terms
-// there with [storage.ErrTaxonomyNotEmpty].
+// config.Taxonomies(), config.Blueprints(), opts...)),
+// storage.WithGlobals(NewGlobals(config.GlobalSets(), config.Blueprints(),
+// opts...))), so deleting a collection that has entries in the database
+// fails with [storage.ErrCollectionNotEmpty], and deleting a taxonomy that
+// has terms there with [storage.ErrTaxonomyNotEmpty].
 func NewStore(config storage.Store, opts ...Option) storage.Store {
 	return storage.Compose(config, NewEntries(config.Collections(), config.Blueprints(), opts...),
-		storage.WithTerms(NewTerms(config.Taxonomies(), config.Blueprints(), opts...)))
+		storage.WithTerms(NewTerms(config.Taxonomies(), config.Blueprints(), opts...)),
+		storage.WithGlobals(NewGlobals(config.GlobalSets(), config.Blueprints(), opts...)))
 }
 
 // conn returns the context to run queries with and its database's dialect,

@@ -573,6 +573,7 @@ func cutLast(path string) (before, after string, ok bool) {
 func (c *CMS) registerSite(app *laravel.Registrar) {
 	c.site = &siteState{markdown: newMarkdown(c.cfg.UnsafeMarkdownHTML)}
 	app.ViewFuncs(c.viewFuncs)
+	app.ViewFuncs(c.globalViewFuncs)
 }
 
 // viewFuncs returns the functions every view may call to read content:

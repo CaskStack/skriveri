@@ -76,6 +76,9 @@ main.wrap { flex: 1; padding-top: 3rem; padding-bottom: 5rem; }
 .site-footer { border-top: 1px solid var(--line); color: var(--faint); font-size: 0.875rem; }
 .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 2rem; padding-top: 1.5rem; padding-bottom: 1.5rem; }
 .footer-inner p { margin: 0; }
+.brand-logo { width: 1.6rem; height: 1.6rem; border-radius: 7px; object-fit: cover; }
+.brand-tagline { color: var(--faint); font-weight: 400; font-size: 0.875rem; }
+@media (max-width: 40rem) { .brand-tagline { display: none; } }
 
 /* Type */
 

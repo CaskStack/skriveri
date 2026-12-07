@@ -195,6 +195,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 
 	t.registerAssets(add, readOnly)
 	t.registerTaxonomies(add, readOnly)
+	t.registerGlobals(add, readOnly)
 
 	add(&sdk.Tool{
 		Name:        ToolContentProblems,

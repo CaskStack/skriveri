@@ -46,6 +46,9 @@ func WithTerms(terms TermRepository) ComposeOption {
 //     repository's to refuse: give it config's repositories (the database
 //     driver takes them for that reason).
 //
+// Global set definitions come from config too. Their values come from the
+// repository [WithGlobals] gives, or else from config.
+//
 // Close closes config, then entries and terms if they implement
 // [io.Closer].
 func Compose(config Store, entries EntryRepository, opts ...ComposeOption) Store {
@@ -58,11 +61,19 @@ func Compose(config Store, entries EntryRepository, opts ...ComposeOption) Store
 	return s
 }
 
+// WithGlobals makes the composed store keep global sets' values in globals,
+// such as the database driver's repository, rather than in config.
+func WithGlobals(globals GlobalRepository) ComposeOption {
+	return func(s *composed) { s.globals = globals }
+}
+
 type composed struct {
 	config  Store
 	entries EntryRepository
 	// terms is nil when the terms are config's.
 	terms TermRepository
+	// globals is nil when the global values are config's.
+	globals GlobalRepository
 }
 
 func (s *composed) Entries() EntryRepository { return s.entries }
@@ -85,6 +96,16 @@ func (s *composed) Terms() TermRepository {
 		return s.config.Terms()
 	}
 	return s.terms
+}
+
+func (s *composed) GlobalSets() GlobalSetRepository { return s.config.GlobalSets() }
+
+func (s *composed) Globals() GlobalRepository {
+	if s.globals != nil {
+		return s.globals
+	}
+
+	return s.config.Globals()
 }
 
 func (s *composed) Close() error {

@@ -114,8 +114,8 @@ type Problem struct {
 // Options configures a server.
 type Options struct {
 	// ReadOnly leaves out the tools that change content (create_entry,
-	// update_entry, delete_entry, upload_asset, and delete_asset), so an
-	// agent can read but not write.
+	// update_entry, delete_entry, upload_asset, delete_asset, and
+	// update_global), so an agent can read but not write.
 	ReadOnly bool
 	// Version is the version the server reports to clients.
 	Version string
@@ -195,9 +195,15 @@ Taxonomies, such as tags, group entries by terms: an entry's terms field holds t
 	}
 	b.WriteString("\n")
 	b.WriteString(`
+Global sets hold site-wide values, such as the site's name or its footer. list_globals lists them; get_global returns a set's values with the JSON Schema they must satisfy.`)
+	if !readOnly {
+		b.WriteString(` update_global changes only the fields you pass; null clears one.`)
+	}
+	b.WriteString("\n")
+	b.WriteString(`
 Entry dates are RFC 3339 in UTC, such as "2024-05-01T14:30:00Z", or YYYY-MM-DD for midnight UTC. Date fields in data are YYYY-MM-DD, or RFC 3339 when the field has config time: true.
 
-A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; slug_taken names the entry that has the slug; the asset tools fail with asset_not_found, asset_type_not_allowed, asset_too_large, asset_path_invalid, or assets_unavailable. Fix the arguments and call the tool again.
+A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; global_not_found lists the existing global sets; taxonomy_not_found lists the existing taxonomies; slug_taken names the entry that has the slug; the asset tools fail with asset_not_found, asset_type_not_allowed, asset_too_large, asset_path_invalid, or assets_unavailable. Fix the arguments and call the tool again.
 
 A tool may also fail with forbidden when this server's role doesn't allow the call: permission names what it needs. Don't retry it; tell the person you are working for.
 

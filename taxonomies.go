@@ -599,8 +599,10 @@ func (c *CMS) checkTerm(ctx context.Context, t *content.Term) (storage.Store, *c
 // nor entries is an error matching [storage.ErrNotFound]. An actor in ctx
 // needs delete on the taxonomy's terms.
 //
-// The entries are changed one by one, before the data is deleted; if one
-// fails, the error says so and calling DeleteTerm again finishes the job.
+// The entries, then the global sets whose values hold the term, are
+// changed one by one, before the data is deleted; if one fails, the error
+// says so and calling DeleteTerm again finishes the job. The count is of
+// entries only.
 func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromEntries bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermDelete, taxonomy); err != nil {
 		return 0, err
@@ -643,6 +645,9 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 			}
 			changed++
 		}
+		if _, err := rewriteGlobalTerms(ctx, s, taxonomy, slug, ""); err != nil {
+			return changed, fmt.Errorf("%w; delete the term again to finish", err)
+		}
 	}
 	if stored {
 		if err := s.Terms().Delete(ctx, taxonomy, slug); err != nil && !errors.Is(err, storage.ErrNotFound) {
@@ -666,9 +671,10 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 // [storage.ErrNotFound]. An actor in ctx needs edit on the taxonomy's
 // terms.
 //
-// The data moves first, then the entries change one by one. If saving one
-// fails, the error says so: renaming again with merge set finishes the
-// job.
+// The data moves first, then the entries change one by one, then the
+// global sets whose values hold the term. If saving one fails, the error
+// says so: renaming again with merge set finishes the job. The count is of
+// entries only.
 func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermEdit, taxonomy); err != nil {
 		return 0, err
@@ -745,6 +751,9 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 			return changed, fmt.Errorf("skriveri: renamed term %q of taxonomy %q to %q in %d entries, but could not save entry %q in collection %q: %w; rename it again with merge to finish", from, taxonomy, to, changed, e.Slug, e.Collection, err)
 		}
 		changed++
+	}
+	if _, err := rewriteGlobalTerms(ctx, s, taxonomy, from, to); err != nil {
+		return changed, fmt.Errorf("%w; rename it again with merge to finish", err)
 	}
 
 	return changed, nil

@@ -107,6 +107,10 @@ type Store interface {
 	Taxonomies() TaxonomyRepository
 	// Terms returns the term repository.
 	Terms() TermRepository
+	// GlobalSets returns the global set definition repository.
+	GlobalSets() GlobalSetRepository
+	// Globals returns the repository of global sets' values.
+	Globals() GlobalRepository
 	// Close releases the store's resources, such as file watchers.
 	Close() error
 }
@@ -130,7 +134,8 @@ var (
 // NotFoundError reports that an entry, collection, or blueprint does not
 // exist. It matches [ErrNotFound] with errors.Is.
 type NotFoundError struct {
-	// Kind is "entry", "collection", "blueprint", "taxonomy", or "term".
+	// Kind is "entry", "collection", "blueprint", "taxonomy", "term", or
+	// "global set".
 	Kind string
 	// Key identifies what was looked up: an ID, a handle,
 	// "collection/slug", or for a term "taxonomy/slug".

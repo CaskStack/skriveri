@@ -38,7 +38,7 @@ func (c *CMS) commands() []laravel.Command {
 		&rolesCommand{cms: c},
 		&permissionsCommand{cms: c},
 		&makeRoleCommand{cms: c},
-	}, c.taxonomyCommands()...)
+	}, append(c.taxonomyCommands(), c.globalCommands()...)...)
 }
 
 // writeJSON writes v to standard output as indented JSON.
@@ -117,6 +117,8 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 		return ce
 	case errors.As(err, &notFound) && notFound.Kind == "collection":
 		return c.unknownCollection(ctx, notFound.Key)
+	case errors.As(err, &notFound) && notFound.Kind == content.KindGlobalSet:
+		return c.unknownGlobal(ctx, notFound.Key)
 	case errors.As(err, &notFound) && notFound.Kind == "entry":
 		return &commandError{
 			code:    codeEntryNotFound,

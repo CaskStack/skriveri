@@ -8,6 +8,8 @@
 //	collections/<handle>/<slug>.md     one entry per file
 //	taxonomies/<handle>.yaml           taxonomy definitions
 //	taxonomies/<handle>/<slug>.md      a term's stored data, one per file
+//	globals/<handle>.yaml              global set definitions
+//	globals/<handle>/values.yaml       a global set's values
 //
 // An entry file is Markdown with YAML front matter. The front matter keys
 // come in a fixed order: id, status, date (when set), created_at,
@@ -35,10 +37,15 @@
 // term file without timestamps is given its modification time when read,
 // and is not rewritten.
 //
+// A global set's values file is a YAML mapping of field handles to values:
+// fields in blueprint order, then any other keys sorted. A markdown value
+// is a block string. The file holds values only: the values' UpdatedAt is
+// the file's modification time.
+//
 // Opened with [WithoutEntries], the store holds only blueprints,
-// collections, and taxonomies, for use beside another content driver
-// through [storage.Compose]; entry and term files are then neither read
-// nor watched.
+// collections, taxonomies, and global set definitions, for use beside
+// another content driver through [storage.Compose]; entry files, term
+// files, and global values files are then neither read nor watched.
 package flatfile
 
 import (
@@ -75,9 +82,12 @@ func WithoutWatching() Option {
 }
 
 // WithoutEntries opens the store for configuration only: blueprints,
-// collections, and taxonomies. Entry and term files are neither read nor
-// watched, the entry and term repositories are always empty, and saving or
-// deleting an entry or term through them returns an error. Use it when another driver, such as the database driver,
+// collections, taxonomies, and global set definitions. Entry files, term
+// files, and global values files are neither read nor watched, the entry
+// and term repositories are always empty, every global set reads as having
+// no values, and saving or deleting an entry or term, or saving global
+// values, through them returns an error. Use it when another driver, such
+// as the database driver,
 // stores the entries, and join the two with [storage.Compose].
 func WithoutEntries() Option {
 	return func(s *Store) { s.noEntries = true }
@@ -177,6 +187,8 @@ type index struct {
 	taxonomies  map[string]*content.Taxonomy
 	terms       map[string]map[string]*termRecord // taxonomy → slug
 	problems    map[string][]problem              // by path
+	globalSets  map[string]*content.GlobalSet
+	globals     map[string]*globalRecord // by handle
 }
 
 // problem is one problem with a file.
@@ -194,6 +206,8 @@ func newIndex() *index {
 		taxonomies:  map[string]*content.Taxonomy{},
 		terms:       map[string]map[string]*termRecord{},
 		problems:    map[string][]problem{},
+		globalSets:  map[string]*content.GlobalSet{},
+		globals:     map[string]*globalRecord{},
 	}
 }
 
@@ -292,6 +306,12 @@ func (s *Store) Taxonomies() storage.TaxonomyRepository { return taxonomyRepo{s}
 // Terms returns the term repository. On a store opened [WithoutEntries] it
 // is always empty, and saving or deleting a term returns an error.
 func (s *Store) Terms() storage.TermRepository { return termRepo{s} }
+
+// GlobalSets returns the global set definition repository.
+func (s *Store) GlobalSets() storage.GlobalSetRepository { return globalSetRepo{s} }
+
+// Globals returns the repository of global sets' values.
+func (s *Store) Globals() storage.GlobalRepository { return globalRepo{s} }
 
 // Problems returns the files that could not be fully read at the last
 // reload or write, sorted by path. A file whose problem stopped it loading
@@ -494,6 +514,10 @@ func (s *Store) scan() (*index, error) {
 	}
 
 	if err := s.scanTaxonomies(idx); err != nil {
+		return nil, err
+	}
+
+	if err := s.scanGlobals(idx); err != nil {
 		return nil, err
 	}
 

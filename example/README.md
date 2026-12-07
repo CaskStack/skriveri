@@ -42,15 +42,21 @@ The content is in `content/`:
 ```text
 content/
 ├── blueprints/blog.yaml, pages.yaml     the fields of each collection's entries
+├── blueprints/site.yaml                 the fields of the site global set
 ├── blueprints/tag.yaml                  the fields of a tag (a description)
 ├── collections/
 │   ├── blog.yaml, pages.yaml            each collection's settings (route, dated)
 │   ├── blog/*.md                        one post per file; the file name is the slug
 │   └── pages/about.md
-└── taxonomies/
-    ├── tags.yaml                        the tags taxonomy (its route and blueprint)
-    └── tags/*.md                        tags with a title or description of their own
+├── taxonomies/
+│   ├── tags.yaml                        the tags taxonomy (its route and blueprint)
+│   └── tags/*.md                        tags with a title or description of their own
+└── globals/
+    ├── site.yaml                        the site global set: its title
+    └── site/values.yaml                 its values: the site's name, tagline, logo, and footer
 ```
+
+The header and footer of every page come from the `site` global set: `resources/views/layout.html` reads it with `skriveriGlobal "site"`. Change them under Globals in the control panel, with `go run . skriveri:global:set site tagline "Hello"`, or by editing `content/globals/site/values.yaml`.
 
 Two posts are deliberately hidden: `rendering-with-go-views.md` is a draft, and `database-driver-preview.md` is published but dated in the future, so it appears by itself on January 14, 2027. Both answer 404 and are left out of every list, and their tags' counts: `/tags/views` and `/tags/database`, which only they use, answer 404 too.
 
