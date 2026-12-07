@@ -1,5 +1,7 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ChangeMessage } from '../../components/ChangeMessage';
+import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -9,6 +11,7 @@ import { SlugInput } from '../../fields/SlugInput';
 import { fromDateInput, fromLocalInput, isDateOnly, timeZoneLabel, toDateInput, toLocalInput, today } from '../../lib/dates';
 import { entryPermission, useCan } from '../../lib/can';
 import { cpUrl } from '../../lib/paths';
+import { historyUrl } from '../../lib/revisions';
 import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status } from '../../types';
 
 // Inertia's form types need concrete values, and a field value may be
@@ -35,6 +38,7 @@ function initialValues(collection: Collection, blueprint: Blueprint, entry: Entr
         // A new entry of a dated collection is dated today, without a time.
         date: entry ? entry.date : collection.dated ? today() : null,
         data,
+        message: '',
     };
 }
 
@@ -201,7 +205,7 @@ function EntryForm() {
             actions={
                 <>
                     {!creating && abilities.delete && (
-                        <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} />
+                        <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} recoverable={collection.revisions === true} />
                     )}
                     {!readOnly && (
                         <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
@@ -321,6 +325,14 @@ function EntryForm() {
                                 <p className="-mt-2 text-xs text-muted">Scheduled: the site shows this entry from its date.</p>
                             )}
                         </div>
+
+                        {collection.revisions && !readOnly && (
+                            <ChangeMessage value={form.data.message ?? ''} onChange={(message) => form.setData('message', message)} error={errors.message} />
+                        )}
+
+                        {!creating && collection.revisions && (
+                            <HistoryPanel base={base} url={historyUrl(base, { collection: collection.handle, entry: entry.id })} unsaved={dirty} />
+                        )}
 
                         {!creating && (
                             <dl className="space-y-2 px-1 text-xs text-muted">
@@ -496,7 +508,7 @@ function StatusControl({
     );
 }
 
-function DeleteButton({ href, name }: { href: string; name: string }) {
+function DeleteButton({ href, name, recoverable }: { href: string; name: string; recoverable: boolean }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [deleting, setDeleting] = useState(false);
 
@@ -532,7 +544,7 @@ function DeleteButton({ href, name }: { href: string; name: string }) {
                                 Delete this entry?
                             </h2>
                             <p id="delete-description" className="mt-1 text-sm text-muted">
-                                “{name}” will be deleted permanently. This can’t be undone.
+                                {recoverable ? <>“{name}” will be deleted. It can be restored from the collection’s deleted entries.</> : <>“{name}” will be deleted permanently. This can’t be undone.</>}
                             </p>
                         </div>
                     </div>

@@ -7,13 +7,16 @@ export class ApiError extends Error {
     readonly status: number;
     readonly code: string;
     readonly errors: Record<string, string[]>;
+    /** The whole JSON body, for endpoints that send more, such as a restore's slug_taken entry. */
+    readonly body: Record<string, unknown>;
 
-    constructor(status: number, message: string, code = '', errors: Record<string, string[]> = {}) {
+    constructor(status: number, message: string, code = '', errors: Record<string, string[]> = {}, body: Record<string, unknown> = {}) {
         super(message);
         this.name = 'ApiError';
         this.status = status;
         this.code = code;
         this.errors = errors;
+        this.body = body;
     }
 
     /** The first message for key, or for any key that starts with `${key}.`. */
@@ -75,7 +78,7 @@ export function errorFrom(status: number, body: string): ApiError {
             }
             const message = typeof data.message === 'string' && data.message !== '' ? data.message : fallback(status);
 
-            return new ApiError(status, message, typeof data.code === 'string' ? data.code : '', errors);
+            return new ApiError(status, message, typeof data.code === 'string' ? data.code : '', errors, data as Record<string, unknown>);
         }
     } catch {
         // Not JSON, such as a proxy's error page.

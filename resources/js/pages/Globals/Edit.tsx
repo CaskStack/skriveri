@@ -1,17 +1,20 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, type FormEvent } from 'react';
+import { ChangeMessage } from '../../components/ChangeMessage';
+import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { emptyValue } from '../../fields';
 import { FieldShell, fieldId } from '../../fields/FieldShell';
 import { globalPermission, useCan } from '../../lib/can';
 import { cpUrl } from '../../lib/paths';
+import { historyUrl } from '../../lib/revisions';
 import type { Blueprint, GlobalsEditProps } from '../../types';
 
 // Inertia's form types need concrete values, and a field value may be
 // anything that encodes to JSON.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type FormShape = { data: Record<string, any> };
+type FormShape = { data: Record<string, any>; message: string };
 
 /** The form's starting values: the stored ones, or each field's empty value. */
 function initialValues(blueprint: Blueprint, values: Record<string, unknown>): FormShape {
@@ -24,7 +27,7 @@ function initialValues(blueprint: Blueprint, values: Record<string, unknown>): F
         if (!(key in data)) data[key] = value;
     }
 
-    return { data };
+    return { data, message: '' };
 }
 
 export default function GlobalsEdit() {
@@ -88,7 +91,7 @@ function GlobalForm() {
                 }
             }
 
-            return { data: sent };
+            return { data: sent, message: data.message };
         });
         form.put(href, {
             preserveScroll: true,
@@ -224,6 +227,10 @@ function GlobalForm() {
                         </section>
 
                         <aside aria-label="About these values" className="space-y-4 lg:sticky lg:top-20">
+                            {global.revisions && !readOnly && (
+                                <ChangeMessage value={form.data.message} onChange={(message) => form.setData('message', message)} error={errors.message} />
+                            )}
+                            {global.revisions && <HistoryPanel base={base} url={historyUrl(base, { global: global.handle })} unsaved={dirty} />}
                             <dl className="sk-card space-y-2 p-5 text-xs text-muted">
                                 <div className="flex justify-between gap-3">
                                     <dt>Handle</dt>

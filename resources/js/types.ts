@@ -48,6 +48,8 @@ export type Collection = {
     dated: boolean;
     route: string | null;
     blueprint: string;
+    /** Whether changes to its entries are recorded as revisions. Absent when the backend predates revisions. */
+    revisions?: boolean;
 };
 
 export type FieldType =
@@ -164,6 +166,8 @@ export type EntryPayload = {
     status: Status;
     date: string | null;
     data: Record<string, unknown>;
+    /** What changed and why, for the entry's history. Optional. */
+    message?: string;
 };
 
 export type AssetKind = 'image' | 'video' | 'audio' | 'document' | 'other';
@@ -241,6 +245,8 @@ export type GlobalSet = {
     blueprint: string;
     /** When the values last changed; null before they are first saved. */
     updated_at: string | null;
+    /** Whether changes are recorded as revisions. Absent when the backend predates revisions. */
+    revisions?: boolean;
 };
 
 export type GlobalsEditProps = SharedProps & {
@@ -252,4 +258,80 @@ export type GlobalsEditProps = SharedProps & {
 };
 
 /** The JSON body of PUT /globals/{global}: every value of the set. */
-export type GlobalPayload = { data: Record<string, unknown> };
+export type GlobalPayload = { data: Record<string, unknown>; message?: string };
+
+export type RevisionAction = 'created' | 'updated' | 'published' | 'unpublished' | 'restored' | 'deleted';
+
+/** What a revision is of: an entry, or a global set. */
+export type RevisionSubject = { kind: 'entry'; collection: string; entry: string } | { kind: 'global'; global: string };
+
+/** One recorded change: who made it, when, and why. */
+export type Revision = {
+    id: string;
+    subject: RevisionSubject;
+    action: RevisionAction;
+    created_at: string;
+    /** Who made the change: a panel user, "MCP", or "console"; null when unknown. */
+    actor: { id: string; name: string } | null;
+    message: string | null;
+    /** The snapshot's title: an entry's title or slug, or the global set's title. */
+    title: string;
+    /** For an entry's revision. */
+    slug?: string;
+    status?: Status;
+};
+
+/** A revision with its snapshot. */
+export type RevisionDetail = Revision & {
+    snapshot: { data: Record<string, unknown>; slug?: string; status?: Status; date?: string | null };
+};
+
+/** One line of a long text field's line diff. */
+export type DiffLine = { op: 'equal' | 'delete' | 'insert'; text: string };
+
+/** How one field differs between two versions. */
+export type FieldChange = {
+    field: string;
+    change: 'added' | 'removed' | 'changed';
+    old: unknown;
+    new: unknown;
+    label: string;
+    /** The field's type; "attribute" for an entry's slug, status, and date; null for a field the blueprint no longer has. */
+    type: string | null;
+    lines?: DiffLine[];
+};
+
+/** One side of a comparison: a revision, or the current version (id null); null when that version doesn't exist. */
+export type DiffVersion = { id: string | null; current: boolean; created_at: string | null; action?: RevisionAction } | null;
+
+export type RevisionDiff = {
+    revision: Revision;
+    against: string;
+    older: DiffVersion;
+    newer: DiffVersion;
+    changes: FieldChange[];
+};
+
+/** GET {cp}/collections/{collection}/{entry}/revisions and GET {cp}/globals/{global}/revisions. */
+export type RevisionPage = { revisions: Revision[]; pagination: Pagination };
+
+/** GET {cp}/revisions/{revision}?against=. */
+export type RevisionShow = { revision: RevisionDetail; diff: RevisionDiff; can_restore: boolean; edit_url: string };
+
+/** POST {cp}/revisions/{revision}/restore. */
+export type RestoreResult = {
+    restored: Revision;
+    recorded: Revision | null;
+    dropped: string[];
+    recreated: boolean;
+    message: string;
+    redirect: string;
+};
+
+export type EntriesDeletedProps = SharedProps & {
+    collection: Collection;
+    /** Each deleted entry, as the revision of its deletion, newest first. */
+    entries: (Revision & { date: string | null })[];
+    can_restore: boolean;
+    now: string;
+};

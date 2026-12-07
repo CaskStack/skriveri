@@ -61,12 +61,20 @@ export default function EntriesIndex() {
             title={collection.title}
             breadcrumbs={[{ label: 'Dashboard', href: cpUrl(base) }, { label: collection.title }]}
             actions={
-                canCreate && (
-                    <Link href={createHref} className="sk-btn sk-btn-primary">
-                        <Icon name="plus" />
-                        New entry
-                    </Link>
-                )
+                <>
+                    {collection.revisions && (
+                        <Link href={cpUrl(base, 'collections', collection.handle, 'entries', 'deleted')} className="sk-btn sk-btn-secondary">
+                            <Icon name="trash" />
+                            Deleted<span className="max-sm:sr-only"> entries</span>
+                        </Link>
+                    )}
+                    {canCreate && (
+                        <Link href={createHref} className="sk-btn sk-btn-primary">
+                            <Icon name="plus" />
+                            New entry
+                        </Link>
+                    )}
+                </>
             }
         >
             <div className="sk-card overflow-hidden">
