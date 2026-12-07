@@ -198,7 +198,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	a := connect(t, mcp.Options{Version: "test"})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "get_collection", "get_entry", "list_assets", "list_collections", "list_entries", "update_entry", "upload_asset"}
+	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "get_collection", "get_entry", "get_global", "list_assets", "list_collections", "list_entries", "list_globals", "update_entry", "update_global", "upload_asset"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -206,7 +206,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	if init.ServerInfo.Name != "skriveri" || init.ServerInfo.Version != "test" {
 		t.Fatalf("server info = %+v", init.ServerInfo)
 	}
-	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "asset_type_not_allowed"} {
+	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "asset_type_not_allowed", "list_globals", "update_global"} {
 		if !strings.Contains(init.Instructions, s) {
 			t.Errorf("instructions do not mention %q:\n%s", s, init.Instructions)
 		}
@@ -218,7 +218,7 @@ func TestReadOnlyLeavesOutTheWriteTools(t *testing.T) {
 	a := connect(t, mcp.Options{ReadOnly: true})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "get_collection", "get_entry", "list_assets", "list_collections", "list_entries"}
+	want := []string{"content_problems", "get_collection", "get_entry", "get_global", "list_assets", "list_collections", "list_entries", "list_globals"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}

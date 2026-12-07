@@ -79,8 +79,8 @@ func (c *CMS) databaseError(err error) error {
 	return &commandError{code: codeDatabase, message: c.databaseProblem(err).Message, exit: 1}
 }
 
-// keepDefinitions is a store whose collections and blueprints are left as
-// they are: saving one does nothing. Export and import copy into it when the
+// keepDefinitions is a store whose collections, blueprints, and global
+// set definitions are left as they are: saving one does nothing. Export and import copy into it when the
 // other side is the very directory the active configuration lives in, so
 // the copy doesn't rewrite those files and lose their comments and layout.
 type keepDefinitions struct{ storage.Store }
@@ -101,6 +101,14 @@ type keptBlueprints struct{ storage.BlueprintRepository }
 
 func (keptBlueprints) Save(context.Context, *content.Blueprint) error { return nil }
 
+func (s keepDefinitions) GlobalSets() storage.GlobalSetRepository {
+	return keptGlobalSets{s.Store.GlobalSets()}
+}
+
+type keptGlobalSets struct{ storage.GlobalSetRepository }
+
+func (keptGlobalSets) Save(context.Context, *content.GlobalSet) error { return nil }
+
 // configDir reports whether dir is the content path, where the active
 // store's collections and blueprints live.
 func (c *CMS) configDir(dir string) bool {
@@ -111,6 +119,8 @@ func (c *CMS) configDir(dir string) bool {
 type transferCounts struct {
 	Collections int `json:"collections"`
 	Blueprints  int `json:"blueprints"`
+	// Globals counts the global sets that have values.
+	Globals int `json:"globals"`
 }
 
 func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, error) {
@@ -123,7 +133,12 @@ func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, err
 		return transferCounts{}, err
 	}
 
-	return transferCounts{Collections: len(cols), Blueprints: len(bps)}, nil
+	globals, err := s.Globals().All(ctx)
+	if err != nil {
+		return transferCounts{}, err
+	}
+
+	return transferCounts{Collections: len(cols), Blueprints: len(bps), Globals: len(globals)}, nil
 }
 
 // exportCommand writes the active store's content to a flat-file content
@@ -135,11 +150,11 @@ type exportCommand struct {
 
 func (*exportCommand) Name() string { return "skriveri:export" }
 func (*exportCommand) Description() string {
-	return "Write every collection, blueprint, and entry to a flat-file content directory, ready to commit to Git (--json for machine-readable output)"
+	return "Write every collection, blueprint, global set, and entry to a flat-file content directory, ready to commit to Git (--json for machine-readable output)"
 }
 
 func (cmd *exportCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, entries} of what was written`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, globals, entries} of what was written; globals counts the global sets with values`)
 }
 
 func (*exportCommand) Arguments() []laravel.Argument {
@@ -187,9 +202,9 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 		return err
 	}
 	if cmd.json {
-		return writeJSON(con, map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "entries": n})
+		return writeJSON(con, map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "globals": counts.Globals, "entries": n})
 	}
-	con.Successf("Exported %d entries, %d collections, and %d blueprints to %s.", n, counts.Collections, counts.Blueprints, dir)
+	con.Successf("Exported %d entries, %d collections, %d blueprints, and the values of %d global sets to %s.", n, counts.Collections, counts.Blueprints, counts.Globals, dir)
 
 	return nil
 }
@@ -204,11 +219,11 @@ type importCommand struct {
 
 func (*importCommand) Name() string { return "skriveri:import" }
 func (*importCommand) Description() string {
-	return "Copy the collections, blueprints, and entries of a flat-file content directory into the active store (--dry-run to preview, --json for machine-readable output)"
+	return "Copy the collections, blueprints, global sets, and entries of a flat-file content directory into the active store (--dry-run to preview, --json for machine-readable output)"
 }
 
 func (cmd *importCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, dry_run, collections, blueprints, entries: {total, created, updated, unchanged}, conflicts, skipped}`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, dry_run, collections, blueprints, globals, entries: {total, created, updated, unchanged}, conflicts, skipped}; globals counts the global sets with values`)
 	flags.BoolVar(&cmd.dryRun, "dry-run", false, "Report what the import would change without changing anything")
 }
 
@@ -222,6 +237,7 @@ type importPlan struct {
 	DryRun      bool           `json:"dry_run"`
 	Collections int            `json:"collections"`
 	Blueprints  int            `json:"blueprints"`
+	Globals     int            `json:"globals"`
 	Entries     importCounts   `json:"entries"`
 	Conflicts   []slugConflict `json:"conflicts"`
 	Skipped     []Problem      `json:"skipped"`
@@ -336,6 +352,9 @@ func (cmd *importCommand) report(con *console.Console, plan *importPlan) {
 		{"unchanged", fmt.Sprint(e.Unchanged)},
 		{"total", fmt.Sprint(e.Total)},
 	})
+	if plan.Globals > 0 {
+		con.Infof("%s the values of %d global sets.", verb, plan.Globals)
+	}
 	if plan.Collections+plan.Blueprints > 0 {
 		con.Successf("%s %d entries, %d collections, and %d blueprints from %s.", verb, e.Total, plan.Collections, plan.Blueprints, plan.Path)
 	} else {
@@ -353,7 +372,7 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 	if err != nil {
 		return nil, err
 	}
-	plan := &importPlan{Collections: counts.Collections, Blueprints: counts.Blueprints, Conflicts: []slugConflict{}, Skipped: []Problem{}}
+	plan := &importPlan{Collections: counts.Collections, Blueprints: counts.Blueprints, Globals: counts.Globals, Conflicts: []slugConflict{}, Skipped: []Problem{}}
 	if pr, ok := src.(problemReporter); ok {
 		for _, p := range pr.Problems() {
 			// A file with invalid values is read, and imported as it is.

@@ -157,6 +157,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     const iconClass = (active: boolean) => `size-4 ${active ? 'text-accent' : 'text-subtle group-hover:text-muted'}`;
 
     const collections = props.nav?.collections ?? [];
+    const globals = props.nav?.globals ?? [];
     const can = useCan();
     // Absent from a backend that predates assets, and hidden from a user who may not view them.
     const assetsHref =
@@ -222,6 +223,27 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                             );
                         })}
                     </ul>
+                )}
+
+                {globals.length > 0 && (
+                    <>
+                        <h2 className="mt-6 mb-1.5 px-2.5 text-xs font-medium tracking-wide text-subtle uppercase">Globals</h2>
+                        <ul className="space-y-0.5">
+                            {globals.map((g) => {
+                                const href = cpUrl(base, 'globals', g.handle);
+                                const active = path === href;
+
+                                return (
+                                    <li key={g.handle}>
+                                        <Link href={href} className={item(active)} aria-current={active ? 'page' : undefined}>
+                                            <Icon name="globe" className={iconClass(active)} />
+                                            <span className="truncate">{g.title}</span>
+                                        </Link>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </>
                 )}
             </nav>
 
