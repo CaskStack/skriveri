@@ -1,1 +1,3 @@
 title: Site settings
+# Keep a history of the values, with restore.
+revisions: true

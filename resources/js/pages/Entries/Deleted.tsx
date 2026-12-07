@@ -48,7 +48,7 @@ export default function EntriesDeleted() {
                                         </time>
                                         {actorName(entry) && ` ${byline(entry)}`}
                                     </p>
-                                    {entry.message && <p className="mt-1 text-sm break-words text-ink">“{entry.message}”</p>}
+                                    {entry.message && <p className="mt-1 text-sm break-words text-ink">{entry.message}</p>}
                                 </div>
                                 <div className="flex shrink-0 gap-2">
                                     <button type="button" className="sk-btn sk-btn-secondary" onClick={() => setViewing(entry.id)}>

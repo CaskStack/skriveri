@@ -198,7 +198,7 @@ export function RevisionDialog({ base, id, unsaved = false, onClose }: { base: s
                         <p id={descriptionId} className="mt-1 text-sm break-words text-muted">
                             {revision ? (
                                 <>
-                                    {[byline(revision), revision.message ? `“${revision.message}”` : ''].filter(Boolean).join(' · ')}
+                                    {[revision.message ?? '', byline(revision)].filter(Boolean).join(' · ')}
                                 </>
                             ) : (
                                 'Loading…'
