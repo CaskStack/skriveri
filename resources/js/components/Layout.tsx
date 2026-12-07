@@ -157,6 +157,8 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     const iconClass = (active: boolean) => `size-4 ${active ? 'text-accent' : 'text-subtle group-hover:text-muted'}`;
 
     const collections = props.nav?.collections ?? [];
+    // Absent from a backend that predates taxonomies.
+    const taxonomies = props.nav?.taxonomies ?? [];
     const can = useCan();
     // Absent from a backend that predates assets, and hidden from a user who may not view them.
     const assetsHref =
@@ -222,6 +224,27 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                             );
                         })}
                     </ul>
+                )}
+
+                {taxonomies.length > 0 && (
+                    <>
+                        <h2 className="mt-6 mb-1.5 px-2.5 text-xs font-medium tracking-wide text-subtle uppercase">Taxonomies</h2>
+                        <ul className="space-y-0.5">
+                            {taxonomies.map((t) => {
+                                const href = cpUrl(base, 'taxonomies', t.handle);
+                                const active = path === href || path.startsWith(`${href}/`);
+
+                                return (
+                                    <li key={t.handle}>
+                                        <Link href={href} className={item(active)} aria-current={active ? 'page' : undefined}>
+                                            <Icon name="tag" className={iconClass(active)} />
+                                            <span className="truncate">{t.title}</span>
+                                        </Link>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </>
                 )}
             </nav>
 

@@ -75,6 +75,9 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 		if f.Type == "assets" {
 			return fmt.Sprintf("Add %s or fewer.", count(n, "item", "items"))
 		}
+		if f.Type == content.TermsFieldType {
+			return fmt.Sprintf("Add %s or fewer.", count(n, "term", "terms"))
+		}
 		return fmt.Sprintf("Choose %s or fewer.", count(n, "item", "items"))
 	case "unique":
 		return "Each item can be chosen only once."
@@ -99,6 +102,8 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 		return "Use lowercase letters, digits, and single hyphens, such as my-first-post."
 	case "entry_id":
 		return "Choose entries from the list."
+	case "term":
+		return "Each term needs a letter or digit, such as Laravel Go."
 	case "path":
 		return "Use paths relative to the assets directory, with forward slashes, such as images/cover.jpg."
 	case "unknown":
@@ -121,6 +126,8 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 			return "Choose entries from the list."
 		case "assets":
 			return "Must be a list of asset paths."
+		case content.TermsFieldType:
+			return "Must be a list of terms."
 		}
 	}
 

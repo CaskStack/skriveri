@@ -6,6 +6,9 @@ export type Status = 'draft' | 'published';
 /** What the user may do with one collection's entries. */
 export type CollectionAbilities = { view: boolean; create: boolean; edit: boolean; delete: boolean; publish: boolean };
 
+/** What the user may do with a taxonomy's terms. Edit and delete imply view. */
+export type TaxonomyAbilities = { view: boolean; edit: boolean; delete: boolean };
+
 /** What the user may do with assets. */
 export type AssetAbilities = { view: boolean; upload: boolean; delete: boolean; folders: boolean };
 
@@ -18,6 +21,8 @@ export type Abilities = {
     collections: Record<string, CollectionAbilities>;
     assets: AssetAbilities;
     problems: boolean;
+    /** The taxonomies the user may view; absent from a backend that predates taxonomies. */
+    taxonomies?: Record<string, TaxonomyAbilities>;
 };
 
 /** Props every control panel page receives. */
@@ -30,6 +35,8 @@ export type SharedProps = {
         collections: { handle: string; title: string }[];
         /** Absent when the backend predates assets. */
         assets?: { url: string };
+        /** The taxonomies the user may view; absent from a backend that predates taxonomies. */
+        taxonomies?: { handle: string; title: string }[];
     };
     flash?: { success?: string; error?: string };
     errors: Record<string, string>;
@@ -53,7 +60,8 @@ export type FieldType =
     | 'integer'
     | 'slug'
     | 'entries'
-    | 'assets';
+    | 'assets'
+    | 'terms';
 
 export type Field = {
     handle: string;
@@ -148,8 +156,82 @@ export type EntriesEditProps = SharedProps & {
     collection: Collection;
     blueprint: Blueprint;
     entry: Entry | null;
-    options: { entries?: Record<string, EntriesFieldOptions> };
+    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
 };
+
+export type Taxonomy = {
+    handle: string;
+    title: string;
+    /** The site's route of a term's page, such as "/tags/{slug}"; null without one. */
+    route: string | null;
+    /** The blueprint of the terms' fields; null when terms have only a title. */
+    blueprint: string | null;
+};
+
+/** One term as the terms index lists it. */
+export type TermSummary = {
+    slug: string;
+    /** The term's title, or its slug made readable when it has none. */
+    title: string;
+    /** How many entries use the term, of every status and collection. */
+    count: number;
+    /** Whether the term has stored data; a term entries use exists without it. */
+    stored: boolean;
+    updated_at: string | null;
+};
+
+export type TermFilters = { search: string; sort: 'title' | 'slug' | 'count'; direction: 'asc' | 'desc' };
+
+export type TaxonomiesIndexProps = SharedProps & {
+    taxonomy: Taxonomy;
+    terms: TermSummary[];
+    filters: TermFilters;
+    pagination: Pagination;
+};
+
+export type Term = {
+    slug: string;
+    /** As stored: "" when the term has no title of its own. */
+    title: string;
+    /** The title, or the slug made readable. */
+    display: string;
+    data: Record<string, unknown>;
+    stored: boolean;
+    count: number;
+    /** The term's page on the site; null when the taxonomy has no route. */
+    url: string | null;
+    created_at: string | null;
+    updated_at: string | null;
+};
+
+export type TermsEditProps = SharedProps & {
+    taxonomy: Taxonomy;
+    blueprint: Blueprint;
+    term: Term | null;
+    /** The first entries that use the term, of the collections the user may view. */
+    entries: (EntryOption & { collection: string })[];
+    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+};
+
+/** The JSON body of POST /taxonomies/{taxonomy} and PUT /taxonomies/{taxonomy}/{term}. */
+export type TermPayload = { slug?: string; title: string; data: Record<string, unknown> };
+
+/** A term as a terms field shows it. */
+export type TermOption = { slug: string; title: string; count?: number; stored?: boolean };
+
+/**
+ * What the edit page sends for one terms field. access is "forbidden" when
+ * the user may not view the taxonomy's terms (the field then offers no
+ * suggestions), and "missing" when there is no such taxonomy.
+ */
+export type TermsFieldOptions = {
+    taxonomy: { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing' };
+    /** The terms the field holds, by slug. */
+    selected: Record<string, TermOption>;
+};
+
+/** GET {cp}/taxonomies/{taxonomy}/terms/search. */
+export type TermSearchResult = { terms: TermOption[]; has_more: boolean };
 
 /** The JSON body of POST and PUT /collections/{collection}[/{entry}]. */
 export type EntryPayload = {

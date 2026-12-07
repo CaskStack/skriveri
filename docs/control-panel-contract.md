@@ -11,6 +11,7 @@ skriveri: { version: string; path: string }
 user?: { id: string; name?: string; email?: string }  // absent for a guest in local development; name and email only from Config.User
 can?: Abilities                             // only when Config.User is set; absent means the user may do everything
 nav: { collections: { handle: string; title: string }[]; assets: { url: string } }  // assets.url: the Assets page's path, such as "/cp/assets"
+nav.taxonomies: { handle: string; title: string }[]  // the taxonomies whose terms the user may view; see Taxonomies
 errors: Record<string, string>              // Inertia validation errors
 ```
 
@@ -19,6 +20,7 @@ type Abilities = {
   collections: Record<string, { view: boolean; create: boolean; edit: boolean; delete: boolean; publish: boolean }>  // only collections the user may view
   assets: { view: boolean; upload: boolean; delete: boolean; folders: boolean }  // folders: create and delete folders, upload into a new one
   problems: boolean                         // the dashboard's problems
+  taxonomies: Record<string, { view: boolean; edit: boolean; delete: boolean }>  // only taxonomies the user may view; edit and delete imply view
 }
 ```
 
@@ -43,7 +45,7 @@ type Collection = { handle: string; title: string; dated: boolean; route: string
 
 type Field = {
   handle: string
-  type: 'text' | 'textarea' | 'markdown' | 'toggle' | 'select' | 'date' | 'integer' | 'slug' | 'entries' | 'assets'
+  type: 'text' | 'textarea' | 'markdown' | 'toggle' | 'select' | 'date' | 'integer' | 'slug' | 'entries' | 'assets' | 'terms'
   display: string
   instructions: string
   required: boolean
@@ -61,7 +63,7 @@ Dates are RFC 3339 strings in UTC. An entry date at midnight UTC is a calendar d
 
 A problem's `path` is relative to the application's base path when the file is inside it. Its `kind` is `unreadable` when the file was skipped and is not on the site, `invalid` when the file was loaded and is still shown but has values its blueprint doesn't allow, and `missing` when the content directory was not found, so there is no content at all.
 
-Field values in `Entry.data`: text, textarea, markdown, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths.
+Field values in `Entry.data`: text, textarea, markdown, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs.
 
 Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit integers), but the browser holds a number exactly only up to 2^53 (`Number.MAX_SAFE_INTEGER`), so a larger integer is not preserved by a round trip through the panel.
 
@@ -78,6 +80,7 @@ Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit 
 | slug | `from?: string` (the field handle to generate from; `title` when unset) |
 | entries | `collection: string`, `max_items?: number` (a blueprint may leave `collection` out; the backend then sends the current collection's handle, so the field picks from its own collection) |
 | assets | `max_items?: number` |
+| terms | `taxonomy: string`, `max_items?: number` |
 
 ## Empty values
 
@@ -97,7 +100,7 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 
 `{entry}` is the entry's ID. When the content can't be read (the store can't open, or the database isn't migrated), the collection and entry pages redirect to the dashboard with an `error` flash instead of failing; the dashboard lists what to fix. The index reads `search`, `status`, and `page` from the query string.
 
-`options` on the edit page describes the relationship (`entries`) fields: `options.entries[fieldHandle]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those.
+`options` on the edit page describes the relationship (`entries`) fields: `options.entries[fieldHandle]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those. `options.terms[fieldHandle]` is a `TermsFieldOptions` for each `terms` field (see [Taxonomies](#taxonomies)).
 
 ## Relationship fields
 
@@ -308,3 +311,73 @@ Requests the framework refuses before Skriveri's handler runs come back as `{ "m
 ```ts
 nav: { collections: { handle: string; title: string }[]; assets: { url: string } }   // assets.url is the Assets page's path, such as "/cp/assets"
 ```
+
+## Taxonomies
+
+A taxonomy (`taxonomies/<handle>.yaml`) groups terms, such as tags. A `terms` field holds term slugs; a term exists while an entry uses it or it has stored data (a title, and the values of the taxonomy's blueprint). Its pages need `view <taxonomy> terms`; creating and saving terms, and renaming them, `edit <taxonomy> terms`; deleting them, `delete <taxonomy> terms`. `edit terms` and `delete terms` cover every taxonomy, and edit and delete imply view. Typing a new term into an entry's `terms` field needs only the entry's own permissions.
+
+The sidebar lists `nav.taxonomies` under "Taxonomies". `can.taxonomies[handle]` says what the user may do with each one they may view.
+
+### Shapes
+
+```ts
+type Taxonomy = { handle: string; title: string; route: string | null; blueprint: string | null }  // route: the site's term page, such as "/tags/{slug}"
+type TermSummary = {
+  slug: string
+  title: string             // the stored title, or the slug made readable ("laravel-go" is "Laravel Go")
+  count: number             // entries that use the term, of every status and collection
+  stored: boolean           // whether it has stored data
+  updated_at: string | null // null without stored data
+}
+type Term = {
+  slug: string
+  title: string             // as stored: "" when it has none
+  display: string           // the title, or the slug made readable
+  data: Record<string, unknown>  // the taxonomy blueprint's fields, as Entry.data
+  stored: boolean
+  count: number
+  url: string | null        // the term's page on the site; null without a route
+  created_at: string | null
+  updated_at: string | null
+}
+type TermOption = { slug: string; title: string; count?: number; stored?: boolean }
+type TermsFieldOptions = {
+  taxonomy: { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing' }
+  selected: Record<string, TermOption>   // the terms the field holds, by slug, with their titles
+}
+```
+
+`access` is `forbidden` when the user lacks `view <taxonomy> terms`: `selected` then has each slug made readable, and the field offers no suggestions (typing a term still adds it). `missing` means there is no such taxonomy.
+
+### Routes
+
+| Method and path | Name | Page or response | Props or body |
+| --- | --- | --- | --- |
+| `GET /taxonomies/{taxonomy}` | `skriveri.terms.index` | `Taxonomies/Index` | `taxonomy`, `terms: TermSummary[]`, `filters: { search: string; sort: 'title' \| 'slug' \| 'count'; direction: 'asc' \| 'desc' }`, `pagination` (50 a page) |
+| `GET /taxonomies/{taxonomy}/terms/create` | `skriveri.terms.create` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: null`, `entries: []`, `options` |
+| `POST /taxonomies/{taxonomy}` | `skriveri.terms.store` | redirect to the term's page | `{ slug: string; title: string; data: Record<string, unknown> }` |
+| `GET /taxonomies/{taxonomy}/{term}` | `skriveri.terms.edit` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: Term`, `entries: (EntryOption & { collection: string })[]` (the first 10 that use it, of the collections the user may view), `options` |
+| `PUT /taxonomies/{taxonomy}/{term}` | `skriveri.terms.update` | redirect to the term's page | `{ title: string; data: Record<string, unknown> }` |
+| `POST /taxonomies/{taxonomy}/{term}/rename` | `skriveri.terms.rename` | redirect to the renamed term's page | `{ slug: string; merge?: boolean }` |
+| `DELETE /taxonomies/{taxonomy}/{term}` | `skriveri.terms.destroy` | redirect to the index | |
+| `GET /taxonomies/{taxonomy}/terms/search?q=&limit=` | `skriveri.terms.search` (JSON) | `{ terms: TermOption[]; has_more: boolean }` | |
+
+- `{term}` is the term's slug. Creating lives under `terms/`, one segment deeper than a term, so every slug, even `create` or `search`, has a page.
+- The index reads `search`, `sort`, `direction`, and `page` from the query string; an unknown sort is `title`, an unknown direction `asc`.
+- A failed save redirects back with errors keyed `slug` (create only), `title`, or `data.<field handle>`, worded for people. Creating a slug that already has stored data is refused with an error on `slug`; a slug entries use but without data gets the data.
+- Rename replaces the slug in every entry that uses it and moves the stored data. An invalid slug is an error on `slug` that suggests a valid one. A slug another term has already is an error on `slug` and `merge`; sending `merge: true` makes the two one term, which keeps the existing term's data. The flash says how many entries changed.
+- Delete removes the term from every entry that uses it, then deletes its data; the flash says how many entries changed. The page's confirmation states that count first.
+- `search` lists terms whose title or slug contains `q`, ignoring case, the most used first, then by title. `limit` is 10 unless given, from 1 to 50.
+- A term that is neither stored nor used is `404`, as is an unknown taxonomy for a user who may view all of them. Without `view <taxonomy> terms` the pages answer `403` (see [Forbidden](#forbidden)) whether or not the taxonomy exists.
+
+The search endpoint's errors are `{ message, code, errors? }`:
+
+| Status | `code` | When | `errors` keys |
+| --- | --- | --- | --- |
+| 404 | `taxonomy_not_found` | No such taxonomy | — |
+| 403 | `forbidden` | No `view <taxonomy> terms` | — |
+| 422 | `invalid_arguments` | `limit` not a whole number from 1 to 50 | `limit` |
+
+### The terms field
+
+A tag combobox: the terms as chips showing their titles, each with a remove button, and a text input with a suggestion list (the WAI-ARIA combobox pattern). Suggestions come from `search`. The first row offers whatever is typed as a new term ("Add new term"), unless it names a suggestion or a term already added. Enter adds the highlighted row, or the typed text; a comma ends a term; Backspace in the empty input removes the last chip; Escape closes the list. Typed text becomes a slug as the server's `content.Slugify` makes one ("Laravel Go" is `laravel-go`), and the server slugifies whatever it is sent the same way.
