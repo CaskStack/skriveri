@@ -66,16 +66,21 @@ jobs:
 
   control-panel:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: resources
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: resources/package-lock.json
       - run: npm ci
+      # Builds to the repository's dist/.
       - run: npm run build
       - name: The committed bundle matches the source
-        run: git diff --exit-code -- dist
+        run: git diff --exit-code -- ../dist
 
   starter:
     runs-on: ubuntu-latest

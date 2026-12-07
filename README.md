@@ -421,10 +421,11 @@ go vet ./... && go test ./...
 
 The database driver's tests run on SQLite, and also on each server whose URL is set: `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`), `SKRIVERI_TEST_MYSQL_URL` (such as `mysql://root@127.0.0.1:3306/skriveri_test`), and `SKRIVERI_TEST_MARIADB_URL` (such as `mariadb://root@127.0.0.1:3307/skriveri_test`). Each MySQL and MariaDB test creates and drops a database of its own, so the user needs the right to create databases.
 
-The control panel is a React and Inertia application in `resources/js`. Its build output in `dist/` is committed and embedded in the Go package, so applications that install Skriveri don't need Node. After changing the frontend, rebuild and commit `dist/`:
+The control panel is a React and Inertia application in `resources/js`, with its Node tooling (`package.json`, `vite.config.ts`, `tsconfig.json`) in `resources/`. Its build output in the repository's `dist/` is committed and embedded in the Go package, so applications that install Skriveri don't need Node. After changing the frontend, rebuild and commit `dist/`:
 
 ```bash
-npm install
+cd resources
+npm ci
 npm run build
 ```
 
