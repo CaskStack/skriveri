@@ -11,6 +11,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Settings](#settings)
 - [Who can use the control panel](#who-can-use-the-control-panel)
 - [Content files](#content-files)
+- [Global sets](#global-sets)
 - [Storage drivers](#storage-drivers)
 - [Assets](#assets)
 - [Console commands](#console-commands)
@@ -195,6 +196,8 @@ A user's permissions are their roles' together. The permissions are:
 | `delete assets` | Deleting assets. Implies view assets. |
 | `manage asset folders` | Creating and deleting folders, and uploading into a new one. Implies view assets. |
 | `view problems` | Seeing content problems: the dashboard's list and the MCP `content_problems` tool. |
+| `view globals`, `view <set> globals` | Reading global sets' values, of every set or of one. A set the user can't view is left out of the panel. |
+| `edit globals`, `edit <set> globals` | Changing global sets' values. Implies view. |
 
 **The publish rule.** Creating an entry needs `create`; changing one needs `edit`. Either also needs `publish` when the entry is published before or after the save. So an editor without `publish` writes and changes drafts only: they can't publish, unpublish, or change what is live. `publish` alone allows nothing.
 
@@ -265,6 +268,51 @@ Run `skriveri:doctor` to list content problems, and what to fix in each: files S
 
 Skriveri never creates the content directory just by looking for it: a missing directory is empty content, and the first collection, blueprint, or entry you save creates it.
 
+## Global sets
+
+A global set holds site-wide values edited in one place: the site's name, a footer, social links. Like a collection, it is a definition file that names a blueprint (its own handle unless set), so its values are validated with the same field types as entries:
+
+```yaml
+# content/globals/site.yaml
+title: Site settings
+```
+
+```yaml
+# content/blueprints/site.yaml
+title: Site settings
+fields:
+  - handle: site_name
+    type: text
+    required: true
+  - handle: footer
+    type: markdown
+  - handle: logo
+    type: assets
+    config:
+      max_items: 1
+```
+
+Its values are content, so they live wherever the driver keeps entries. With flat files they are a plain YAML file beside the definition, in the blueprint's order, so a change makes a clean diff:
+
+```yaml
+# content/globals/site/values.yaml
+site_name: Skriveri
+footer: |-
+  Made with **Skriveri**.
+logo:
+  - images/logo.png
+```
+
+With the database driver they are a row of the `skriveri_globals` table. A set whose values were never saved reads as empty.
+
+Edit them under **Globals** in the control panel, with `skriveri:global:set site site_name "My site"`, or through the MCP server's `update_global` tool; create a set with `skriveri:make:global`. Read them in any view with `skriveriGlobal`:
+
+```html
+<footer>{{(skriveriGlobal "site").HTML "footer"}}</footer>
+```
+
+See [docs/rendering.md](docs/rendering.md#globals). In Go, `cms.Global(ctx, "site")` returns the values, and `cms.SaveGlobal` and `cms.UpdateGlobal` validate and store them. Global values are the same in every environment, keep no history yet, and are not translated.
+
 ## Storage drivers
 
 | Driver | Entries live in | Suits |
@@ -321,14 +369,18 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
 | `skriveri:doctor` | Lists content problems, a missing content directory among them. Exits with status 1 when there are any. | `[{path, message, kind}]` |
 | `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`, `--route` (its entries' URL pattern, such as `/blog/{slug}`; none unless given). Never overwrites. | `{collection, blueprint}` |
-| `skriveri:export {path}` | Writes every collection, blueprint, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, entries}` |
-| `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, entries: {total, created, updated, unchanged}, conflicts, skipped}` |
+| `skriveri:export {path}` | Writes every collection, blueprint, global set, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, globals, entries}`; `globals` counts the sets with values |
+| `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, global sets, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, globals, entries: {total, created, updated, unchanged}, conflicts, skipped}` |
 | `skriveri:assets [dir]` | Lists a folder of assets, the assets root unless given. | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `skriveri:asset:add {file}` | Adds a local file to the assets under a safe name that never overwrites. `--to=dir` (created when missing), `--name=` (the file's own name unless given). | The stored asset: `{path, name, dir, url, ...}` |
 | `skriveri:asset:delete {path}` | Deletes an asset, and lists the entries that still name it. | `{deleted, references: [{collection, id, slug, title, field}]}` |
 | `skriveri:roles` | Lists the roles in `roles.yaml`. | `[{handle, title, permissions}]` |
 | `skriveri:permissions` | Lists every permission a role may have, for the current collections. | `[{permission, description}]` |
 | `skriveri:make:role {handle}` | Creates or updates a role. `--title`, `--permission` (repeat it; given, they replace the role's permissions). Refuses a permission that doesn't exist. | `{handle, title, permissions}` |
+| `skriveri:globals` | Lists the global sets. | `[{handle, title, blueprint, updated_at}]` |
+| `skriveri:global {handle}` | Shows a global set's values. | `{handle, title, blueprint, updated_at, data}` |
+| `skriveri:global:set {handle} {field} {value}` | Sets one value, validated with the set's blueprint. The value is read as YAML or JSON (`true`, `42`, `[a, b]`), except that a text field takes it as text; `null` or `""` clears the field. | The set, as `skriveri:global` prints it |
+| `skriveri:make:global {handle}` | Creates a global set and a starter blueprint with `title` and `content` fields. `--title`. Never overwrites. | `{global, blueprint}` |
 | `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |
 
 Asset errors with `--json` use the panel's codes (`asset_not_found`, `asset_type_not_allowed`, `asset_too_large`, `asset_path_invalid`, `assets_unavailable`). Paths given to `skriveri:asset:add`, `skriveri:export`, and `skriveri:import` are resolved against your application's base path, as `SKRIVERI_CONTENT_PATH` is. Dates in JSON are RFC 3339 strings, or `null`; a `date` field without a time is `YYYY-MM-DD`.
@@ -339,7 +391,7 @@ Skriveri doesn't take over your routes. You declare the pages that show content 
 
 ## Agents
 
-Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, and list, upload, and delete assets, held to the same validation as people. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
+Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, list, upload, and delete assets, and read and update global sets, held to the same validation as people. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
 
 ## Using content from Go
 
