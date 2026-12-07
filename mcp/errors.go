@@ -119,6 +119,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	var ferr *content.ForbiddenError
 	if errors.As(err, &ferr) {
 		details := map[string]any{"permission": ferr.Permission, "action": ferr.Action, "collection": orNull(ferr.Collection)}
+		if ferr.Taxonomy != "" {
+			details["taxonomy"] = ferr.Taxonomy
+		}
 		return &toolError{
 			Code:    CodeForbidden,
 			Message: fmt.Sprintf("This server's role doesn't allow that: you need the %q permission. Don't retry; tell the person you are working for, who can give the role (SKRIVERI_MCP_ROLE) that permission in roles.yaml.", ferr.Permission),
@@ -127,6 +130,12 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	}
 	if ae := assetFailure(err); ae != nil {
 		return ae
+	}
+	if te := t.taxonomyFailure(ctx, err); te != nil {
+		return te
+	}
+	if te := termValidation(err); te != nil {
+		return te
 	}
 	switch {
 	case errors.As(err, &te):
