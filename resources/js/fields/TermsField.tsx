@@ -91,13 +91,14 @@ export function TermsField({ field, id, value, onChange, termOptions, error, des
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, q, retry, searchable, full, taxonomy.handle, api]);
 
-    // The rows: suggestions not yet added, and the typed text as a new term
-    // unless it names one of them or one already added.
+    // The rows: suggestions not yet added, then the typed text as a new term
+    // unless it names one of them or one already added. Existing terms come
+    // first, so Enter reuses one rather than adding a near-duplicate.
     const suggestions = (result && result.q === q ? result.data.terms : (result?.data.terms ?? [])).filter((t) => !slugs.includes(t.slug));
     const exists = typed !== '' && (suggestions.some((t) => t.slug === typed) || slugs.includes(typed));
     const choices: Choice[] = [
-        ...(typed !== '' && !exists ? [{ kind: 'create' as const, slug: typed, title: q }] : []),
         ...suggestions.map((term) => ({ kind: 'term' as const, term })),
+        ...(typed !== '' && !exists ? [{ kind: 'create' as const, slug: typed, title: q }] : []),
     ];
     const activeIndex = Math.min(active, choices.length - 1);
     useEffect(() => setActive(0), [q]);
