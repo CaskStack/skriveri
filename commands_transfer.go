@@ -146,6 +146,7 @@ func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, err
 type exportCommand struct {
 	cms  *CMS
 	json bool
+	revs revisionTransfer
 }
 
 func (*exportCommand) Name() string { return "skriveri:export" }
@@ -154,7 +155,8 @@ func (*exportCommand) Description() string {
 }
 
 func (cmd *exportCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, globals, entries} of what was written; globals counts the global sets with values`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, globals, entries} of what was written; globals counts the global sets with values, and revisions, with --with-revisions, the revisions written`)
+	cmd.revs.flags(flags, "Also write the revisions (the history of entries and global sets), to --revisions-path")
 }
 
 func (*exportCommand) Arguments() []laravel.Argument {
@@ -193,18 +195,39 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 		// The collections and blueprints are already there.
 		dst = keepDefinitions{files}
 	}
+	revDir, err := cmd.revs.dir(cmd.cms, dir)
+	if err != nil {
+		return err
+	}
 	n, err := storage.Copy(ctx, dst, src)
 	if err != nil {
 		return cmd.cms.databaseError(fmt.Errorf("skriveri: export to %s stopped after %d entries: %w", dir, n, err))
+	}
+	revs := 0
+	if revDir != "" {
+		from, err := cmd.cms.RevisionStore()
+		if err != nil {
+			return err
+		}
+		if revs, err = storage.CopyRevisions(ctx, flatfile.NewRevisions(revDir), from); err != nil {
+			return cmd.cms.databaseError(fmt.Errorf("skriveri: exporting the revisions to %s stopped after %d: %w", revDir, revs, err))
+		}
 	}
 	counts, err := countDefinitions(ctx, src)
 	if err != nil {
 		return err
 	}
 	if cmd.json {
-		return writeJSON(con, map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "globals": counts.Globals, "entries": n})
+		out := map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "globals": counts.Globals, "entries": n}
+		if revDir != "" {
+			out["revisions"], out["revisions_path"] = revs, revDir
+		}
+		return writeJSON(con, out)
 	}
 	con.Successf("Exported %d entries, %d collections, %d blueprints, and the values of %d global sets to %s.", n, counts.Collections, counts.Blueprints, counts.Globals, dir)
+	if revDir != "" {
+		con.Successf("Exported %s to %s.", plural(revs, "revision", "revisions"), revDir)
+	}
 
 	return nil
 }
@@ -215,6 +238,7 @@ type importCommand struct {
 	cms    *CMS
 	json   bool
 	dryRun bool
+	revs   revisionTransfer
 }
 
 func (*importCommand) Name() string { return "skriveri:import" }
@@ -225,6 +249,7 @@ func (*importCommand) Description() string {
 func (cmd *importCommand) Flags(flags *flag.FlagSet) {
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, dry_run, collections, blueprints, globals, entries: {total, created, updated, unchanged}, conflicts, skipped}; globals counts the global sets with values`)
 	flags.BoolVar(&cmd.dryRun, "dry-run", false, "Report what the import would change without changing anything")
+	cmd.revs.flags(flags, "Also copy the revisions (the history of entries and global sets) from --revisions-path into the active revision store")
 }
 
 func (*importCommand) Arguments() []laravel.Argument {
@@ -241,6 +266,9 @@ type importPlan struct {
 	Entries     importCounts   `json:"entries"`
 	Conflicts   []slugConflict `json:"conflicts"`
 	Skipped     []Problem      `json:"skipped"`
+	// Revisions counts the revisions read, with --with-revisions; the
+	// active store's are kept, so copying again adds only what is new.
+	Revisions *int `json:"revisions,omitempty"`
 	// entries are the source's entries, in collection order.
 	entries []*content.Entry
 }
@@ -309,10 +337,26 @@ func (cmd *importCommand) run(ctx context.Context, con *console.Console) error {
 		dst = keepDefinitions{dst}
 		plan.Collections, plan.Blueprints = 0, 0
 	}
+	revDir, err := cmd.revs.dir(cmd.cms, dir)
+	if err != nil {
+		return err
+	}
+	if revDir != "" {
+		if fi, err := os.Stat(revDir); err != nil || !fi.IsDir() {
+			return usageError("revisions-path", "skriveri: %s is not a directory of revisions: give the directory skriveri:export --with-revisions wrote them to with --revisions-path", revDir)
+		}
+	}
 	if len(plan.Conflicts) == 0 && !cmd.dryRun {
 		if _, err := storage.Copy(ctx, dst, src); err != nil {
 			return cmd.cms.databaseError(fmt.Errorf("skriveri: import from %s stopped: %w", dir, err))
 		}
+	}
+	if revDir != "" {
+		n, err := cmd.revs.importFrom(ctx, cmd.cms, revDir, len(plan.Conflicts) == 0 && !cmd.dryRun)
+		if err != nil {
+			return cmd.cms.databaseError(err)
+		}
+		plan.Revisions = &n
 	}
 
 	if cmd.json {
@@ -354,6 +398,9 @@ func (cmd *importCommand) report(con *console.Console, plan *importPlan) {
 	})
 	if plan.Globals > 0 {
 		con.Infof("%s the values of %d global sets.", verb, plan.Globals)
+	}
+	if plan.Revisions != nil {
+		con.Infof("%s %s.", verb, plural(*plan.Revisions, "revision", "revisions"))
 	}
 	if plan.Collections+plan.Blueprints > 0 {
 		con.Successf("%s %d entries, %d collections, and %d blueprints from %s.", verb, e.Total, plan.Collections, plan.Blueprints, plan.Path)
