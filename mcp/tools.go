@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -195,7 +196,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolContentProblems,
 		Title:       "List content problems",
-		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), entries with values that break their blueprint, collections whose blueprint is missing, and, when entries are stored in a database, a database Skriveri cannot use. Each has a path (relative to the application's directory), a message saying how to fix it, and a kind: \"unreadable\" when the file was skipped, so its entry is not on the site, or \"invalid\" when it was read and is still shown on the site. Empty when all is well.",
+		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), entries with values that break their blueprint, collections whose blueprint is missing, and, when entries are stored in a database, a database Skriveri cannot use. Each has a path (relative to the application's directory), a message saying how to fix it, and a kind: \"unreadable\" when the file was skipped, so its entry is not on the site, \"invalid\" when it was read and is still shown on the site, or \"missing\" when the content directory was not found, so there is no content at all (the server is probably running from the wrong directory). Empty when all is well.",
 		InputSchema: objectSchema(nil),
 		Annotations: readOnlyHints,
 	}, t.contentProblems)
@@ -336,6 +337,13 @@ func (t *tools) listCollections(ctx context.Context, raw json.RawMessage) (*sdk.
 	summary := plural(len(list), "collection", "collections") + "."
 	if len(list) == 0 {
 		summary = "There are no collections yet; a person creates them with the skriveri:make:collection command."
+		for _, p := range t.svc.Problems(ctx) {
+			if p.Kind == "missing" {
+				// Most likely the server runs in the wrong directory.
+				summary = "There are no collections, because " + strings.TrimPrefix(p.Message, "skriveri: ") + "."
+				break
+			}
+		}
 	}
 
 	return success(summary, map[string]any{"collections": list}), nil
@@ -581,21 +589,23 @@ func (t *tools) createEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if args.Status != nil {
 		e.Status = content.Status(*args.Status)
 	}
+	// Problems with the arguments themselves are collected, not returned
+	// at once, so one error lists everything that is wrong with the entry.
+	var problems []content.FieldError
 	if args.Date != nil && *args.Date != "" {
-		d, err := parseDate(args.Collection, "", *args.Date)
-		if err != nil {
-			return nil, err
+		d, problem := parseDate(*args.Date)
+		if problem != nil {
+			problems = append(problems, *problem)
 		}
 		e.Date = d
 	}
-	if e.Slug == "" {
-		title, ok := args.Data["title"].(string)
-		if !ok || strings.TrimSpace(title) == "" {
-			return nil, invalidArgs("slug", "Pass slug, such as \"my-first-post\": it is derived from data.title only when data has a title.")
-		}
-		if e.Slug = Slugify(title); e.Slug == "" {
-			return nil, invalidArgs("slug", "Cannot derive a slug from the title %q, which has no letters or digits to use: pass slug, such as \"my-first-post\".", title)
-		}
+	title, _ := args.Data["title"].(string)
+	derived := e.Slug == ""
+	if derived {
+		e.Slug = Slugify(title)
+	}
+	if len(problems) > 0 || e.Slug == "" {
+		return nil, t.invalidEntry(ctx, e, problems, derived, title)
 	}
 	saved, err := t.svc.SaveEntry(ctx, e)
 	if err != nil {
@@ -609,9 +619,50 @@ func (t *tools) createEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	return success(fmt.Sprintf("Created %s entry %s (%s/%s).", out["status"], saved.ID, saved.Collection, saved.Slug), map[string]any{"entry": out}), nil
 }
 
+// invalidEntry returns the error for an entry the tool will not save: the
+// problems found reading the arguments, with every problem the service
+// finds in the entry, as one validation_failed error.
+//
+// derived is set when create_entry was given no slug and tried to derive
+// one from title. If that gave none and nothing else is wrong, the error
+// is invalid_arguments on slug. Otherwise the validation error leaves the
+// missing slug out and says how a slug is given or derived, since fixing
+// the title may well give the entry one.
+func (t *tools) invalidEntry(ctx context.Context, e *content.Entry, problems []content.FieldError, derived bool, title string) error {
+	err := t.svc.ValidateEntry(ctx, e, problems...)
+	var verr *content.ValidationError
+	if !errors.As(err, &verr) {
+		if err == nil {
+			// The service found nothing wrong, though the tool did.
+			err = &content.ValidationError{Collection: e.Collection, Entry: cmp.Or(e.ID, e.Slug), Errors: problems}
+		}
+		return err
+	}
+	if !derived || e.Slug != "" {
+		return verr
+	}
+	var rest []content.FieldError
+	for _, fe := range verr.Errors {
+		if fe.Field != content.AttrSlug {
+			rest = append(rest, fe)
+		}
+	}
+	if len(rest) == 0 {
+		if strings.TrimSpace(title) == "" {
+			return invalidArgs("slug", "Pass slug, such as \"my-first-post\": it is derived from data.title only when data has a title.")
+		}
+		return invalidArgs("slug", "Cannot derive a slug from the title %q, which has no letters or digits to use: pass slug, such as \"my-first-post\".", title)
+	}
+	verr.Errors = rest
+	te := t.fail(ctx, verr)
+	te.Message += " No slug was given, and none could be derived from data.title: pass slug, such as \"my-first-post\", or a title with letters or digits, from which the slug is derived."
+
+	return te
+}
+
 // parseDate reads an entry's date: RFC 3339, or YYYY-MM-DD for midnight
-// UTC. A date it cannot read is a validation error on "date".
-func parseDate(collection, entry, s string) (time.Time, error) {
+// UTC. A date it cannot read is a problem on "date".
+func parseDate(s string) (time.Time, *content.FieldError) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, nil
 	}
@@ -619,14 +670,10 @@ func parseDate(collection, entry, s string) (time.Time, error) {
 		return t, nil
 	}
 
-	return time.Time{}, &content.ValidationError{
-		Collection: collection,
-		Entry:      entry,
-		Errors: []content.FieldError{{
-			Field:   content.AttrDate,
-			Rule:    "date",
-			Message: fmt.Sprintf("date %q is not a date: use RFC 3339, such as \"2024-05-01T14:30:00Z\", or YYYY-MM-DD for midnight UTC", s),
-		}},
+	return time.Time{}, &content.FieldError{
+		Field:   content.AttrDate,
+		Rule:    "date",
+		Message: fmt.Sprintf("date %q is not a date: use RFC 3339, such as \"2024-05-01T14:30:00Z\", or YYYY-MM-DD for midnight UTC", s),
 	}
 }
 
@@ -659,6 +706,7 @@ func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if args.Status != nil {
 		e.Status = content.Status(*args.Status)
 	}
+	var problems []content.FieldError
 	if args.Date != nil {
 		var date *string
 		if err := json.Unmarshal(args.Date, &date); err != nil {
@@ -666,9 +714,11 @@ func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 		}
 		e.Date = time.Time{}
 		if date != nil && *date != "" {
-			if e.Date, err = parseDate(e.Collection, e.ID, *date); err != nil {
-				return nil, err
+			d, problem := parseDate(*date)
+			if problem != nil {
+				problems = append(problems, *problem)
 			}
+			e.Date = d
 		}
 	}
 	if e.Data == nil {
@@ -680,6 +730,9 @@ func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 			continue
 		}
 		e.Data[k] = v
+	}
+	if len(problems) > 0 {
+		return nil, t.invalidEntry(ctx, e, problems, false, "")
 	}
 	saved, err := t.svc.SaveEntry(ctx, e)
 	if err != nil {

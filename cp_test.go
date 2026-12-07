@@ -200,6 +200,16 @@ func TestCreatingEditingAndDeletingAnEntry(t *testing.T) {
 		asInertia(s.Client).WithoutRedirects().From("/cp/collections/blog/create").
 			PostBody("/cp/collections/blog", "application/json", []byte(`{"slug": "ok", "status": "draft", "date": "yesterday", "data": {"title": "x"}}`)).
 			AssertRedirectBackWithErrors("date")
+		// It is reported with every other problem, not instead of them.
+		s.WithHeader("Referer", "/cp/collections/blog/create").WithHeader("X-Inertia", "true").WithoutRedirects().
+			PostBody("/cp/collections/blog", "application/json", []byte(`{"slug": "Bad Slug", "status": "live", "date": "yesterday", "data": {"title": ""}}`)).
+			AssertRedirectBackWithErrors("slug", "status", "date", "data.title")
+		errs = asInertia(s.Client).Get("/cp/collections/blog/create").
+			AssertProp("errors.date", "Enter a valid date.").
+			Prop[map[string]string]("errors")
+		if len(errs) != 4 {
+			t.Errorf("errors = %v, want slug, status, date, data.title", errs)
+		}
 
 		// Valid: created, then sent to the edit page with a flash.
 		body := `{"slug": "hello", "status": "draft", "date": "2024-05-01T14:30:00+02:00", "data": {

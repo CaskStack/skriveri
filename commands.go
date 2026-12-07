@@ -255,6 +255,8 @@ func problemKindText(kind string) string {
 		return "unreadable (skipped)"
 	case ProblemInvalid:
 		return "invalid (still in use)"
+	case ProblemMissing:
+		return "missing (no content)"
 	}
 
 	return kind
@@ -513,7 +515,7 @@ func (*doctorCommand) Description() string {
 }
 
 func (cmd *doctorCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {path, message, kind}, empty when all is well; kind is unreadable (the file was skipped) or invalid (it is in use, with values that break its blueprint)`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {path, message, kind}, empty when all is well; kind is unreadable (the file was skipped), invalid (it is in use, with values that break its blueprint), or missing (the content directory was not found)`)
 }
 
 func (cmd *doctorCommand) Run(ctx context.Context, con *console.Console) error {
@@ -553,17 +555,19 @@ type makeCollectionCommand struct {
 	json  bool
 	title string
 	dated bool
+	route string
 }
 
 func (*makeCollectionCommand) Name() string { return "skriveri:make:collection" }
 func (*makeCollectionCommand) Description() string {
-	return "Create a collection and a starter blueprint with title and content fields; never overwrites (--json for machine-readable output)"
+	return "Create a collection and a starter blueprint with title and content fields, optionally with a --route for its entries' URLs; never overwrites (--json for machine-readable output)"
 }
 
 func (cmd *makeCollectionCommand) Flags(flags *flag.FlagSet) {
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {collection, blueprint} in the control panel's Collection and Blueprint shapes`)
 	flags.StringVar(&cmd.title, "title", "", "The collection's `title`; made from the handle when unset")
 	flags.BoolVar(&cmd.dated, "dated", false, "Give the collection's entries a publication date")
+	flags.StringVar(&cmd.route, "route", "", "The `pattern` of its entries' URLs, such as /blog/{slug}, which gives entries a URL on the site; none when unset")
 }
 
 func (*makeCollectionCommand) Arguments() []laravel.Argument {
@@ -586,7 +590,7 @@ func (cmd *makeCollectionCommand) run(ctx context.Context, con *console.Console)
 	if title == "" {
 		title = titleize(handle)
 	}
-	col := &content.Collection{Handle: handle, Title: title, Dated: cmd.dated}
+	col := &content.Collection{Handle: handle, Title: title, Dated: cmd.dated, Route: strings.TrimSpace(cmd.route)}
 	bp := &content.Blueprint{
 		Handle: handle,
 		Title:  title,
@@ -602,6 +606,9 @@ func (cmd *makeCollectionCommand) run(ctx context.Context, con *console.Console)
 		return writeJSON(con, map[string]any{"collection": collectionJSON(col), "blueprint": blueprintJSON(bp, col)})
 	}
 	con.Successf("Created collection %q with blueprint %q.", handle, handle)
+	if col.Route != "" {
+		con.Infof("Its entries' URLs follow %s.", col.Route)
+	}
 
 	return nil
 }

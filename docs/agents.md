@@ -5,6 +5,7 @@ Skriveri has a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) s
 The server's tools call the same service layer as the control panel and the console commands, so an agent is held to exactly the same rules: blueprints validate its data, slugs must be unique, and errors say what to fix.
 
 - [Connecting a local agent (stdio)](#connecting-a-local-agent-stdio)
+- [Trying it by hand](#trying-it-by-hand)
 - [Connecting over HTTP](#connecting-over-http)
 - [Settings](#settings)
 - [Tools](#tools)
@@ -36,7 +37,7 @@ go build -o app .
 }
 ```
 
-Some clients have no `cwd` setting and start servers in the project directory; others need an absolute path to the binary. If your client starts the server elsewhere, set `APP_BASE_PATH` to your application's directory in the server's `env`, so Skriveri finds the `content` directory.
+Some clients have no `cwd` setting and start servers in the project directory; others need an absolute path to the binary. If your client starts the server elsewhere, set `APP_BASE_PATH` to your application's directory in the server's `env`, so Skriveri finds the `content` directory. When the server can't find it, it writes a one-line warning to standard error as it starts, and the `content_problems` tool reports a problem of kind `missing` naming the path it looked at; it never creates the directory.
 
 While you develop, you may let the [Laravel CLI](https://laravel.com) build and run the command instead (`"command": "laravel", "args": ["skriveri:mcp"]`), so the agent always talks to your latest code. If your client reports that the server printed something that is not JSON, use the built binary: anything other than protocol messages on standard output breaks the connection.
 
@@ -49,6 +50,26 @@ Pass `--read-only` to leave out the tools that change content:
 ```
 
 Add `-v` for informational diagnostics, or `-vvv` for everything, on standard error.
+
+If `SKRIVERI_MCP_ENABLED` is on in your `.env` without a valid `SKRIVERI_MCP_TOKEN`, the application refuses to start, and that includes every command, `skriveri:mcp` among them. This is by design: a server that would answer HTTP requests without a token never runs. Set the token, or turn the route off.
+
+## Trying it by hand
+
+You can pipe JSON-RPC messages into the command, one per line, to see what an agent sees:
+
+```bash
+{
+  echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"shell","version":"1"}}}'
+  echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+  echo '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_collections","arguments":{}}}'
+  sleep 2
+} | ./app skriveri:mcp
+```
+
+Two things trip people up:
+
+- **Keep standard input open until the replies arrive.** The server stops when its input closes, and replies to requests still being handled are dropped. That is what the `sleep` above is for; `echo ... | ./app skriveri:mcp` on its own may print nothing.
+- **Replies may arrive out of order.** The server handles requests concurrently, so match each reply to its request by `id`.
 
 ## Connecting over HTTP
 
@@ -67,7 +88,7 @@ SKRIVERI_MCP_ENABLED=true
 SKRIVERI_MCP_TOKEN=paste-the-token-here
 ```
 
-If the route is on and the token is missing or shorter than 32 characters, your application refuses to start and says how to fix it.
+If the route is on and the token is missing or shorter than 32 characters, your application refuses to start and says how to fix it. That holds for every command too, `skriveri:mcp` included, so don't turn the route on in an `.env` that has no token.
 
 The server speaks MCP's Streamable HTTP transport, statelessly: every request is a `POST` of one JSON-RPC message, answered with JSON, and no session is kept between requests, so any of your servers behind a load balancer can answer. Point your client at the route's URL and give it the token as a bearer token:
 
@@ -139,11 +160,11 @@ The server tells the agent how to work when it connects: call `list_collections`
 
 `update_entry` changes only what it is given. Data keys it receives replace those fields' values, a key set to `null` removes that field, and keys it doesn't receive keep their values. The whole entry is then validated again, as a save from the control panel is.
 
-When `create_entry` gets no `slug`, it derives one from `data.title`: it lower-cases the title, writes common accented Latin letters without their accents (`é` becomes `e`, `æ` `ae`, `ø` `o`, `å` `a`, `ß` `ss`), turns every run of other characters into one hyphen, trims hyphens from both ends, and cuts the result to 200 characters at a hyphen. So `Hello, World!` becomes `hello-world`. If the title gives no usable slug, or the slug is already used, the call fails and the agent passes a slug of its own.
+When `create_entry` gets no `slug`, it derives one from `data.title`: it lower-cases the title, writes common accented Latin letters without their accents (`é` becomes `e`, `æ` `ae`, `ø` `o`, `å` `a`, `ß` `ss`), turns every run of other characters into one hyphen, trims hyphens from both ends, and cuts the result to 200 characters at a hyphen. So `Hello, World!` becomes `hello-world`. If the slug is already used, the call fails with `slug_taken`. If there is no title to derive a slug from because the data is invalid (a required title is missing, say), the call fails with `validation_failed`, listing the title and every other problem with the data, and its message says a slug can be passed or is derived from the title. Only when the data is otherwise valid and the title still gives no usable slug (`"!!!"`, say) does it fail with `invalid_arguments` for `slug`, and the agent passes a slug of its own.
 
 Dates are RFC 3339 in UTC, such as `2024-05-01T14:30:00Z`, or `YYYY-MM-DD` for midnight UTC. `create_entry` in a dated collection without a `date` dates the entry now, by the application's clock; `update_entry` never adds a date it isn't given. `scheduled` is true for a published entry whose date is in the future: the site shows it once its date passes.
 
-A problem's `kind` is `unreadable` (the file was skipped and is not on the site) or `invalid` (the file was loaded and is still shown, but has values its blueprint doesn't allow). Its `path` is relative to the application's base path when the file is inside it. In `data`, a `date` field is `YYYY-MM-DD`, or RFC 3339 when its config has `time: true`.
+A problem's `kind` is `unreadable` (the file was skipped and is not on the site), `invalid` (the file was loaded and is still shown, but has values its blueprint doesn't allow), or `missing` (the content directory was not found, so there is no content at all: the server is usually running from the wrong directory). Its `path` is relative to the application's base path when the file is inside it. In `data`, a `date` field is `YYYY-MM-DD`, or RFC 3339 when its config has `time: true`.
 
 ## Resources
 
@@ -160,7 +181,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 
 | Code | Means | Details |
 | --- | --- | --- |
-| `validation_failed` | The entry is invalid. Every problem is listed at once. | `collection`, `entry`, `blueprint`, and `errors: [{field, rule, message, params?}]`, where `message` says what a valid value looks like and `params` holds the rule's limits, such as `{"max": 200}` for `max_length`. |
+| `validation_failed` | The entry is invalid. Every problem is listed at once: the entry's own attributes (`slug`, `status`, `date`) and its data alike. | `collection`, `entry` (its ID or slug, or `null` when it has neither yet), `blueprint`, and `errors: [{field, rule, message, params?}]`, where `message` says what a valid value looks like and `params` holds the rule's limits, such as `{"max": 200}` for `max_length`. |
 | `collection_not_found` | No collection has that handle. | `collection`, and `collections`, the handles that exist. |
 | `entry_not_found` | No entry has that ID, or that slug in the collection. | `key` |
 | `slug_taken` | Another entry in the collection has the slug. | `collection`, `slug`, and `id`, the entry that has it. |
@@ -169,21 +190,30 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `invalid_config` | A collection or blueprint file is invalid; a person must fix it. | `kind`, `handle`, `problems` |
 | `failed` | Anything else, such as a content directory that can't be read. | |
 
-For example, creating a blog post without a title and with a word for a number answers:
+For example, in the `blog` collection that `skriveri:make:collection blog --dated` makes, creating a post with a date that isn't one, no title, and a number for its Markdown content:
+
+```json
+{"collection": "blog", "slug": "hello", "date": "yesterday", "data": {"content": 42}}
+```
+
+answers:
 
 ```json
 {
   "code": "validation_failed",
-  "message": "The entry in collection \"blog\" is invalid: 2 problems. Fix each field listed in errors and call the tool again; get_collection shows the blueprint and the JSON Schema of the data.",
+  "message": "The entry in collection \"blog\" is invalid: 3 problems. Fix each field listed in errors and call the tool again; get_collection shows the blueprint and the JSON Schema of the data.",
   "collection": "blog",
   "entry": "hello",
   "blueprint": "blog",
   "errors": [
-    {"field": "title", "rule": "required", "message": "is required: provide a single line of text of at most 200 characters"},
-    {"field": "views", "rule": "type", "message": "must be a whole number, such as 42 (a number, not a string); got string \"many\""}
+    {"field": "date", "rule": "date", "message": "date \"yesterday\" is not a date: use RFC 3339, such as \"2024-05-01T14:30:00Z\", or YYYY-MM-DD for midnight UTC"},
+    {"field": "title", "rule": "required", "message": "is required: provide a single line of text"},
+    {"field": "content", "rule": "type", "message": "must be a Markdown string; got number 42"}
   ]
 }
 ```
+
+Without the `slug`, the same call lists the `title` and `content` problems, with `"entry": null`, and its message ends: "No slug was given, and none could be derived from data.title: pass slug, such as \"my-first-post\", or a title with letters or digits, from which the slug is derived."
 
 ## Safety
 

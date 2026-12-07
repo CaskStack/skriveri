@@ -270,9 +270,13 @@ func (c *CMS) save(r *web.Request, e *content.Entry) *web.Response {
 	if p.Date != nil && *p.Date != "" {
 		d, err := parseEntryDate(*p.Date)
 		if err != nil {
-			var invalid validation.Errors
-			invalid.Add(content.AttrDate, "Enter a valid date.")
-			return invalidResponse(r, invalid)
+			// Report the date with everything else that is wrong.
+			err := c.ValidateEntry(r, e, content.FieldError{
+				Field:   content.AttrDate,
+				Rule:    dateFormatRule,
+				Message: fmt.Sprintf("date %q is not a date: use RFC 3339, such as \"2024-05-01T14:30:00Z\", or YYYY-MM-DD", *p.Date),
+			})
+			return c.saveFailure(r, e, err)
 		}
 		e.Date = d
 	}
@@ -301,6 +305,10 @@ func readPayload(r *web.Request) (*entryPayload, *web.Response) {
 
 	return p, nil
 }
+
+// dateFormatRule is the rule of the validation error the panel reports for
+// a date it cannot read.
+const dateFormatRule = "date_format"
 
 // parseEntryDate reads an entry's date: RFC 3339, or YYYY-MM-DD for
 // midnight UTC.

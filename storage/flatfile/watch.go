@@ -22,12 +22,82 @@ func (s *Store) startWatching() error {
 	s.watcher = w
 	s.stop = make(chan struct{})
 	s.watchDone = make(chan struct{})
-	if err := s.addTree(s.root); err != nil {
+	s.above = map[string]bool{}
+	if err := s.watchRoot(); err != nil {
 		w.Close()
 		return fmt.Errorf("skriveri: cannot watch content directory: %w", err)
 	}
 	go s.watchLoop()
 	return nil
+}
+
+// watchRoot watches the root and every directory below it. While the root
+// does not exist, it watches the nearest directory above it that does
+// instead, so that the root, or a directory on the way to it, is seen when
+// it is created; once the root exists, those watches are removed. It is
+// called when watching starts, and then only by the watch loop.
+func (s *Store) watchRoot() error {
+	for {
+		if _, err := os.Stat(s.root); err == nil {
+			for dir := range s.above {
+				_ = s.watcher.Remove(dir)
+				delete(s.above, dir)
+			}
+			return s.addTree(s.root)
+		}
+		dir := existingParent(s.root)
+		if dir == "" {
+			// Something that is not a directory is in the way, so the
+			// root can't be created until it is moved; there is nothing
+			// to watch.
+			return nil
+		}
+		if s.above[dir] {
+			return nil
+		}
+		if err := s.watcher.Add(dir); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // Removed meanwhile: look further up.
+			}
+			return err
+		}
+		s.above[dir] = true
+		// A directory created below dir before the watch was added sends
+		// no event, so look again.
+		if existingParent(s.root) == dir {
+			if _, err := os.Stat(s.root); err != nil {
+				return nil
+			}
+		}
+	}
+}
+
+// existingParent returns the nearest directory above path that exists, or
+// "" when the nearest thing that exists is not a directory.
+func existingParent(path string) string {
+	for {
+		parent := filepath.Dir(path)
+		if parent == path {
+			return ""
+		}
+		if fi, err := os.Stat(parent); err == nil {
+			if fi.IsDir() {
+				return parent
+			}
+			return ""
+		}
+		path = parent
+	}
+}
+
+// onRootPath reports whether path is the root or a directory above it.
+func (s *Store) onRootPath(path string) bool {
+	path, root := filepath.Clean(path), filepath.Clean(s.root)
+	if path == root {
+		return true
+	}
+	rel, err := filepath.Rel(path, root)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // ignored reports whether a path is hidden (a temporary file, or a
@@ -87,7 +157,18 @@ func (s *Store) watchLoop() {
 			if !ok {
 				return
 			}
-			if s.ignored(ev.Name) || ev.Op == fsnotify.Chmod {
+			if ev.Op == fsnotify.Chmod {
+				continue
+			}
+			if s.onRootPath(ev.Name) {
+				// The root, or a directory on the way to it, was created,
+				// removed, or renamed: watch the root if it is there now,
+				// or what is above it until it is, and reload.
+				_ = s.watchRoot()
+				timer.Reset(s.debounce)
+				continue
+			}
+			if s.ignored(ev.Name) {
 				continue
 			}
 			if ev.Has(fsnotify.Create) {

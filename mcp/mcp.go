@@ -55,6 +55,11 @@ type Service interface {
 	// SaveEntry validates and stores an entry, creating it when its ID is
 	// empty, and returns it as stored.
 	SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, error)
+	// ValidateEntry checks an entry as SaveEntry does, without storing it,
+	// and returns every problem as one *content.ValidationError, with the
+	// problems the caller found itself (such as a date it could not
+	// parse) listed among the entry's attribute problems.
+	ValidateEntry(ctx context.Context, e *content.Entry, problems ...content.FieldError) error
 	// DeleteEntry deletes the entry with an ID.
 	DeleteEntry(ctx context.Context, id string) error
 	// Problems lists what is wrong with the content.
@@ -87,9 +92,10 @@ type Problem struct {
 	// Message says what is wrong and how to fix it.
 	Message string `json:"message"`
 	// Kind is "unreadable" when the file was skipped (an entry file with
-	// this problem is not on the site), or "invalid" when it was read and
-	// is in use, such as an entry still shown on the site although some of
-	// its values break its blueprint.
+	// this problem is not on the site), "invalid" when it was read and is
+	// in use, such as an entry still shown on the site although some of its
+	// values break its blueprint, or "missing" when the content directory
+	// was not found, so there is no content at all.
 	Kind string `json:"kind"`
 }
 
@@ -168,7 +174,7 @@ Entry dates are RFC 3339 in UTC, such as "2024-05-01T14:30:00Z", or YYYY-MM-DD f
 
 A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; slug_taken names the entry that has the slug. Fix the arguments and call the tool again.
 
-Call content_problems to see what is wrong with the content: each problem's kind is "unreadable" (the file was skipped, so its entry is not on the site) or "invalid" (it is read and still shown, but has values that break its blueprint).`)
+Call content_problems to see what is wrong with the content: each problem's kind is "unreadable" (the file was skipped, so its entry is not on the site), "invalid" (it is read and still shown, but has values that break its blueprint), or "missing" (the content directory was not found, so there is no content: a person must start the server from the application's directory or set APP_BASE_PATH).`)
 
 	return b.String()
 }

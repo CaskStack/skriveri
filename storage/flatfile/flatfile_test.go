@@ -731,10 +731,113 @@ func TestWatcherPicksUpExternalChanges(t *testing.T) {
 	}
 }
 
+// Opening a store never creates its root: a missing root is an empty store,
+// reported as missing, until the first save creates it.
+func TestOpenDoesNotCreateTheRoot(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "content")
+	s, err := flatfile.Open(dir, flatfile.WithoutWatching())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := t.Context()
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Open created the root: %v", err)
+	}
+	if cols, err := s.Collections().All(ctx); err != nil || len(cols) != 0 {
+		t.Fatalf("collections = %v, %v", cols, err)
+	}
+	problems := s.Problems()
+	if len(problems) != 1 || problems[0].Kind != flatfile.ProblemMissing || problems[0].Path != dir {
+		t.Fatalf("problems = %v", problems)
+	}
+	if err := s.Reload(); err != nil {
+		t.Fatalf("reloading a missing root: %v", err)
+	}
+
+	if err := s.Blueprints().Save(ctx, storagetest.PageBlueprint()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Collections().Save(ctx, &content.Collection{Handle: "pages", Blueprint: "page"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Entries().Save(ctx, &content.Entry{Collection: "pages", Slug: "about", Data: map[string]any{"title": "About"}}); err != nil {
+		t.Fatal(err)
+	}
+	if problems := s.Problems(); len(problems) != 0 {
+		t.Fatalf("problems after saving = %v", problems)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "collections", "pages", "about.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A watching store whose root is missing sees the root when it is created,
+// by anyone, and again after it is removed and created anew.
+func TestTheWatcherSeesARootCreatedLater(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "app", "content")
+	s, err := flatfile.Open(dir, flatfile.WithDebounce(10*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := t.Context()
+
+	// Created by hand, a directory at a time, as a git checkout would.
+	writeTree := func(title string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(parent, "app"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, "blueprints", "page.yaml"), "fields:\n  - handle: title\n    type: text\n")
+		write(t, filepath.Join(dir, "collections", "pages.yaml"), "blueprint: page\n")
+		write(t, filepath.Join(dir, "collections", "pages", "about.md"), "---\ntitle: "+title+"\n---\n")
+	}
+	writeTree("About")
+	eventually(t, "the entry under the new root", func() bool {
+		e, err := s.Entries().FindBySlug(ctx, "pages", "about")
+		return err == nil && e.Data["title"] == "About"
+	})
+	if problems := s.Problems(); len(problems) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
+	// The new root is watched in full.
+	write(t, filepath.Join(dir, "collections", "pages", "more.md"), "---\ntitle: More\n---\n")
+	eventually(t, "a file added to the new root", func() bool {
+		_, err := s.Entries().FindBySlug(ctx, "pages", "more")
+		return err == nil
+	})
+
+	// Removed, the store is empty and the root is missing.
+	if err := os.RemoveAll(filepath.Join(parent, "app")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the removal", func() bool {
+		cols, err := s.Collections().All(ctx)
+		return err == nil && len(cols) == 0
+	})
+	if problems := s.Problems(); len(problems) != 1 || problems[0].Kind != flatfile.ProblemMissing {
+		t.Fatalf("problems = %v", problems)
+	}
+	// Created again, it is seen again.
+	writeTree("Again")
+	eventually(t, "the root created again", func() bool {
+		e, err := s.Entries().FindBySlug(ctx, "pages", "about")
+		return err == nil && e.Data["title"] == "Again"
+	})
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOpenErrors(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	write(t, file, "x")
 	if _, err := flatfile.Open(filepath.Join(file, "sub"), flatfile.WithoutWatching()); err == nil {
 		t.Errorf("Open under a file succeeded")
+	}
+	if _, err := flatfile.Open(file, flatfile.WithoutWatching()); err == nil {
+		t.Errorf("Open of a file succeeded")
 	}
 }

@@ -94,7 +94,7 @@ type Problem struct {
 	Path string `json:"path"`
 	// Message says what is wrong and how to fix it.
 	Message string `json:"message"`
-	// Kind is [ProblemUnreadable] or [ProblemInvalid].
+	// Kind is [ProblemUnreadable], [ProblemInvalid], or [ProblemMissing].
 	Kind string `json:"kind"`
 }
 
@@ -110,6 +110,12 @@ const (
 	// missing. Content stays live, so a blueprint change never takes it
 	// offline; fix the values to clear the problem.
 	ProblemInvalid = string(flatfile.ProblemInvalid)
+	// ProblemMissing is a content directory that does not exist, so there
+	// is no content at all. A new application has none until content is
+	// first saved, such as by skriveri:make:collection; otherwise the
+	// application is usually running from another directory than its own,
+	// and is looking for its content in the wrong place.
+	ProblemMissing = string(flatfile.ProblemMissing)
 )
 
 // problemReporter is implemented by stores that report unreadable files,
@@ -118,14 +124,15 @@ type problemReporter interface {
 	Problems() []flatfile.Problem
 }
 
-// Problems lists what is wrong with the content: files the store could not
-// read, collections whose blueprint does not exist, and, with the database
+// Problems lists what is wrong with the content: a content directory that
+// does not exist, files the store could not read, collections whose blueprint does not exist, and, with the database
 // driver, a database Skriveri cannot read entries from (such as one where
 // migrate has not created the entries table). With the database driver the
 // files are only collections and blueprints: entry files under the content
 // path are not read. When the store cannot open, that is the only problem.
 // Each problem's Kind says whether what it is about was skipped
-// ([ProblemUnreadable]) or is in use despite it ([ProblemInvalid]), and its
+// ([ProblemUnreadable]) or is in use despite it ([ProblemInvalid]), or
+// that the content directory does not exist ([ProblemMissing]), and its
 // path is relative to the application's base path when it is inside it.
 func (c *CMS) Problems(ctx context.Context) []Problem {
 	s, err := c.Store()
@@ -171,10 +178,39 @@ func (c *CMS) problem(path, kind, message string) Problem {
 func (c *CMS) fileProblems(pr problemReporter) []Problem {
 	var out []Problem
 	for _, p := range pr.Problems() {
-		out = append(out, c.problem(p.Path, string(p.Kind), p.Err.Error()))
+		msg := p.Err.Error()
+		if p.Kind == flatfile.ProblemMissing && c.cfg.Store == nil {
+			msg = missingContentMessage(p.Path)
+		}
+		out = append(out, c.problem(p.Path, string(p.Kind), msg))
 	}
 
 	return out
+}
+
+// missingContentMessage explains a content directory that does not exist.
+func missingContentMessage(path string) string {
+	return fmt.Sprintf("skriveri: the content directory was not found at %s: run from the application's directory, or set APP_BASE_PATH to it, or SKRIVERI_CONTENT_PATH to the content directory (a new application has none until content is first saved, such as by skriveri:make:collection)", path)
+}
+
+// missingContent returns the problem that the content directory does not
+// exist, opening the store to find out, or nil when it exists or the store
+// is the application's own. It reads no database.
+func (c *CMS) missingContent() *Problem {
+	if _, err := c.Store(); err != nil {
+		return nil
+	}
+	pr := c.problemReporter()
+	if pr == nil || c.cfg.Store != nil {
+		return nil
+	}
+	for _, p := range c.fileProblems(pr) {
+		if p.Kind == ProblemMissing {
+			return &p
+		}
+	}
+
+	return nil
 }
 
 // relPath returns path relative to the application's base path when it is

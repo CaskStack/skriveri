@@ -217,20 +217,51 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 // the application's clock in ctx (the system clock when ctx carries no
 // application). Updating an entry never gives it a date it does not have.
 func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, error) {
+	s, ent, err := c.checkEntry(ctx, e, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Entries().Save(ctx, ent); err != nil {
+		return nil, err
+	}
+
+	return s.Entries().Find(ctx, ent.ID)
+}
+
+// ValidateEntry checks an entry exactly as [CMS.SaveEntry] does, without
+// storing it, and returns every problem at once as a
+// *content.ValidationError, or nil when SaveEntry would accept the entry.
+//
+// problems are what the caller found wrong while reading its own input,
+// such as a date it could not parse, which it then left out of e. They are
+// listed with the entry's attribute problems, before the data's, so a
+// caller that cannot build the whole entry still reports everything that
+// is wrong with it in one error, naming the collection, the entry, and the
+// blueprint. Store errors are returned as SaveEntry returns them.
+func (c *CMS) ValidateEntry(ctx context.Context, e *content.Entry, problems ...content.FieldError) error {
+	_, _, err := c.checkEntry(ctx, e, problems)
+
+	return err
+}
+
+// checkEntry validates and normalises a copy of e for saving, with the
+// caller's own problems added to those it finds, and returns the store and
+// the copy.
+func (c *CMS) checkEntry(ctx context.Context, e *content.Entry, problems []content.FieldError) (storage.Store, *content.Entry, error) {
 	if e == nil {
-		return nil, errors.New("skriveri: cannot save a nil entry")
+		return nil, nil, errors.New("skriveri: cannot save a nil entry")
 	}
 	s, err := c.Store()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	col, err := s.Collections().Find(ctx, e.Collection)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	bp, err := blueprintOf(ctx, s, col)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ent := e.Clone()
 	verr := &content.ValidationError{Collection: col.Handle, Entry: cmp.Or(ent.ID, ent.Slug), Blueprint: bp.Handle}
@@ -248,7 +279,7 @@ func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 				fail(content.AttrCollection, "immutable", fmt.Sprintf("entry %s belongs to collection %q and cannot move to %q; create a new entry instead", ent.ID, existing.Collection, ent.Collection))
 			}
 		case !errors.Is(err, storage.ErrNotFound):
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if creating && col.Dated && ent.Date.IsZero() {
@@ -263,10 +294,11 @@ func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 	if err := attrs.Check(); err != nil {
 		var attrErr *content.ValidationError
 		if !errors.As(err, &attrErr) {
-			return nil, err
+			return nil, nil, err
 		}
 		verr.Errors = append(verr.Errors, attrErr.Errors...)
 	}
+	verr.Errors = append(verr.Errors, problems...)
 	if !ent.Date.IsZero() {
 		if y := ent.Date.UTC().Year(); y < 1 || y > 9999 {
 			fail(content.AttrDate, "date", fmt.Sprintf("year %d is out of range: use a date from year 1 to 9999, such as \"2024-05-01T14:30:00Z\"", y))
@@ -276,20 +308,16 @@ func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 	if err != nil {
 		var dataErr *content.ValidationError
 		if !errors.As(err, &dataErr) {
-			return nil, err
+			return nil, nil, err
 		}
 		verr.Errors = append(verr.Errors, dataErr.Errors...)
 	}
 	if len(verr.Errors) > 0 {
-		return nil, verr
+		return nil, nil, verr
 	}
-
 	ent.Data = withoutEmpty(data)
-	if err := s.Entries().Save(ctx, ent); err != nil {
-		return nil, err
-	}
 
-	return s.Entries().Find(ctx, ent.ID)
+	return s, ent, nil
 }
 
 // withoutEmpty returns data without its empty values, as content.IsEmpty
@@ -318,8 +346,9 @@ func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 
 // CreateCollection creates a collection and its blueprint. It refuses, with
 // an error matching [ErrExists], when either already exists, so it never
-// overwrites configuration. An invalid definition returns a
-// *content.ConfigError.
+// overwrites configuration. An invalid definition, such as a Route that
+// does not start with "/", returns a *content.ConfigError. The content
+// directory and its subdirectories are created as needed.
 func (c *CMS) CreateCollection(ctx context.Context, col *content.Collection, bp *content.Blueprint) error {
 	if col == nil || bp == nil {
 		return errors.New("skriveri: CreateCollection needs a collection and a blueprint")

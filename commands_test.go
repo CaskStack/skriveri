@@ -10,6 +10,7 @@ import (
 
 	"go.laravel.com/laraveltest"
 
+	"github.com/caskstack/skriveri"
 	"github.com/caskstack/skriveri/content"
 )
 
@@ -189,6 +190,77 @@ func TestTheDoctorCommand(t *testing.T) {
 	s.Command("skriveri:doctor").AssertExitCode(1).AssertOutputContains("invalid (still in use)")
 	got = decode[[]map[string]string](t, s.Command("skriveri:doctor --json").AssertExitCode(1))
 	if len(got) != 1 || got[0]["kind"] != "invalid" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// In an application run from the wrong directory, or one with no content
+// yet, the content directory is missing: doctor says so, and fails.
+func TestTheDoctorCommandReportsAMissingContentDirectory(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "content")
+	client, cms := newCMS(t, dir, nil)
+
+	client.Command("skriveri:doctor").
+		AssertExitCode(1).
+		AssertOutputContains("missing (no content)").
+		AssertOutputContains("APP_BASE_PATH").
+		AssertErrorOutputContains("Found 1 problem.")
+	got := decode[[]map[string]string](t, client.Command("skriveri:doctor --json").AssertExitCode(1))
+	if len(got) != 1 || got[0]["kind"] != "missing" || got[0]["path"] != dir || !strings.Contains(got[0]["message"], "not found at "+dir) || !strings.Contains(got[0]["message"], "SKRIVERI_CONTENT_PATH") {
+		t.Fatalf("got %v", got)
+	}
+	problems := cms.Problems(client.Context())
+	if len(problems) != 1 || problems[0].Kind != skriveri.ProblemMissing {
+		t.Fatalf("problems = %v", problems)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the content directory was created: %v", err)
+	}
+	client.Command("skriveri:collections --json").AssertSuccessful().AssertOutputContains("[]")
+}
+
+// make:collection works in a new application, which has no content
+// directory yet, and --route gives the collection's entries URLs.
+func TestTheMakeCollectionCommandInANewApplication(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "content")
+	client, cms := newCMS(t, dir, nil)
+
+	client.Command("skriveri:make:collection blog --dated --route=/blog/{slug}").
+		AssertSuccessful().
+		AssertErrorOutputContains(`Created collection "blog"`)
+	col, err := content.LoadCollection(filepath.Join(dir, "collections", "blog.yaml"))
+	if err != nil || col.Route != "/blog/{slug}" || !col.Dated {
+		t.Fatalf("collection: %+v, %v", col, err)
+	}
+	client.Command("skriveri:doctor").AssertSuccessful()
+	saved, err := cms.SaveEntry(client.Context(), &content.Entry{Collection: "blog", Slug: "first", Status: content.StatusPublished, Data: map[string]any{"title": "First"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if url, err := cms.EntryURL(client.Context(), saved); err != nil || url != "/blog/first" {
+		t.Fatalf("url = %q, %v", url, err)
+	}
+
+	got := decode[map[string]map[string]any](t, client.Command("skriveri:make:collection pages --route=/{slug} --json").AssertSuccessful())
+	if got["collection"]["route"] != "/{slug}" {
+		t.Fatalf("got %v", got)
+	}
+	// A route is checked as a collection file's is, and nothing is written.
+	client.Command("skriveri:make:collection news --route=news/{slug}").
+		AssertExitCode(1).
+		AssertErrorOutputContains(`route "news/{slug}" must start with "/"`)
+	errJSON := decode[map[string]map[string]any](t, client.Command("skriveri:make:collection news --route=news/{slug} --json").AssertExitCode(1))
+	if errJSON["error"]["code"] != "invalid_config" {
+		t.Fatalf("got %v", errJSON)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "collections", "news.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("an invalid collection was written: %v", err)
+	}
+	// Without --route there is none: no default is invented.
+	got = decode[map[string]map[string]any](t, client.Command("skriveri:make:collection notes --json").AssertSuccessful())
+	if got["collection"]["route"] != nil {
 		t.Fatalf("got %v", got)
 	}
 }

@@ -144,6 +144,12 @@ func (cmd *mcpCommand) Run(ctx context.Context, con *console.Console) error {
 	cfg := cmd.cms.cfg
 	cfg.MCPReadOnly = cfg.MCPReadOnly || cmd.readOnly
 	con.Verbose("Serving the Skriveri MCP server on standard input and output.")
+	if p := cmd.cms.missingContent(); p != nil {
+		// A server started from the wrong directory would otherwise answer
+		// with no content at all and no sign why. Standard output is for
+		// protocol messages only, so warn on standard error.
+		fmt.Fprintf(con.Stderr(), "skriveri: warning: %s\n", strings.TrimPrefix(p.Message, "skriveri: "))
+	}
 
 	// Standard output carries only protocol messages, so the server uses
 	// the process's own, even with -q, and diagnostics go to standard
