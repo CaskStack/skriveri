@@ -203,12 +203,25 @@ func termFields(ctx context.Context, s storage.Store, taxonomy string) ([]termFi
 	return out, nil
 }
 
-// termCounts counts, for each slug, the entries that hold it in the
-// taxonomy's terms fields: all entries, or with public only those the
-// public site shows (published, and not dated in the future). An entry
-// with two terms fields naming the taxonomy counts once in each that holds
-// the slug. Values that are not valid slugs are left out.
-func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, public bool) (map[string]int, error) {
+// termScope says which entries a term count counts.
+type termScope int
+
+const (
+	// everyEntry counts entries of every status.
+	everyEntry termScope = iota
+	// publicEntries counts what the public site shows: published entries
+	// not dated in the future.
+	publicEntries
+	// publishedEntries counts published entries, the future-dated too, as
+	// the site's IncludeFuture option shows them.
+	publishedEntries
+)
+
+// termCounts counts, for each slug, the entries in scope that hold it in
+// the taxonomy's terms fields. An entry with two terms fields naming the
+// taxonomy counts once in each that holds the slug. Values that are not
+// valid slugs are left out.
+func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, scope termScope) (map[string]int, error) {
 	fields, err := termFields(ctx, s, taxonomy)
 	if err != nil {
 		return nil, err
@@ -217,14 +230,14 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 	out := map[string]int{}
 	for _, tf := range fields {
 		q := content.NewQuery(tf.collection)
-		if public {
+		if scope != everyEntry {
 			q = q.WithStatus(content.StatusPublished)
 		}
 		counts, err := s.Entries().CountItems(ctx, q, tf.field)
 		if err != nil {
 			return nil, err
 		}
-		if public {
+		if scope == publicEntries {
 			future, err := s.Entries().CountItems(ctx, q.Where(content.AttrDate, content.Gt, now), tf.field)
 			if err != nil {
 				return nil, err
@@ -297,13 +310,13 @@ func (c *CMS) Terms(ctx context.Context, taxonomy string, opts TermsOptions) ([]
 		return nil, 0, err
 	}
 
-	return c.terms(ctx, taxonomy, opts, false)
+	return c.terms(ctx, taxonomy, opts, everyEntry)
 }
 
-// terms is Terms without the permission check, counting only what the
-// public site shows when public is set. A public listing leaves out terms
-// no shown entry uses.
-func (c *CMS) terms(ctx context.Context, taxonomy string, opts TermsOptions, public bool) ([]TermSummary, int, error) {
+// terms is Terms without the permission check, counting the entries in
+// scope. Unless scope is everyEntry, the listing is the public site's: it
+// leaves out terms no counted entry uses.
+func (c *CMS) terms(ctx context.Context, taxonomy string, opts TermsOptions, scope termScope) ([]TermSummary, int, error) {
 	switch opts.Sort {
 	case "", TermSortTitle, TermSortSlug, TermSortCount:
 	default:
@@ -323,7 +336,7 @@ func (c *CMS) terms(ctx context.Context, taxonomy string, opts TermsOptions, pub
 	if err != nil {
 		return nil, 0, err
 	}
-	counts, err := c.termCounts(ctx, s, taxonomy, public)
+	counts, err := c.termCounts(ctx, s, taxonomy, scope)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -342,7 +355,7 @@ func (c *CMS) terms(ctx context.Context, taxonomy string, opts TermsOptions, pub
 	search := strings.ToLower(strings.TrimSpace(opts.Search))
 	list := make([]TermSummary, 0, len(bySlug))
 	for _, sum := range bySlug {
-		if public && sum.Count == 0 {
+		if scope != everyEntry && sum.Count == 0 {
 			continue
 		}
 		if search != "" && !strings.Contains(strings.ToLower(sum.Title), search) && !strings.Contains(sum.Slug, search) {

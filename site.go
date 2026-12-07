@@ -496,7 +496,13 @@ func viewName(name string) string {
 // such as /robots.txt, which it would otherwise hide (see [Show]).
 // Patterns without {slug} are skipped. The routes are named
 // skriveri.site.<collection>.show and skriveri.site.<collection>.index, and
-// opts apply to every one. Call it in routes/web.go, after the
+// opts apply to every one.
+//
+// Taxonomies get the same: a [ShowTerm] route for every taxonomy whose
+// route has {slug}, rendering "<taxonomy>.show", and a [TermIndex] route at
+// its fixed prefix rendering "<taxonomy>.index", named
+// skriveri.site.taxonomies.<taxonomy>.show and .index. Both answer 404
+// until the application has the view. Call it in routes/web.go, after the
 // application's own routes:
 //
 //	cms.Routes(route)
@@ -538,6 +544,7 @@ func (c *CMS) Routes(route *routing.Router, opts ...SiteOption) {
 				Name("skriveri.site." + col.Handle + ".index")
 		}
 	}
+	c.termSiteRoutes(route, opts)
 }
 
 // indexPath returns the path an index of a route pattern's entries lives
@@ -574,11 +581,24 @@ func (c *CMS) registerSite(app *laravel.Registrar) {
 //	{{with skriveriEntry "pages" "about"}}{{.Content}}{{end}}
 //	{{skriveriMarkdown .Text}}
 //	<img src="{{skriveriAssetURL "images/logo.png"}}" alt="">
+//	{{range skriveriTerms "tags"}}<a href="{{.URL}}">{{.Title}}</a>{{end}}
+//	{{with skriveriTerm "tags" "go"}}{{.Title}}{{end}}
 //
 // They close over the CMS, so they belong to the application that
 // installed it, and read through the render's ctx, opening the store on
 // first use.
 func (c *CMS) viewFuncs(ctx context.Context) template.FuncMap {
+	funcs := c.termViewFuncs(ctx)
+	for name, fn := range c.entryViewFuncs(ctx) {
+		funcs[name] = fn
+	}
+
+	return funcs
+}
+
+// entryViewFuncs returns the view functions that read entries, assets,
+// and Markdown.
+func (c *CMS) entryViewFuncs(ctx context.Context) template.FuncMap {
 	return template.FuncMap{
 		// skriveriEntries returns a collection's public entries in its
 		// default order, at most limit of them when a limit is given.

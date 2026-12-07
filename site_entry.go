@@ -185,6 +185,8 @@ type presenter struct {
 	mu   sync.Mutex
 	cols map[string]*content.Collection
 	bps  map[string]*content.Blueprint
+	// terms is what it has read of the taxonomies.
+	terms termCache
 }
 
 func (c *CMS) presenter(ctx context.Context, includeFuture bool) (*presenter, error) {
