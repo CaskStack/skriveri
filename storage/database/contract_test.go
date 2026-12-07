@@ -117,6 +117,16 @@ func TestContract(t *testing.T) {
 	})
 }
 
+// TestContractWithoutAContentDirectory runs the contract suite with a
+// configuration directory that does not exist yet, as in a new application:
+// the first save creates it.
+func TestContractWithoutAContentDirectory(t *testing.T) {
+	storagetest.RunWith(t, func(t *testing.T) (storage.Store, context.Context) {
+		client := newApp(t)
+		return database.NewStore(newConfig(t, filepath.Join(t.TempDir(), "content"))), client.Context()
+	})
+}
+
 // TestContractConnection runs the contract suite with a context bound to a
 // database opened outside any application.
 func TestContractConnection(t *testing.T) {

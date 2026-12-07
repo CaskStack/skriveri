@@ -72,8 +72,9 @@ export type EntryOption = { id: string; title: string };
 /**
  * unreadable: the file was skipped, so its entry isn't on the site.
  * invalid: it was read and is still shown, but has values that break its blueprint.
+ * missing: the content directory wasn't found, so there is no content at all.
  */
-export type ProblemKind = 'unreadable' | 'invalid';
+export type ProblemKind = 'unreadable' | 'invalid' | 'missing';
 
 export type Problem = { path: string; message: string; kind: ProblemKind };
 

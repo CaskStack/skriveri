@@ -24,7 +24,10 @@ Skriveri needs Go 1.27 or later and a Laravel Go application.
 
 ```bash
 go get github.com/caskstack/skriveri
+go mod tidy
 ```
+
+`go mod tidy` records the modules Skriveri needs in your `go.sum`; without it, the first build stops with "missing go.sum entry".
 
 List the package in `bootstrap/app.go`:
 
@@ -41,19 +44,31 @@ func Options() laravel.Options {
 
 ## Quick start
 
+Run these from your application's directory: Skriveri finds its content in `content/` there.
+
 1. Make a collection. This writes `content/collections/blog.yaml` and a starter blueprint, `content/blueprints/blog.yaml`, with a required `title` and a Markdown `content` field:
 
    ```bash
-   laravel skriveri:make:collection blog --dated
+   laravel skriveri:make:collection blog --dated --route '/blog/{slug}'
    ```
+
+   `--route` is the pattern of the collection's entry URLs. Skriveri fills it in to give each entry its URL (`{{.URL}}` in a view, such as `/blog/hello-world`), and `cms.Routes` mounts it for you if you use it. Without a route, entries have no URL, and links to them are empty. You can add or change `route:` in `content/collections/blog.yaml` later.
 
 2. Start your application with `APP_ENV=local` (`laravel serve`) and open `/cp`. Write a post and publish it.
 
-3. Show it on your site. Add routes in `routes/web.go`, and views `resources/views/blog/index.html` and `resources/views/blog/show.html`:
+3. Show it on your site. Add routes in `routes/web.go` (import `github.com/caskstack/skriveri`), and two views:
 
    ```go
    route.Get("/blog", skriveri.Index("blog", "blog.index"))
    route.Get("/blog/{slug}", skriveri.Show("blog", "blog.show"))
+   ```
+
+   ```html
+   <!-- resources/views/blog/index.html -->
+   <h1>{{.Collection.Title}}</h1>
+   <ul>
+       {{range .Entries}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}
+   </ul>
    ```
 
    ```html
@@ -62,7 +77,7 @@ func Options() laravel.Options {
    {{.Entry.Content}}
    ```
 
-   See [docs/rendering.md](docs/rendering.md) for the index view, pagination, and mounting every routed collection at once.
+   Open `/blog` (`laravel dev` rebuilds the application when you save `routes/web.go`; with `laravel serve`, restart it): each title links to its post. These views are bare HTML to keep the example short; [docs/rendering.md](docs/rendering.md) shows them inside a layout, and covers pagination and mounting every routed collection at once.
 
 ## Settings
 
@@ -172,7 +187,9 @@ category: news
 The first post.
 ```
 
-Run `skriveri:doctor` to list content problems, and what to fix in each: files Skriveri could not read, which are skipped and not on your site (`unreadable`), and files it read that have values their blueprint doesn't allow, which are still shown (`invalid`). The control panel's dashboard lists the same problems.
+Run `skriveri:doctor` to list content problems, and what to fix in each: files Skriveri could not read, which are skipped and not on your site (`unreadable`), files it read that have values their blueprint doesn't allow, which are still shown (`invalid`), and a content directory it can't find (`missing`), which usually means the application was started from another directory. The control panel's dashboard lists the same problems.
+
+Skriveri never creates the content directory just by looking for it: a missing directory is empty content, and the first collection, blueprint, or entry you save creates it.
 
 ## Storage drivers
 
@@ -210,8 +227,8 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
 | `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |
 | `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
-| `skriveri:doctor` | Lists content problems. Exits with status 1 when there are any. | `[{path, message, kind}]` |
-| `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`. Never overwrites. | `{collection, blueprint}` |
+| `skriveri:doctor` | Lists content problems, a missing content directory among them. Exits with status 1 when there are any. | `[{path, message, kind}]` |
+| `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`, `--route` (its entries' URL pattern, such as `/blog/{slug}`; none unless given). Never overwrites. | `{collection, blueprint}` |
 | `skriveri:export {path}` | Writes every collection, blueprint, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, entries}` |
 | `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, entries: {total, created, updated, unchanged}, conflicts, skipped}` |
 | `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |

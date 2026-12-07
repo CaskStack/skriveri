@@ -111,6 +111,17 @@ function ProblemKindBadge({ kind }: { kind: ProblemKind }) {
         );
     }
 
+    if (kind === 'missing') {
+        return (
+            <span
+                className="inline-flex shrink-0 items-center rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger ring-1 ring-danger/25 ring-inset"
+                title="The content directory wasn't found, so the site has no content."
+            >
+                Missing · no content
+            </span>
+        );
+    }
+
     return (
         <span
             className="inline-flex shrink-0 items-center rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger ring-1 ring-danger/25 ring-inset"

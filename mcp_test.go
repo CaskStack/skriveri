@@ -226,7 +226,53 @@ func TestMCPCommandHelperProcess(t *testing.T) {
 		with = append(with, withSQLite, laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": url}))
 	}
 	client, _ := newCMS(t, dir, nil, with...)
-	client.Command("skriveri:mcp --read-only").AssertSuccessful().AssertNoOutput()
+	res := client.Command("skriveri:mcp --read-only").AssertSuccessful()
+	if _, err := os.Stat(dir); err != nil {
+		// The content directory is missing: the command warns on its
+		// standard error, and prints nothing else.
+		res.AssertOutputMissing("not found").
+			AssertErrorOutputContains("skriveri: warning: the content directory was not found at " + dir)
+		if n := strings.Count(strings.TrimSpace(res.Stderr), "\n"); n != 0 {
+			t.Errorf("the warning is %d lines, want 1:\n%s", n+1, res.Stderr)
+		}
+		return
+	}
+	res.AssertNoOutput()
+}
+
+// A server started where there is no content directory, as from the wrong
+// directory, warns on standard error, never on standard output, still
+// speaks MCP, and creates no directory.
+func TestTheMCPCommandWarnsWhenTheContentDirectoryIsMissing(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "content")
+	ctx := context.Background()
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMCPCommandHelperProcess$", "-test.count=1")
+	cmd.Env = append(os.Environ(), stdioHelperDir+"="+dir)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v1"}, nil)
+	cs, err := client.Connect(ctx, &sdk.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "content_problems"})
+	if err != nil || res.IsError {
+		t.Fatalf("got %v, %v\n%s", res, err, stderr.String())
+	}
+	if text := res.Content[0].(*sdk.TextContent).Text; !strings.Contains(text, `"kind": "missing"`) {
+		t.Fatalf("got %s", text)
+	}
+	if err := cs.Close(); err != nil {
+		t.Fatalf("closing: %v\n%s", err, stderr.String())
+	}
+	if !cmd.ProcessState.Success() {
+		t.Fatalf("the command failed:\n%s", stderr.String())
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the content directory was created: %v", err)
+	}
 }
 
 func TestTheMCPCommandServesOverStdio(t *testing.T) {

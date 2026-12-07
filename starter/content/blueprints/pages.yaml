@@ -1,0 +1,27 @@
+title: Page
+fields:
+  - handle: title
+    type: text
+    display: Title
+    required: true
+    config:
+      max_length: 120
+  - handle: description
+    type: textarea
+    display: Description
+    instructions: A sentence for search results and link previews.
+    config:
+      max_length: 200
+  - handle: content
+    type: markdown
+    display: Content
+  - handle: show_in_nav
+    type: toggle
+    display: Show in the menu
+  - handle: nav_order
+    type: integer
+    display: Menu position
+    instructions: Pages in the menu are listed from the lowest number up.
+    config:
+      min: 0
+      max: 99

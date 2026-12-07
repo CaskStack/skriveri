@@ -3,8 +3,10 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -67,6 +69,14 @@ func newCMS(t *testing.T) (*skriveri.CMS, context.Context) {
 func connect(t *testing.T, opts mcp.Options) *agent {
 	t.Helper()
 	cms, ctx := newCMS(t)
+
+	return connectTo(t, cms, ctx, opts)
+}
+
+// connectTo returns a client session with a server for cms, over an
+// in-memory transport.
+func connectTo(t *testing.T, cms *skriveri.CMS, ctx context.Context, opts mcp.Options) *agent {
+	t.Helper()
 	server := mcp.NewServer(cms.MCPService(), opts)
 	serverSide, clientSide := sdk.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, serverSide, nil)
@@ -487,6 +497,137 @@ func TestContentProblemsAreReported(t *testing.T) {
 	problems := out["problems"].([]any)
 	if out["count"] != float64(1) || !strings.Contains(problems[0].(map[string]any)["message"].(string), `blueprint "news"`) || problems[0].(map[string]any)["kind"] != "invalid" {
 		t.Fatalf("got %v", out)
+	}
+}
+
+// A date the tool cannot read is listed with every other problem with the
+// entry, in one validation error with the usual details, for create_entry
+// and update_entry alike.
+func TestABadDateIsListedWithEveryOtherProblem(t *testing.T) {
+	t.Parallel()
+	a := connect(t, mcp.Options{})
+
+	res, out := a.call("create_entry", map[string]any{
+		"collection": "blog",
+		"slug":       "bad",
+		"date":       "yesterday",
+		"status":     "live",
+		"data":       map[string]any{"title": "line1\nline2", "views": "many"},
+	})
+	if !res.IsError || out["code"] != mcp.CodeValidationFailed || out["collection"] != "blog" || out["entry"] != "bad" || out["blueprint"] != "blog" {
+		t.Fatalf("got %v", out)
+	}
+	if fe := fieldErr(t, out, "date"); fe["rule"] != "date" || !strings.Contains(fe["message"].(string), "RFC 3339") {
+		t.Fatalf("date error = %v", fe)
+	}
+	fieldErr(t, out, "status")
+	if fe := fieldErr(t, out, "title"); fe["rule"] != "single_line" {
+		t.Fatalf("title error = %v", fe)
+	}
+	fieldErr(t, out, "views")
+	if n := len(out["errors"].([]any)); n != 4 || !strings.Contains(out["message"].(string), "4 problems") {
+		t.Fatalf("got %d errors, want 4: %v", n, out)
+	}
+	// With a slug that breaks the rule too.
+	out = a.fail("create_entry", map[string]any{"collection": "blog", "slug": "Bad Slug", "date": "soon", "data": map[string]any{"title": "Fine"}}, mcp.CodeValidationFailed)
+	fieldErr(t, out, "slug")
+	fieldErr(t, out, "date")
+
+	id := a.ok("create_entry", map[string]any{"collection": "blog", "data": map[string]any{"title": "Fine"}})["entry"].(map[string]any)["id"]
+	out = a.fail("update_entry", map[string]any{"id": id, "date": "tomorrow", "status": "live", "data": map[string]any{"title": nil}}, mcp.CodeValidationFailed)
+	if out["collection"] != "blog" || out["entry"] != id || out["blueprint"] != "blog" {
+		t.Fatalf("got %v", out)
+	}
+	fieldErr(t, out, "date")
+	fieldErr(t, out, "status")
+	if fe := fieldErr(t, out, "title"); fe["rule"] != "required" {
+		t.Fatalf("title error = %v", fe)
+	}
+	// Nothing was changed.
+	if got := a.ok("get_entry", map[string]any{"id": id})["entry"].(map[string]any); got["status"] != "draft" || got["data"].(map[string]any)["title"] != "Fine" {
+		t.Fatalf("entry = %v", got)
+	}
+}
+
+// create_entry without a slug derives it from the title. When there is no
+// title because the data is invalid, the error is the data's, not a
+// missing slug.
+func TestNoSlugAndInvalidDataIsAValidationError(t *testing.T) {
+	t.Parallel()
+	a := connect(t, mcp.Options{})
+
+	res, out := a.call("create_entry", map[string]any{"collection": "blog", "data": map[string]any{"content": 42, "views": "many"}})
+	if !res.IsError || out["code"] != mcp.CodeValidationFailed {
+		t.Fatalf("got %v", out)
+	}
+	if out["collection"] != "blog" || out["blueprint"] != "blog" || out["entry"] != nil {
+		t.Fatalf("got %v", out)
+	}
+	if _, ok := out["entry"]; !ok {
+		t.Fatalf("the details have no entry key: %v", out)
+	}
+	if fe := fieldErr(t, out, "title"); fe["rule"] != "required" {
+		t.Fatalf("title error = %v", fe)
+	}
+	fieldErr(t, out, "content")
+	fieldErr(t, out, "views")
+	for _, fe := range out["errors"].([]any) {
+		if fe.(map[string]any)["field"] == "slug" {
+			t.Fatalf("the missing slug is listed: %v", out)
+		}
+	}
+	if msg := out["message"].(string); !strings.Contains(msg, "pass slug") || !strings.Contains(msg, "data.title") {
+		t.Fatalf("message = %q", msg)
+	}
+
+	// A title that is the wrong type gives no slug either.
+	out = a.fail("create_entry", map[string]any{"collection": "blog", "date": "never", "data": map[string]any{"title": 7}}, mcp.CodeValidationFailed)
+	fieldErr(t, out, "title")
+	fieldErr(t, out, "date")
+
+	// Valid data whose title gives no slug is still an argument error.
+	out = a.fail("create_entry", map[string]any{"collection": "blog", "data": map[string]any{"title": "!!!"}}, mcp.CodeInvalidArguments)
+	if out["argument"] != "slug" {
+		t.Fatalf("got %v", out)
+	}
+}
+
+// A server whose content directory is missing says so, and creates
+// nothing.
+func TestAMissingContentDirectoryIsAProblem(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "nowhere")
+	cms := skriveri.New()
+	t.Cleanup(func() { cms.Close() })
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{cms}}, laraveltest.Env(map[string]string{
+		"SKRIVERI_CONTENT_PATH": dir,
+		"SKRIVERI_WATCH":        "false",
+	}))
+	a := connectTo(t, cms, client.Context(), mcp.Options{})
+
+	res, out := a.call("list_collections", nil)
+	if cols := out["collections"].([]any); res.IsError || len(cols) != 0 {
+		t.Fatalf("collections = %v", cols)
+	}
+	if !strings.Contains(text(res), "content directory was not found") {
+		t.Fatalf("list_collections does not say why there are none: %s", text(res))
+	}
+	out = a.ok("content_problems", nil)
+	problems := out["problems"].([]any)
+	if out["count"] != float64(1) {
+		t.Fatalf("got %v", out)
+	}
+	p := problems[0].(map[string]any)
+	if p["kind"] != "missing" || p["path"] != dir {
+		t.Fatalf("problem = %v", p)
+	}
+	for _, s := range []string{"not found at " + dir, "APP_BASE_PATH", "SKRIVERI_CONTENT_PATH"} {
+		if !strings.Contains(p["message"].(string), s) {
+			t.Errorf("the message does not mention %q: %v", s, p["message"])
+		}
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the content directory was created: %v", err)
 	}
 }
 

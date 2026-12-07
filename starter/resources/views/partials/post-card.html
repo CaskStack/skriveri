@@ -1,0 +1,8 @@
+<article class="post-card">
+    <p class="meta">
+        {{if not .Date.IsZero}}<time datetime="{{date "2006-01-02" .Date}}">{{date "January 2, 2006" .Date}}</time>{{end}}
+        {{with .Get "category"}}<span class="meta__sep" aria-hidden="true">·</span><span>{{title .}}</span>{{end}}
+    </p>
+    <h3 class="post-card__title"><a href="{{.URL}}">{{.Title}}</a></h3>
+    {{with .Get "excerpt"}}<p class="post-card__excerpt">{{.}}</p>{{end}}
+</article>

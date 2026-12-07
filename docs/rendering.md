@@ -59,6 +59,8 @@ return laravel.Options{
 }
 ```
 
+`cms.Routes` **replaces** hand-written routes for the same collection; it doesn't add to them. Use one or the other for each collection: if `routes/web.go` already has `route.Get("/blog/{slug}", ...)` and the blog collection's `route` is `/blog/{slug}`, both claim the same pattern, and the application stops at startup with a route pattern conflict. Delete the hand-written routes when you switch to `cms.Routes`, or leave a collection's `route` for URLs only and keep mounting it by hand without calling `cms.Routes`.
+
 For each collection whose route pattern has `{slug}`, it adds a `Show` route rendering `<collection>.show`, named `skriveri.site.<collection>.show`. When the pattern is a fixed path followed by `/{slug}` (`/blog/{slug}`), it also adds an `Index` route at that path (`/blog`) rendering `<collection>.index`, named `skriveri.site.<collection>.index`; it answers `404` until you create that view. `/{slug}` gets no index, since `/` is your home page. Options you pass apply to every route.
 
 `Routes` reads the collections when the application builds its routes, so **adding a collection or changing a collection's `route` needs a restart**. Entries don't: they show up as soon as they're saved, or, with the flat-file store, as soon as their file changes. `Routes` opens the content store at startup, and stops the application from starting if the collections can't be read.
@@ -118,6 +120,25 @@ A `SiteEntry` has:
 | `.Content` | `.HTML "content"`. |
 | `.Related "handle"` | The public entries an `entries` field links to, in order, skipping ones that are gone or not public. |
 
+The views below share a layout, as the framework's templates guide describes. A new application has no `layout` view, and a view that renders one that doesn't exist fails with `500` ("no such template \"layout\""), so create `resources/views/layout.html` first:
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        {{head}}
+    </head>
+    <body>
+        <main>
+            {{block "content" .}}{{end}}
+        </main>
+    </body>
+</html>
+```
+
+`{{head}}` writes the page's `<title>` and description, which the handlers set (see [Head metadata](#head-metadata)). Add your stylesheet after it, such as `{{vite "resources/css/app.css"}}` when your application builds one with Vite.
+
 `resources/views/blog/show.html`:
 
 ```html
@@ -176,7 +197,7 @@ A `SiteEntry` has:
 {{end}}{{end}}
 ```
 
-The layout calls `{{head}}` in its `<head>`, as the framework's templates guide shows, so the titles and descriptions the handlers set appear.
+The layout calls `{{head}}` in its `<head>`, so the titles and descriptions the handlers set appear.
 
 ### Head metadata
 

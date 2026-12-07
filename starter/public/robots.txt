@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /cp
+Disallow: /login
+
+# Once the site has its domain, point crawlers at the sitemap:
+# Sitemap: https://example.com/sitemap.xml

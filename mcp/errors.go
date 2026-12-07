@@ -113,15 +113,13 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 		return te
 	case errors.As(err, &verr):
 		list, lines := fieldErrors(verr.Errors)
-		details := map[string]any{"errors": list}
-		if verr.Collection != "" {
-			details["collection"] = verr.Collection
-		}
-		if verr.Entry != "" {
-			details["entry"] = verr.Entry
-		}
-		if verr.Blueprint != "" {
-			details["blueprint"] = verr.Blueprint
+		// The details always have the same keys; one that is not known,
+		// such as the entry of a create without a slug, is null.
+		details := map[string]any{
+			"errors":     list,
+			"collection": orNull(verr.Collection),
+			"entry":      orNull(verr.Entry),
+			"blueprint":  orNull(verr.Blueprint),
 		}
 		subject := "The entry"
 		if verr.Collection != "" {
@@ -174,6 +172,15 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	}
 
 	return &toolError{Code: CodeFailed, Message: err.Error()}
+}
+
+// orNull returns s, or nil when it is empty, so that it is null in JSON.
+func orNull(s string) any {
+	if s == "" {
+		return nil
+	}
+
+	return s
 }
 
 // unknownCollection returns a collection_not_found error that lists the

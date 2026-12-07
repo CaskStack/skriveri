@@ -98,6 +98,11 @@ const (
 	// blueprint, which is kept as written. A blueprint change therefore
 	// never takes content offline.
 	ProblemInvalid ProblemKind = "invalid"
+	// ProblemMissing means the root directory does not exist, so the store
+	// is empty. It is not an error to open a store there: the first save
+	// creates the directory. But a store that should hold content and
+	// finds no directory is usually looking in the wrong place.
+	ProblemMissing ProblemKind = "missing"
 )
 
 // Problem is a file the store could not fully read.
@@ -134,7 +139,11 @@ type Store struct {
 	mu  sync.RWMutex
 	idx *index
 
-	watcher   *fsnotify.Watcher
+	watcher *fsnotify.Watcher
+	// above holds the directories above the root that are watched while
+	// the root does not exist. Only the watch loop uses it, once watching
+	// has started.
+	above     map[string]bool
 	stop      chan struct{}
 	watchDone chan struct{}
 	closeOnce sync.Once
@@ -220,9 +229,15 @@ func (x *index) blueprintFor(c *content.Collection) *content.Blueprint {
 	return &content.Blueprint{Handle: c.BlueprintHandle()}
 }
 
-// Open opens the store rooted at root, creating the directory if needed,
-// reads every file into the index, and starts watching for changes unless
-// [WithoutWatching] is given. Call [Store.Close] when done.
+// Open opens the store rooted at root, reads every file into the index,
+// and starts watching for changes unless [WithoutWatching] is given. Call
+// [Store.Close] when done.
+//
+// Open never creates the root directory. A root that does not exist is an
+// empty store, which [Store.Problems] reports as [ProblemMissing]; the
+// first blueprint, collection, or entry saved creates the directories it
+// needs, and the watcher picks up a root that is created later, by the
+// store or by anyone else.
 func Open(root string, opts ...Option) (*Store, error) {
 	s := &Store{
 		root:     root,
@@ -233,9 +248,6 @@ func Open(root string, opts ...Option) (*Store, error) {
 	}
 	for _, opt := range opts {
 		opt(s)
-	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return nil, fmt.Errorf("skriveri: cannot create content directory %s: %w", root, err)
 	}
 	if err := s.Reload(); err != nil {
 		return nil, err
@@ -264,8 +276,16 @@ func (s *Store) Blueprints() storage.BlueprintRepository { return blueprintRepo{
 // reload or write, sorted by path. A file whose problem stopped it loading
 // is not in the index, and its problem is [ProblemUnreadable]; a file with
 // an invalid field value is, with the value as written, and its problem is
-// [ProblemInvalid].
+// [ProblemInvalid]. While the root directory does not exist, the only
+// problem is one of [ProblemMissing] with the root's path.
 func (s *Store) Problems() []Problem {
+	if _, err := os.Stat(s.root); errors.Is(err, fs.ErrNotExist) {
+		return []Problem{{
+			Path: s.root,
+			Kind: ProblemMissing,
+			Err:  fmt.Errorf("skriveri: the content directory %s does not exist; it is created when content is first saved", s.root),
+		}}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []Problem
@@ -409,8 +429,15 @@ func yamlFiles(dir, kind string, idx *index) ([]string, error) {
 // held, because it may write IDs back to hand-written files.
 func (s *Store) scan() (*index, error) {
 	idx := newIndex()
-	if _, err := os.Stat(s.root); err != nil {
+	fi, err := os.Stat(s.root)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Not created yet: an empty store, which Problems reports.
+		return idx, nil
+	case err != nil:
 		return nil, fmt.Errorf("skriveri: cannot read content directory: %w", err)
+	case !fi.IsDir():
+		return nil, fmt.Errorf("skriveri: cannot read content directory: %s is not a directory", s.root)
 	}
 
 	bps, err := yamlFiles(s.blueprintsDir(), "blueprint", idx)

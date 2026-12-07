@@ -1,0 +1,40 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<section class="intro" aria-labelledby="intro-title">
+    <p class="kicker">A blog and pages, ready to make your own</p>
+    <h1 id="intro-title">Write in Markdown, publish from Git or the browser.</h1>
+    <p class="lead">This is the Skriveri starter kit: a Laravel Go site whose posts and pages are plain files, checked against blueprints, and editable in a control panel, from the console, or by an AI agent.</p>
+    <p class="intro__actions">
+        <a class="button" href="/blog/welcome-to-skriveri-starter">Start here</a>
+        <a class="button button--quiet" href="/blog">Read the blog</a>
+    </p>
+</section>
+
+<section class="section" aria-labelledby="featured-title">
+    <h2 id="featured-title" class="section__title">Featured</h2>
+    <div class="featured">
+        {{range skriveriEntries "blog"}}{{if .Get "featured"}}
+        <article class="feature">
+            <p class="meta">{{with .Get "category"}}{{title .}}{{end}}</p>
+            <h3 class="feature__title"><a href="{{.URL}}">{{.Title}}</a></h3>
+            {{with .Get "excerpt"}}<p>{{.}}</p>{{end}}
+        </article>
+        {{end}}{{end}}
+    </div>
+</section>
+
+<section class="section" aria-labelledby="latest-title">
+    <div class="section__head">
+        <h2 id="latest-title" class="section__title">Latest posts</h2>
+        <a href="/blog">All posts <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="post-list">
+        {{range skriveriEntries "blog" 3}}
+            {{template "partials.post-card" .}}
+        {{else}}
+            <p class="empty">No posts yet. Write one in the <a href="/cp">control panel</a>.</p>
+        {{end}}
+    </div>
+</section>
+{{end}}

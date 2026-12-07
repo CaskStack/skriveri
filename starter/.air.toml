@@ -1,0 +1,20 @@
+# Rebuilds and restarts the server when a .go file, go.mod, go.sum, or .env
+# changes: go run github.com/air-verse/air@v1.67.4
+# Views and public/ need no restart: views reload from disk while APP_DEBUG
+# is true, and content shows up as soon as its files change.
+tmp_dir = "storage/framework/air"
+
+[build]
+include_ext = ["go"]
+include_file = ["go.mod", "go.sum", ".env"]
+exclude_dir = ["content", "public", "resources", "storage"]
+delay = 300
+send_interrupt = true
+kill_delay = "20s"
+
+[log]
+main_only = true
+
+[misc]
+clean_on_exit = true
+startup_banner = ""

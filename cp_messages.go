@@ -28,8 +28,11 @@ func panelMessage(fe content.FieldError, bp *content.Blueprint) string {
 			return "Choose Draft or Published."
 		}
 	case content.AttrDate:
-		if fe.Rule == "date" {
+		switch fe.Rule {
+		case "date":
 			return "Enter a date between the years 1 and 9999."
+		case dateFormatRule:
+			return "Enter a valid date."
 		}
 	}
 	var f content.Field

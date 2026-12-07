@@ -2,6 +2,7 @@ package flatfile_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -33,6 +34,27 @@ func TestContractWatching(t *testing.T) {
 		t.Cleanup(func() { s.Close() })
 		return s
 	})
+}
+
+// TestContractWithoutARoot runs the suite on a store whose root does not
+// exist when it opens, as in a new application, watching and not: the
+// first save creates the directories.
+func TestContractWithoutARoot(t *testing.T) {
+	for name, opts := range map[string][]flatfile.Option{
+		"without watching": {flatfile.WithoutWatching()},
+		"watching":         {flatfile.WithDebounce(5 * time.Millisecond)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			storagetest.Run(t, func(t *testing.T) storage.Store {
+				s, err := flatfile.Open(filepath.Join(t.TempDir(), "a", "content"), opts...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { s.Close() })
+				return s
+			})
+		})
+	}
 }
 
 // TestContractReopened checks that what one store writes, a new store
