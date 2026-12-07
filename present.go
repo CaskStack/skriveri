@@ -114,6 +114,24 @@ func entrySummaryJSON(e *content.Entry, now time.Time) map[string]any {
 	}
 }
 
+// entryOptionJSON returns an EntryOption: what a relationship field shows
+// of an entry it links to or offers. date is present only when the entry
+// has one.
+func entryOptionJSON(e *content.Entry, now time.Time) map[string]any {
+	out := map[string]any{
+		"id":        e.ID,
+		"title":     entryTitle(e),
+		"slug":      e.Slug,
+		"status":    status(e),
+		"scheduled": scheduled(e, now),
+	}
+	if !e.Date.IsZero() {
+		out["date"] = e.Date.UTC().Format(time.RFC3339)
+	}
+
+	return out
+}
+
 // entryJSON returns an Entry, with its data values as the client reads
 // them. now decides whether the entry is scheduled.
 func entryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {

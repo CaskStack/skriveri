@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,11 +21,6 @@ import (
 
 // perPage is how many entries the entries index shows on a page.
 const perPage = 25
-
-// maxEntryOptions caps the entries a relationship field offers on the edit
-// page. A collection with more needs a search endpoint, which the contract
-// does not have yet.
-const maxEntryOptions = 500
 
 // dashboard answers GET / with the collections, their entry counts, and the
 // content's problems. It renders even when the content cannot be read, such
@@ -164,15 +160,15 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 		if f.Type != "entries" {
 			continue
 		}
-		handle, _ := f.Config["collection"].(string)
-		if handle == "" {
-			handle = col.Handle
+		var ids []string
+		if e != nil {
+			ids = entryIDs(e.Data[f.Handle])
 		}
-		choices, err := c.entryOptions(r, handle)
+		opts, err := c.entriesFieldOptions(r, entryTargets(f, col), ids)
 		if err != nil {
 			return c.unavailable(r, err)
 		}
-		related[f.Handle] = choices
+		related[f.Handle] = opts
 	}
 	var entry any
 	if e != nil {
@@ -187,28 +183,200 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 	})
 }
 
-// entryOptions lists up to maxEntryOptions entries of a collection as
-// {id, title} choices, in the collection's default order. An unknown
-// collection offers none.
-func (c *CMS) entryOptions(r *web.Request, collection string) ([]map[string]string, error) {
-	out := []map[string]string{}
-	col, err := c.Collection(r, collection)
-	if errors.Is(err, storage.ErrNotFound) || asForbidden(err) != nil {
-		// A user who may not view the collection gets no choices from it.
-		return out, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	entries, err := c.Entries(r, defaultQuery(col).WithLimit(maxEntryOptions))
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range entries {
-		out = append(out, map[string]string{"id": e.ID, "title": entryTitle(e)})
+// entryTargets returns the handles of the collections an entries field
+// links to: its config's collection, or the collection the field is shown
+// for when it names none.
+func entryTargets(f content.Field, col *content.Collection) []string {
+	if handle, _ := f.Config["collection"].(string); handle != "" {
+		return []string{handle}
 	}
 
-	return out, nil
+	return []string{col.Handle}
+}
+
+// entryIDs returns an entries field's stored value as IDs, skipping
+// anything that is not a string.
+func entryIDs(v any) []string {
+	var ids []string
+	switch list := v.(type) {
+	case []string:
+		ids = append(ids, list...)
+	case []any:
+		for _, item := range list {
+			if id, ok := item.(string); ok {
+				ids = append(ids, id)
+			}
+		}
+	}
+
+	return ids
+}
+
+// Access to an entries field's target collection, as the edit page
+// reports it.
+const (
+	accessOK        = "ok"
+	accessForbidden = "forbidden"
+	accessMissing   = "missing"
+)
+
+// entriesFieldOptions returns what the edit page sends for one entries
+// field: its target collections, with whether the user may search them,
+// and the entries it links to, as EntryOptions keyed by ID (null for an ID
+// none of the targets the user may view holds). The field searches and
+// looks up anything else through the JSON endpoints.
+func (c *CMS) entriesFieldOptions(r *web.Request, targets []string, ids []string) (map[string]any, error) {
+	collections := make([]map[string]any, 0, len(targets))
+	selected := map[string]any{}
+	var viewable []string
+	for _, handle := range targets {
+		target := map[string]any{"handle": handle, "title": titleize(handle), "access": accessOK}
+		col, err := c.Collection(r, handle)
+		switch {
+		case asForbidden(err) != nil:
+			// The user may not see the collection, or so much as its
+			// title: the field shows the stored IDs as they are.
+			target["access"] = accessForbidden
+		case errors.Is(err, storage.ErrNotFound):
+			target["access"] = accessMissing
+		case err != nil:
+			return nil, err
+		default:
+			target["title"] = collectionTitle(col)
+			viewable = append(viewable, handle)
+		}
+		collections = append(collections, target)
+	}
+	if len(viewable) > 0 && len(ids) > 0 {
+		now := clockNow(r)
+		for _, id := range ids {
+			selected[id] = nil
+		}
+		for start := 0; start < len(ids); start += MaxEntryLookups {
+			batch := ids[start:min(start+MaxEntryLookups, len(ids))]
+			for _, handle := range viewable {
+				found, err := c.LookupEntries(r, handle, batch)
+				if err != nil {
+					return nil, err
+				}
+				for id, e := range found {
+					if e != nil && selected[id] == nil {
+						selected[id] = entryOptionJSON(e, now)
+					}
+				}
+			}
+		}
+	}
+
+	return map[string]any{"collections": collections, "selected": selected}, nil
+}
+
+// The limits of the relationship field's search endpoint.
+const (
+	defaultEntrySearchLimit = 20
+	maxEntrySearchLimit     = 50
+)
+
+// entriesSearch answers GET /collections/{collection}/entries/search
+// ?q=&limit=&exclude= with the entries a relationship field may pick:
+// those whose title or slug contains q, ignoring case, in the
+// collection's default order (every entry when q is empty), as
+// {entries: EntryOption[], has_more}. exclude leaves out one ID, the entry
+// being edited.
+func (c *CMS) entriesSearch(r *web.Request) *web.Response {
+	col, res := c.jsonCollection(r)
+	if res != nil {
+		return res
+	}
+	query := r.URL.Query()
+	limit := defaultEntrySearchLimit
+	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxEntrySearchLimit {
+			msg := fmt.Sprintf("limit must be a whole number from 1 to %d; got %q.", maxEntrySearchLimit, raw)
+			return assetJSONError(http.StatusUnprocessableEntity, codeInvalidArgumentsJSON, msg, map[string][]string{"limit": {msg}})
+		}
+		limit = n
+	}
+	exclude := query.Get("exclude")
+	// One more than the page shows tells whether there are more, and one
+	// more again makes up for the excluded entry, if it is among them.
+	entries, _, err := c.SearchEntries(r, defaultQuery(col).WithLimit(limit+2), query.Get("q"))
+	if err != nil {
+		return entriesJSONFailure(err)
+	}
+	now := clockNow(r)
+	out := make([]map[string]any, 0, limit)
+	more := false
+	for _, e := range entries {
+		if exclude != "" && e.ID == exclude {
+			continue
+		}
+		if len(out) == limit {
+			more = true
+			break
+		}
+		out = append(out, entryOptionJSON(e, now))
+	}
+
+	return web.JSON(map[string]any{"entries": out, "has_more": more})
+}
+
+// entriesLookup answers GET /collections/{collection}/entries/lookup
+// ?id=a&id=b with {entries: {id: EntryOption | null}}: null for an ID with
+// no entry in the collection.
+func (c *CMS) entriesLookup(r *web.Request) *web.Response {
+	col, res := c.jsonCollection(r)
+	if res != nil {
+		return res
+	}
+	q := r.URL.Query()
+	ids := append(q["id"], q["id[]"]...)
+	if len(ids) > MaxEntryLookups {
+		msg := fmt.Sprintf("Ask for at most %d entries at once.", MaxEntryLookups)
+		return assetJSONError(http.StatusUnprocessableEntity, codeInvalidArgumentsJSON, msg,
+			map[string][]string{"id": {fmt.Sprintf("Ask for at most %d IDs.", MaxEntryLookups)}})
+	}
+	found, err := c.LookupEntries(r, col.Handle, ids)
+	if err != nil {
+		return entriesJSONFailure(err)
+	}
+	now := clockNow(r)
+	out := make(map[string]any, len(found))
+	for id, e := range found {
+		if e == nil {
+			out[id] = nil
+		} else {
+			out[id] = entryOptionJSON(e, now)
+		}
+	}
+
+	return web.JSON(map[string]any{"entries": out})
+}
+
+// jsonCollection returns the collection a JSON route names, or the JSON
+// error to answer with: 404 collection_not_found, or 403 forbidden.
+func (c *CMS) jsonCollection(r *web.Request) (*content.Collection, *web.Response) {
+	col, err := c.Collection(r, r.PathValue("collection"))
+	if err != nil {
+		return nil, entriesJSONFailure(err)
+	}
+
+	return col, nil
+}
+
+// entriesJSONFailure answers an error from the entry service on a JSON
+// route as {message, code, permission?}: 403 forbidden, or 404
+// collection_not_found. Anything else fails as usual.
+func entriesJSONFailure(err error) *web.Response {
+	switch {
+	case asForbidden(err) != nil:
+		return forbiddenJSON(asForbidden(err))
+	case errors.Is(err, storage.ErrNotFound):
+		return assetJSONError(http.StatusNotFound, codeCollectionNotFound, "That collection doesn't exist. It may have been renamed or removed.", nil)
+	}
+
+	return web.Fail(err)
 }
 
 // entriesStore answers POST /collections/{collection}.

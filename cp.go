@@ -46,6 +46,11 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	panel.Get("/collections/{collection}/{entry}", c.entriesEdit).Name("entries.edit")
 	panel.Put("/collections/{collection}/{entry}", c.entriesUpdate).Name("entries.update")
 	panel.Delete("/collections/{collection}/{entry}", c.entriesDestroy).Name("entries.destroy")
+	// The relationship field's JSON endpoints. Their paths have one
+	// segment more than an entry's, so no entry ID can shadow them.
+	api := panel.JSON()
+	api.Get("/collections/{collection}/entries/search", c.entriesSearch).Name("entries.search")
+	api.Get("/collections/{collection}/entries/lookup", c.entriesLookup).Name("entries.lookup")
 	c.assetRoutes(panel)
 }
 

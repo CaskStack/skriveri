@@ -223,6 +223,51 @@ func (c *CMS) Entry(ctx context.Context, id string) (*content.Entry, error) {
 	return e, nil
 }
 
+// MaxEntryLookups is the most IDs [CMS.LookupEntries] takes at once.
+const MaxEntryLookups = 100
+
+// LookupEntries returns the entries of a collection with the given IDs,
+// keyed by ID, for showing entries that a relationship field already
+// links to. An ID with no entry in the collection maps to nil: one that
+// was deleted, belongs to another collection, or is not an entry ID at
+// all. An unknown collection is an error matching [storage.ErrNotFound],
+// more than [MaxEntryLookups] IDs an error, and an actor in ctx needs view
+// on the collection.
+func (c *CMS) LookupEntries(ctx context.Context, collection string, ids []string) (map[string]*content.Entry, error) {
+	if len(ids) > MaxEntryLookups {
+		return nil, fmt.Errorf("skriveri: looking up %d entries of collection %q: ask for at most %d at once", len(ids), collection, MaxEntryLookups)
+	}
+	if _, err := c.Collection(ctx, collection); err != nil {
+		return nil, err
+	}
+	s, err := c.Store()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*content.Entry, len(ids))
+	for _, id := range ids {
+		if _, seen := out[id]; seen {
+			continue
+		}
+		out[id] = nil
+		if !content.ValidID(id) {
+			continue
+		}
+		e, err := s.Entries().Find(ctx, id)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if e.Collection == collection {
+			out[id] = e
+		}
+	}
+
+	return out, nil
+}
+
 // EntryBySlug returns the entry with the given slug in a collection, or an
 // error matching [storage.ErrNotFound]. An actor in ctx needs view on the
 // collection.
