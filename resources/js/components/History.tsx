@@ -25,9 +25,16 @@ export function ActionBadge({ action }: { action: string }) {
     );
 }
 
-/** Who made a change, worded for people. */
-export function actorName(revision: Revision): string {
-    return revision.actor?.name || revision.actor?.id || 'Someone';
+/** Who made a change, worded for people; null when it isn't known. */
+export function actorName(revision: Revision): string | null {
+    return revision.actor?.name || revision.actor?.id || null;
+}
+
+/** "by <author>", or nothing when the author isn't known. */
+export function byline(revision: Revision): string {
+    const name = actorName(revision);
+
+    return name ? `by ${name}` : '';
 }
 
 /**
@@ -85,7 +92,7 @@ export function HistoryPanel({ base, url, unsaved = false }: { base: string; url
                                 type="button"
                                 onClick={() => setOpen(revision.id)}
                                 className="w-full rounded-lg px-2 py-2 text-left transition-colors hover:bg-sunken focus-visible:outline-2 focus-visible:outline-accent"
-                                aria-label={`${actionLabels[revision.action] ?? revision.action} by ${actorName(revision)}, ${formatDateTime(revision.created_at)}${revision.message ? `: ${revision.message}` : ''}. Compare and restore.`}
+                                aria-label={`${actionLabels[revision.action] ?? revision.action}${actorName(revision) ? ` by ${actorName(revision)}` : ''}, ${formatDateTime(revision.created_at)}${revision.message ? `: ${revision.message}` : ''}. Compare and restore.`}
                             >
                                 <span className="flex items-center justify-between gap-2">
                                     <ActionBadge action={revision.action} />
@@ -94,7 +101,7 @@ export function HistoryPanel({ base, url, unsaved = false }: { base: string; url
                                     </time>
                                 </span>
                                 {revision.message && <span className="mt-1 block text-sm break-words text-ink">{revision.message}</span>}
-                                <span className="mt-0.5 block truncate text-xs text-muted">by {actorName(revision)}</span>
+                                {actorName(revision) && <span className="mt-0.5 block truncate text-xs text-muted">{byline(revision)}</span>}
                             </button>
                         </li>
                     ))}
@@ -191,8 +198,7 @@ export function RevisionDialog({ base, id, unsaved = false, onClose }: { base: s
                         <p id={descriptionId} className="mt-1 text-sm break-words text-muted">
                             {revision ? (
                                 <>
-                                    by {actorName(revision)}
-                                    {revision.message ? <> · “{revision.message}”</> : null}
+                                    {[byline(revision), revision.message ? `“${revision.message}”` : ''].filter(Boolean).join(' · ')}
                                 </>
                             ) : (
                                 'Loading…'

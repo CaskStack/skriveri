@@ -2,7 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { EmptyState } from '../../components/EmptyState';
-import { RevisionDialog, actorName, takenBy } from '../../components/History';
+import { RevisionDialog, actorName, byline, takenBy } from '../../components/History';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { ApiError } from '../../lib/api';
@@ -45,8 +45,8 @@ export default function EntriesDeleted() {
                                         Deleted{' '}
                                         <time dateTime={entry.created_at} title={formatDateTime(entry.created_at)}>
                                             {formatRelative(entry.created_at, at)}
-                                        </time>{' '}
-                                        by {actorName(entry)}
+                                        </time>
+                                        {actorName(entry) && ` ${byline(entry)}`}
                                     </p>
                                     {entry.message && <p className="mt-1 text-sm break-words text-ink">“{entry.message}”</p>}
                                 </div>
