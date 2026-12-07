@@ -177,14 +177,6 @@ func (c *CMS) entryRef(ctx context.Context, collection, ref string) (string, err
 	return e.ID, nil
 }
 
-func orDash(s string) string {
-	if s == "" {
-		return "-"
-	}
-
-	return s
-}
-
 // revisionCommand shows one revision, or how it differs from another
 // version.
 type revisionCommand struct {

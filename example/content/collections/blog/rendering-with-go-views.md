@@ -7,6 +7,9 @@ date: 2026-12-04
 title: Rendering pages with Go views
 excerpt: Skriveri's Show and Index handlers render your own html/template views. A look at the view model and the view functions.
 category: guides
+tags:
+  - views
+  - laravel-go
 ---
 
 *Draft: still being written.*

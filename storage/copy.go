@@ -10,13 +10,14 @@ import (
 // copyPage is how many entries Copy reads from the source at a time.
 const copyPage = 500
 
-// Copy copies every blueprint, collection, global set, and entry from src to dst
+// Copy copies every blueprint, collection, taxonomy, global set, entry,
+// and term from src to dst
 // through the repository interfaces only, so it moves content between any
 // two drivers (for example, flat files to a database and back). It returns
 // the number of entries copied.
 //
-// Blueprints, collections, and global set definitions are saved first,
-// replacing definitions with the same handles in dst; then the stored
+// Blueprints, collections, taxonomies, and global set definitions are saved
+// first, replacing definitions with the same handles in dst; then the stored
 // values of each global set, which an unchanged value in dst leaves as it
 // is. Entries are saved collection by collection in ID
 // order and keep their IDs, slugs, statuses, dates, data, and CreatedAt, so
@@ -29,6 +30,11 @@ const copyPage = 500
 // failed; what it copied before stays in dst. Entries in dst that src does
 // not have are left alone. An entry whose slug another entry already uses
 // in dst fails with a *SlugTakenError.
+//
+// The stored data of terms is copied after the entries, taxonomy by
+// taxonomy, keeping each term's title, data, and CreatedAt; as with
+// entries, a term whose data is unchanged in dst is left as it is, and
+// terms dst has that src does not are left alone.
 func Copy(ctx context.Context, dst, src Store) (int, error) {
 	blueprints, err := src.Blueprints().All(ctx)
 	if err != nil {
@@ -46,6 +52,15 @@ func Copy(ctx context.Context, dst, src Store) (int, error) {
 	for _, c := range collections {
 		if err := dst.Collections().Save(ctx, c); err != nil {
 			return 0, fmt.Errorf("skriveri: copy: cannot save collection %q: %w", c.Handle, err)
+		}
+	}
+	taxonomies, err := src.Taxonomies().All(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("skriveri: copy: cannot list taxonomies: %w", err)
+	}
+	for _, t := range taxonomies {
+		if err := dst.Taxonomies().Save(ctx, t); err != nil {
+			return 0, fmt.Errorf("skriveri: copy: cannot save taxonomy %q: %w", t.Handle, err)
 		}
 	}
 	if err := copyGlobals(ctx, dst, src); err != nil {
@@ -66,6 +81,17 @@ func Copy(ctx context.Context, dst, src Store) (int, error) {
 			}
 			if len(page) < copyPage {
 				break
+			}
+		}
+	}
+	for _, t := range taxonomies {
+		terms, err := src.Terms().All(ctx, t.Handle)
+		if err != nil {
+			return n, fmt.Errorf("skriveri: copy: cannot read the terms of taxonomy %q: %w", t.Handle, err)
+		}
+		for _, term := range terms {
+			if err := dst.Terms().Save(ctx, term); err != nil {
+				return n, fmt.Errorf("skriveri: copy: cannot save term %q of taxonomy %q: %w", term.Slug, t.Handle, err)
 			}
 		}
 	}

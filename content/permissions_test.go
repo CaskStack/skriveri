@@ -58,6 +58,7 @@ func TestValidPermissions(t *testing.T) {
 	want := []string{
 		"super", "view entries", "create entries", "edit entries", "delete entries", "publish entries",
 		"view blog entries", "create blog entries", "edit blog entries", "delete blog entries", "publish blog entries",
+		"view terms", "edit terms", "delete terms",
 		"view assets", "upload assets", "delete assets", "manage asset folders", "view problems",
 	}
 	if !reflect.DeepEqual(got, want) {

@@ -7,6 +7,9 @@ date: 2026-10-29
 title: Your content is a folder of Markdown files
 excerpt: With the flat-file driver, every entry is a Markdown file with YAML front matter. Review content changes in pull requests and roll them back with Git.
 category: guides
+tags:
+  - git
+  - flat-files
 related:
   - 01M96QA4GPQ86YAJCMCJR2AVTS
   - 01M96QA4GTR2G2CR5VTCQZZ96W

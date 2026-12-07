@@ -237,7 +237,7 @@ func TestCustomFieldType(t *testing.T) {
 	if !errors.As(err, &verr) || verr.Errors[0].Rule != "field_type" {
 		t.Errorf("unregistered type: got %v", err)
 	}
-	if names := strings.Join(content.NewFieldTypes().Names(), ","); names != "assets,date,entries,integer,markdown,select,slug,text,textarea,toggle" {
+	if names := strings.Join(content.NewFieldTypes().Names(), ","); names != "assets,date,entries,integer,markdown,select,slug,terms,text,textarea,toggle" {
 		t.Errorf("built-ins: %s", names)
 	}
 }

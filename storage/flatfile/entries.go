@@ -92,6 +92,19 @@ func (r entryRepo) Count(ctx context.Context, q content.EntryQuery) (int, error)
 	return len(found), err
 }
 
+func (r entryRepo) CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	found, err := r.matching(q)
+	if err != nil {
+		return nil, err
+	}
+	return content.CountItems(found, field), nil
+}
+
 func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	if err := ctx.Err(); err != nil {
 		return err

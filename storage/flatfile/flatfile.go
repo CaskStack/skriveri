@@ -6,6 +6,8 @@
 //	blueprints/<handle>.yaml           blueprint definitions
 //	collections/<handle>.yaml          collection definitions
 //	collections/<handle>/<slug>.md     one entry per file
+//	taxonomies/<handle>.yaml           taxonomy definitions
+//	taxonomies/<handle>/<slug>.md      a term's stored data, one per file
 //	globals/<handle>.yaml              global set definitions
 //	globals/<handle>/values.yaml       a global set's values
 //
@@ -28,15 +30,22 @@
 // from it, and keeps it fresh by watching the directory tree. Files that
 // cannot be read are skipped and reported by [Store.Problems].
 //
+// A term file is Markdown with YAML front matter too, with keys in the
+// order title (when set), created_at, updated_at, then data fields in the
+// order of the taxonomy's blueprint, then other data fields sorted by key;
+// a markdown "content" field is the body. The slug is the file name. A
+// term file without timestamps is given its modification time when read,
+// and is not rewritten.
+//
 // A global set's values file is a YAML mapping of field handles to values:
 // fields in blueprint order, then any other keys sorted. A markdown value
 // is a block string. The file holds values only: the values' UpdatedAt is
 // the file's modification time.
 //
 // Opened with [WithoutEntries], the store holds only blueprints,
-// collections, and global set definitions, for use beside another entry
-// driver through [storage.Compose]; entry files and global values files are
-// then neither read nor watched.
+// collections, taxonomies, and global set definitions, for use beside
+// another content driver through [storage.Compose]; entry files, term
+// files, and global values files are then neither read nor watched.
 package flatfile
 
 import (
@@ -73,11 +82,12 @@ func WithoutWatching() Option {
 }
 
 // WithoutEntries opens the store for configuration only: blueprints,
-// collections, and global set definitions. Entry files and global values
-// files are neither read nor watched, the entry repository is always
-// empty, every global set reads as having no values, and saving or
-// deleting an entry, or saving global values, through it returns an
-// error. Use it when another driver, such as the database driver,
+// collections, taxonomies, and global set definitions. Entry files, term
+// files, and global values files are neither read nor watched, the entry
+// and term repositories are always empty, every global set reads as having
+// no values, and saving or deleting an entry or term, or saving global
+// values, through them returns an error. Use it when another driver, such
+// as the database driver,
 // stores the entries, and join the two with [storage.Compose].
 func WithoutEntries() Option {
 	return func(s *Store) { s.noEntries = true }
@@ -174,7 +184,9 @@ type index struct {
 	slugs       map[string]map[string]string // collection → slug → ID
 	collections map[string]*content.Collection
 	blueprints  map[string]*content.Blueprint
-	problems    map[string][]problem // by path
+	taxonomies  map[string]*content.Taxonomy
+	terms       map[string]map[string]*termRecord // taxonomy → slug
+	problems    map[string][]problem              // by path
 	globalSets  map[string]*content.GlobalSet
 	globals     map[string]*globalRecord // by handle
 }
@@ -191,6 +203,8 @@ func newIndex() *index {
 		slugs:       map[string]map[string]string{},
 		collections: map[string]*content.Collection{},
 		blueprints:  map[string]*content.Blueprint{},
+		taxonomies:  map[string]*content.Taxonomy{},
+		terms:       map[string]map[string]*termRecord{},
 		problems:    map[string][]problem{},
 		globalSets:  map[string]*content.GlobalSet{},
 		globals:     map[string]*globalRecord{},
@@ -285,6 +299,13 @@ func (s *Store) Collections() storage.CollectionRepository { return collectionRe
 
 // Blueprints returns the blueprint repository.
 func (s *Store) Blueprints() storage.BlueprintRepository { return blueprintRepo{s} }
+
+// Taxonomies returns the taxonomy repository.
+func (s *Store) Taxonomies() storage.TaxonomyRepository { return taxonomyRepo{s} }
+
+// Terms returns the term repository. On a store opened [WithoutEntries] it
+// is always empty, and saving or deleting a term returns an error.
+func (s *Store) Terms() storage.TermRepository { return termRepo{s} }
 
 // GlobalSets returns the global set definition repository.
 func (s *Store) GlobalSets() storage.GlobalSetRepository { return globalSetRepo{s} }
@@ -492,9 +513,14 @@ func (s *Store) scan() (*index, error) {
 		idx.collections[h] = c
 	}
 
+	if err := s.scanTaxonomies(idx); err != nil {
+		return nil, err
+	}
+
 	if err := s.scanGlobals(idx); err != nil {
 		return nil, err
 	}
+
 	if s.noEntries {
 		return idx, nil
 	}

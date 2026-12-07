@@ -190,6 +190,12 @@ Assets are uploaded files, such as images and PDFs. An entry's assets field hold
 	}
 	b.WriteString("\n")
 	b.WriteString(`
+Taxonomies, such as tags, group entries by terms: an entry's terms field holds term slugs, and a slug no entry used before creates a new term. Call list_terms before filling a terms field and reuse the existing slugs where they fit, rather than adding near-duplicates. list_taxonomies lists the taxonomies.`)
+	if !readOnly {
+		b.WriteString(` save_term gives a term a title and fields; rename_term and delete_term change every entry that uses the term.`)
+	}
+	b.WriteString("\n")
+	b.WriteString(`
 Global sets hold site-wide values, such as the site's name or its footer. list_globals lists them; get_global returns a set's values with the JSON Schema they must satisfy.`)
 	if !readOnly {
 		b.WriteString(` update_global changes only the fields you pass; null clears one.`)
@@ -204,7 +210,7 @@ Collections and global sets with revisions on keep a history: list_revisions lis
 	b.WriteString(`
 Entry dates are RFC 3339 in UTC, such as "2024-05-01T14:30:00Z", or YYYY-MM-DD for midnight UTC. Date fields in data are YYYY-MM-DD, or RFC 3339 when the field has config time: true.
 
-A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; global_not_found lists the existing global sets; revision_not_found means the revision doesn't exist or was pruned; slug_taken names the entry that has the slug; the asset tools fail with asset_not_found, asset_type_not_allowed, asset_too_large, asset_path_invalid, or assets_unavailable. Fix the arguments and call the tool again.
+A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; global_not_found lists the existing global sets; taxonomy_not_found lists the existing taxonomies; revision_not_found means the revision doesn't exist or was pruned; slug_taken names the entry that has the slug; the asset tools fail with asset_not_found, asset_type_not_allowed, asset_too_large, asset_path_invalid, or assets_unavailable. Fix the arguments and call the tool again.
 
 A tool may also fail with forbidden when this server's role doesn't allow the call: permission names what it needs. Don't retry it; tell the person you are working for.
 

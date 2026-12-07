@@ -19,6 +19,14 @@ func Web(route *routing.Router, cfg *config.Config) {
 		Name("blog.show").
 		Where("slug", content.ValidSlug)
 
+	// Tags: content/taxonomies/tags.yaml, used by the blog's tags field.
+	// A tag's page lists its published posts; the index lists every tag in
+	// use, with its count.
+	route.Get("/tags", skriveri.TermIndex("tags", "tags.index")).Name("tags.index")
+	route.Get("/tags/{slug}", skriveri.ShowTerm("tags", "tags.show", skriveri.PerPage(5))).
+		Name("tags.show").
+		Where("slug", content.ValidSlug)
+
 	// Pages answer at the top level, so /about shows content/collections/pages/about.md.
 	// Laravel matches routes before it serves files from public/, so Show
 	// serves a file such as public/robots.txt itself when no page has its

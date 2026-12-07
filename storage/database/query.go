@@ -108,6 +108,11 @@ const (
 	// classCustom: an application's own field type, whose normalisation
 	// SQL cannot know. Queries on such a field run in memory.
 	classCustom
+	// classTerms: a terms field. Its type slugifies and de-duplicates a
+	// list of strings, and makes a single string a list; canonical when
+	// the value is not a string, and a list is of distinct valid slugs.
+	// Otherwise it is compared as decoded, like classGeneric.
+	classTerms
 )
 
 // needs are the canonical forms a generic field's values must have for a
@@ -138,10 +143,20 @@ type planner struct {
 }
 
 // newPlan plans q, which must be valid. bp is the collection's blueprint,
-// or nil.
-func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, builtins *content.FieldTypes) *plan {
+// or nil. read lists data fields whose stored values the caller reads in
+// SQL besides the query's own, such as the field CountItems counts: they
+// must be in canonical form too.
+func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, builtins *content.FieldTypes, read ...string) *plan {
 	pl := &planner{d: d, bp: bp, types: types, builtins: builtins, p: &plan{exact: true}, used: map[string]needs{}}
 	p := pl.p
+	for _, field := range read {
+		switch pl.class(field) {
+		case classCustom:
+			p.exact = false
+		case classTerms:
+			pl.use(field, 0)
+		}
+	}
 	p.base.add(d.q("collection")+" = ?", q.Collection)
 	if q.Status != "" {
 		p.base.add(d.q("status")+" = ?", string(q.Status))
@@ -166,7 +181,7 @@ func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, b
 		var args []any
 		var n needs
 		var ok bool
-		if class == classGeneric || class == classMarkdown {
+		if class == classGeneric || class == classMarkdown || class == classTerms {
 			clause, args, n, ok = genericCondition(f, c)
 		} else {
 			clause, args, ok = timeFieldCondition(f, c)
@@ -215,6 +230,8 @@ func (pl *planner) class(field string) fieldClass {
 		switch f.Type {
 		case "markdown":
 			return classMarkdown
+		case content.TermsFieldType:
+			return classTerms
 		case "date":
 			if withTime, _ := f.Config["time"].(bool); withTime {
 				return classDateTime
@@ -244,9 +261,12 @@ func (pl *planner) canonical(field string, n needs) string {
 			valid = "(" + valid + " and substr(" + f.str() + ", 12, 8) = '00:00:00')"
 		}
 		parts = append(parts, f.is(jsonNull)+" or ("+f.is(jsonString)+" and "+valid+")")
-	case classMarkdown, classGeneric:
+	case classMarkdown, classGeneric, classTerms:
 		if class == classMarkdown {
 			parts = append(parts, "not "+f.is(jsonString)+" or "+d.canonicalMarkdown(f.str()))
+		}
+		if class == classTerms {
+			parts = append(parts, "not "+f.is(jsonString), "not "+f.is(jsonArray)+" or ("+f.allStrings()+" and "+f.allSlugs()+" and "+f.distinctItems()+")")
 		}
 		if n&needIntegers != 0 {
 			num := f.num()

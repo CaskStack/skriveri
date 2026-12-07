@@ -155,20 +155,13 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 	if err != nil {
 		return c.unavailable(r, err)
 	}
-	related := map[string]any{}
-	for _, f := range bp.Fields {
-		if f.Type != "entries" {
-			continue
-		}
-		var ids []string
-		if e != nil {
-			ids = entryIDs(e.Data[f.Handle])
-		}
-		opts, err := c.entriesFieldOptions(r, entryTargets(f, col), ids)
-		if err != nil {
-			return c.unavailable(r, err)
-		}
-		related[f.Handle] = opts
+	var data map[string]any
+	if e != nil {
+		data = e.Data
+	}
+	options, err := c.fieldOptions(r, bp, col, data)
+	if err != nil {
+		return c.unavailable(r, err)
 	}
 	var entry any
 	if e != nil {
@@ -179,7 +172,7 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 		"collection": collectionJSON(col),
 		"blueprint":  blueprintJSON(bp, col),
 		"entry":      entry,
-		"options":    map[string]any{"entries": related},
+		"options":    options,
 	})
 }
 

@@ -173,6 +173,11 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `upload_asset` | `name` (with its extension, such as `cover.jpg`), `content` (the file's bytes, base64, at most 5 MiB decoded), and optionally `dir` | `{asset}`, as `list_assets` shows one |
 | `delete_asset` | `path` | `{deleted, references: [{collection, id, slug, title, field}]}`: the entries that still name it |
+| `list_taxonomies` | none | `{taxonomies: [{handle, title, route, blueprint, terms, schema}]}`: `terms` counts them, and `schema` is the JSON Schema of a term's `data` |
+| `list_terms` | `taxonomy`, and optionally `search` (slug or title, ignoring case), `limit` (1 to 100, 25 unless set), `offset` | `{taxonomy, total, terms: [{slug, title, count, stored, updated_at}]}`, the most used first |
+| `save_term` | `taxonomy`, `slug` or `title` (the slug is derived from it), and optionally `data` | `{term: {taxonomy, slug, title, data, count, created_at, updated_at}}` |
+| `rename_term` | `taxonomy`, `from`, `to`, and optionally `merge` | `{taxonomy, from, to, merged, entries}`: `entries` counts the entries changed |
+| `delete_term` | `taxonomy`, `slug`, and optionally `remove_from_entries` (true unless set) | `{taxonomy, deleted, entries}` |
 | `list_globals` | none | `{globals: [{handle, title, blueprint, updated_at}]}`; `updated_at` is `null` before a set's values are first saved |
 | `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
 | `update_global` | `handle`, `data` (at least one field), and optionally `message` | `{global}` as `get_global` returns it |
@@ -184,6 +189,8 @@ The server tells the agent how to work when it connects: call `list_collections`
 `where` conditions all must match. `field` is a built-in attribute (`id`, `slug`, `status`, `date`, `created_at`, `updated_at`) or a data field's handle, and `op` is one of `eq`, `ne`, `in` (value is a list), `lt`, `lte`, `gt`, `gte` (strings, numbers, and dates), or `contains` (a substring of a string field, or an item of a list field). `order_by` replaces the collection's default order, which is its `sort` setting, or newest first for a dated collection.
 
 An entry's `assets` field holds asset paths relative to the assets root, such as `images/cover.jpg`. To give an entry an image, an agent uploads it with `upload_asset` and puts the returned `path` (which may differ from the name sent: names are made safe, and a taken name gets `-2`) in the field with `create_entry` or `update_entry`. `upload_asset` follows the site's rules: only the allowed types (never SVG, HTML, or scripts by default), content that matches its extension, no more than the site's own size limit as well as the tool's 5 MiB, and a `name` that is one file name, with no slash and no leading dot. It never overwrites a file, and it can't read files from the server's disk: the bytes come in the call. People add larger files with `skriveri:asset:add` or the control panel. `get_entry` and `list_entries` return an assets field's paths as before; `list_assets` gives their URLs.
+
+A `terms` field holds term slugs of one taxonomy, such as `["laravel-go", "cms"]`; its schema names the taxonomy. A slug no entry used before makes a new term, so an agent calls `list_terms` first and reuses the slugs that fit rather than adding near-duplicates (`golang` beside `go`); the server's instructions say so. Values are slugified on save, so `"Laravel Go"` is stored as `laravel-go`. A term needs `save_term` only to get a title or fields of its own; like `update_entry`, it changes only the keys it is given, and `null` removes one. `rename_term` and `delete_term` change every entry that uses the term, and every global set whose values hold it; `rename_term` onto a term that exists fails with `term_exists` unless `merge` is set.
 
 Global sets hold site-wide values, such as the site's name or footer (see [Global sets](../README.md#global-sets)). `update_global` changes only the fields it is given, and a field set to `null` is cleared; the whole set is then validated with its blueprint, and if anything is wrong nothing changes and `validation_failed` lists every problem, with `global` naming the set (and no `collection` or `entry`). A read-only server has no `update_global`, and `SKRIVERI_MCP_ROLE` limits the tools to the sets its role may view (`view site globals`, or `view globals`) and edit (`edit site globals`, or `edit globals`).
 
@@ -226,7 +233,10 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `asset_too_large` | The file is over the site's limit or the tool's 5 MiB. | `max_bytes` |
 | `asset_path_invalid` | A `dir`, `path`, or `name` that isn't a safe relative path or a single file name: absolute, `..`, a `.` segment, a backslash or slash in a name, or a leading dot. | `path`, `field` (`dir`, `path`, or `file`) |
 | `assets_unavailable` | The site's assets disk can't be used or has no public URLs; a person must fix the settings, and `content_problems` reports it. | |
-| `forbidden` | The server's role (`SKRIVERI_MCP_ROLE`) doesn't allow the call. The message tells the agent not to retry and to tell its person. | `permission` (such as `publish blog entries`), and `action` and `collection` for entries |
+| `taxonomy_not_found` | No taxonomy has that handle. | `taxonomy`, and `taxonomies`, the handles that exist. |
+| `term_not_found` | No entry uses the term and it has no stored title or fields. | `taxonomy`, `term` (the slug) |
+| `term_exists` | `rename_term` onto a term that exists, without `merge`. | `taxonomy`, `from`, `to` |
+| `forbidden` | The server's role (`SKRIVERI_MCP_ROLE`) doesn't allow the call. The message tells the agent not to retry and to tell its person. | `permission` (such as `publish blog entries`), and `action` and `collection` for entries, `taxonomy` for terms |
 | `failed` | Anything else, such as a content directory that can't be read. | |
 
 For example, in the `blog` collection that `skriveri:make:collection blog --dated` makes, creating a post with a date that isn't one, no title, and a number for its Markdown content:
@@ -258,7 +268,7 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 
 - **Off by default.** The HTTP route answers only when `SKRIVERI_MCP_ENABLED` is on, and then only to requests with the token. The stdio command runs only where someone can already run your application's commands.
 - **A long secret.** The token must be at least 32 characters, travels as a bearer token, and is compared in constant time. Rotate it by changing `SKRIVERI_MCP_TOKEN` and restarting.
-- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `delete_entry`, `upload_asset`, `delete_asset`, `update_global`, and `restore_revision` altogether (`list_assets` stays): the agent never sees them.
+- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `delete_entry`, `upload_asset`, `delete_asset`, `save_term`, `rename_term`, `delete_term`, `update_global`, and `restore_revision` altogether (`list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, and `get_revision` stay): the agent never sees them.
 - **No server files.** `upload_asset` takes the file's bytes in the call; no tool reads a path on the server's disk, and asset paths can't climb out of the assets root or reach hidden files.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.

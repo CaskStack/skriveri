@@ -68,6 +68,36 @@ func EntryPermission(action EntryAction, collection string) string {
 	return string(action) + " " + collection + " entries"
 }
 
+// TermAction is what a term permission allows on a taxonomy's terms.
+type TermAction string
+
+// The term actions.
+const (
+	// TermView allows reading a taxonomy and its terms.
+	TermView TermAction = "view"
+	// TermEdit allows creating and changing terms' data, and renaming
+	// and merging terms, which changes the entries that use them.
+	TermEdit TermAction = "edit"
+	// TermDelete allows deleting terms' data, and removing terms from
+	// the entries that use them.
+	TermDelete TermAction = "delete"
+)
+
+// TermActions lists the term actions in the order they are listed to
+// people.
+var TermActions = []TermAction{TermView, TermEdit, TermDelete}
+
+// TermPermission returns the permission that allows an action on the terms
+// of a taxonomy: "edit tags terms", or for every taxonomy, when taxonomy
+// is "", "edit terms".
+func TermPermission(action TermAction, taxonomy string) string {
+	if taxonomy == "" {
+		return string(action) + " terms"
+	}
+
+	return string(action) + " " + taxonomy + " terms"
+}
+
 // Permission is a parsed permission string.
 type Permission struct {
 	// Name is the permission as written, with its words separated by
@@ -79,6 +109,12 @@ type Permission struct {
 	// Collection is the collection an entry permission names, or "" for
 	// one about every collection, or any other permission.
 	Collection string
+	// TermAction is the term action of a term permission, and "" for any
+	// other.
+	TermAction TermAction
+	// Taxonomy is the taxonomy a term permission names, or "" for one
+	// about every taxonomy, or any other permission.
+	Taxonomy string
 	// GlobalAction is the action of a globals permission (view or edit),
 	// and "" for any other; see [GlobalPermission].
 	GlobalAction EntryAction
@@ -89,6 +125,9 @@ type Permission struct {
 
 // IsEntry reports whether p is about entries.
 func (p Permission) IsEntry() bool { return p.Action != "" }
+
+// IsTerm reports whether p is about a taxonomy's terms.
+func (p Permission) IsTerm() bool { return p.TermAction != "" }
 
 // PermissionError reports a permission string that is not a permission.
 type PermissionError struct {
@@ -106,9 +145,17 @@ func (e *PermissionError) Error() string {
 
 // ValidPermissions lists every valid permission string for the given
 // collection handles: super; each entry action for every collection
-// ("view entries") and for each collection ("view blog entries"); the
-// asset permissions; and "view problems".
+// ("view entries") and for each collection ("view blog entries"); each
+// term action for every taxonomy ("view terms"); the asset permissions;
+// and "view problems". [ValidPermissionsWith] lists those for each
+// taxonomy too.
 func ValidPermissions(collections []string) []string {
+	return ValidPermissionsWith(collections, nil)
+}
+
+// ValidPermissionsWith is [ValidPermissions] with the term permissions of
+// each of the given taxonomy handles ("edit tags terms") as well.
+func ValidPermissionsWith(collections, taxonomies []string) []string {
 	out := []string{PermSuper}
 	for _, a := range EntryActions {
 		out = append(out, EntryPermission(a, ""))
@@ -116,6 +163,14 @@ func ValidPermissions(collections []string) []string {
 	for _, col := range collections {
 		for _, a := range EntryActions {
 			out = append(out, EntryPermission(a, col))
+		}
+	}
+	for _, a := range TermActions {
+		out = append(out, TermPermission(a, ""))
+	}
+	for _, tax := range taxonomies {
+		for _, a := range TermActions {
+			out = append(out, TermPermission(a, tax))
 		}
 	}
 	out = append(out, AssetPermissions...)
@@ -127,6 +182,10 @@ func ValidPermissions(collections []string) []string {
 // permissions for any collection, in error messages.
 const permissionTemplate = "<view|create|edit|delete|publish> <collection> entries"
 
+// termPermissionTemplate is how ValidPermissions describes the term
+// permissions for any taxonomy, in error messages.
+const termPermissionTemplate = "<view|edit|delete> <taxonomy> terms"
+
 // ParsePermission parses a permission string. The permissions are:
 //
 //   - super: everything.
@@ -134,6 +193,9 @@ const permissionTemplate = "<view|create|edit|delete|publish> <collection> entri
 //     publish entries: an action on the entries of every collection; and
 //     the same with a collection's handle, such as "edit blog entries",
 //     for one collection. Every action but view implies view.
+//   - view terms, edit terms, and delete terms: an action on the terms of
+//     every taxonomy; and the same with a taxonomy's handle, such as
+//     "edit tags terms", for one taxonomy. Edit and delete imply view.
 //   - view assets, upload assets, delete assets, and manage asset
 //     folders. Every one but view implies view.
 //   - view problems: what is wrong with the content.
@@ -162,6 +224,16 @@ func ParsePermission(s string) (Permission, error) {
 		}
 		return p, nil
 	}
+	if (len(words) == 2 || len(words) == 3) && words[len(words)-1] == "terms" && slices.Contains(TermActions, TermAction(words[0])) {
+		p.TermAction = TermAction(words[0])
+		if len(words) == 3 {
+			if !ValidHandle(words[1]) {
+				return Permission{}, &PermissionError{Permission: s, Valid: invalidPermissionHint()}
+			}
+			p.Taxonomy = words[1]
+		}
+		return p, nil
+	}
 	if gp, ok, err := parseGlobalPermission(s, words, name); ok {
 		return gp, err
 	}
@@ -173,6 +245,7 @@ func ParsePermission(s string) (Permission, error) {
 // collections.
 func invalidPermissionHint() []string {
 	out := ValidPermissions(nil)
+	out = slices.Insert(out, 1+len(EntryActions)+len(TermActions), termPermissionTemplate)
 	out = slices.Insert(out, 1+len(EntryActions), permissionTemplate)
 
 	return append(out, globalPermissionHint()...)
@@ -186,7 +259,10 @@ type PermissionSet struct {
 	super bool
 	// entries maps an action to the collections it is allowed on, with ""
 	// for every collection.
-	entries  map[EntryAction]map[string]bool
+	entries map[EntryAction]map[string]bool
+	// terms maps a term action to the taxonomies it is allowed on, with
+	// "" for every taxonomy.
+	terms    map[TermAction]map[string]bool
 	assets   map[string]bool
 	problems bool
 	// globals maps a globals action to the sets it is allowed on, with ""
@@ -196,7 +272,7 @@ type PermissionSet struct {
 
 // NewPermissionSet returns what the permissions allow together.
 func NewPermissionSet(perms ...Permission) *PermissionSet {
-	s := &PermissionSet{entries: map[EntryAction]map[string]bool{}, assets: map[string]bool{}, globals: map[EntryAction]map[string]bool{}}
+	s := &PermissionSet{entries: map[EntryAction]map[string]bool{}, terms: map[TermAction]map[string]bool{}, assets: map[string]bool{}, globals: map[EntryAction]map[string]bool{}}
 	for _, p := range perms {
 		s.add(p)
 	}
@@ -216,6 +292,13 @@ func (s *PermissionSet) add(p Permission) {
 				s.entries[a] = map[string]bool{}
 			}
 			s.entries[a][p.Collection] = true
+		}
+	case p.IsTerm():
+		for _, a := range []TermAction{p.TermAction, TermView} {
+			if s.terms[a] == nil {
+				s.terms[a] = map[string]bool{}
+			}
+			s.terms[a][p.Taxonomy] = true
 		}
 	case slices.Contains(AssetPermissions, p.Name):
 		s.assets[p.Name] = true
@@ -240,6 +323,20 @@ func (s *PermissionSet) CanEntries(action EntryAction, collection string) bool {
 	cols := s.entries[action]
 
 	return cols[""] || cols[collection]
+}
+
+// CanTerms reports whether the set allows an action on a taxonomy's
+// terms.
+func (s *PermissionSet) CanTerms(action TermAction, taxonomy string) bool {
+	if s == nil {
+		return false
+	}
+	if s.super {
+		return true
+	}
+	taxes := s.terms[action]
+
+	return taxes[""] || taxes[taxonomy]
 }
 
 // CanAssets reports whether the set allows an asset permission, such as
@@ -270,6 +367,10 @@ func (s *PermissionSet) Allows(p Permission) bool {
 		return s.entries[p.Action][""]
 	case p.IsEntry():
 		return s.CanEntries(p.Action, p.Collection)
+	case p.IsTerm() && p.Taxonomy == "":
+		return s.terms[p.TermAction][""]
+	case p.IsTerm():
+		return s.CanTerms(p.TermAction, p.Taxonomy)
 	case p.IsGlobals():
 		return s.allowsGlobals(p)
 	}
@@ -289,6 +390,8 @@ type ForbiddenError struct {
 	Permission string
 	// Collection is the collection the call was about, or "".
 	Collection string
+	// Taxonomy is the taxonomy the call was about, or "".
+	Taxonomy string
 	// Action is what the call tried to do, such as "edit", "publish",
 	// "view", "upload", or "create collections".
 	Action string

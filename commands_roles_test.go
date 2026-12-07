@@ -47,9 +47,10 @@ func TestThePermissionsCommand(t *testing.T) {
 			t.Errorf("missing %q in %q", want, names)
 		}
 	}
-	// super, 5 entry actions for all and for each of 2 collections, 4
-	// asset permissions, view problems, and view and edit globals.
-	if len(got) != 1+5+5*2+4+1+2 {
+	// super, 5 entry actions for all and for each of 2 collections, 3 term
+	// actions for all taxonomies, 4 asset permissions, view problems, and
+	// view and edit globals.
+	if len(got) != 1+5+5*2+3+4+1+2 {
 		t.Errorf("%d permissions", len(got))
 	}
 	s.Command("skriveri:permissions").AssertSuccessful().AssertOutputContains("edit blog entries").AssertOutputContains("implies view")

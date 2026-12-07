@@ -79,8 +79,9 @@ func (c *CMS) databaseError(err error) error {
 	return &commandError{code: codeDatabase, message: c.databaseProblem(err).Message, exit: 1}
 }
 
-// keepDefinitions is a store whose collections, blueprints, and global
-// set definitions are left as they are: saving one does nothing. Export and import copy into it when the
+// keepDefinitions is a store whose collections, blueprints, taxonomies, and
+// global set definitions are left as they are: saving one does nothing.
+// Export and import copy into it when the
 // other side is the very directory the active configuration lives in, so
 // the copy doesn't rewrite those files and lose their comments and layout.
 type keepDefinitions struct{ storage.Store }
@@ -92,6 +93,14 @@ func (s keepDefinitions) Collections() storage.CollectionRepository {
 func (s keepDefinitions) Blueprints() storage.BlueprintRepository {
 	return keptBlueprints{s.Store.Blueprints()}
 }
+
+func (s keepDefinitions) Taxonomies() storage.TaxonomyRepository {
+	return keptTaxonomies{s.Store.Taxonomies()}
+}
+
+type keptTaxonomies struct{ storage.TaxonomyRepository }
+
+func (keptTaxonomies) Save(context.Context, *content.Taxonomy) error { return nil }
 
 type keptCollections struct{ storage.CollectionRepository }
 
@@ -119,6 +128,9 @@ func (c *CMS) configDir(dir string) bool {
 type transferCounts struct {
 	Collections int `json:"collections"`
 	Blueprints  int `json:"blueprints"`
+	Taxonomies  int `json:"taxonomies"`
+	// Terms counts the stored terms: those with a title or fields.
+	Terms int `json:"terms"`
 	// Globals counts the global sets that have values.
 	Globals int `json:"globals"`
 }
@@ -133,12 +145,24 @@ func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, err
 		return transferCounts{}, err
 	}
 
+	taxes, err := s.Taxonomies().All(ctx)
+	if err != nil {
+		return transferCounts{}, err
+	}
+	terms := 0
+	for _, t := range taxes {
+		list, err := s.Terms().All(ctx, t.Handle)
+		if err != nil {
+			return transferCounts{}, err
+		}
+		terms += len(list)
+	}
 	globals, err := s.Globals().All(ctx)
 	if err != nil {
 		return transferCounts{}, err
 	}
 
-	return transferCounts{Collections: len(cols), Blueprints: len(bps), Globals: len(globals)}, nil
+	return transferCounts{Collections: len(cols), Blueprints: len(bps), Taxonomies: len(taxes), Terms: terms, Globals: len(globals)}, nil
 }
 
 // exportCommand writes the active store's content to a flat-file content
@@ -151,11 +175,11 @@ type exportCommand struct {
 
 func (*exportCommand) Name() string { return "skriveri:export" }
 func (*exportCommand) Description() string {
-	return "Write every collection, blueprint, global set, and entry to a flat-file content directory, ready to commit to Git (--json for machine-readable output)"
+	return "Write every collection, blueprint, taxonomy, term, global set, and entry to a flat-file content directory, ready to commit to Git (--json for machine-readable output)"
 }
 
 func (cmd *exportCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, globals, entries} of what was written; globals counts the global sets with values, and revisions, with --with-revisions, the revisions written`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, taxonomies, terms, globals, entries} of what was written; terms counts the stored terms, globals the global sets with values, and revisions, with --with-revisions, the revisions written`)
 	cmd.revs.flags(flags, "Also write the revisions (the history of entries and global sets), to --revisions-path")
 }
 
@@ -218,13 +242,16 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 		return err
 	}
 	if cmd.json {
-		out := map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "globals": counts.Globals, "entries": n}
+		out := map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "taxonomies": counts.Taxonomies, "terms": counts.Terms, "globals": counts.Globals, "entries": n}
 		if revDir != "" {
 			out["revisions"], out["revisions_path"] = revs, revDir
 		}
 		return writeJSON(con, out)
 	}
 	con.Successf("Exported %d entries, %d collections, %d blueprints, and the values of %d global sets to %s.", n, counts.Collections, counts.Blueprints, counts.Globals, dir)
+	if counts.Taxonomies > 0 {
+		con.Infof("Exported %d taxonomies and %d stored terms.", counts.Taxonomies, counts.Terms)
+	}
 	if revDir != "" {
 		con.Successf("Exported %s to %s.", plural(revs, "revision", "revisions"), revDir)
 	}
@@ -243,11 +270,11 @@ type importCommand struct {
 
 func (*importCommand) Name() string { return "skriveri:import" }
 func (*importCommand) Description() string {
-	return "Copy the collections, blueprints, global sets, and entries of a flat-file content directory into the active store (--dry-run to preview, --json for machine-readable output)"
+	return "Copy the collections, blueprints, taxonomies, terms, global sets, and entries of a flat-file content directory into the active store (--dry-run to preview, --json for machine-readable output)"
 }
 
 func (cmd *importCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, dry_run, collections, blueprints, globals, entries: {total, created, updated, unchanged}, conflicts, skipped}; globals counts the global sets with values`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, dry_run, collections, blueprints, taxonomies, terms, globals, entries: {total, created, updated, unchanged}, conflicts, skipped}; terms counts the stored terms, and globals the global sets with values`)
 	flags.BoolVar(&cmd.dryRun, "dry-run", false, "Report what the import would change without changing anything")
 	cmd.revs.flags(flags, "Also copy the revisions (the history of entries and global sets) from --revisions-path into the active revision store")
 }
@@ -262,6 +289,8 @@ type importPlan struct {
 	DryRun      bool           `json:"dry_run"`
 	Collections int            `json:"collections"`
 	Blueprints  int            `json:"blueprints"`
+	Taxonomies  int            `json:"taxonomies"`
+	Terms       int            `json:"terms"`
 	Globals     int            `json:"globals"`
 	Entries     importCounts   `json:"entries"`
 	Conflicts   []slugConflict `json:"conflicts"`
@@ -335,7 +364,7 @@ func (cmd *importCommand) run(ctx context.Context, con *console.Console) error {
 		// when moving to the database: the collections and blueprints are
 		// already in place, so they are not rewritten.
 		dst = keepDefinitions{dst}
-		plan.Collections, plan.Blueprints = 0, 0
+		plan.Collections, plan.Blueprints, plan.Taxonomies = 0, 0, 0
 	}
 	revDir, err := cmd.revs.dir(cmd.cms, dir)
 	if err != nil {
@@ -407,6 +436,9 @@ func (cmd *importCommand) report(con *console.Console, plan *importPlan) {
 	} else {
 		con.Successf("%s %d entries from %s.", verb, e.Total, plan.Path)
 	}
+	if plan.Terms > 0 {
+		con.Infof("%s %d stored terms.", verb, plan.Terms)
+	}
 	if plan.DryRun {
 		con.Info("This was a dry run: nothing changed. Run the command again without --dry-run to import.")
 	}
@@ -419,7 +451,7 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 	if err != nil {
 		return nil, err
 	}
-	plan := &importPlan{Collections: counts.Collections, Blueprints: counts.Blueprints, Globals: counts.Globals, Conflicts: []slugConflict{}, Skipped: []Problem{}}
+	plan := &importPlan{Collections: counts.Collections, Blueprints: counts.Blueprints, Taxonomies: counts.Taxonomies, Terms: counts.Terms, Globals: counts.Globals, Conflicts: []slugConflict{}, Skipped: []Problem{}}
 	if pr, ok := src.(problemReporter); ok {
 		for _, p := range pr.Problems() {
 			// A file with invalid values is read, and imported as it is.

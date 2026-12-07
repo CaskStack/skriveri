@@ -138,9 +138,14 @@ type problemReporter interface {
 // that the content directory does not exist ([ProblemMissing]), and its
 // path is relative to the application's base path when it is inside it.
 //
+// Taxonomies are checked too: a terms field naming a taxonomy that does
+// not exist, a taxonomy whose blueprint does not exist or has a field
+// named like a term attribute, a taxonomy route without {slug}, and with
+// the database driver a terms table that cannot be read.
+//
 // The roles are checked too: a roles file that cannot be read
 // ([ProblemUnreadable]), and permissions that are not permissions or name
-// a collection that does not exist ([ProblemInvalid]).
+// a collection or taxonomy that does not exist ([ProblemInvalid]).
 //
 // An actor in ctx without the "view problems" permission gets none: use
 // [CMS.Allow] to tell that apart from content without problems.
@@ -159,14 +164,25 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	cols, err := s.Collections().All(ctx)
 	if err != nil {
 		out = append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
-		out = append(out, c.roleProblems(ctx, nil)...)
+		out = append(out, c.roleProblems(ctx, nil, nil)...)
 		return append(out, c.assetProblems(ctx)...)
 	}
 	handles := make([]string, len(cols))
 	for i, col := range cols {
 		handles[i] = col.Handle
 	}
-	out = append(out, c.roleProblems(ctx, handles)...)
+	taxonomies, err := s.Taxonomies().All(ctx)
+	if err != nil {
+		out = append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
+	}
+	var taxHandles []string
+	if err == nil {
+		taxHandles = make([]string, len(taxonomies))
+		for i, t := range taxonomies {
+			taxHandles[i] = t.Handle
+		}
+	}
+	out = append(out, c.roleProblems(ctx, handles, taxHandles)...)
 	configPath := ""
 	if c.cfg.Store == nil {
 		configPath = c.cfg.ContentPath
@@ -178,6 +194,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 				fmt.Sprintf("skriveri: collection %q uses blueprint %q, which does not exist: create it, or set the collection's blueprint to an existing one", col.Handle, h)))
 		}
 	}
+	out = append(out, c.taxonomyProblems(ctx, s, configPath, cols, taxonomies)...)
 	out = append(out, c.globalProblems(ctx, s, configPath)...)
 	if c.usesDatabase() && len(cols) > 0 {
 		// One count shows whether the database is reachable and migrated.

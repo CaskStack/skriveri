@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react';
-import type { AssetAbilities, CollectionAbilities, GlobalAbilities, SharedProps } from '../types';
+import type { AssetAbilities, CollectionAbilities, GlobalAbilities, SharedProps, TaxonomyAbilities } from '../types';
 
 // What the signed-in user may do, from the shared prop can. Without it the
 // application doesn't describe its users, and everyone may do everything.
@@ -9,6 +9,8 @@ import type { AssetAbilities, CollectionAbilities, GlobalAbilities, SharedProps 
 const everything: CollectionAbilities = { view: true, create: true, edit: true, delete: true, publish: true };
 const nothing: CollectionAbilities = { view: false, create: false, edit: false, delete: false, publish: false };
 const allAssets: AssetAbilities = { view: true, upload: true, delete: true, folders: true };
+const allTerms: TaxonomyAbilities = { view: true, edit: true, delete: true };
+const noTerms: TaxonomyAbilities = { view: false, edit: false, delete: false };
 const allGlobals: GlobalAbilities = { view: true, edit: true };
 const noGlobals: GlobalAbilities = { view: false, edit: false };
 
@@ -19,12 +21,13 @@ export type Can = {
     global: (handle: string) => GlobalAbilities;
     assets: AssetAbilities;
     problems: boolean;
+    taxonomy: (handle: string) => TaxonomyAbilities;
 };
 
 export function useCan(): Can {
     const { can } = usePage<SharedProps>().props;
     if (!can) {
-        return { restricted: false, collection: () => everything, global: () => allGlobals, assets: allAssets, problems: true };
+        return { restricted: false, collection: () => everything, global: () => allGlobals, assets: allAssets, problems: true, taxonomy: () => allTerms };
     }
 
     return {
@@ -34,7 +37,14 @@ export function useCan(): Can {
         global: (handle) => can.globals?.[handle] ?? noGlobals,
         assets: { ...allAssets, ...can.assets },
         problems: can.problems ?? false,
+        // A backend that predates taxonomies sends none; it has no term pages either.
+        taxonomy: (handle) => can.taxonomies?.[handle] ?? noTerms,
     };
+}
+
+/** The permission a term action on a taxonomy needs, as roles.yaml names it. */
+export function termPermission(action: keyof TaxonomyAbilities, taxonomy: string): string {
+    return `${action} ${taxonomy} terms`;
 }
 
 /** The permission an entry action on a collection needs, as roles.yaml names it. */

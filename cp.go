@@ -52,6 +52,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	api.Get("/collections/{collection}/entries/search", c.entriesSearch).Name("entries.search")
 	api.Get("/collections/{collection}/entries/lookup", c.entriesLookup).Name("entries.lookup")
 	c.assetRoutes(panel)
+	c.taxonomyRoutes(panel)
 	c.globalRoutes(panel)
 	c.revisionRoutes(panel)
 }
@@ -168,6 +169,7 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 			"collections": nav,
 			"globals":     c.globalsNav(r),
 			"assets":      map[string]any{"url": c.cfg.ControlPanelPath + "/assets"},
+			"taxonomies":  c.taxonomyNav(r),
 		},
 	}
 	if a, ok := ActorFrom(r); ok {
@@ -215,8 +217,9 @@ func (c *CMS) canProps(ctx context.Context, cols []*content.Collection) map[stri
 			"delete":  set.CanAssets(content.PermDeleteAssets),
 			"folders": set.CanAssets(content.PermManageAssetFolders),
 		},
-		"problems": set.CanViewProblems(),
-		"globals":  c.globalsCan(ctx, set),
+		"problems":   set.CanViewProblems(),
+		"taxonomies": c.taxonomyCan(ctx, set),
+		"globals":    c.globalsCan(ctx, set),
 	}
 }
 

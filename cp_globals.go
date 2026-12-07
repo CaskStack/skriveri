@@ -66,22 +66,29 @@ func (c *CMS) globalsEdit(r *web.Request) *web.Response {
 		return res
 	}
 	related := map[string]any{}
+	terms := map[string]any{}
 	for _, f := range g.Blueprint.Fields {
-		if f.Type != "entries" {
-			continue
+		switch f.Type {
+		case "entries":
+			opts, err := c.entriesFieldOptions(r, globalEntryTargets(f), entryIDs(g.Data[f.Handle]))
+			if err != nil {
+				return c.unavailable(r, err)
+			}
+			related[f.Handle] = opts
+		case content.TermsFieldType:
+			opts, err := c.termsFieldOptions(r, f, stringList(g.Data[f.Handle]))
+			if err != nil {
+				return c.unavailable(r, err)
+			}
+			terms[f.Handle] = opts
 		}
-		opts, err := c.entriesFieldOptions(r, globalEntryTargets(f), entryIDs(g.Data[f.Handle]))
-		if err != nil {
-			return c.unavailable(r, err)
-		}
-		related[f.Handle] = opts
 	}
 
 	return inertia.Render("Globals/Edit", inertia.Props{
 		"global":    globalJSON(g),
 		"blueprint": blueprintJSON(g.Blueprint, nil),
 		"values":    dataJSON(g.Data, g.Blueprint),
-		"options":   map[string]any{"entries": related},
+		"options":   map[string]any{"entries": related, "terms": terms},
 	})
 }
 

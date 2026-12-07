@@ -1,6 +1,7 @@
 // Package migrations holds the migrations of Skriveri's database storage
-// driver. An application that stores entries in its database registers
-// them in a package's Register method, or in its own list:
+// driver: the skriveri_entries, skriveri_terms, and skriveri_globals tables. An
+// application that stores content in its database registers them in a
+// package's Register method, or in its own list:
 //
 //	app.Migrations(migrations.All...)
 //
@@ -23,6 +24,7 @@ import (
 var All = []db.Migration{
 	{Name: "2026_12_06_000000_create_skriveri_entries_table", Run: createSkriveriEntriesTable},
 	{Name: "2026_12_07_000000_add_search_to_skriveri_entries_table", Run: addSearchToSkriveriEntriesTable},
+	{Name: "2026_12_08_000000_create_skriveri_terms_table", Run: createSkriveriTermsTable},
 	{Name: "2026_12_08_000100_create_skriveri_globals_table", Run: createSkriveriGlobalsTable},
 	{Name: "2026_12_09_000200_create_skriveri_revisions_table", Run: createSkriveriRevisionsTable},
 }
@@ -62,6 +64,38 @@ func createSkriveriEntriesTable(ctx context.Context) error {
 
 		table.Unique("collection", "slug")
 		table.Index("collection", "status", "date")
+	})
+}
+
+// createSkriveriTermsTable creates the skriveri_terms table, which holds
+// the stored data of terms: one row per term that has a title or field
+// values, keyed by taxonomy and slug. Its text columns compare byte-wise,
+// as the entries table's do.
+func createSkriveriTermsTable(ctx context.Context) error {
+	dialect := db.From(ctx).Dialect()
+	collation := map[db.Dialect]string{
+		db.Postgres: "C",
+		db.MySQL:    "utf8mb4_0900_bin",
+		db.MariaDB:  "utf8mb4_nopad_bin",
+	}[dialect]
+	text := func(c *db.Column) *db.Column {
+		if collation != "" {
+			c.Collation(collation)
+		}
+		return c
+	}
+	return schema.Create(ctx, "skriveri_terms", func(table *schema.Blueprint) {
+		if dialect == db.MySQL || dialect == db.MariaDB {
+			table.Charset("utf8mb4")
+		}
+		text(table.String("taxonomy").Length(64))
+		text(table.String("slug").Length(200))
+		text(table.String("title").Length(255))
+		table.JSONB("data")
+		table.Timestamp("created_at")
+		table.Timestamp("updated_at")
+
+		table.Primary("taxonomy", "slug")
 	})
 }
 

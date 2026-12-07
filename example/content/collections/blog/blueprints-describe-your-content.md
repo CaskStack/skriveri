@@ -8,6 +8,9 @@ title: Blueprints describe your content
 excerpt: A blueprint lists the fields an entry has, in order. Skriveri validates every save against it and exports it as JSON Schema for agents and scripts.
 featured: true
 category: guides
+tags:
+  - blueprints
+  - json-schema
 related:
   - 01M96QA4GMS53DY9R9YWW60PDZ
   - 01M96QA4GQJ0HFNGQDKXE3S1EE

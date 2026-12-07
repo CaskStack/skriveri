@@ -52,6 +52,14 @@ type EntryRepository interface {
 	// Delete removes the entry with the given ID, or returns a
 	// *NotFoundError.
 	Delete(ctx context.Context, id string) error
+	// CountItems returns, for each distinct string among the items of
+	// field's list values in the entries q matches (ignoring its Orders,
+	// Limit, and Offset), how many of those entries hold it, with the
+	// semantics of [content.CountItems]: an entry counts once per string,
+	// and values that are not lists, and items that are not strings, are
+	// not counted. It is how a taxonomy's terms are counted without
+	// reading every entry. field is a data field's handle.
+	CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error)
 }
 
 // CollectionRepository reads and writes collection definitions.
@@ -95,6 +103,10 @@ type Store interface {
 	Collections() CollectionRepository
 	// Blueprints returns the blueprint repository.
 	Blueprints() BlueprintRepository
+	// Taxonomies returns the taxonomy repository.
+	Taxonomies() TaxonomyRepository
+	// Terms returns the term repository.
+	Terms() TermRepository
 	// GlobalSets returns the global set definition repository.
 	GlobalSets() GlobalSetRepository
 	// Globals returns the repository of global sets' values.
@@ -114,15 +126,19 @@ var (
 	// ErrBlueprintInUse is returned when deleting a blueprint that a
 	// collection still uses.
 	ErrBlueprintInUse = errors.New("skriveri: blueprint is in use")
+	// ErrTaxonomyNotEmpty is returned when deleting a taxonomy that still
+	// has stored terms.
+	ErrTaxonomyNotEmpty = errors.New("skriveri: taxonomy is not empty")
 )
 
 // NotFoundError reports that an entry, collection, or blueprint does not
 // exist. It matches [ErrNotFound] with errors.Is.
 type NotFoundError struct {
-	// Kind is "entry", "collection", "blueprint", or "global set".
+	// Kind is "entry", "collection", "blueprint", "taxonomy", "term", or
+	// "global set".
 	Kind string
-	// Key identifies what was looked up: an ID, a handle, or
-	// "collection/slug".
+	// Key identifies what was looked up: an ID, a handle,
+	// "collection/slug", or for a term "taxonomy/slug".
 	Key string
 }
 
