@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -140,9 +142,17 @@ func defaultQuery(col *content.Collection) content.EntryQuery {
 	return q
 }
 
-// Entries returns the entries a query selects.
+// Entries returns the entries a query selects. A query without a site
+// selects the entries of the site ctx works in (see [CMS.WithSite]); one
+// with a site's handle, that site's; and one with [content.AllSites],
+// every site's. An actor in ctx needs view on the collection and access
+// to the site, or to every site.
 func (c *CMS) Entries(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
 	if err := c.allowEntries(ctx, content.ActionView, q.Collection); err != nil {
+		return nil, err
+	}
+	q, err := c.scopeQuery(ctx, q)
+	if err != nil {
 		return nil, err
 	}
 	s, err := c.Store()
@@ -154,9 +164,13 @@ func (c *CMS) Entries(ctx context.Context, q content.EntryQuery) ([]*content.Ent
 }
 
 // CountEntries returns how many entries a query matches, ignoring its limit
-// and offset.
+// and offset, in its site as [CMS.Entries] chooses it.
 func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, error) {
 	if err := c.allowEntries(ctx, content.ActionView, q.Collection); err != nil {
+		return 0, err
+	}
+	q, err := c.scopeQuery(ctx, q)
+	if err != nil {
 		return 0, err
 	}
 	s, err := c.Store()
@@ -185,8 +199,9 @@ func (c *CMS) SearchEntries(ctx context.Context, q content.EntryQuery, text stri
 	return entries, total, err
 }
 
-// Entry returns the entry with the given ID, or an error matching
-// [storage.ErrNotFound]. An actor in ctx needs view on its collection.
+// Entry returns the entry with the given ID, in whichever site it is, or
+// an error matching [storage.ErrNotFound]. An actor in ctx needs view on
+// its collection and access to its site.
 func (c *CMS) Entry(ctx context.Context, id string) (*content.Entry, error) {
 	s, err := c.Store()
 	if err != nil {
@@ -199,6 +214,9 @@ func (c *CMS) Entry(ctx context.Context, id string) (*content.Entry, error) {
 	if err := c.allowEntries(ctx, content.ActionView, e.Collection); err != nil {
 		return nil, err
 	}
+	if err := c.allowKey(ctx, e.Site); err != nil {
+		return nil, err
+	}
 
 	return e, nil
 }
@@ -209,8 +227,9 @@ const MaxEntryLookups = 100
 // LookupEntries returns the entries of a collection with the given IDs,
 // keyed by ID, for showing entries that a relationship field already
 // links to. An ID with no entry in the collection maps to nil: one that
-// was deleted, belongs to another collection, or is not an entry ID at
-// all. An unknown collection is an error matching [storage.ErrNotFound],
+// was deleted, belongs to another collection or a site the actor in ctx
+// may not work in, or is not an entry ID at all. Entries of every site are
+// looked up, since a relationship may link to any. An unknown collection is an error matching [storage.ErrNotFound],
 // more than [MaxEntryLookups] IDs an error, and an actor in ctx needs view
 // on the collection.
 func (c *CMS) LookupEntries(ctx context.Context, collection string, ids []string) (map[string]*content.Entry, error) {
@@ -240,7 +259,7 @@ func (c *CMS) LookupEntries(ctx context.Context, collection string, ids []string
 		if err != nil {
 			return nil, err
 		}
-		if e.Collection == collection {
+		if e.Collection == collection && c.allowKey(ctx, e.Site) == nil {
 			out[id] = e
 		}
 	}
@@ -248,11 +267,15 @@ func (c *CMS) LookupEntries(ctx context.Context, collection string, ids []string
 	return out, nil
 }
 
-// EntryBySlug returns the entry with the given slug in a collection, or an
-// error matching [storage.ErrNotFound]. An actor in ctx needs view on the
-// collection.
+// EntryBySlug returns the entry with the given slug in a collection, in
+// the site ctx works in, or an error matching [storage.ErrNotFound]. An
+// actor in ctx needs view on the collection and access to the site.
 func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
 	if err := c.allowEntries(ctx, content.ActionView, collection); err != nil {
+		return nil, err
+	}
+	site, err := c.resolveSite(ctx, "")
+	if err != nil {
 		return nil, err
 	}
 	s, err := c.Store()
@@ -260,7 +283,7 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 		return nil, err
 	}
 
-	return s.Entries().FindBySlug(ctx, collection, slug)
+	return s.Entries().FindBySlugInSite(ctx, collection, site, slug)
 }
 
 // SaveEntry checks an entry and stores it, creating it when its ID is
@@ -280,6 +303,16 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 // An entry cannot move to another collection: saving an existing ID with a
 // different collection is a validation error on "collection".
 //
+// A new entry is created in its Site, a site's handle, or without one in
+// the site ctx works in (see [CMS.WithSite]); its collection must be in
+// that site, else a validation error on "site" lists the collection's
+// sites. An entry keeps its site, and its origin: an update with an empty
+// Site or Origin keeps the entry's, and one with another is a validation
+// error on "site" or "origin". A new entry with an Origin is a
+// localisation of that entry (see [CMS.LocalizeEntry]): the origin must be
+// an original (not itself a localisation) of the same collection, with no
+// entry in the new entry's site yet, else a validation error on "origin".
+//
 // Creating an entry in a dated collection without a date dates it now, by
 // the application's clock in ctx (the system clock when ctx carries no
 // application). Updating an entry never gives it a date it does not have.
@@ -288,7 +321,8 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 // edit to change one, and publish as well when the entry is published
 // before or after the save (a new entry without a status is published).
 // So an editor without publish may write and change drafts but not
-// publish, unpublish, or change a published entry. The check comes before
+// publish, unpublish, or change a published entry. The actor needs access
+// to the entry's site as well. The check comes before
 // validation: a *ForbiddenError says nothing about the entry's values.
 //
 // When the collection's revisions are on, a save that changes the entry
@@ -368,6 +402,7 @@ func (c *CMS) checkEntry(ctx context.Context, e *content.Entry, problems []conte
 	}
 
 	creating := true
+	sites, _, _ := c.siteConfig()
 	if ent.ID != "" && content.ValidID(ent.ID) {
 		existing, err := s.Entries().Find(ctx, ent.ID)
 		switch {
@@ -376,8 +411,36 @@ func (c *CMS) checkEntry(ctx context.Context, e *content.Entry, problems []conte
 			if existing.Collection != ent.Collection {
 				fail(content.AttrCollection, "immutable", fmt.Sprintf("entry %s belongs to collection %q and cannot move to %q; create a new entry instead", ent.ID, existing.Collection, ent.Collection))
 			}
+			if ent.Site != "" && siteKey(sites, ent.Site) != existing.Site {
+				fail(content.AttrSite, "immutable", fmt.Sprintf("entry %s is in site %q and cannot move to site %q; create a localisation of it in that site instead", ent.ID, c.siteHandle(existing.Site), ent.Site))
+			}
+			ent.Site = existing.Site
+			if ent.Origin != "" && ent.Origin != existing.Origin {
+				was := "is an original"
+				if existing.Origin != "" {
+					was = "is a localisation of " + existing.Origin
+				}
+				fail(content.AttrOrigin, "immutable", fmt.Sprintf("entry %s %s, and its origin cannot change; leave origin out to keep it", ent.ID, was))
+			}
+			ent.Origin = existing.Origin
 		case !errors.Is(err, storage.ErrNotFound):
 			return nil, nil, err
+		}
+	}
+	if creating {
+		handle := targetSite(ctx, sites, ent.Site)
+		switch {
+		case !slices.ContainsFunc(sites, func(s *content.Site) bool { return s.Handle == handle }):
+			fail(content.AttrSite, "site", unknownSite(sites, handle).Message())
+		case !col.InSite(handle, sites[0].Handle):
+			verr.Errors = append(verr.Errors, notInSite("collection", col.Handle, handle, col.Sites, sites[0].Handle, filepath.Join("collections", col.Handle+".yaml")))
+		default:
+			ent.Site = siteKey(sites, handle)
+		}
+		if ent.Origin != "" && content.ValidID(ent.Origin) {
+			if err := c.checkOrigin(ctx, s, ent, fail); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	if creating && col.Dated && ent.Date.IsZero() {
@@ -447,6 +510,9 @@ func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 		return err
 	}
 	if err := c.allowEntries(ctx, content.ActionDelete, e.Collection); err != nil {
+		return err
+	}
+	if err := c.allowKey(ctx, e.Site); err != nil {
 		return err
 	}
 	if err := s.Entries().Delete(ctx, id); err != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/caskstack/skriveri/content"
@@ -32,6 +33,28 @@ type Global struct {
 	// UpdatedAt is when the values last changed, or the zero time when the
 	// set has no values yet.
 	UpdatedAt time.Time
+	// Site is the site the values are for: empty for the default site,
+	// and otherwise its handle. A set read in a site it is not in has the
+	// default site's values, and an empty Site.
+	Site string
+	// Inherited lists, sorted, the fields whose values in Data are the
+	// default site's, because Site has none of its own: in a site other
+	// than the default, a set's values fall back to the default site's
+	// field by field. It is empty in the default site.
+	Inherited []string
+}
+
+// Own returns the values the set has in its own site: Data without the
+// inherited ones.
+func (g *Global) Own() map[string]any {
+	own := make(map[string]any, len(g.Data))
+	for k, v := range g.Data {
+		if !slices.Contains(g.Inherited, k) {
+			own[k] = v
+		}
+	}
+
+	return own
 }
 
 // Title returns the set's title, or its handle made readable.
@@ -77,24 +100,62 @@ func (c *CMS) Globals(ctx context.Context) ([]*content.GlobalSet, error) {
 	return viewable, nil
 }
 
-// Global returns a global set with its blueprint and values. A set that
-// has no values yet has empty data, not an error. An unknown set is an
-// error matching [storage.ErrNotFound]. An actor in ctx needs view on the
-// set ("view site globals", or "view globals").
+// Global returns a global set with its blueprint and values, in the site
+// ctx works in (see [CMS.WithSite]). A set that has no values yet has
+// empty data, not an error. An unknown set is an error matching
+// [storage.ErrNotFound]. An actor in ctx needs view on the set ("view
+// site globals", or "view globals"), and access to the site.
+//
+// In a site other than the default that the set is in (see
+// [content.GlobalSet.Sites]), a field without a value of the site's own
+// has the default site's, and Inherited lists it; in a site the set is not
+// in, the values are the default site's.
 func (c *CMS) Global(ctx context.Context, handle string) (*Global, error) {
 	if err := c.allowGlobals(ctx, content.ActionView, handle); err != nil {
+		return nil, err
+	}
+	key, err := c.resolveSite(ctx, "")
+	if err != nil {
 		return nil, err
 	}
 	s, set, bp, err := c.globalSet(ctx, handle)
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.Globals().Find(ctx, set.Handle)
+
+	return c.globalIn(ctx, s, set, bp, key)
+}
+
+// globalIn returns a set's values in a site, in its storage form, with
+// the default site's filling in what the site has none of.
+func (c *CMS) globalIn(ctx context.Context, s storage.Store, set *content.GlobalSet, bp *content.Blueprint, key string) (*Global, error) {
+	def := c.siteHandle("")
+	base, err := s.Globals().Find(ctx, set.Handle)
 	if err != nil {
 		return nil, err
 	}
+	if key == "" || !set.InSite(key, def) {
+		return &Global{Set: set, Blueprint: bp, Data: base.Data, UpdatedAt: base.UpdatedAt}, nil
+	}
+	own, err := s.Globals().FindInSite(ctx, set.Handle, key)
+	if err != nil {
+		return nil, err
+	}
+	g := &Global{Set: set, Blueprint: bp, Data: content.CloneData(own.Data), UpdatedAt: own.UpdatedAt, Site: key}
+	if g.Data == nil {
+		g.Data = map[string]any{}
+	}
+	if set.InSite(def, def) {
+		for k, v := range base.Data {
+			if _, ok := g.Data[k]; !ok {
+				g.Data[k] = v
+				g.Inherited = append(g.Inherited, k)
+			}
+		}
+		slices.Sort(g.Inherited)
+	}
 
-	return &Global{Set: set, Blueprint: bp, Data: values.Data, UpdatedAt: values.UpdatedAt}, nil
+	return g, nil
 }
 
 // globalSet returns the store, a set's definition, and its blueprint.
@@ -145,7 +206,14 @@ func (c *CMS) GlobalSchema(ctx context.Context, handle string) (map[string]any, 
 // included. An unknown set is an error matching [storage.ErrNotFound].
 //
 // An actor in ctx needs edit on the set ("edit site globals", or "edit
-// globals"), checked before validation.
+// globals"), checked before validation, and access to the site.
+//
+// The values are saved in the site ctx works in. In a site other than the
+// default, data holds the site's own values, its overrides: a field it
+// leaves out inherits the default site's value, and the values are
+// validated together with the inherited ones, so a required field may be
+// inherited. A set that is not in the site is a validation error on
+// "site" listing the set's sites.
 //
 // When the set's revisions are on, a save that changes its values records
 // a revision, with the message [WithRevisionMessage] gives.
@@ -161,11 +229,15 @@ func (c *CMS) saveGlobal(ctx context.Context, handle string, data map[string]any
 	if err := c.allowGlobals(ctx, content.ActionEdit, handle); err != nil {
 		return nil, nil, err
 	}
-	s, values, err := c.checkGlobal(ctx, handle, data, nil)
+	key, err := c.resolveSite(ctx, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	history := c.globalHistory(ctx, s, values.Handle)
+	s, values, err := c.checkGlobal(ctx, handle, key, data, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	history := c.globalHistory(ctx, s, values.Handle, key)
 	if err := s.Globals().Save(ctx, values); err != nil {
 		return nil, nil, err
 	}
@@ -174,12 +246,14 @@ func (c *CMS) saveGlobal(ctx context.Context, handle string, data map[string]any
 		return nil, nil, err
 	}
 
-	return g, history.recordGlobal(ctx, g), nil
+	return g, history.recordGlobal(ctx, g.Own()), nil
 }
 
 // UpdateGlobal changes some of a global set's values and keeps the rest,
 // then validates and stores them as [CMS.SaveGlobal] does. A nil value in
-// changes clears its field. An actor in ctx needs edit on the set.
+// changes clears its field; in a site other than the default, it clears
+// the site's override, so the field inherits the default site's value
+// again. An actor in ctx needs edit on the set.
 //
 // The values are read and written in two steps, so of two updates at the
 // same moment, the later one wins for every field.
@@ -191,10 +265,7 @@ func (c *CMS) UpdateGlobal(ctx context.Context, handle string, changes map[strin
 	if err != nil {
 		return nil, err
 	}
-	data := content.CloneData(g.Data)
-	if data == nil {
-		data = map[string]any{}
-	}
+	data := g.Own()
 	for k, v := range changes {
 		if v == nil {
 			delete(data, k)
@@ -216,32 +287,75 @@ func (c *CMS) ValidateGlobal(ctx context.Context, handle string, data map[string
 	if err := c.allowGlobals(ctx, content.ActionEdit, handle); err != nil {
 		return err
 	}
-	_, _, err := c.checkGlobal(ctx, handle, data, problems)
+	key, err := c.resolveSite(ctx, "")
+	if err != nil {
+		return err
+	}
+	_, _, err = c.checkGlobal(ctx, handle, key, data, problems)
 
 	return err
 }
 
-// checkGlobal validates and normalises a set's values for saving.
-func (c *CMS) checkGlobal(ctx context.Context, handle string, data map[string]any, problems []content.FieldError) (storage.Store, *content.GlobalValues, error) {
+// checkGlobal validates and normalises a set's values in a site, in its
+// storage form, for saving. In a site other than the default, they are
+// validated with the default site's values filling in the fields they
+// leave out, and only problems with their own fields, or fields neither
+// has, are reported.
+func (c *CMS) checkGlobal(ctx context.Context, handle, key string, data map[string]any, problems []content.FieldError) (storage.Store, *content.GlobalValues, error) {
 	s, set, bp, err := c.globalSet(ctx, handle)
 	if err != nil {
 		return nil, nil, err
 	}
 	verr := &content.ValidationError{Global: set.Handle, Blueprint: bp.Handle}
 	verr.Errors = append(verr.Errors, problems...)
-	clean, err := bp.Validate(c.types, withoutEmpty(data))
+	def := c.siteHandle("")
+	own := withoutEmpty(data)
+	check := own
+	var base map[string]any
+	if key != "" {
+		if !set.InSite(key, def) {
+			verr.Errors = append(verr.Errors, notInSite("global set", set.Handle, key, set.Sites, def, filepath.Join("globals", set.Handle+".yaml")))
+			return nil, nil, verr
+		}
+		if set.InSite(def, def) {
+			values, err := s.Globals().Find(ctx, set.Handle)
+			if err != nil {
+				return nil, nil, err
+			}
+			base = values.Data
+			check = content.CloneData(withoutEmpty(base))
+			for k, v := range own {
+				check[k] = v
+			}
+		}
+	}
+	clean, err := bp.Validate(c.types, check)
 	if err != nil {
 		var dataErr *content.ValidationError
 		if !errors.As(err, &dataErr) {
 			return nil, nil, err
 		}
-		verr.Errors = append(verr.Errors, dataErr.Errors...)
+		for _, fe := range dataErr.Errors {
+			_, mine := own[fe.Field]
+			_, inherited := base[fe.Field]
+			if mine || !inherited {
+				verr.Errors = append(verr.Errors, fe)
+			}
+		}
 	}
 	if len(verr.Errors) > 0 {
 		return nil, nil, verr
 	}
+	clean = withoutEmpty(clean)
+	if key != "" {
+		for k := range clean {
+			if _, ok := own[k]; !ok {
+				delete(clean, k)
+			}
+		}
+	}
 
-	return s, &content.GlobalValues{Handle: set.Handle, Data: withoutEmpty(clean)}, nil
+	return s, &content.GlobalValues{Handle: set.Handle, Site: key, Data: clean}, nil
 }
 
 // CreateGlobal creates a global set and its blueprint. It refuses, with an

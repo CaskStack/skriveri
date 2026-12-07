@@ -49,12 +49,12 @@ func (c *CMS) saveTermRewrite(ctx context.Context, s storage.Store, e *content.E
 // revisions on. As with saveTermRewrite, mutate makes the change once the
 // history has the values before it.
 func (c *CMS) saveGlobalTermRewrite(ctx context.Context, s storage.Store, values *content.GlobalValues, mutate func()) error {
-	h := c.globalHistory(ctx, s, values.Handle)
+	h := c.globalHistory(ctx, s, values.Handle, values.Site)
 	mutate()
 	if err := s.Globals().Save(ctx, values); err != nil {
 		return err
 	}
-	h.recordGlobal(ctx, &Global{Data: values.Data})
+	h.recordGlobal(ctx, values.Data)
 
 	return nil
 }

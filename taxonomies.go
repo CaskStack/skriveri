@@ -220,7 +220,9 @@ const (
 // termCounts counts, for each slug, the entries in scope that hold it in
 // the taxonomy's terms fields. An entry with two terms fields naming the
 // taxonomy counts once in each that holds the slug. Values that are not
-// valid slugs are left out.
+// valid slugs are left out. Terms are shared by every site: every entry
+// counts every site's entries, and the public scopes only the entries of
+// the site ctx works in, as the public site shows them.
 func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, scope termScope) (map[string]int, error) {
 	fields, err := termFields(ctx, s, taxonomy)
 	if err != nil {
@@ -228,8 +230,13 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 	}
 	now := clockNow(ctx)
 	out := map[string]int{}
+	site := content.AllSites
+	if scope != everyEntry {
+		sites, _, _ := c.siteConfig()
+		site = siteKey(sites, targetSite(ctx, sites, ""))
+	}
 	for _, tf := range fields {
-		q := content.NewQuery(tf.collection)
+		q := content.NewQuery(tf.collection).WithSite(site)
 		if scope != everyEntry {
 			q = q.WithStatus(content.StatusPublished)
 		}
@@ -391,13 +398,13 @@ func (c *CMS) terms(ctx context.Context, taxonomy string, opts TermsOptions, sco
 	return list, total, nil
 }
 
-// entriesUsing returns every entry that holds slug in one of fields, once
-// each, and for each the fields that hold it.
+// entriesUsing returns every entry, of every site, that holds slug in one
+// of fields, once each, and for each the fields that hold it.
 func entriesUsing(ctx context.Context, s storage.Store, fields []termField, slug string) ([]*content.Entry, map[string][]string, error) {
 	var out []*content.Entry
 	holds := map[string][]string{}
 	for _, tf := range fields {
-		found, err := s.Entries().Query(ctx, content.NewQuery(tf.collection).Where(tf.field, content.Contains, slug))
+		found, err := s.Entries().Query(ctx, content.NewQuery(tf.collection).WithSite(content.AllSites).Where(tf.field, content.Contains, slug))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -412,8 +419,8 @@ func entriesUsing(ctx context.Context, s storage.Store, fields []termField, slug
 	return out, holds, nil
 }
 
-// termUsage returns how many entries hold slug in the taxonomy's terms
-// fields.
+// termUsage returns how many entries, of every site, hold slug in the
+// taxonomy's terms fields.
 func termUsage(ctx context.Context, s storage.Store, fields []termField, slug string) (int, error) {
 	n := 0
 	perCollection := map[string]int{}
@@ -424,7 +431,7 @@ func termUsage(ctx context.Context, s storage.Store, fields []termField, slug st
 		if perCollection[tf.collection] > 1 {
 			continue // Counted below, once per entry.
 		}
-		k, err := s.Entries().Count(ctx, content.NewQuery(tf.collection).Where(tf.field, content.Contains, slug))
+		k, err := s.Entries().Count(ctx, content.NewQuery(tf.collection).WithSite(content.AllSites).Where(tf.field, content.Contains, slug))
 		if err != nil {
 			return 0, err
 		}

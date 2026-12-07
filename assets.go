@@ -125,6 +125,9 @@ type AssetReference struct {
 	// FieldDisplay its display name from the blueprint, or its handle when
 	// it has none.
 	Field, FieldDisplay string
+	// Site is the entry's site: empty for the default site, and otherwise
+	// its handle.
+	Site string
 }
 
 // errNoApplication is returned by the asset methods when their context
@@ -757,6 +760,11 @@ func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, 
 	if err != nil {
 		return nil, err
 	}
+	// Assets are shared by every site: look in each the actor may see.
+	refSites := content.AllSites
+	if _, err := c.resolveSite(ctx, content.AllSites); err != nil {
+		refSites = ""
+	}
 	out := []AssetReference{}
 	for _, col := range cols {
 		bp, err := c.Blueprint(ctx, col.Handle)
@@ -768,7 +776,7 @@ func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, 
 			if f.Type != "assets" {
 				continue
 			}
-			entries, err := c.Entries(ctx, content.NewQuery(col.Handle).Where(f.Handle, content.Contains, p))
+			entries, err := c.Entries(ctx, content.NewQuery(col.Handle).WithSite(refSites).Where(f.Handle, content.Contains, p))
 			if err != nil {
 				return nil, err
 			}
@@ -781,6 +789,7 @@ func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, 
 					Title:           entryTitle(e),
 					Field:           f.Handle,
 					FieldDisplay:    cmp.Or(f.Display, f.Handle),
+					Site:            e.Site,
 				})
 			}
 		}

@@ -233,6 +233,8 @@ type CMS struct {
 
 	// roles is where the roles come from; see roles.go.
 	roles RoleSource
+	// sites reads sites.yaml; see sites.go.
+	sites *sitesFile
 	// loggedRoles holds the unknown role handles already logged.
 	loggedRoles sync.Map
 	// warn, when set, receives the warnings that are otherwise logged;
@@ -312,6 +314,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	c.types = types
 	c.basePath = app.Config().App.BasePath
 	c.roles = roleSource(cfg, c.basePath)
+	c.sites = sitesSource(cfg, c.basePath)
 	c.revs.reset()
 	if err := c.checkMCPRole(); err != nil {
 		return err

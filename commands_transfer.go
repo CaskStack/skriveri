@@ -466,7 +466,7 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 	}
 	ids := map[string]bool{}
 	for _, col := range cols {
-		list, err := src.Entries().Query(ctx, content.NewQuery(col.Handle))
+		list, err := src.Entries().Query(ctx, content.NewQuery(col.Handle).WithSite(content.AllSites))
 		if err != nil {
 			return nil, err
 		}
@@ -489,10 +489,10 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 		default:
 			plan.Entries.Updated++
 		}
-		if existing != nil && existing.Collection == e.Collection && existing.Slug == e.Slug {
+		if existing != nil && existing.Collection == e.Collection && existing.Site == e.Site && existing.Slug == e.Slug {
 			continue
 		}
-		holder, err := dst.Entries().FindBySlug(ctx, e.Collection, e.Slug)
+		holder, err := dst.Entries().FindBySlugInSite(ctx, e.Collection, e.Site, e.Slug)
 		switch {
 		case errors.Is(err, storage.ErrNotFound):
 		case err != nil:
@@ -500,7 +500,7 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 		case holder.ID != e.ID && !ids[holder.ID]:
 			plan.Conflicts = append(plan.Conflicts, slugConflict{
 				ID: e.ID, Collection: e.Collection, Slug: e.Slug, TakenBy: holder.ID,
-				Message: fmt.Sprintf("skriveri: entry %s (%s/%s) cannot be imported: entry %s already uses the slug %q in collection %q", e.ID, e.Collection, e.Slug, holder.ID, e.Slug, e.Collection),
+				Message: slugConflictMessage(e, holder.ID),
 			})
 		}
 	}
@@ -508,11 +508,22 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 	return plan, nil
 }
 
+// slugConflictMessage says that e cannot be imported because entry
+// holder has its slug.
+func slugConflictMessage(e *content.Entry, holder string) string {
+	if e.Site != "" {
+		return fmt.Sprintf("skriveri: entry %s (%s/%s/%s) cannot be imported: entry %s already uses the slug %q in collection %q in site %q", e.ID, e.Collection, e.Site, e.Slug, holder, e.Slug, e.Collection, e.Site)
+	}
+
+	return fmt.Sprintf("skriveri: entry %s (%s/%s) cannot be imported: entry %s already uses the slug %q in collection %q", e.ID, e.Collection, e.Slug, holder, e.Slug, e.Collection)
+}
+
 // sameEntry reports whether saving b over a would change nothing a store
-// keeps: the collection, slug, status, date, and data. Data is compared as
-// JSON, so the same value read by two drivers compares equal.
+// keeps: the collection, site, origin, slug, status, date, and data. Data
+// is compared as JSON, so the same value read by two drivers compares
+// equal.
 func sameEntry(a, b *content.Entry) bool {
-	if a.Collection != b.Collection || a.Slug != b.Slug || status(a) != status(b) || !a.Date.Equal(b.Date) {
+	if a.Collection != b.Collection || a.Site != b.Site || a.Origin != b.Origin || a.Slug != b.Slug || status(a) != status(b) || !a.Date.Equal(b.Date) {
 		return false
 	}
 	ja, errA := json.Marshal(normalTimes(a.Data))

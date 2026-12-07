@@ -261,7 +261,9 @@ func (c *CMS) SaveRole(ctx context.Context, role *content.Role) error {
 	if err != nil {
 		return err
 	}
-	if problems := append(check.Check(handles), check.CheckGlobals(sets)...); len(problems) > 0 {
+	problems := append(check.Check(handles), check.CheckGlobals(sets)...)
+	problems = append(problems, check.CheckSites(c.siteHandleList())...)
+	if len(problems) > 0 {
 		for i, p := range problems {
 			problems[i] = strings.TrimPrefix(p, "skriveri: ")
 		}
@@ -282,7 +284,8 @@ func (c *CMS) SaveRole(ctx context.Context, role *content.Role) error {
 }
 
 // Permissions lists every valid permission string for the collections
-// and taxonomies that exist; see content.ParsePermission.
+// and taxonomies that exist; see content.ParsePermission. With a
+// sites.yaml, it lists the site permissions for its sites too.
 func (c *CMS) Permissions(ctx context.Context) ([]string, error) {
 	handles, err := c.collectionHandles(ctx)
 	if err != nil {
@@ -298,7 +301,19 @@ func (c *CMS) Permissions(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 
-	return append(content.ValidPermissionsWith(handles, taxonomies), content.ValidGlobalPermissions(sets)...), nil
+	out := append(content.ValidPermissionsWith(handles, taxonomies), content.ValidGlobalPermissions(sets)...)
+	if sites, configured, _ := c.siteConfig(); configured {
+		out = append(out, content.ValidSitePermissions(siteHandles(sites))...)
+	}
+
+	return out, nil
+}
+
+// siteHandleList returns the handles of the sites.
+func (c *CMS) siteHandleList() []string {
+	sites, _, _ := c.siteConfig()
+
+	return siteHandles(sites)
 }
 
 // taxonomyHandles returns the handles of every taxonomy, whatever the
@@ -465,6 +480,8 @@ func (c *CMS) allowSave(ctx context.Context, e *content.Entry) error {
 		return err
 	}
 	collection := e.Collection
+	sites, _, _ := c.siteConfig()
+	site := targetSite(ctx, sites, e.Site)
 	action := content.ActionCreate
 	published := e.Status == "" || e.Status == content.StatusPublished
 	if e.ID != "" && content.ValidID(e.ID) {
@@ -477,12 +494,16 @@ func (c *CMS) allowSave(ctx context.Context, e *content.Entry) error {
 		case err == nil:
 			action = content.ActionEdit
 			collection = existing.Collection
+			site = c.siteHandle(existing.Site)
 			published = published || existing.Status == "" || existing.Status == content.StatusPublished
 		case !errors.Is(err, storage.ErrNotFound):
 			return err
 		}
 	}
 	if err := c.allowEntries(ctx, action, collection); err != nil {
+		return err
+	}
+	if err := c.allowSite(ctx, site); err != nil {
 		return err
 	}
 	if published {
@@ -515,7 +536,8 @@ func (c *CMS) roleProblems(ctx context.Context, collections, taxonomies []string
 	}
 	var out []Problem
 	for _, r := range roles {
-		for _, msg := range r.CheckWith(collections, taxonomies) {
+		msgs := append(r.CheckWith(collections, taxonomies), r.CheckSites(c.siteHandleList())...)
+		for _, msg := range msgs {
 			out = append(out, Problem{Path: c.rolesPath(), Kind: ProblemInvalid, Message: msg})
 		}
 	}

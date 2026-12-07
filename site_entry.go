@@ -212,7 +212,7 @@ func (p *presenter) entry(e *content.Entry) (*SiteEntry, error) {
 		Collection: e.Collection,
 		Slug:       e.Slug,
 		Title:      entryTitle(e),
-		URL:        entryURL(col.Route, e),
+		URL:        p.cms.entryURLIn(col, e),
 		Status:     content.Status(status(e)),
 		Date:       e.Date,
 		UpdatedAt:  e.UpdatedAt,
@@ -246,13 +246,29 @@ func (p *presenter) entries(list []*content.Entry) ([]*SiteEntry, error) {
 // number; and {year}, {month}, and {day} from the entry's date in UTC
 // (month and day with two digits), unless a data field has that handle.
 // So "/blog/{year}/{slug}" gives "/blog/2024/hello-world".
+//
+// The path is under the entry's site's URL: "/no/blog/hello-world" in a
+// site at "/no", and an absolute URL, such as
+// "https://example.no/blog/hello-world", in a site with one. An entry in
+// a site its collection is not in, or that sites.yaml does not define, has
+// no URL.
 func (c *CMS) EntryURL(ctx context.Context, e *content.Entry) (string, error) {
 	col, err := c.Collection(ctx, e.Collection)
 	if err != nil {
 		return "", err
 	}
 
-	return entryURL(col.Route, e), nil
+	return c.entryURLIn(col, e), nil
+}
+
+// entryURLIn returns e's URL in its site; see [CMS.EntryURL].
+func (c *CMS) entryURLIn(col *content.Collection, e *content.Entry) string {
+	site := c.siteOf(e.Site)
+	if site == nil || !col.InSite(site.Handle, c.siteHandle("")) {
+		return ""
+	}
+
+	return siteURL(site, entryURL(col.Route, e))
 }
 
 // routeParam matches a route parameter, such as {slug}, {slug?}, or

@@ -215,27 +215,28 @@ func (h *history) recordEntry(ctx context.Context, saved *content.Entry) *conten
 
 // globalHistory returns the history of a save of a global set's values,
 // or nil when its revisions are off.
-func (c *CMS) globalHistory(ctx context.Context, s storage.Store, handle string) *history {
+func (c *CMS) globalHistory(ctx context.Context, s storage.Store, handle, site string) *history {
 	set, err := s.GlobalSets().Find(ctx, handle)
 	if err != nil || !set.Revisions {
 		return nil
 	}
-	h := &history{c: c, keep: set.KeepRevisions(), subject: content.GlobalSubject(handle)}
-	if before, err := s.Globals().Find(ctx, handle); err == nil && (len(before.Data) > 0 || !before.UpdatedAt.IsZero()) {
+	h := &history{c: c, keep: set.KeepRevisions(), subject: content.GlobalSiteSubject(handle, site)}
+	if before, err := s.Globals().FindInSite(ctx, handle, site); err == nil && (len(before.Data) > 0 || !before.UpdatedAt.IsZero()) {
 		h.before = &content.Revision{Subject: h.subject, Data: content.PlainData(before.Data)}
 	}
 
 	return h
 }
 
-// recordGlobal records the revision of a global set's saved values.
-func (h *history) recordGlobal(ctx context.Context, g *Global) *content.Revision {
+// recordGlobal records the revision of a global set's saved values in
+// one site: its own, without those it inherits.
+func (h *history) recordGlobal(ctx context.Context, data map[string]any) *content.Revision {
 	if h == nil {
 		return nil
 	}
-	rev := &content.Revision{Subject: h.subject, Action: content.RevisionUpdated, Data: content.PlainData(g.Data)}
+	rev := &content.Revision{Subject: h.subject, Action: content.RevisionUpdated, Data: content.PlainData(data)}
 	if h.before == nil {
-		if len(g.Data) == 0 {
+		if len(data) == 0 {
 			return nil
 		}
 		rev.Action = content.RevisionCreated
@@ -365,14 +366,28 @@ func (c *CMS) Revisions(ctx context.Context, subject content.RevisionSubject, op
 // returns the blueprint of its collection or global set.
 func (c *CMS) subjectBlueprint(ctx context.Context, subject content.RevisionSubject) (*content.Blueprint, error) {
 	if subject.Kind == content.SubjectGlobal {
-		g, err := c.Global(ctx, subject.Handle)
-		if err != nil {
+		if err := c.allowGlobals(ctx, content.ActionView, subject.Handle); err != nil {
 			return nil, err
 		}
-		return g.Blueprint, nil
+		if err := c.allowKey(ctx, subject.Site); err != nil {
+			return nil, err
+		}
+		_, _, bp, err := c.globalSet(ctx, subject.Handle)
+		return bp, err
+	}
+	bp, err := c.Blueprint(ctx, subject.Handle)
+	if err != nil {
+		return nil, err
+	}
+	if s, err := c.Store(); err == nil {
+		if e, err := s.Entries().Find(ctx, subject.Entry); err == nil {
+			if err := c.allowKey(ctx, e.Site); err != nil {
+				return nil, err
+			}
+		}
 	}
 
-	return c.Blueprint(ctx, subject.Handle)
+	return bp, nil
 }
 
 // normaliseRevision passes a revision's values of the blueprint's fields
@@ -425,11 +440,16 @@ func (c *CMS) revision(ctx context.Context, id string) (*content.Revision, *cont
 }
 
 // DeletedEntries returns the entries of a collection that were deleted
-// while its revisions were on and have not been restored since: for each,
-// the revision of its deletion, whose snapshot is the entry as it was,
-// newest first. An actor in ctx needs view on the collection.
+// while its revisions were on and have not been restored since, in the
+// site ctx works in: for each, the revision of its deletion, whose
+// snapshot is the entry as it was, newest first. An actor in ctx needs
+// view on the collection and access to the site.
 func (c *CMS) DeletedEntries(ctx context.Context, collection string) ([]*content.Revision, error) {
 	bp, err := c.Blueprint(ctx, collection)
+	if err != nil {
+		return nil, err
+	}
+	site, err := c.resolveSite(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -447,6 +467,9 @@ func (c *CMS) DeletedEntries(ctx context.Context, collection string) ([]*content
 	}
 	out := make([]*content.Revision, 0, len(list))
 	for _, rev := range list {
+		if rev.Site != site {
+			continue
+		}
 		// An entry created again another way, such as by an import, is
 		// not deleted.
 		if _, err := s.Entries().Find(ctx, rev.Subject.Entry); err == nil {
@@ -543,6 +566,7 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 		ctx = WithRevisionMessage(ctx, fmt.Sprintf("Restored the version of %s (revision %s)", revisionTime(rev.CreatedAt), rev.ID))
 	}
 	if rev.Subject.Kind == content.SubjectGlobal {
+		ctx = context.WithValue(ctx, siteCtxKey{}, c.siteHandle(rev.Subject.Site))
 		g, recorded, err := c.saveGlobal(ctx, rev.Subject.Handle, data)
 		if err != nil {
 			return nil, err
@@ -557,6 +581,8 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 	e := &content.Entry{
 		ID:         rev.Subject.Entry,
 		Collection: rev.Subject.Handle,
+		Site:       c.siteHandle(rev.Site),
+		Origin:     rev.Origin,
 		Slug:       rev.Slug,
 		Status:     rev.Status,
 		Date:       rev.Date,
@@ -568,7 +594,7 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 		if err := c.allowSave(ctx, e); err != nil {
 			return nil, err
 		}
-		holder, err := s.Entries().FindBySlug(ctx, e.Collection, e.Slug)
+		holder, err := s.Entries().FindBySlugInSite(ctx, e.Collection, rev.Site, e.Slug)
 		switch {
 		case err == nil:
 			return nil, &RestoreConflictError{Revision: rev.ID, Collection: e.Collection, Entry: e.ID, Slug: e.Slug, HeldBy: holder.ID, HeldByTitle: entryTitle(holder)}
@@ -678,11 +704,18 @@ func (c *CMS) DiffRevision(ctx context.Context, id, against string) (*RevisionDi
 // without an ID, or nil for an entry that no longer exists.
 func (c *CMS) currentVersion(ctx context.Context, subject content.RevisionSubject) (*content.Revision, error) {
 	if subject.Kind == content.SubjectGlobal {
-		g, err := c.Global(ctx, subject.Handle)
+		if _, err := c.subjectBlueprint(ctx, subject); err != nil {
+			return nil, err
+		}
+		s, err := c.Store()
 		if err != nil {
 			return nil, err
 		}
-		return &content.Revision{Subject: subject, CreatedAt: g.UpdatedAt, Data: content.CloneData(g.Data)}, nil
+		values, err := s.Globals().FindInSite(ctx, subject.Handle, subject.Site)
+		if err != nil {
+			return nil, err
+		}
+		return &content.Revision{Subject: subject, CreatedAt: values.UpdatedAt, Data: content.CloneData(values.Data)}, nil
 	}
 	s, err := c.Store()
 	if err != nil {

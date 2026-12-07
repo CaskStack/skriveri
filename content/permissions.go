@@ -121,6 +121,9 @@ type Permission struct {
 	// Global is the global set a globals permission names, or "" for one
 	// about every set, or any other permission.
 	Global string
+	// Site is the site an "access <site> site" permission names, and ""
+	// for any other; see [SitePermission].
+	Site string
 }
 
 // IsEntry reports whether p is about entries.
@@ -202,6 +205,8 @@ const termPermissionTemplate = "<view|edit|delete> <taxonomy> terms"
 //   - view globals and edit globals: every global set's values; and the
 //     same with a set's handle, such as "edit site globals", for one set.
 //     edit implies view. See [GlobalPermission].
+//   - access sites: work in every site; and "access <site> site", such
+//     as "access no site", for one. See [PermissionSet.CanSite].
 //
 // Case and runs of spaces do not matter. A permission string that is none
 // of these is a *PermissionError. ParsePermission does not check that a
@@ -237,6 +242,9 @@ func ParsePermission(s string) (Permission, error) {
 	if gp, ok, err := parseGlobalPermission(s, words, name); ok {
 		return gp, err
 	}
+	if sp, ok, err := parseSitePermission(s, words, name); ok {
+		return sp, err
+	}
 
 	return Permission{}, &PermissionError{Permission: s, Valid: invalidPermissionHint()}
 }
@@ -268,6 +276,8 @@ type PermissionSet struct {
 	// globals maps a globals action to the sets it is allowed on, with ""
 	// for every set.
 	globals map[EntryAction]map[string]bool
+	// sites holds the sites allowed, with "" for every site.
+	sites map[string]bool
 }
 
 // NewPermissionSet returns what the permissions allow together.
@@ -305,6 +315,8 @@ func (s *PermissionSet) add(p Permission) {
 		s.assets[PermViewAssets] = true
 	case p.IsGlobals():
 		s.addGlobals(p)
+	case p.IsSite():
+		s.addSite(p)
 	}
 }
 
@@ -373,6 +385,8 @@ func (s *PermissionSet) Allows(p Permission) bool {
 		return s.CanTerms(p.TermAction, p.Taxonomy)
 	case p.IsGlobals():
 		return s.allowsGlobals(p)
+	case p.IsSite():
+		return s.sites[""] || (p.Site != "" && s.sites[p.Site])
 	}
 
 	return s.assets[p.Name]
@@ -392,6 +406,9 @@ type ForbiddenError struct {
 	Collection string
 	// Taxonomy is the taxonomy the call was about, or "".
 	Taxonomy string
+	// Site is the site the call was about, for a missing site permission,
+	// or "".
+	Site string
 	// Action is what the call tried to do, such as "edit", "publish",
 	// "view", "upload", or "create collections".
 	Action string
