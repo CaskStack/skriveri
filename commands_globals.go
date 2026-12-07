@@ -207,8 +207,9 @@ func printGlobal(con *console.Console, g *Global, data map[string]any) {
 
 // globalSetCommand sets one field of a global set.
 type globalSetCommand struct {
-	cms  *CMS
-	json bool
+	cms     *CMS
+	json    bool
+	message string
 }
 
 func (*globalSetCommand) Name() string { return "skriveri:global:set" }
@@ -218,6 +219,7 @@ func (*globalSetCommand) Description() string {
 
 func (cmd *globalSetCommand) Flags(flags *flag.FlagSet) {
 	flags.BoolVar(&cmd.json, "json", false, `Print the set as skriveri:global --json does, after the change`)
+	flags.StringVar(&cmd.message, "message", "", `Say what changed and why, for the set's history when its revisions are on`)
 }
 
 func (*globalSetCommand) Arguments() []laravel.Argument {
@@ -255,7 +257,7 @@ func (cmd *globalSetCommand) run(ctx context.Context, con *console.Console) erro
 	if err != nil {
 		return usageError("value", "skriveri: %v", err)
 	}
-	g, err = cmd.cms.UpdateGlobal(ctx, handle, map[string]any{field: value})
+	g, err = cmd.cms.UpdateGlobal(consoleChange(ctx, cmd.message), handle, map[string]any{field: value})
 	if err != nil {
 		return err
 	}

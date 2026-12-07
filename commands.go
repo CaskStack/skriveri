@@ -38,7 +38,7 @@ func (c *CMS) commands() []laravel.Command {
 		&rolesCommand{cms: c},
 		&permissionsCommand{cms: c},
 		&makeRoleCommand{cms: c},
-	}, c.globalCommands()...)
+	}, append(c.globalCommands(), c.revisionCommands()...)...)
 }
 
 // writeJSON writes v to standard output as indented JSON.
