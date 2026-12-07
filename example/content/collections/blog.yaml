@@ -1,3 +1,6 @@
 title: Blog
 route: /blog/{slug}
 dated: true
+# Keep a history of every change, with restore. Revisions live under
+# storage/skriveri/revisions (SKRIVERI_REVISIONS_PATH), outside this directory.
+revisions: true

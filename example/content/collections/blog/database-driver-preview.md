@@ -7,6 +7,9 @@ date: 2027-01-14
 title: "Coming soon: the database driver"
 excerpt: Some sites outgrow a folder of files. The database driver keeps the same blueprints and the same API, with entries stored in PostgreSQL or SQLite.
 category: product
+tags:
+  - database
+  - laravel-go
 ---
 
 This post is scheduled: it's published, but dated in the future, so the site shows it by itself on January 14, 2027.

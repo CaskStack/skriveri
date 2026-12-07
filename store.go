@@ -125,16 +125,32 @@ type problemReporter interface {
 }
 
 // Problems lists what is wrong with the content: a content directory that
-// does not exist, files the store could not read, collections whose blueprint does not exist, and, with the database
-// driver, a database Skriveri cannot read entries from (such as one where
-// migrate has not created the entries table). With the database driver the
+// does not exist, files the store could not read, collections whose
+// blueprint does not exist, with the database driver a database Skriveri
+// cannot read entries from (such as one where migrate has not created the
+// entries table), and an assets disk that cannot be used (missing from the
+// storage configuration, without public URLs, or unreadable; its path is
+// "storage disk <name>, directory <path>"). With the database driver the
 // files are only collections and blueprints: entry files under the content
 // path are not read. When the store cannot open, that is the only problem.
 // Each problem's Kind says whether what it is about was skipped
 // ([ProblemUnreadable]) or is in use despite it ([ProblemInvalid]), or
 // that the content directory does not exist ([ProblemMissing]), and its
 // path is relative to the application's base path when it is inside it.
+//
+// Taxonomies are checked too: a terms field naming a taxonomy that does
+// not exist, a taxonomy whose blueprint does not exist or has a field
+// named like a term attribute, a taxonomy route without {slug}, and with
+// the database driver a terms table that cannot be read.
+//
+// The [ProblemReporter] extensions add their own problems last.
+//
+// A context that an [Authorizer] refuses "view problems" gets none: use
+// [CMS.Authorize] to tell that apart from content without problems.
 func (c *CMS) Problems(ctx context.Context) []Problem {
+	if !c.problemsAllowed(ctx) {
+		return nil
+	}
 	s, err := c.Store()
 	if err != nil {
 		return []Problem{c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error())}
@@ -145,7 +161,13 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	}
 	cols, err := s.Collections().All(ctx)
 	if err != nil {
-		return append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
+		out = append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
+		out = append(out, c.assetProblems(ctx)...)
+		return append(out, c.extensionProblems(ctx)...)
+	}
+	taxonomies, err := s.Taxonomies().All(ctx)
+	if err != nil {
+		out = append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
 	}
 	configPath := ""
 	if c.cfg.Store == nil {
@@ -158,10 +180,100 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 				fmt.Sprintf("skriveri: collection %q uses blueprint %q, which does not exist: create it, or set the collection's blueprint to an existing one", col.Handle, h)))
 		}
 	}
+	out = append(out, c.taxonomyProblems(ctx, s, configPath, cols, taxonomies)...)
+	out = append(out, c.globalProblems(ctx, s, configPath)...)
+
 	if c.usesDatabase() && len(cols) > 0 {
 		// One count shows whether the database is reachable and migrated.
 		if _, err := s.Entries().Count(ctx, content.NewQuery(cols[0].Handle)); err != nil {
 			out = append(out, c.databaseProblem(err))
+		}
+	}
+	out = append(out, c.revisionProblems(ctx, s)...)
+	out = append(out, c.assetProblems(ctx)...)
+
+	return append(out, c.extensionProblems(ctx)...)
+}
+
+// DefinitionPath returns where the definition of a collection, global
+// set, or taxonomy is, for a [Problem]'s Path: its YAML file, such as
+// content/collections/blog.yaml. dir is "collections", "globals", or
+// "taxonomies".
+func (c *CMS) DefinitionPath(dir, handle string) string {
+	rel := filepath.Join(dir, handle+".yaml")
+	if root := c.contentRoot(); root != "" {
+		return filepath.Join(root, rel)
+	}
+
+	return rel
+}
+
+// EntryPath returns where an entry is stored, for a [Problem]'s Path: its
+// file, or with the database driver its row.
+func (c *CMS) EntryPath(e *content.Entry) string {
+	if c.usesDatabase() {
+		return c.databaseWhere() + ", table " + database.Table + ", entry " + e.ID
+	}
+
+	return filepath.Join(c.contentRoot(), "collections", e.Collection, e.Site, e.Slug+".md")
+}
+
+// EntriesPath returns where a collection's entries in a site (in its
+// storage form) are stored, for a [Problem]'s Path: their directory, or
+// with the database driver their rows.
+func (c *CMS) EntriesPath(collection, site string) string {
+	if c.usesDatabase() {
+		return c.databaseWhere() + ", table " + database.Table + ", collection " + collection + ", site " + site
+	}
+
+	return filepath.Join(c.contentRoot(), "collections", collection, site)
+}
+
+// GlobalValuesPath returns where a global set's values in a site (in its
+// storage form) are stored, for a [Problem]'s Path: their file, or with
+// the database driver their row.
+func (c *CMS) GlobalValuesPath(handle, site string) string {
+	if c.usesDatabase() {
+		return c.databaseWhere() + ", table " + database.GlobalsTable + ", global set " + handle + ", site " + site
+	}
+	if site == "" {
+		return filepath.Join(c.contentRoot(), "globals", handle, "values.yaml")
+	}
+
+	return filepath.Join(c.contentRoot(), "globals", handle, site+".yaml")
+}
+
+// contentRoot returns the directory of the content files, or "".
+func (c *CMS) contentRoot() string {
+	if s, err := c.Store(); err == nil {
+		if rooted, ok := s.(interface{ Root() string }); ok {
+			return rooted.Root()
+		}
+	}
+	if c.cfg.Store == nil {
+		return c.cfg.ContentPath
+	}
+
+	return ""
+}
+
+// databaseWhere names the database content is in, for problems.
+func (c *CMS) databaseWhere() string {
+	if c.cfg.DatabaseConnection != "" {
+		return "database connection " + c.cfg.DatabaseConnection
+	}
+
+	return "database"
+}
+
+// extensionProblems returns the problems the ProblemReporters find, with
+// their paths relative to the application's base path.
+func (c *CMS) extensionProblems(ctx context.Context) []Problem {
+	var out []Problem
+	for _, h := range hooks[ProblemReporter](c) {
+		for _, p := range h.ExtensionProblems(ctx) {
+			p.Path = c.relPath(p.Path)
+			out = append(out, p)
 		}
 	}
 
@@ -216,6 +328,13 @@ func (c *CMS) missingContent() *Problem {
 // relPath returns path relative to the application's base path when it is
 // an absolute path inside it, and otherwise path itself.
 func (c *CMS) relPath(path string) string {
+	return c.RelPath(path)
+}
+
+// RelPath returns path relative to the application's base path when it is
+// inside it, as problems and messages show paths, and otherwise path
+// itself.
+func (c *CMS) RelPath(path string) string {
 	if c.basePath == "" || !filepath.IsAbs(path) {
 		return path
 	}

@@ -11,6 +11,12 @@ fields:
     display: Excerpt
     instructions: One or two sentences for the blog index and search results.
     required: true
+  - handle: cover
+    type: assets
+    display: Cover image
+    instructions: Shown at the top of the post. Upload or pick one image.
+    config:
+      max_items: 1
   - handle: content
     type: markdown
     display: Content
@@ -30,6 +36,13 @@ fields:
           label: Guides
         - value: agents
           label: Agents
+  - handle: tags
+    type: terms
+    display: Tags
+    instructions: Pick existing tags where they fit; typing a new one creates it.
+    config:
+      taxonomy: tags
+      max_items: 5
   - handle: related
     type: entries
     display: Related posts

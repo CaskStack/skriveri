@@ -25,9 +25,16 @@ type site struct {
 // directory holds the blog and pages collections and their blueprints.
 func newSite(t *testing.T, with ...laraveltest.Option) *site {
 	t.Helper()
+
+	return newSiteWith(t, nil, with...)
+}
+
+// newSiteWith is newSite with extensions installed.
+func newSiteWith(t *testing.T, exts []skriveri.Extension, with ...laraveltest.Option) *site {
+	t.Helper()
 	dir := t.TempDir()
 	writeConfig(t, dir)
-	client, cms := newCMS(t, dir, nil, append([]laraveltest.Option{local}, with...)...)
+	client, cms := newExtendedCMS(t, dir, exts, nil, append([]laraveltest.Option{local}, with...)...)
 
 	return &site{Client: client, cms: cms, dir: dir}
 }

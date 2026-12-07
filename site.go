@@ -189,7 +189,8 @@ func Show(collection, name string, opts ...SiteOption) web.Handler {
 // collection has no route), title, status, date (RFC 3339 or null),
 // updated_at, data (every field's value), and html (each markdown field of
 // the blueprint rendered to HTML, keyed by its handle). collection is an
-// object with handle, title, dated, route, and blueprint.
+// object with handle, title, dated, route, and blueprint. The
+// [EntryPresenter] and [PublicPager] extensions may add to both.
 func ShowPage(collection, component string, opts ...SiteOption) web.Handler {
 	o := siteOpts(opts)
 
@@ -208,6 +209,9 @@ func ShowPage(collection, component string, opts ...SiteOption) web.Handler {
 		}
 		props["entry"] = entry
 		props["collection"] = collectionJSON(col)
+		if err := e.p.cms.publicPage(r, e, &PublicEntryPage{Props: props}); err != nil {
+			return web.Fail(err)
+		}
 
 		return inertia.Render(component, props)
 	}
@@ -253,6 +257,9 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 		head.Merge(r, o.head(r, e))
 	default:
 		head.Merge(r, entryHead(e))
+	}
+	if err := p.cms.publicPage(r, e, &PublicEntryPage{Head: !o.noHead}); err != nil {
+		return nil, nil, nil, web.Fail(err)
 	}
 
 	return e, col, extra, nil
@@ -496,7 +503,13 @@ func viewName(name string) string {
 // such as /robots.txt, which it would otherwise hide (see [Show]).
 // Patterns without {slug} are skipped. The routes are named
 // skriveri.site.<collection>.show and skriveri.site.<collection>.index, and
-// opts apply to every one. Call it in routes/web.go, after the
+// opts apply to every one.
+//
+// Taxonomies get the same: a [ShowTerm] route for every taxonomy whose
+// route has {slug}, rendering "<taxonomy>.show", and a [TermIndex] route at
+// its fixed prefix rendering "<taxonomy>.index", named
+// skriveri.site.taxonomies.<taxonomy>.show and .index. Both answer 404
+// until the application has the view. Call it in routes/web.go, after the
 // application's own routes:
 //
 //	cms.Routes(route)
@@ -524,18 +537,33 @@ func (c *CMS) Routes(route *routing.Router, opts ...SiteOption) {
 	if err != nil {
 		panic(fmt.Errorf("skriveri: cannot add the routes of the collections: %w", err))
 	}
+	register := func(route *routing.Router, name string, in func(*content.Collection) bool) {
+		c.collectionRoutes(route, cols, in, name, opts)
+		c.termSiteRoutes(route, name, opts)
+	}
+	if pr, ok := hook[PublicRouter](c); ok {
+		pr.PublicRoutes(route, register)
+		return
+	}
+	register(route, "", nil)
+}
+
+// collectionRoutes adds the routes of the collections that in selects
+// (every one when in is nil), whose names have name after
+// "skriveri.site.".
+func (c *CMS) collectionRoutes(route *routing.Router, cols []*content.Collection, in func(*content.Collection) bool, name string, opts []SiteOption) {
 	for _, col := range cols {
-		if !strings.Contains(col.Route, "{slug}") {
+		if !strings.Contains(col.Route, "{slug}") || in != nil && !in(col) {
 			continue
 		}
 		// No Where constraint on {slug}: Show checks it, and serves a file
 		// of the public directory that the route would otherwise hide.
 		route.Get(col.Route, Show(col.Handle, col.Handle+".show", opts...)).
-			Name("skriveri.site." + col.Handle + ".show")
+			Name("skriveri.site." + name + col.Handle + ".show")
 		if parent := indexPath(col.Route); parent != "" {
 			index := append(append([]SiteOption(nil), opts...), func(o *siteOptions) { o.optionalView = true })
 			route.Get(parent, Index(col.Handle, col.Handle+".index", index...)).
-				Name("skriveri.site." + col.Handle + ".index")
+				Name("skriveri.site." + name + col.Handle + ".index")
 		}
 	}
 }
@@ -566,6 +594,7 @@ func cutLast(path string) (before, after string, ok bool) {
 func (c *CMS) registerSite(app *laravel.Registrar) {
 	c.site = &siteState{markdown: newMarkdown(c.cfg.UnsafeMarkdownHTML)}
 	app.ViewFuncs(c.viewFuncs)
+	app.ViewFuncs(c.globalViewFuncs)
 }
 
 // viewFuncs returns the functions every view may call to read content:
@@ -573,11 +602,25 @@ func (c *CMS) registerSite(app *laravel.Registrar) {
 //	{{range skriveriEntries "blog" 5}}<a href="{{.URL}}">{{.Title}}</a>{{end}}
 //	{{with skriveriEntry "pages" "about"}}{{.Content}}{{end}}
 //	{{skriveriMarkdown .Text}}
+//	<img src="{{skriveriAssetURL "images/logo.png"}}" alt="">
+//	{{range skriveriTerms "tags"}}<a href="{{.URL}}">{{.Title}}</a>{{end}}
+//	{{with skriveriTerm "tags" "go"}}{{.Title}}{{end}}
 //
 // They close over the CMS, so they belong to the application that
 // installed it, and read through the render's ctx, opening the store on
 // first use.
 func (c *CMS) viewFuncs(ctx context.Context) template.FuncMap {
+	funcs := c.termViewFuncs(ctx)
+	for name, fn := range c.entryViewFuncs(ctx) {
+		funcs[name] = fn
+	}
+
+	return funcs
+}
+
+// entryViewFuncs returns the view functions that read entries, assets,
+// and Markdown.
+func (c *CMS) entryViewFuncs(ctx context.Context) template.FuncMap {
 	return template.FuncMap{
 		// skriveriEntries returns a collection's public entries in its
 		// default order, at most limit of them when a limit is given.
@@ -620,6 +663,11 @@ func (c *CMS) viewFuncs(ctx context.Context) template.FuncMap {
 			}
 
 			return p.entry(e)
+		},
+		// skriveriAssetURL returns the public URL of an asset, by its
+		// path relative to the assets root.
+		"skriveriAssetURL": func(path string) (string, error) {
+			return c.AssetURL(ctx, path)
 		},
 		// skriveriMarkdown renders Markdown text to HTML, as markdown
 		// fields render.

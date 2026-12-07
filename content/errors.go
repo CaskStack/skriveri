@@ -58,6 +58,13 @@ type ValidationError struct {
 	Entry string
 	// Blueprint is the blueprint handle, when known.
 	Blueprint string
+	// Taxonomy and Term name the taxonomy and the term's slug when the
+	// error is about a term rather than an entry.
+	Taxonomy string
+	Term     string
+	// Global is the handle of the global set whose values failed, when
+	// the values are a global set's rather than an entry's data.
+	Global string
 	// Errors holds one item per failed rule, in field order.
 	Errors []FieldError
 }
@@ -81,6 +88,15 @@ func (e *ValidationError) Error() string {
 	var b strings.Builder
 	b.WriteString("skriveri: ")
 	var subject []string
+	if e.Term != "" {
+		subject = append(subject, fmt.Sprintf("term %q", e.Term))
+	}
+	if e.Taxonomy != "" {
+		subject = append(subject, fmt.Sprintf("in taxonomy %q", e.Taxonomy))
+	}
+	if e.Global != "" {
+		subject = append(subject, fmt.Sprintf("global set %q", e.Global))
+	}
 	if e.Entry != "" {
 		subject = append(subject, fmt.Sprintf("entry %q", e.Entry))
 	}
@@ -114,7 +130,7 @@ func (e *ValidationError) Error() string {
 // ConfigError reports a problem with a collection or blueprint definition:
 // a malformed YAML file, an invalid handle, or invalid fields.
 type ConfigError struct {
-	// Kind is "collection" or "blueprint".
+	// Kind is "collection", "blueprint", or "global set".
 	Kind string
 	// Handle is the collection or blueprint handle.
 	Handle string

@@ -83,6 +83,18 @@ type Service interface {
 	EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any
 }
 
+// Authorizer is implemented by a Service whose calls may be refused, as
+// (*skriveri.CMS).MCPService's are when an extension authorizes them. The
+// content_problems tool asks it whether the context may see the content's
+// problems, because Service.Problems has no error to refuse with. Every
+// other refusal is the service's own: a *content.ForbiddenError, which a
+// tool reports with the code forbidden.
+type Authorizer interface {
+	// AllowProblems returns nil when ctx may see the content's problems,
+	// and otherwise a *content.ForbiddenError.
+	AllowProblems(ctx context.Context) error
+}
+
 // Problem is a piece of content or configuration that Skriveri could not
 // fully read.
 type Problem struct {
@@ -102,13 +114,18 @@ type Problem struct {
 // Options configures a server.
 type Options struct {
 	// ReadOnly leaves out the tools that change content (create_entry,
-	// update_entry, and delete_entry), so an agent can read but not write.
+	// update_entry, delete_entry, upload_asset, delete_asset,
+	// update_global, restore_revision, and the extensions' tools that
+	// write), so an agent can read but not write.
 	ReadOnly bool
 	// Version is the version the server reports to clients.
 	Version string
 	// Logger receives the protocol library's diagnostics. Nil discards
 	// them.
 	Logger *slog.Logger
+	// Extensions add tools, wrap the tools' handlers, and add to the
+	// instructions, in order.
+	Extensions []Extension
 }
 
 // ServerName is the name the server reports to clients.
@@ -123,10 +140,10 @@ func NewServer(svc Service, opts Options) *sdk.Server {
 		Title:   "Skriveri CMS",
 		Version: opts.Version,
 	}, &sdk.ServerOptions{
-		Instructions: instructions(opts.ReadOnly),
+		Instructions: instructions(opts.ReadOnly) + extensionInstructions(opts.Extensions),
 		Logger:       opts.Logger,
 	})
-	t := &tools{svc: svc}
+	t := &tools{svc: svc, exts: opts.Extensions}
 	t.register(server, opts.ReadOnly)
 	addResources(server, svc)
 
@@ -145,6 +162,21 @@ func ServeStdio(ctx context.Context, svc Service, opts Options, r io.Reader, w i
 	}
 
 	return err
+}
+
+// extensionInstructions returns what the extensions add to the
+// instructions.
+func extensionInstructions(exts []Extension) string {
+	var b strings.Builder
+	for _, x := range exts {
+		if s := strings.TrimSpace(x.Instructions); s != "" {
+			b.WriteString("\n")
+			b.WriteString(s)
+			b.WriteString("\n")
+		}
+	}
+
+	return b.String()
 }
 
 type nopWriteCloser struct{ io.Writer }
@@ -170,9 +202,35 @@ New entries are drafts unless you pass status "published"; publish only when you
 `)
 	}
 	b.WriteString(`
+Assets are uploaded files, such as images and PDFs. An entry's assets field holds their paths, relative to the assets root, such as "images/cover.jpg". list_assets lists a folder's files with their public URLs.`)
+	if !readOnly {
+		b.WriteString(` upload_asset stores a file sent as base64 (at most 5 MiB) under a safe name that never overwrites another, and returns the path to use; delete_asset deletes one and lists the entries that still name it.`)
+	}
+	b.WriteString("\n")
+	b.WriteString(`
+Taxonomies, such as tags, group entries by terms: an entry's terms field holds term slugs, and a slug no entry used before creates a new term. Call list_terms before filling a terms field and reuse the existing slugs where they fit, rather than adding near-duplicates. list_taxonomies lists the taxonomies.`)
+	if !readOnly {
+		b.WriteString(` save_term gives a term a title and fields; rename_term and delete_term change every entry that uses the term.`)
+	}
+	b.WriteString("\n")
+	b.WriteString(`
+Global sets hold site-wide values, such as the site's name or its footer. list_globals lists them; get_global returns a set's values with the JSON Schema they must satisfy.`)
+	if !readOnly {
+		b.WriteString(` update_global changes only the fields you pass; null clears one.`)
+	}
+	b.WriteString("\n")
+	b.WriteString(`
+Collections and global sets with revisions on keep a history: list_revisions lists an entry's or a global set's revisions, and get_revision shows one with how it differs from the current version.`)
+	if !readOnly {
+		b.WriteString(` restore_revision brings a version back, including a deleted entry. Whenever you create, update, or delete an entry, update a global set, or restore a revision, pass message: say in a sentence what you changed and why, so the people reading the history understand what you did.`)
+	}
+	b.WriteString("\n")
+	b.WriteString(`
 Entry dates are RFC 3339 in UTC, such as "2024-05-01T14:30:00Z", or YYYY-MM-DD for midnight UTC. Date fields in data are YYYY-MM-DD, or RFC 3339 when the field has config time: true.
 
-A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; slug_taken names the entry that has the slug. Fix the arguments and call the tool again.
+A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; global_not_found lists the existing global sets; taxonomy_not_found lists the existing taxonomies; revision_not_found means the revision doesn't exist or was pruned; slug_taken names the entry that has the slug; the asset tools fail with asset_not_found, asset_type_not_allowed, asset_too_large, asset_path_invalid, or assets_unavailable. Fix the arguments and call the tool again.
+
+A tool may also fail with forbidden when this server may not make the call: permission names what it needs. Don't retry it; tell the person you are working for.
 
 Call content_problems to see what is wrong with the content: each problem's kind is "unreadable" (the file was skipped, so its entry is not on the site), "invalid" (it is read and still shown, but has values that break its blueprint), or "missing" (the content directory was not found, so there is no content: a person must start the server from the application's directory or set APP_BASE_PATH).`)
 

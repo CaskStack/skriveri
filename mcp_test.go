@@ -21,6 +21,30 @@ import (
 	"github.com/caskstack/skriveri"
 )
 
+// mcpCall calls a tool over the MCP route and returns its result.
+func mcpCall(t *testing.T, s *site, name string, args map[string]any) (structured map[string]any, isError bool) {
+	t.Helper()
+	msg, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+		"params": map[string]any{"name": name, "arguments": args},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := rpc(s.Client.WithHeader("Mcp-Protocol-Version", "2025-06-18"), mcpToken, string(msg)).AssertOK()
+	var call struct {
+		Result struct {
+			IsError           bool           `json:"isError"`
+			StructuredContent map[string]any `json:"structuredContent"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(res.Body), &call); err != nil {
+		t.Fatalf("%s answered %s: %v", name, res.Body, err)
+	}
+
+	return call.Result.StructuredContent, call.Result.IsError
+}
+
 // mcpToken is a token long enough for the MCP route.
 const mcpToken = "0123456789abcdef0123456789abcdef"
 
@@ -312,8 +336,8 @@ func testMCPOverStdio(t *testing.T, s *site, env []string) {
 	if err != nil {
 		t.Fatalf("listing tools: %v\n%s", err, stderr.String())
 	}
-	if len(tools.Tools) != 5 {
-		t.Errorf("--read-only served %d tools, want 5", len(tools.Tools))
+	if len(tools.Tools) != 12 {
+		t.Errorf("--read-only served %d tools, want 12 (list_assets, list_taxonomies, list_terms, list_globals, get_global, list_revisions, and get_revision are read-only)", len(tools.Tools))
 	}
 	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "list_entries", Arguments: map[string]any{"collection": "blog"}})
 	if err != nil || res.IsError {

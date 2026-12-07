@@ -55,6 +55,74 @@ func TestApply(t *testing.T) {
 	}
 }
 
+func TestSearch(t *testing.T) {
+	es := []*content.Entry{
+		{ID: "01", Collection: "c", Slug: "go-tips", Data: map[string]any{"title": "Go CMS Tips", "body": "Ærlig talt"}},
+		{ID: "02", Collection: "c", Slug: "straße", Data: map[string]any{"title": "Straße 50%_off", "tags": []string{"go"}}},
+		{ID: "03", Collection: "c", Slug: "untitled", Data: map[string]any{"title": "   ", "n": int64(42)}},
+		{ID: "04", Collection: "c", Slug: "dated", Data: map[string]any{"title": time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}},
+	}
+	q := content.NewQuery("c")
+	for _, tc := range []struct {
+		q    content.EntryQuery
+		want string
+	}{
+		{q.WithSearch(""), "go-tips straße untitled dated"},
+		{q.WithSearch("   "), "go-tips straße untitled dated"},
+		{q.WithSearch("go cms"), "go-tips"}, // One phrase, ignoring case.
+		{q.WithSearch("cms go"), ""},
+		{q.WithSearch("  TIPS "), "go-tips"}, // Trimmed.
+		{q.WithSearch("GO"), "go-tips"},      // Not straße: tags are not searched.
+		{q.WithSearch("go", "tags"), ""},     // Lists never match.
+		{q.WithSearch("ÆRLIG", "body"), "go-tips"},
+		{q.WithSearch("STRAßE"), "straße"},
+		{q.WithSearch("%_"), "straße"},
+		{q.WithSearch("titled"), "untitled"}, // Its slug.
+		{q.WithSearch("2024"), ""},           // A time is not a string.
+		{q.WithSearch("42", "n"), ""},        // Nor is a number.
+		{q.WithSearch("01", "id"), "go-tips"},
+		{q.WithSearch("ublish", "status"), "go-tips straße untitled dated"},
+		{q.WithSearch("go").Where("body", content.Ne, "x").WithLimit(1), "go-tips"},
+	} {
+		var got []string
+		for _, e := range tc.q.Apply(es) {
+			got = append(got, e.Slug)
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("search %q in %v: got %v, want %q", tc.q.Search, tc.q.SearchFields, got, tc.want)
+		}
+	}
+	if err := q.WithSearch("x", "title", "Not A Field").Validate(); err == nil || !strings.Contains(err.Error(), `search field 1: cannot search "Not A Field"`) {
+		t.Errorf("invalid search field: %v", err)
+	}
+}
+
+func TestSortDoesNotParseStrings(t *testing.T) {
+	// A date field can hold times and text its type refused. Sorting keeps
+	// kinds apart, so the order does not depend on the order entries come
+	// in: every time after every string.
+	es := []*content.Entry{
+		{ID: "01", Collection: "c", Slug: "late", Data: map[string]any{"d": time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)}},
+		{ID: "02", Collection: "c", Slug: "text", Data: map[string]any{"d": "2024-02-01T05:00:00Z"}},
+		{ID: "03", Collection: "c", Slug: "early", Data: map[string]any{"d": time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}},
+		{ID: "04", Collection: "c", Slug: "word", Data: map[string]any{"d": "zzz"}},
+	}
+	q := content.NewQuery("c").OrderBy("d", content.Asc)
+	for _, order := range [][]int{{0, 1, 2, 3}, {3, 2, 1, 0}, {1, 3, 0, 2}, {2, 0, 3, 1}} {
+		in := make([]*content.Entry, len(order))
+		for i, j := range order {
+			in[i] = es[j]
+		}
+		var got []string
+		for _, e := range q.Apply(in) {
+			got = append(got, e.Slug)
+		}
+		if strings.Join(got, " ") != "text word early late" {
+			t.Errorf("from %v: got %v, want [text word early late]", order, got)
+		}
+	}
+}
+
 func TestBuilderDoesNotAlias(t *testing.T) {
 	base := content.NewQuery("c").Where("a", content.Eq, 1).OrderBy("a", content.Asc)
 	x := base.Where("b", content.Eq, 2).OrderBy("b", content.Desc)

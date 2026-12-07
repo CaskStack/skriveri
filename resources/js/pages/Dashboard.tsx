@@ -2,16 +2,18 @@ import { Link, usePage } from '@inertiajs/react';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { Layout } from '../components/Layout';
+import { useCan } from '../lib/can';
 import { cpUrl } from '../lib/paths';
 import type { DashboardProps, ProblemKind } from '../types';
 
 export default function Dashboard() {
     const { skriveri, collections = [], problems = [] } = usePage<DashboardProps>().props;
     const base = skriveri.path;
+    const can = useCan();
 
     return (
         <Layout title="Dashboard" breadcrumbs={[{ label: 'Dashboard' }]}>
-            {problems.length > 0 && (
+            {can.problems && problems.length > 0 && (
                 <section aria-labelledby="problems-title" className="mb-8 rounded-xl border border-warning/30 bg-warning-soft p-4 sm:p-5">
                     <div className="flex items-start gap-3">
                         <Icon name="alert" className="mt-0.5 size-5 text-warning" />
@@ -36,7 +38,13 @@ export default function Dashboard() {
                 </section>
             )}
 
-            {collections.length === 0 ? (
+            {collections.length === 0 && !can.problems ? (
+                <div className="sk-card">
+                    <EmptyState icon="folder" title="No collections to show">
+                        <p>Your roles don't let you view any collection. Ask an administrator if you need access.</p>
+                    </EmptyState>
+                </div>
+            ) : collections.length === 0 ? (
                 <div className="sk-card">
                     <EmptyState icon="folder" title="No collections yet">
                         <p>
@@ -80,13 +88,15 @@ export default function Dashboard() {
                                         <span>
                                             {collection.dated ? 'Dated' : 'Undated'} · {collection.blueprint}
                                         </span>
-                                        <Link
-                                            href={cpUrl(base, 'collections', collection.handle, 'create')}
-                                            className="relative z-10 inline-flex items-center gap-1 rounded font-medium text-accent hover:text-accent-hover"
-                                        >
-                                            <Icon name="plus" className="size-3.5" />
-                                            New entry
-                                        </Link>
+                                        {can.collection(collection.handle).create && (
+                                            <Link
+                                                href={cpUrl(base, 'collections', collection.handle, 'create')}
+                                                className="relative z-10 inline-flex items-center gap-1 rounded font-medium text-accent hover:text-accent-hover"
+                                            >
+                                                <Icon name="plus" className="size-3.5" />
+                                                New entry
+                                            </Link>
+                                        )}
                                     </div>
                                 </li>
                             );

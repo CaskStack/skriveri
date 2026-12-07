@@ -7,6 +7,10 @@ date: 2026-11-26
 title: Let agents write the first draft
 excerpt: Skriveri's MCP server lets an agent list collections, read the schema, and create or update entries, held to exactly the same rules as the control panel.
 category: agents
+tags:
+  - agents
+  - mcp
+  - laravel-go
 related:
   - 01M96QA4GPQ86YAJCMCJR2AVTS
   - 01M96QA4GS4M46KEJZK412P880

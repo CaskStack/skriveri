@@ -1,5 +1,7 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ChangeMessage } from '../../components/ChangeMessage';
+import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -7,8 +9,10 @@ import { emptyValue } from '../../fields';
 import { FieldError, FieldShell, fieldId } from '../../fields/FieldShell';
 import { SlugInput } from '../../fields/SlugInput';
 import { fromDateInput, fromLocalInput, isDateOnly, timeZoneLabel, toDateInput, toLocalInput, today } from '../../lib/dates';
+import { entryPermission, useCan } from '../../lib/can';
 import { cpUrl } from '../../lib/paths';
-import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status } from '../../types';
+import { historyUrl } from '../../lib/revisions';
+import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status, SwitcherOption, Versions } from '../../types';
 
 // Inertia's form types need concrete values, and a field value may be
 // anything that encodes to JSON.
@@ -34,6 +38,7 @@ function initialValues(collection: Collection, blueprint: Blueprint, entry: Entr
         // A new entry of a dated collection is dated today, without a time.
         date: entry ? entry.date : collection.dated ? today() : null,
         data,
+        message: '',
     };
 }
 
@@ -64,10 +69,23 @@ function errorTarget(key: string): string {
 }
 
 function EntryForm() {
-    const { skriveri, collection, blueprint, entry, options } = usePage<EntriesEditProps>().props;
+    const { skriveri, collection, blueprint, entry, options, versions, live_url: ownUrl, switcher } = usePage<EntriesEditProps>().props;
+    // The context the panel works in, such as a site, beside the title.
+    const context = switcher?.options.find((o) => o.value === switcher.current);
     const base = skriveri.path;
     const indexHref = cpUrl(base, 'collections', collection.handle);
     const creating = entry === null;
+
+    // What the user's roles allow. The backend refuses the rest; this only
+    // keeps the page from offering it.
+    const abilities = useCan().collection(collection.handle);
+    const publishPermission = entryPermission('publish', collection.handle);
+    const lockedReason = !(creating ? abilities.create : abilities.edit)
+        ? `You can view this entry, but changing it needs the “${entryPermission(creating ? 'create' : 'edit', collection.handle)}” permission.`
+        : !creating && entry.status === 'published' && !abilities.publish
+          ? `This entry is published, so changing it needs the “${publishPermission}” permission. Ask someone who can publish to make changes or unpublish it.`
+          : null;
+    const readOnly = lockedReason !== null;
 
     const form = useForm<FormShape>(initialValues(collection, blueprint, entry));
     const errors = form.errors as Record<string, string>;
@@ -97,7 +115,7 @@ function EntryForm() {
 
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
-        if (form.processing) return;
+        if (form.processing || readOnly) return;
         const options = {
             preserveScroll: true,
             // Keep the form on errors; take fresh props after a save.
@@ -163,9 +181,15 @@ function EntryForm() {
 
     const title = typeof form.data.data.title === 'string' && form.data.data.title.trim() !== '' ? form.data.data.title : null;
     const pageTitle = creating ? `New ${collection.title} entry` : (title ?? entry.slug);
+    // An extension may say where the entry's page is, such as under its
+    // site's prefix; otherwise it is the collection's route.
     const liveUrl =
-        !creating && entry.status === 'published' && collection.route && collection.route.includes('{slug}')
-            ? collection.route.replace('{slug}', encodeURIComponent(entry.slug))
+        !creating && entry.status === 'published'
+            ? ownUrl !== undefined
+                ? ownUrl
+                : collection.route && collection.route.includes('{slug}')
+                  ? collection.route.replace('{slug}', encodeURIComponent(entry.slug))
+                  : null
             : null;
 
     return (
@@ -183,26 +207,43 @@ function EntryForm() {
                         Unsaved changes
                     </span>
                 ) : !creating ? (
-                    <StatusBadge status={entry.status} scheduled={entry.scheduled} date={entry.date} />
+                    <>
+                        <StatusBadge status={entry.status} scheduled={entry.scheduled} date={entry.date} />
+                        {context && <ContextBadge option={context} label={switcher!.label} />}
+                    </>
+                ) : context ? (
+                    <ContextBadge option={context} label={switcher!.label} />
                 ) : null
             }
             actions={
                 <>
-                    {!creating && <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} />}
-                    <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
-                        {form.processing ? (
-                            <>
-                                <Spinner />
-                                Saving…
-                            </>
-                        ) : (
-                            'Save'
-                        )}
-                    </button>
+                    {!creating && abilities.delete && (
+                        <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} recoverable={collection.revisions === true} />
+                    )}
+                    {!readOnly && (
+                        <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
+                            {form.processing ? (
+                                <>
+                                    <Spinner />
+                                    Saving…
+                                </>
+                            ) : (
+                                'Save'
+                            )}
+                        </button>
+                    )}
                 </>
             }
         >
             <form id="entry-form" onSubmit={submit} noValidate>
+                {lockedReason && (
+                    <div role="status" className="mb-6 flex items-start gap-3 rounded-xl border border-line bg-sunken p-4 text-sm text-muted">
+                        <Icon name="lock" className="mt-0.5 size-4 text-subtle" />
+                        <p>{lockedReason}</p>
+                    </div>
+                )}
+                {/* A disabled fieldset disables every control in it, so a read-only entry can't be edited. */}
+                <fieldset disabled={readOnly} className="contents">
                 {errorKeys.length > 0 && (
                     <div
                         ref={summaryRef}
@@ -254,6 +295,7 @@ function EntryForm() {
                                     error={fieldError(field.handle)}
                                     values={form.data.data}
                                     entryOptions={options?.entries ?? {}}
+                                    termOptions={options?.terms ?? {}}
                                 />
                             ))
                         )}
@@ -261,7 +303,12 @@ function EntryForm() {
 
                     <aside aria-label="Entry settings" className="space-y-4 lg:sticky lg:top-20">
                         <div className="sk-card space-y-5 p-5">
-                            <StatusControl value={form.data.status} onChange={(status) => form.setData('status', status)} error={errors.status} />
+                            <StatusControl
+                                value={form.data.status}
+                                onChange={(status) => form.setData('status', status)}
+                                error={errors.status}
+                                lockedReason={!abilities.publish && !readOnly ? `Publishing needs the “${publishPermission}” permission, so you can save drafts only.` : undefined}
+                            />
 
                             <div>
                                 <label htmlFor="entry-slug" className="mb-1.5 block text-sm font-medium text-ink">
@@ -293,6 +340,16 @@ function EntryForm() {
                             )}
                         </div>
 
+                        {!creating && versions && <VersionsPanel versions={versions} canCreate={abilities.create} unsaved={dirty} />}
+
+                        {collection.revisions && !readOnly && (
+                            <ChangeMessage value={form.data.message ?? ''} onChange={(message) => form.setData('message', message)} error={errors.message} />
+                        )}
+
+                        {!creating && collection.revisions && (
+                            <HistoryPanel base={base} url={historyUrl(base, { collection: collection.handle, entry: entry.id })} unsaved={dirty} />
+                        )}
+
                         {!creating && (
                             <dl className="space-y-2 px-1 text-xs text-muted">
                                 <div className="flex justify-between gap-3">
@@ -315,23 +372,104 @@ function EntryForm() {
                             </dl>
                         )}
 
-                        <p className="hidden px-1 text-xs text-subtle lg:block">
+                        <p className={`hidden px-1 text-xs text-subtle ${readOnly ? '' : 'lg:block'}`}>
                             Press <kbd className="rounded border border-line bg-surface px-1 font-sans">Ctrl</kbd> +{' '}
                             <kbd className="rounded border border-line bg-surface px-1 font-sans">S</kbd> to save.
                         </p>
                     </aside>
                 </div>
 
+                </fieldset>
+
                 <div className="mt-6 flex items-center justify-between gap-3 lg:hidden">
                     <Link href={indexHref} className="sk-btn sk-btn-ghost">
                         Back to {collection.title}
                     </Link>
-                    <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing}>
-                        {form.processing ? 'Saving…' : 'Save'}
-                    </button>
+                    {!readOnly && (
+                        <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing}>
+                            {form.processing ? 'Saving…' : 'Save'}
+                        </button>
+                    )}
                 </div>
             </form>
         </Layout>
+    );
+}
+
+/** The context the panel works in, such as a site, beside the title. */
+function ContextBadge({ option, label }: { option: SwitcherOption; label: string }) {
+    return (
+        <span
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line ring-inset"
+            title={`${label}: ${option.title}${option.detail ? ` (${option.detail})` : ''}`}
+        >
+            <Icon name="globe" className="size-3" />
+            {option.title}
+        </span>
+    );
+}
+
+/**
+ * The entry's related versions, such as its translations: a link to each,
+ * and, for a user who may create entries, a button for each version that
+ * can be created, which posts to the extension's route and follows where
+ * it goes.
+ */
+function VersionsPanel({ versions, canCreate, unsaved }: { versions: Versions; canCreate: boolean; unsaved: boolean }) {
+    const [busy, setBusy] = useState<string | null>(null);
+    const { errors } = usePage<EntriesEditProps>().props;
+    const create = versions.create;
+    const add = (value: string) => {
+        if (!create) {
+            return;
+        }
+        if (unsaved && !window.confirm(create.confirm ?? 'You have unsaved changes. Leave this page without saving them?')) {
+            return;
+        }
+        setBusy(value);
+        router.post(create.url, { [create.field]: value }, { preserveScroll: true, onFinish: () => setBusy(null) });
+    };
+    const options = canCreate && create ? create.options : [];
+    const error = create ? errors[create.field] : undefined;
+
+    return (
+        <section aria-labelledby="versions-title" className="sk-card p-5">
+            <h2 id="versions-title" className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink">
+                <Icon name="globe" className="size-4 text-subtle" />
+                {versions.title}
+            </h2>
+            <ul className="space-y-2">
+                {versions.items.map((v) => (
+                    <li key={v.key} className="flex items-center justify-between gap-3 text-sm">
+                        <span className="min-w-0">
+                            {v.current ? (
+                                <span className="font-medium text-ink" aria-current="page">
+                                    {v.title}
+                                </span>
+                            ) : (
+                                <Link href={v.url} className="font-medium text-accent hover:text-accent-hover">
+                                    {v.title}
+                                </Link>
+                            )}
+                            {v.detail && <span className="ml-1.5 text-xs text-subtle">{v.detail}</span>}
+                            {v.note && <span className="ml-1.5 text-xs text-muted">· {v.note}</span>}
+                        </span>
+                        <StatusBadge status={v.status} />
+                    </li>
+                ))}
+            </ul>
+            {options.length > 0 && (
+                <div className="mt-4 space-y-2 border-t border-line pt-4">
+                    {options.map((o) => (
+                        <button key={o.value} type="button" className="sk-btn sk-btn-secondary w-full justify-center" disabled={busy !== null} onClick={() => add(o.value)}>
+                            <Icon name="plus" className="size-4" />
+                            {busy === o.value ? 'Creating…' : o.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+            {error && <FieldError id="versions-error" message={error} />}
+        </section>
     );
 }
 
@@ -357,7 +495,7 @@ function EntryDate({ value, onChange, error }: { value: string | null; onChange:
                 </label>
                 <button
                     type="button"
-                    className="rounded text-xs font-medium text-accent hover:text-accent-hover"
+                    className="rounded text-xs font-medium text-accent hover:text-accent-hover disabled:hidden"
                     onClick={() => {
                         if (withTime) {
                             // Keep the calendar date shown, without its time.
@@ -403,22 +541,38 @@ function EntryDate({ value, onChange, error }: { value: string | null; onChange:
     );
 }
 
-function StatusControl({ value, onChange, error }: { value: Status; onChange: (status: Status) => void; error?: string }) {
+function StatusControl({
+    value,
+    onChange,
+    error,
+    lockedReason,
+}: {
+    value: Status;
+    onChange: (status: Status) => void;
+    error?: string;
+    /** Why the user can't change the status, which disables the control. */
+    lockedReason?: string;
+}) {
+    const describedBy = [error ? 'entry-status-error' : '', lockedReason ? 'entry-status-locked' : ''].filter(Boolean).join(' ') || undefined;
+
     const options: { value: Status; label: string }[] = [
         { value: 'draft', label: 'Draft' },
         { value: 'published', label: 'Published' },
     ];
 
     return (
-        <fieldset aria-describedby={error ? 'entry-status-error' : undefined}>
-            <legend className="mb-1.5 block text-sm font-medium text-ink">Status</legend>
+        <fieldset aria-describedby={describedBy} disabled={lockedReason !== undefined} className="disabled:opacity-100">
+            <legend className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+                Status
+                {lockedReason && <Icon name="lock" className="size-3.5 text-subtle" />}
+            </legend>
             <div className="grid grid-cols-2 rounded-lg bg-sunken p-0.5 ring-1 ring-line ring-inset">
                 {options.map((option) => (
                     <label
                         key={option.value}
-                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
-                            value === option.value ? 'bg-surface font-medium text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:text-ink'
-                        }`}
+                        className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
+                            value === option.value ? 'bg-surface font-medium text-ink shadow-xs ring-1 ring-line' : 'text-muted'
+                        } ${lockedReason ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:text-ink'}`}
                     >
                         <input
                             id={`entry-status-${option.value}`}
@@ -437,12 +591,17 @@ function StatusControl({ value, onChange, error }: { value: Status; onChange: (s
                     </label>
                 ))}
             </div>
+            {lockedReason && (
+                <p id="entry-status-locked" className="mt-1.5 text-xs text-muted">
+                    {lockedReason}
+                </p>
+            )}
             {error && <FieldError id="entry-status-error" message={error} />}
         </fieldset>
     );
 }
 
-function DeleteButton({ href, name }: { href: string; name: string }) {
+function DeleteButton({ href, name, recoverable }: { href: string; name: string; recoverable: boolean }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [deleting, setDeleting] = useState(false);
 
@@ -478,7 +637,7 @@ function DeleteButton({ href, name }: { href: string; name: string }) {
                                 Delete this entry?
                             </h2>
                             <p id="delete-description" className="mt-1 text-sm text-muted">
-                                “{name}” will be deleted permanently. This can’t be undone.
+                                {recoverable ? <>“{name}” will be deleted. It can be restored from the collection’s deleted entries.</> : <>“{name}” will be deleted permanently. This can’t be undone.</>}
                             </p>
                         </div>
                     </div>

@@ -92,6 +92,13 @@ func (r reloadingEntries) FindBySlug(ctx context.Context, collection, slug strin
 	return r.s.Entries().FindBySlug(ctx, collection, slug)
 }
 
+func (r reloadingEntries) FindBySlugInSite(ctx context.Context, collection, site, slug string) (*content.Entry, error) {
+	if err := r.s.Reload(); err != nil {
+		return nil, err
+	}
+	return r.s.Entries().FindBySlugInSite(ctx, collection, site, slug)
+}
+
 func (r reloadingEntries) Query(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
 	if err := r.s.Reload(); err != nil {
 		return nil, err
@@ -112,4 +119,11 @@ func (r reloadingEntries) Save(ctx context.Context, e *content.Entry) error {
 
 func (r reloadingEntries) Delete(ctx context.Context, id string) error {
 	return r.s.Entries().Delete(ctx, id)
+}
+
+func (r reloadingEntries) CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error) {
+	if err := r.s.Reload(); err != nil {
+		return nil, err
+	}
+	return r.s.Entries().CountItems(ctx, q, field)
 }

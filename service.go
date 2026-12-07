@@ -28,19 +28,37 @@ type existsError struct{ message string }
 func (e *existsError) Error() string        { return e.message }
 func (e *existsError) Is(target error) bool { return target == ErrExists }
 
-// Collections returns every collection, sorted by handle.
+// Collections returns every collection, sorted by handle. With an actor in
+// ctx, it returns only the collections the actor may view.
 func (c *CMS) Collections(ctx context.Context) ([]*content.Collection, error) {
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
 	}
+	cols, err := s.Collections().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	viewable := make([]*content.Collection, 0, len(cols))
+	for _, col := range cols {
+		ok, err := c.allowed(ctx, EntryAbility(content.ActionView, col.Handle))
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			viewable = append(viewable, col)
+		}
+	}
 
-	return s.Collections().All(ctx)
+	return viewable, nil
 }
 
 // Collection returns the collection with the given handle, or an error
-// matching [storage.ErrNotFound].
+// matching [storage.ErrNotFound]. An actor in ctx needs view on it.
 func (c *CMS) Collection(ctx context.Context, handle string) (*content.Collection, error) {
+	if err := c.allowEntries(ctx, content.ActionView, handle); err != nil {
+		return nil, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
@@ -52,7 +70,11 @@ func (c *CMS) Collection(ctx context.Context, handle string) (*content.Collectio
 // Blueprint returns the blueprint of the collection with the given handle.
 // A collection whose blueprint does not exist gets an empty blueprint with
 // that handle, so its entries can hold no data; [CMS.Problems] reports it.
+// An actor in ctx needs view on the collection.
 func (c *CMS) Blueprint(ctx context.Context, collection string) (*content.Blueprint, error) {
+	if err := c.allowEntries(ctx, content.ActionView, collection); err != nil {
+		return nil, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
@@ -115,8 +137,18 @@ func defaultQuery(col *content.Collection) content.EntryQuery {
 	return q
 }
 
-// Entries returns the entries a query selects.
+// Entries returns the entries a query selects. An actor in ctx needs view
+// on the collection. A query without a site selects the entries of the
+// site ctx works in, which without a [SiteScoper] is the default site; one
+// with [content.AllSites] selects every site's.
 func (c *CMS) Entries(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
+	if err := c.allowEntries(ctx, content.ActionView, q.Collection); err != nil {
+		return nil, err
+	}
+	q, err := c.scopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
@@ -126,8 +158,15 @@ func (c *CMS) Entries(ctx context.Context, q content.EntryQuery) ([]*content.Ent
 }
 
 // CountEntries returns how many entries a query matches, ignoring its limit
-// and offset.
+// and offset, in its site as [CMS.Entries] chooses it.
 func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, error) {
+	if err := c.allowEntries(ctx, content.ActionView, q.Collection); err != nil {
+		return 0, err
+	}
+	q, err := c.scopeQuery(ctx, q)
+	if err != nil {
+		return 0, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return 0, err
@@ -140,60 +179,107 @@ func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, erro
 // "title" data field) or slug contains text, ignoring case, and how many
 // entries match in all. An empty text matches every entry.
 //
-// The query language only has a case-sensitive contains, so a search reads
-// every entry q matches and filters them in memory. That is fine for
-// collections of thousands of entries; a later version can push it down to
-// the store.
+// The search is part of the query ([content.EntryQuery.WithSearch]), so the
+// store filters, counts, and pages it: a search reads only the page it
+// returns.
 func (c *CMS) SearchEntries(ctx context.Context, q content.EntryQuery, text string) ([]*content.Entry, int, error) {
-	text = strings.ToLower(strings.TrimSpace(text))
-	if text == "" {
-		total, err := c.CountEntries(ctx, q)
-		if err != nil {
-			return nil, 0, err
-		}
-		entries, err := c.Entries(ctx, q)
-
-		return entries, total, err
-	}
-	all, err := c.Entries(ctx, q.WithLimit(0).WithOffset(0))
+	q = q.WithSearch(text)
+	total, err := c.CountEntries(ctx, q)
 	if err != nil {
 		return nil, 0, err
 	}
-	var found []*content.Entry
-	for _, e := range all {
-		if strings.Contains(strings.ToLower(entryTitle(e)), text) || strings.Contains(e.Slug, text) {
-			found = append(found, e)
-		}
-	}
-	total := len(found)
-	found = found[min(q.Offset, total):]
-	if q.Limit > 0 && len(found) > q.Limit {
-		found = found[:q.Limit]
-	}
+	entries, err := c.Entries(ctx, q)
 
-	return found, total, nil
+	return entries, total, err
 }
 
-// Entry returns the entry with the given ID, or an error matching
-// [storage.ErrNotFound].
+// Entry returns the entry with the given ID, in whichever site it is, or
+// an error matching [storage.ErrNotFound]. An actor in ctx needs view on
+// its collection, and the [SiteScoper] must let it work in the entry's
+// site.
 func (c *CMS) Entry(ctx context.Context, id string) (*content.Entry, error) {
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
 	}
+	e, err := s.Entries().Find(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.allowEntries(ctx, content.ActionView, e.Collection); err != nil {
+		return nil, err
+	}
+	if err := c.checkSite(ctx, e.Site); err != nil {
+		return nil, err
+	}
 
-	return s.Entries().Find(ctx, id)
+	return e, nil
 }
 
-// EntryBySlug returns the entry with the given slug in a collection, or an
-// error matching [storage.ErrNotFound].
+// MaxEntryLookups is the most IDs [CMS.LookupEntries] takes at once.
+const MaxEntryLookups = 100
+
+// LookupEntries returns the entries of a collection with the given IDs,
+// keyed by ID, for showing entries that a relationship field already
+// links to. An ID with no entry in the collection maps to nil: one that
+// was deleted, belongs to another collection or a site ctx may not work
+// in, or is not an entry ID at all. Entries of every site are looked up,
+// since a relationship may link to any. An unknown collection is an error
+// matching [storage.ErrNotFound],
+// more than [MaxEntryLookups] IDs an error, and an actor in ctx needs view
+// on the collection.
+func (c *CMS) LookupEntries(ctx context.Context, collection string, ids []string) (map[string]*content.Entry, error) {
+	if len(ids) > MaxEntryLookups {
+		return nil, fmt.Errorf("skriveri: looking up %d entries of collection %q: ask for at most %d at once", len(ids), collection, MaxEntryLookups)
+	}
+	if _, err := c.Collection(ctx, collection); err != nil {
+		return nil, err
+	}
+	s, err := c.Store()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*content.Entry, len(ids))
+	for _, id := range ids {
+		if _, seen := out[id]; seen {
+			continue
+		}
+		out[id] = nil
+		if !content.ValidID(id) {
+			continue
+		}
+		e, err := s.Entries().Find(ctx, id)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if e.Collection == collection && c.checkSite(ctx, e.Site) == nil {
+			out[id] = e
+		}
+	}
+
+	return out, nil
+}
+
+// EntryBySlug returns the entry with the given slug in a collection, in
+// the site ctx works in, or an error matching [storage.ErrNotFound]. An
+// actor in ctx needs view on the collection.
 func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
+	if err := c.allowEntries(ctx, content.ActionView, collection); err != nil {
+		return nil, err
+	}
+	site, err := c.scopeSite(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
 	}
 
-	return s.Entries().FindBySlug(ctx, collection, slug)
+	return s.Entries().FindBySlugInSite(ctx, collection, site, slug)
 }
 
 // SaveEntry checks an entry and stores it, creating it when its ID is
@@ -213,19 +299,50 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 // An entry cannot move to another collection: saving an existing ID with a
 // different collection is a validation error on "collection".
 //
+// The [EntryChecker] extensions check the entry first, and may put a new
+// entry in a site; without one, it is saved in the Site it has. An entry
+// keeps its site and its origin: an update never changes them.
+//
 // Creating an entry in a dated collection without a date dates it now, by
 // the application's clock in ctx (the system clock when ctx carries no
 // application). Updating an entry never gives it a date it does not have.
+//
+// An actor in ctx needs create on the collection to create an entry, or
+// edit to change one, and publish as well when the entry is published
+// before or after the save (a new entry without a status is published).
+// So an editor without publish may write and change drafts but not
+// publish, unpublish, or change a published entry. The check comes before
+// validation: a *ForbiddenError says nothing about the entry's values.
+//
+// When the collection's revisions are on, a save that changes the entry
+// records a revision of it, with the message [WithRevisionMessage] gives;
+// see [CMS.Revisions].
 func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, error) {
+	saved, _, err := c.saveEntry(ctx, e)
+
+	return saved, err
+}
+
+// saveEntry saves e as SaveEntry does, and returns the revision it
+// recorded, if any.
+func (c *CMS) saveEntry(ctx context.Context, e *content.Entry) (*content.Entry, *content.Revision, error) {
+	if err := c.allowSave(ctx, e); err != nil {
+		return nil, nil, err
+	}
 	s, ent, err := c.checkEntry(ctx, e, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	history := c.entryHistory(ctx, s, ent)
 	if err := s.Entries().Save(ctx, ent); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	saved, err := s.Entries().Find(ctx, ent.ID)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	return s.Entries().Find(ctx, ent.ID)
+	return saved, history.recordEntry(ctx, saved), nil
 }
 
 // ValidateEntry checks an entry exactly as [CMS.SaveEntry] does, without
@@ -237,8 +354,12 @@ func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 // listed with the entry's attribute problems, before the data's, so a
 // caller that cannot build the whole entry still reports everything that
 // is wrong with it in one error, naming the collection, the entry, and the
-// blueprint. Store errors are returned as SaveEntry returns them.
+// blueprint. Store errors are returned as SaveEntry returns them, and an
+// actor in ctx needs the permissions SaveEntry needs.
 func (c *CMS) ValidateEntry(ctx context.Context, e *content.Entry, problems ...content.FieldError) error {
+	if err := c.allowSave(ctx, e); err != nil {
+		return err
+	}
 	_, _, err := c.checkEntry(ctx, e, problems)
 
 	return err
@@ -269,18 +390,32 @@ func (c *CMS) checkEntry(ctx context.Context, e *content.Entry, problems []conte
 		verr.Errors = append(verr.Errors, content.FieldError{Field: field, Rule: rule, Message: message})
 	}
 
-	creating := true
+	var previous *content.Entry
 	if ent.ID != "" && content.ValidID(ent.ID) {
 		existing, err := s.Entries().Find(ctx, ent.ID)
 		switch {
 		case err == nil:
-			creating = false
+			previous = existing
 			if existing.Collection != ent.Collection {
 				fail(content.AttrCollection, "immutable", fmt.Sprintf("entry %s belongs to collection %q and cannot move to %q; create a new entry instead", ent.ID, existing.Collection, ent.Collection))
 			}
 		case !errors.Is(err, storage.ErrNotFound):
 			return nil, nil, err
 		}
+	}
+	creating := previous == nil
+	check := &EntryCheck{Collection: col, Entry: ent, Previous: previous}
+	for _, h := range hooks[EntryChecker](c) {
+		if err := h.CheckEntry(ctx, check); err != nil {
+			return nil, nil, err
+		}
+	}
+	ent = check.Entry
+	verr.Errors = append(verr.Errors, check.problems...)
+	if previous != nil {
+		// A save never moves an entry to another site, or changes what it
+		// is a translation of.
+		ent.Site, ent.Origin = previous.Site, previous.Origin
 	}
 	if creating && col.Dated && ent.Date.IsZero() {
 		// A new entry of a dated collection is dated now, as the control
@@ -334,22 +469,44 @@ func withoutEmpty(data map[string]any) map[string]any {
 }
 
 // DeleteEntry deletes the entry with the given ID, or returns an error
-// matching [storage.ErrNotFound].
+// matching [storage.ErrNotFound]. An actor in ctx needs delete on its
+// collection; deleting a published entry needs no publish. When the
+// collection's revisions are on, the deletion is recorded as a revision
+// that keeps the entry's last snapshot, so it can be restored (see
+// [CMS.DeletedEntries]).
 func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 	s, err := c.Store()
 	if err != nil {
 		return err
 	}
+	e, err := s.Entries().Find(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := c.allowEntries(ctx, content.ActionDelete, e.Collection); err != nil {
+		return err
+	}
+	if err := c.checkSite(ctx, e.Site); err != nil {
+		return err
+	}
+	if err := s.Entries().Delete(ctx, id); err != nil {
+		return err
+	}
+	c.recordDeletion(ctx, s, e)
 
-	return s.Entries().Delete(ctx, id)
+	return nil
 }
 
 // CreateCollection creates a collection and its blueprint. It refuses, with
 // an error matching [ErrExists], when either already exists, so it never
 // overwrites configuration. An invalid definition, such as a Route that
 // does not start with "/", returns a *content.ConfigError. The content
-// directory and its subdirectories are created as needed.
+// directory and its subdirectories are created as needed. An actor in ctx
+// needs the super permission.
 func (c *CMS) CreateCollection(ctx context.Context, col *content.Collection, bp *content.Blueprint) error {
+	if err := c.Authorize(ctx, Ability{Action: "create", Kind: AbilityCollections}); err != nil {
+		return err
+	}
 	if col == nil || bp == nil {
 		return errors.New("skriveri: CreateCollection needs a collection and a blueprint")
 	}
@@ -405,6 +562,12 @@ func collectionTitle(col *content.Collection) string {
 
 // titleize turns a handle such as "blog_posts" into "Blog posts".
 func titleize(handle string) string {
+	return Titleize(handle)
+}
+
+// Titleize makes a title from a handle, as the make commands do for a
+// new collection or global set: "blog_posts" becomes "Blog posts".
+func Titleize(handle string) string {
 	s := strings.NewReplacer("_", " ", "-", " ").Replace(handle)
 	if s == "" {
 		return s

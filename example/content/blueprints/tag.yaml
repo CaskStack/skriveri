@@ -1,0 +1,8 @@
+title: Tag
+fields:
+  - handle: description
+    type: textarea
+    display: Description
+    instructions: One sentence, shown on the tag's page.
+    config:
+      max_length: 200

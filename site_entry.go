@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/caskstack/skriveri/content"
-	"github.com/caskstack/skriveri/storage"
 )
 
 // errNotRegistered is returned by the public site's helpers when the CMS
@@ -129,26 +128,7 @@ func (e *SiteEntry) Content() (template.HTML, error) {
 // the field's order, leaving out entries that no longer exist and those the
 // public site doesn't show.
 func (e *SiteEntry) Related(handle string) ([]*SiteEntry, error) {
-	var out []*SiteEntry
-	for _, id := range stringList(e.entry.Data[handle]) {
-		found, err := e.p.cms.Entry(e.p.ctx, id)
-		if errors.Is(err, storage.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !public(found, e.p.now, e.p.includeFuture) {
-			continue
-		}
-		se, err := e.p.entry(found)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, se)
-	}
-
-	return out, nil
+	return e.p.related(stringList(e.entry.Data[handle]))
 }
 
 // stringList returns the strings in a list value, such as an entries
@@ -185,6 +165,8 @@ type presenter struct {
 	mu   sync.Mutex
 	cols map[string]*content.Collection
 	bps  map[string]*content.Blueprint
+	// terms is what it has read of the taxonomies.
+	terms termCache
 }
 
 func (c *CMS) presenter(ctx context.Context, includeFuture bool) (*presenter, error) {
@@ -230,7 +212,7 @@ func (p *presenter) entry(e *content.Entry) (*SiteEntry, error) {
 		Collection: e.Collection,
 		Slug:       e.Slug,
 		Title:      entryTitle(e),
-		URL:        entryURL(col.Route, e),
+		URL:        p.cms.entryURLIn(p.ctx, col, e),
 		Status:     content.Status(status(e)),
 		Date:       e.Date,
 		UpdatedAt:  e.UpdatedAt,
@@ -264,13 +246,22 @@ func (p *presenter) entries(list []*content.Entry) ([]*SiteEntry, error) {
 // number; and {year}, {month}, and {day} from the entry's date in UTC
 // (month and day with two digits), unless a data field has that handle.
 // So "/blog/{year}/{slug}" gives "/blog/2024/hello-world".
+//
+// The [PublicURLer] extensions may change the path, such as to put it
+// under the URL of the entry's site, or leave the entry without one.
 func (c *CMS) EntryURL(ctx context.Context, e *content.Entry) (string, error) {
 	col, err := c.Collection(ctx, e.Collection)
 	if err != nil {
 		return "", err
 	}
 
-	return entryURL(col.Route, e), nil
+	return c.entryURLIn(ctx, col, e), nil
+}
+
+// entryURLIn returns e's URL, as the PublicURLers leave it; see
+// [CMS.EntryURL].
+func (c *CMS) entryURLIn(ctx context.Context, col *content.Collection, e *content.Entry) string {
+	return c.publicURL(ctx, e.Site, col, entryURL(col.Route, e))
 }
 
 // routeParam matches a route parameter, such as {slug}, {slug?}, or
@@ -376,7 +367,7 @@ func (e *SiteEntry) props() (map[string]any, error) {
 		link = e.URL
 	}
 
-	return map[string]any{
+	return e.p.cms.presentEntry(e.p.ctx, SurfacePublic, e.entry, map[string]any{
 		"id":         e.ID,
 		"collection": e.Collection,
 		"slug":       e.Slug,
@@ -387,5 +378,69 @@ func (e *SiteEntry) props() (map[string]any, error) {
 		"updated_at": timeOrNull(e.UpdatedAt),
 		"data":       dataJSON(e.Data, e.bp),
 		"html":       html,
-	}, nil
+	}), nil
+}
+
+// Shows reports whether the page that shows e would show another entry:
+// one that is published and, unless the page's handler shows entries
+// dated in the future ([IncludeFuture]), not dated in the future. A
+// [PublicPager] uses it to link only to pages a visitor can see.
+func (e *SiteEntry) Shows(other *content.Entry) bool {
+	return public(other, e.p.now, e.p.includeFuture)
+}
+
+// SiteAsset is an asset as the public site's views see it: a file an
+// entry's assets field names.
+//
+//	{{with .Entry.Asset "cover"}}<img src="{{.URL}}" alt="">{{end}}
+type SiteAsset struct {
+	// Path is relative to the assets root, such as "images/cover.jpg".
+	Path string
+	// Name is the file's name, such as "cover.jpg".
+	Name string
+	// URL is the file's public URL.
+	URL string
+	// MIME is the file's content type, from its extension.
+	MIME string
+	// Kind is "image", "video", "audio", "document", or "other", from
+	// its extension.
+	Kind string
+	// IsImage is true for an image, for an <img> rather than a link.
+	IsImage bool
+}
+
+// Assets returns the assets an assets field names, in the field's order,
+// with their public URLs. It reads no files: a path whose file is gone
+// still has a URL, and a path that is not a valid asset path (such as one
+// to a hidden file) is left out. It fails when the assets disk can't give
+// public URLs.
+func (e *SiteEntry) Assets(handle string) ([]SiteAsset, error) {
+	paths := stringList(e.entry.Data[handle])
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	out := make([]SiteAsset, 0, len(paths))
+	for _, p := range paths {
+		if content.CheckAssetPath(p, "path", false) != nil {
+			continue
+		}
+		a, err := e.p.cms.siteAsset(e.p.ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+
+	return out, nil
+}
+
+// Asset returns the first asset an assets field names, or nil, so
+// {{with}} skips a field without one; see [SiteEntry.Assets].
+func (e *SiteEntry) Asset(handle string) (*SiteAsset, error) {
+	list, err := e.Assets(handle)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+
+	return &list[0], nil
 }

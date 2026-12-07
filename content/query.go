@@ -68,7 +68,7 @@ func validQueryField(f string) bool {
 
 func (o Order) check() error {
 	if !validQueryField(o.Field) {
-		return fmt.Errorf("cannot sort by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at) or a field handle", o.Field)
+		return fmt.Errorf("cannot sort by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at, origin) or a field handle", o.Field)
 	}
 	if o.Dir != "" && o.Dir != Asc && o.Dir != Desc {
 		return fmt.Errorf("direction %q for %q is invalid: use %q or %q", o.Dir, o.Field, Asc, Desc)
@@ -83,8 +83,9 @@ func (o Order) check() error {
 // # Values
 //
 // A field's value is a built-in attribute (id, slug, status, date,
-// created_at, updated_at) or a data field. A data field that is absent or
-// nil, an empty ID, and a zero date or timestamp are missing.
+// created_at, updated_at, origin) or a data field. A data field that is
+// absent or nil, an empty ID or origin, and a zero date or timestamp are
+// missing.
 //
 // Values are compared by kind: strings (byte-wise, case-sensitive),
 // numbers (any Go integer or float type, or json.Number; integers compare
@@ -106,6 +107,17 @@ func (o Order) check() error {
 //
 // Except for ne, a missing field never matches. All conditions must match.
 //
+// # Search
+//
+// Search is free text. When it is not blank, an entry matches only if one
+// of SearchFields (by default the slug and the "title" data field) holds a
+// string that contains it, ignoring case: Search is trimmed with
+// [strings.TrimSpace], then both sides are lowercased with
+// [strings.ToLower] and compared as substrings. The text is one phrase:
+// "go cms" matches "Go CMS tips", not "Go and CMS". Only string values are
+// searched; lists, numbers, booleans, and dates never match. Search
+// combines with the status and conditions with and.
+//
 // # Order and pages
 //
 // Orders apply in sequence. Missing values sort last in either direction;
@@ -113,13 +125,29 @@ func (o Order) check() error {
 // lists. Ties are broken by ID ascending, so results are deterministic
 // (IDs are ULIDs, so with no Orders entries come in creation order).
 // Offset skips entries after sorting; a Limit of 0 means no limit.
+//
+// # Sites
+//
+// A query reads one site's entries: Site, where empty is the default site
+// (as [Entry.Site] is), or every site's with [AllSites]. The service layer
+// fills an empty Site from the context's site before the query reaches a
+// store, so a store only ever sees the default site as empty.
 type EntryQuery struct {
 	// Collection is the handle of the collection to query. Required.
 	Collection string
+	// Site is the handle of the site whose entries the query selects:
+	// empty for the default site, or [AllSites] for every site.
+	Site string
 	// Conditions must all match.
 	Conditions []Condition
 	// Status, when not empty, matches only entries with that status.
 	Status Status
+	// Search, when not blank, matches only entries in which one of
+	// SearchFields contains it, ignoring case (see Search above).
+	Search string
+	// SearchFields are the fields Search looks in: built-in attributes or
+	// data fields. Empty means [DefaultSearchFields].
+	SearchFields []string
 	// Orders are applied in sequence, then ties are broken by ID.
 	Orders []Order
 	// Limit is the maximum number of entries to return; 0 means no limit.
@@ -127,6 +155,13 @@ type EntryQuery struct {
 	// Offset is the number of matching entries to skip.
 	Offset int
 }
+
+// AllSites is the [EntryQuery.Site] that selects the entries of every site.
+const AllSites = "*"
+
+// DefaultSearchFields returns the fields a search looks in when
+// [EntryQuery.SearchFields] is empty: the slug and the title.
+func DefaultSearchFields() []string { return []string{AttrSlug, "title"} }
 
 // NewQuery returns a query for all entries in a collection.
 func NewQuery(collection string) EntryQuery {
@@ -145,10 +180,41 @@ func (q EntryQuery) OrderBy(field string, dir Dir) EntryQuery {
 	return q
 }
 
+// WithSite returns a copy of q that selects the entries of one site: a
+// handle, empty for the default site, or [AllSites].
+func (q EntryQuery) WithSite(site string) EntryQuery {
+	q.Site = site
+	return q
+}
+
 // WithStatus returns a copy of q that matches only entries with status s.
 func (q EntryQuery) WithStatus(s Status) EntryQuery {
 	q.Status = s
 	return q
+}
+
+// WithSearch returns a copy of q that matches only entries in which one of
+// fields contains text, ignoring case. With no fields it searches
+// [DefaultSearchFields].
+func (q EntryQuery) WithSearch(text string, fields ...string) EntryQuery {
+	q.Search = text
+	q.SearchFields = append([]string(nil), fields...)
+	return q
+}
+
+// SearchText returns the text q searches for, trimmed and lowercased as it
+// is matched, or "" when q does not search.
+func (q EntryQuery) SearchText() string {
+	return strings.ToLower(strings.TrimSpace(q.Search))
+}
+
+// Searched returns the fields q's search looks in: SearchFields, or
+// [DefaultSearchFields] when it is empty.
+func (q EntryQuery) Searched() []string {
+	if len(q.SearchFields) == 0 {
+		return DefaultSearchFields()
+	}
+	return q.SearchFields
 }
 
 // WithLimit returns a copy of q that returns at most n entries.
@@ -172,13 +238,16 @@ func (q EntryQuery) Validate() error {
 	if !ValidHandle(q.Collection) {
 		return fail("collection handle %q is invalid: %s", q.Collection, HandleRule)
 	}
+	if q.Site != "" && q.Site != AllSites && !ValidHandle(q.Site) {
+		return fail("site %q is invalid: use a site's handle, empty for the default site, or %q for every site", q.Site, AllSites)
+	}
 	if q.Status != "" && !q.Status.Valid() {
 		return fail("status %q is invalid: use %q or %q", q.Status, StatusDraft, StatusPublished)
 	}
 	for i, c := range q.Conditions {
 		where := fmt.Sprintf("condition %d (%s %s)", i, c.Field, c.Op)
 		if !validQueryField(c.Field) {
-			return fail("%s: cannot filter by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at) or a field handle", where, c.Field)
+			return fail("%s: cannot filter by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at, origin) or a field handle", where, c.Field)
 		}
 		if !c.Op.Valid() {
 			return fail("%s: unknown operator %q: use one of eq, ne, in, lt, lte, gt, gte, contains", where, c.Op)
@@ -198,6 +267,11 @@ func (q EntryQuery) Validate() error {
 			}
 		}
 	}
+	for i, f := range q.SearchFields {
+		if !validQueryField(f) {
+			return fail("search field %d: cannot search %q: use a built-in attribute (id, slug, status) or a field handle", i, f)
+		}
+	}
 	for i, o := range q.Orders {
 		if err := o.check(); err != nil {
 			return fail("order %d: %v", i, err)
@@ -212,10 +286,14 @@ func (q EntryQuery) Validate() error {
 	return nil
 }
 
-// Match reports whether e is in the query's collection, has its status (if
-// set), and satisfies every condition.
+// Match reports whether e is in the query's collection and site, has its
+// status (if set), satisfies every condition, and contains the search text
+// (if any).
 func (q EntryQuery) Match(e *Entry) bool {
 	if e == nil || e.Collection != q.Collection {
+		return false
+	}
+	if q.Site != AllSites && e.Site != q.Site {
 		return false
 	}
 	if q.Status != "" {
@@ -232,7 +310,22 @@ func (q EntryQuery) Match(e *Entry) bool {
 			return false
 		}
 	}
+	if text := q.SearchText(); text != "" {
+		return matchSearch(e, q.Searched(), text)
+	}
 	return true
+}
+
+// matchSearch reports whether one of e's fields is a string that contains
+// text, which is already lowercased, ignoring case.
+func matchSearch(e *Entry, fields []string, text string) bool {
+	for _, f := range fields {
+		v, _ := e.Value(f)
+		if s, ok := v.(string); ok && strings.Contains(strings.ToLower(s), text) {
+			return true
+		}
+	}
+	return false
 }
 
 // Compare orders two entries by the query's Orders, then by ID. It returns
@@ -436,8 +529,11 @@ func equal(a, b val) bool {
 }
 
 // sortCompare gives a total order for sorting: by kind first, then value.
+// Unlike comparisons with a query's value, it never parses a string as a
+// time: a field can hold times and strings that look like times (a date
+// field whose stored text its type refused), and parsing some of them
+// would make the order depend on the order the entries came in.
 func sortCompare(a, b val) int {
-	a, b = coerce(a, b)
 	if a.k != b.k {
 		return cmpOrdered(int64(a.k), int64(b.k))
 	}
