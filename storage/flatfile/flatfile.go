@@ -328,6 +328,50 @@ func (s *Store) entryPath(collection, slug string) string {
 	return filepath.Join(s.collectionsDir(), collection, slug+".md")
 }
 
+// element returns name when it can be one element of a file path: it has
+// no path separator and no "..", so a path joined from it stays inside the
+// directory it is joined to. Handles and slugs are validated long before
+// they reach a path; this is the last check before one is written or
+// removed.
+func element(name string) (string, error) {
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "..") {
+		return "", fmt.Errorf("skriveri: %q can't be used in a file name: use lowercase letters, digits, and hyphens", name)
+	}
+	return name, nil
+}
+
+// writableBlueprintPath is blueprintPath for a handle a caller supplied.
+func (s *Store) writableBlueprintPath(handle string) (string, error) {
+	handle, err := element(handle)
+	if err != nil {
+		return "", err
+	}
+	return s.blueprintPath(handle), nil
+}
+
+// writableCollectionPath is collectionPath for a handle a caller supplied.
+func (s *Store) writableCollectionPath(handle string) (string, error) {
+	handle, err := element(handle)
+	if err != nil {
+		return "", err
+	}
+	return s.collectionPath(handle), nil
+}
+
+// writableEntryPath is entryPath for a collection and slug a caller
+// supplied.
+func (s *Store) writableEntryPath(collection, slug string) (string, error) {
+	collection, err := element(collection)
+	if err != nil {
+		return "", err
+	}
+	slug, err = element(slug)
+	if err != nil {
+		return "", err
+	}
+	return s.entryPath(collection, slug), nil
+}
+
 // readDir lists a directory, treating a missing one as empty.
 func readDir(dir string) ([]os.DirEntry, error) {
 	des, err := os.ReadDir(dir)

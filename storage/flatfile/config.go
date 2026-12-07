@@ -53,7 +53,11 @@ func (r collectionRepo) Save(ctx context.Context, c *content.Collection) error {
 	s := r.s
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	if err := content.SaveCollection(s.collectionPath(c.Handle), c); err != nil {
+	path, err := s.writableCollectionPath(c.Handle)
+	if err != nil {
+		return err
+	}
+	if err := content.SaveCollection(path, c); err != nil {
 		return err
 	}
 	return s.reloadLocked()
@@ -72,7 +76,11 @@ func (r collectionRepo) Delete(ctx context.Context, handle string) error {
 	if n := len(s.idx.slugs[handle]); n > 0 {
 		return fmt.Errorf("skriveri: collection %q still has %d entries; delete them first: %w", handle, n, storage.ErrCollectionNotEmpty)
 	}
-	if err := os.Remove(s.collectionPath(handle)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	path, err := s.writableCollectionPath(handle)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("skriveri: cannot delete collection %q: %w", handle, err)
 	}
 	return s.reloadLocked()
@@ -121,7 +129,11 @@ func (r blueprintRepo) Save(ctx context.Context, b *content.Blueprint) error {
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	if err := content.SaveBlueprint(s.blueprintPath(b.Handle), b); err != nil {
+	path, err := s.writableBlueprintPath(b.Handle)
+	if err != nil {
+		return err
+	}
+	if err := content.SaveBlueprint(path, b); err != nil {
 		return err
 	}
 	return s.reloadLocked()
@@ -147,7 +159,11 @@ func (r blueprintRepo) Delete(ctx context.Context, handle string) error {
 		slices.Sort(users)
 		return fmt.Errorf("skriveri: blueprint %q is used by collections %v; change or delete them first: %w", handle, users, storage.ErrBlueprintInUse)
 	}
-	if err := os.Remove(s.blueprintPath(handle)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	path, err := s.writableBlueprintPath(handle)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("skriveri: cannot delete blueprint %q: %w", handle, err)
 	}
 	return s.reloadLocked()

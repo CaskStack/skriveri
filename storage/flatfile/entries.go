@@ -132,7 +132,10 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	if id, taken := idx.slugs[ent.Collection][ent.Slug]; taken && id != ent.ID {
 		return &storage.SlugTakenError{Collection: ent.Collection, Slug: ent.Slug, ID: id}
 	}
-	path := s.entryPath(ent.Collection, ent.Slug)
+	path, err := s.writableEntryPath(ent.Collection, ent.Slug)
+	if err != nil {
+		return err
+	}
 	now := s.now().UTC().Truncate(time.Second)
 
 	if existing != nil {

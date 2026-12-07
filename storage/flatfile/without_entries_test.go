@@ -1,8 +1,10 @@
 package flatfile_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,5 +72,47 @@ func TestWithoutEntries(t *testing.T) {
 	}
 	if p := s.Problems(); len(p) != 0 {
 		t.Errorf("Problems after reload = %v, want none", p)
+	}
+}
+
+// A handle or slug that could leave the content directory never reaches a
+// file path, whatever validation ran before.
+func TestNamesThatLeaveTheContentDirectoryAreRefused(t *testing.T) {
+	root := t.TempDir()
+	store, err := flatfile.Open(filepath.Join(root, "content"), flatfile.WithoutWatching())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	ctx := t.Context()
+
+	for _, handle := range []string{"../escape", "a/b", `a\b`, "..", ""} {
+		if err := store.Collections().Save(ctx, &content.Collection{Handle: handle, Title: "Escape"}); err == nil {
+			t.Errorf("saving a collection with the handle %q succeeded", handle)
+		}
+		if err := store.Blueprints().Save(ctx, &content.Blueprint{Handle: handle, Title: "Escape"}); err == nil {
+			t.Errorf("saving a blueprint with the handle %q succeeded", handle)
+		}
+	}
+	if err := store.Collections().Save(ctx, &content.Collection{Handle: "blog", Title: "Blog"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, slug := range []string{"../../escape", "a/b", `a\b`, ".."} {
+		if err := store.Entries().Save(ctx, &content.Entry{Collection: "blog", Slug: slug}); err == nil {
+			t.Errorf("saving an entry with the slug %q succeeded", slug)
+		}
+	}
+
+	var found []string
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(root, path)
+			found = append(found, rel)
+		}
+		return nil
+	})
+	want := []string{filepath.Join("content", "collections", "blog.yaml")}
+	if !slices.Equal(found, want) {
+		t.Fatalf("files written: %v, want %v", found, want)
 	}
 }
