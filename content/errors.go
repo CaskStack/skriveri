@@ -58,6 +58,10 @@ type ValidationError struct {
 	Entry string
 	// Blueprint is the blueprint handle, when known.
 	Blueprint string
+	// Taxonomy and Term name the taxonomy and the term's slug when the
+	// error is about a term rather than an entry.
+	Taxonomy string
+	Term     string
 	// Errors holds one item per failed rule, in field order.
 	Errors []FieldError
 }
@@ -81,6 +85,12 @@ func (e *ValidationError) Error() string {
 	var b strings.Builder
 	b.WriteString("skriveri: ")
 	var subject []string
+	if e.Term != "" {
+		subject = append(subject, fmt.Sprintf("term %q", e.Term))
+	}
+	if e.Taxonomy != "" {
+		subject = append(subject, fmt.Sprintf("in taxonomy %q", e.Taxonomy))
+	}
 	if e.Entry != "" {
 		subject = append(subject, fmt.Sprintf("entry %q", e.Entry))
 	}

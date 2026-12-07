@@ -6,6 +6,8 @@
 //	blueprints/<handle>.yaml           blueprint definitions
 //	collections/<handle>.yaml          collection definitions
 //	collections/<handle>/<slug>.md     one entry per file
+//	taxonomies/<handle>.yaml           taxonomy definitions
+//	taxonomies/<handle>/<slug>.md      a term's stored data, one per file
 //
 // An entry file is Markdown with YAML front matter. The front matter keys
 // come in a fixed order: id, status, date (when set), created_at,
@@ -26,9 +28,17 @@
 // from it, and keeps it fresh by watching the directory tree. Files that
 // cannot be read are skipped and reported by [Store.Problems].
 //
-// Opened with [WithoutEntries], the store holds only blueprints and
-// collections, for use beside another entry driver through
-// [storage.Compose]; entry files are then neither read nor watched.
+// A term file is Markdown with YAML front matter too, with keys in the
+// order title (when set), created_at, updated_at, then data fields in the
+// order of the taxonomy's blueprint, then other data fields sorted by key;
+// a markdown "content" field is the body. The slug is the file name. A
+// term file without timestamps is given its modification time when read,
+// and is not rewritten.
+//
+// Opened with [WithoutEntries], the store holds only blueprints,
+// collections, and taxonomies, for use beside another content driver
+// through [storage.Compose]; entry and term files are then neither read
+// nor watched.
 package flatfile
 
 import (
@@ -64,10 +74,10 @@ func WithoutWatching() Option {
 	return func(s *Store) { s.watching = false }
 }
 
-// WithoutEntries opens the store for configuration only: blueprints and
-// collections. Entry files are neither read nor watched, the entry
-// repository is always empty, and saving or deleting an entry through it
-// returns an error. Use it when another driver, such as the database driver,
+// WithoutEntries opens the store for configuration only: blueprints,
+// collections, and taxonomies. Entry and term files are neither read nor
+// watched, the entry and term repositories are always empty, and saving or
+// deleting an entry or term through them returns an error. Use it when another driver, such as the database driver,
 // stores the entries, and join the two with [storage.Compose].
 func WithoutEntries() Option {
 	return func(s *Store) { s.noEntries = true }
@@ -164,7 +174,9 @@ type index struct {
 	slugs       map[string]map[string]string // collection → slug → ID
 	collections map[string]*content.Collection
 	blueprints  map[string]*content.Blueprint
-	problems    map[string][]problem // by path
+	taxonomies  map[string]*content.Taxonomy
+	terms       map[string]map[string]*termRecord // taxonomy → slug
+	problems    map[string][]problem              // by path
 }
 
 // problem is one problem with a file.
@@ -179,6 +191,8 @@ func newIndex() *index {
 		slugs:       map[string]map[string]string{},
 		collections: map[string]*content.Collection{},
 		blueprints:  map[string]*content.Blueprint{},
+		taxonomies:  map[string]*content.Taxonomy{},
+		terms:       map[string]map[string]*termRecord{},
 		problems:    map[string][]problem{},
 	}
 }
@@ -271,6 +285,13 @@ func (s *Store) Collections() storage.CollectionRepository { return collectionRe
 
 // Blueprints returns the blueprint repository.
 func (s *Store) Blueprints() storage.BlueprintRepository { return blueprintRepo{s} }
+
+// Taxonomies returns the taxonomy repository.
+func (s *Store) Taxonomies() storage.TaxonomyRepository { return taxonomyRepo{s} }
+
+// Terms returns the term repository. On a store opened [WithoutEntries] it
+// is always empty, and saving or deleting a term returns an error.
+func (s *Store) Terms() storage.TermRepository { return termRepo{s} }
 
 // Problems returns the files that could not be fully read at the last
 // reload or write, sorted by path. A file whose problem stopped it loading
@@ -470,6 +491,10 @@ func (s *Store) scan() (*index, error) {
 			continue
 		}
 		idx.collections[h] = c
+	}
+
+	if err := s.scanTaxonomies(idx); err != nil {
+		return nil, err
 	}
 
 	if s.noEntries {

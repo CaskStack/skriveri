@@ -45,8 +45,15 @@ func (r *Role) PermissionSet() *PermissionSet {
 // (the handles that exist), an entry permission naming a collection that
 // does not exist. Each message lists the valid permissions.
 func (r *Role) Check(collections []string) []string {
+	return r.CheckWith(collections, nil)
+}
+
+// CheckWith is [Role.Check] that, with taxonomies given (the handles that
+// exist), also reports a term permission naming a taxonomy that does not
+// exist.
+func (r *Role) CheckWith(collections, taxonomies []string) []string {
 	var out []string
-	valid := strings.Join(ValidPermissions(collections), ", ")
+	valid := strings.Join(ValidPermissionsWith(collections, taxonomies), ", ")
 	for _, s := range r.Permissions {
 		p, err := ParsePermission(s)
 		switch {
@@ -54,6 +61,8 @@ func (r *Role) Check(collections []string) []string {
 			out = append(out, fmt.Sprintf("skriveri: role %q has the permission %q, which is not a permission: use one of %s", r.Handle, s, valid))
 		case collections != nil && p.Collection != "" && !slices.Contains(collections, p.Collection):
 			out = append(out, fmt.Sprintf("skriveri: role %q has the permission %q, but there is no collection %q: use one of %s", r.Handle, s, p.Collection, valid))
+		case taxonomies != nil && p.Taxonomy != "" && !slices.Contains(taxonomies, p.Taxonomy):
+			out = append(out, fmt.Sprintf("skriveri: role %q has the permission %q, but there is no taxonomy %q: use one of %s", r.Handle, s, p.Taxonomy, valid))
 		}
 	}
 
