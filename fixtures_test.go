@@ -110,3 +110,16 @@ func (s *site) undated(t *testing.T, e *content.Entry) *content.Entry {
 
 	return saved
 }
+
+// reloadStore rereads the site's content directory.
+func reloadStore(t *testing.T, s *site) {
+	t.Helper()
+	st, err := s.cms.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type reloader interface{ Reload() error }
+	if err := st.(reloader).Reload(); err != nil {
+		t.Fatal(err)
+	}
+}
