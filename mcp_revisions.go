@@ -77,7 +77,7 @@ func (s mcpService) RestoreRevisionJSON(ctx context.Context, id string) (map[str
 		if err != nil {
 			return nil, err
 		}
-		out["entry"] = fullEntryJSON(res.Entry, bp, clockNow(ctx))
+		out["entry"] = s.fullEntryJSON(res.Entry, bp, clockNow(ctx))
 	case res.Global != nil:
 		out["global"] = fullGlobalJSON(res.Global)
 	}

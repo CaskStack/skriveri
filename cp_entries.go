@@ -145,6 +145,9 @@ func (c *CMS) entriesEdit(r *web.Request) *web.Response {
 	if res != nil {
 		return res
 	}
+	if res := c.entrySiteRedirect(r, e); res != nil {
+		return res
+	}
 
 	return c.editPage(r, col, e)
 }
@@ -164,16 +167,24 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 		return c.unavailable(r, err)
 	}
 	var entry any
-	if e != nil {
-		entry = entryJSON(e, bp, clockNow(r))
-	}
-
-	return inertia.Render("Entries/Edit", inertia.Props{
+	props := inertia.Props{
 		"collection": collectionJSON(col),
 		"blueprint":  blueprintJSON(bp, col),
-		"entry":      entry,
 		"options":    options,
-	})
+	}
+	if e != nil {
+		entry = c.entryJSON(e, bp, clockNow(r))
+		locs, err := c.localizationProps(r, col, e)
+		if err != nil {
+			return c.unavailable(r, err)
+		}
+		for k, v := range locs {
+			props[k] = v
+		}
+	}
+	props["entry"] = entry
+
+	return inertia.Render("Entries/Edit", props)
 }
 
 // entryTargets returns the handles of the collections an entries field

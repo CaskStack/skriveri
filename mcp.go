@@ -119,8 +119,8 @@ func (mcpService) EntrySummaryJSON(ctx context.Context, e *content.Entry) map[st
 	return entrySummaryJSON(e, clockNow(ctx))
 }
 
-func (mcpService) EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any {
-	return fullEntryJSON(e, bp, clockNow(ctx))
+func (s mcpService) EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any {
+	return s.fullEntryJSON(e, bp, clockNow(ctx))
 }
 
 // mcpCommand serves the MCP server over standard input and output.

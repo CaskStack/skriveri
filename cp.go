@@ -32,6 +32,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	// must agree.
 	panel := route.Prefix(c.cfg.ControlPanelPath).Name("skriveri.").Middleware(
 		gate{authorize: c.cfg.Authorize, user: c.cfg.User, home: c.cfg.ControlPanelPath},
+		panelSite{cms: c},
 		inertia.Middleware{
 			RootView: namespace + "::cp",
 			RootID:   namespace,
@@ -46,6 +47,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	panel.Get("/collections/{collection}/{entry}", c.entriesEdit).Name("entries.edit")
 	panel.Put("/collections/{collection}/{entry}", c.entriesUpdate).Name("entries.update")
 	panel.Delete("/collections/{collection}/{entry}", c.entriesDestroy).Name("entries.destroy")
+	panel.Post("/collections/{collection}/{entry}/localize", c.entriesLocalize).Name("entries.localize")
 	// The relationship field's JSON endpoints. Their paths have one
 	// segment more than an entry's, so no entry ID can shadow them.
 	api := panel.JSON()
@@ -152,12 +154,18 @@ func (g gate) leaveInertia(r *web.Request, res *web.Response) *web.Response {
 // the dashboard can explain the problem. With Config.User, can says what
 // the user may do, so the panel hides what they may not. Flash messages
 // are not props: handlers flash them with inertia.Flash.
+//
+// With several sites, site is the site the panel works in and sites those
+// the user may work in, and nav lists only the collections and global
+// sets in the panel's site.
 func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 	nav := []map[string]any{}
 	cols, err := c.Collections(r)
 	if err == nil {
 		for _, col := range cols {
-			nav = append(nav, map[string]any{"handle": col.Handle, "title": collectionTitle(col)})
+			if c.inPanelSite(r, col.InSite) {
+				nav = append(nav, map[string]any{"handle": col.Handle, "title": collectionTitle(col)})
+			}
 		}
 	}
 	props := inertia.Props{
@@ -172,6 +180,7 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 			"taxonomies":  c.taxonomyNav(r),
 		},
 	}
+	c.shareSites(r, props)
 	if a, ok := ActorFrom(r); ok {
 		user := map[string]any{"id": a.ID}
 		if a.Name != "" {
@@ -191,7 +200,8 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 
 // canProps returns the shared prop can: what the actor in ctx may do with
 // each collection and global set it may view, with assets, and whether it may see the
-// content's problems. An actor whose roles can't be read may do nothing.
+// content's problems, and with several sites, which sites it may work in.
+// An actor whose roles can't be read may do nothing.
 func (c *CMS) canProps(ctx context.Context, cols []*content.Collection) map[string]any {
 	set, err := c.permissionsOf(ctx)
 	if err != nil {
@@ -209,7 +219,7 @@ func (c *CMS) canProps(ctx context.Context, cols []*content.Collection) map[stri
 		collections[col.Handle] = perms
 	}
 
-	return map[string]any{
+	out := map[string]any{
 		"collections": collections,
 		"assets": map[string]bool{
 			"view":    set.CanAssets(content.PermViewAssets),
@@ -221,6 +231,11 @@ func (c *CMS) canProps(ctx context.Context, cols []*content.Collection) map[stri
 		"taxonomies": c.taxonomyCan(ctx, set),
 		"globals":    c.globalsCan(ctx, set),
 	}
+	if sites := c.sitesCan(ctx, set); sites != nil {
+		out["sites"] = sites
+	}
+
+	return out
 }
 
 // forbidden answers a request the service layer refused with a

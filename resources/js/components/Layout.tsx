@@ -188,6 +188,8 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                 </button>
             </div>
 
+            <SiteSwitcher />
+
             <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-3">
                 <ul className="space-y-0.5">
                     <li>
@@ -274,6 +276,62 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                 Skriveri <span className="tabular-nums">v{props.skriveri.version}</span>
             </div>
         </aside>
+    );
+}
+
+/**
+ * The site the panel works in, and a menu to switch to another, when the
+ * installation has several sites and the user may work in more than one.
+ * Switching keeps the page, except an entry's page, which belongs to its
+ * own site: it goes to the entry's collection in the other site (the
+ * entry's Localisations panel links to its version there).
+ */
+function SiteSwitcher() {
+    const { props, url } = usePage<SharedProps>();
+    const site = props.site;
+    const sites = props.sites ?? [];
+    if (!site) {
+        return null;
+    }
+    const base = props.skriveri.path.replace(/\/+$/, '');
+    const switchTo = (handle: string) => {
+        let path = url.split('?')[0];
+        const entry = path.slice(base.length).match(/^\/collections\/([^/]+)\/([^/]+)$/);
+        if (entry && entry[2] !== 'create') {
+            path = cpUrl(base, 'collections', decodeURIComponent(entry[1]));
+        }
+        router.get(path, { site: handle });
+    };
+
+    return (
+        <div className="border-y border-line bg-sunken/50 px-5 py-2.5">
+            {sites.length > 1 ? (
+                <label className="flex items-center gap-2 text-sm">
+                    <Icon name="globe" className="size-4 shrink-0 text-subtle" />
+                    <span className="sr-only">Site</span>
+                    <select
+                        className="sk-input h-8 min-w-0 flex-1 py-0 text-sm"
+                        value={site.handle}
+                        onChange={(event) => switchTo(event.target.value)}
+                        aria-label="Site"
+                    >
+                        {sites.map((s) => (
+                            <option key={s.handle} value={s.handle}>
+                                {s.title} ({s.locale})
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            ) : (
+                <p className="flex items-center gap-2 text-sm text-muted">
+                    <Icon name="globe" className="size-4 shrink-0 text-subtle" />
+                    <span className="truncate">
+                        <span className="sr-only">Site: </span>
+                        {site.title} <span className="text-subtle">({site.locale})</span>
+                    </span>
+                </p>
+            )}
+        </div>
     );
 }
 

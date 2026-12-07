@@ -28,6 +28,20 @@ export type Abilities = {
     problems: boolean;
     /** The taxonomies the user may view; absent from a backend that predates taxonomies. */
     taxonomies?: Record<string, TaxonomyAbilities>;
+    /** With several sites: whether the user may work in each. Absent with one site. */
+    sites?: Record<string, boolean>;
+};
+
+/** A site of an installation with several sites, as sites.yaml defines it. */
+export type Site = {
+    handle: string;
+    title: string;
+    /** Such as "nb-NO". */
+    locale: string;
+    /** The site's root: a path such as "/no", or an absolute URL. */
+    url: string;
+    /** Whether it is the default site, the first in sites.yaml. */
+    default: boolean;
 };
 
 /** Props every control panel page receives. */
@@ -47,6 +61,10 @@ export type SharedProps = {
     };
     flash?: { success?: string; error?: string };
     errors: Record<string, string>;
+    /** With several sites: the site the panel works in. Absent with one site. */
+    site?: Site;
+    /** With several sites: the sites the user may work in, in order. Absent with one site. */
+    sites?: Site[];
 };
 
 export type Collection = {
@@ -105,6 +123,28 @@ export type Entry = {
     scheduled: boolean;
     date: string | null;
     data: Record<string, unknown>;
+    /** The handle of the entry's site; absent from a backend that predates sites. */
+    site?: string;
+    /** The ID of the entry this one translates; null for an original. */
+    origin?: string | null;
+};
+
+/** One version of an entry in one site, as the Localisations panel lists it. */
+export type Localization = {
+    site: string;
+    title: string;
+    locale: string;
+    id: string;
+    slug: string;
+    status: Status;
+    /** The original, which the others translate. */
+    original: boolean;
+    /** The entry the page edits. */
+    current: boolean;
+    /** Its page on the public site; null when the collection has no route there. */
+    url: string | null;
+    /** Its edit page, in its site. */
+    cp_url: string;
 };
 
 /** What a relationship field shows of an entry it links to or offers. */
@@ -166,6 +206,10 @@ export type EntriesEditProps = SharedProps & {
     blueprint: Blueprint;
     entry: Entry | null;
     options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+    /** With several sites, for an entry: its versions, one per site. */
+    localizations?: Localization[];
+    /** With several sites, for an entry: the sites it may be translated for. */
+    localize_to?: { handle: string; title: string }[];
 };
 
 export type Taxonomy = {
@@ -329,6 +373,8 @@ export type GlobalSet = {
     updated_at: string | null;
     /** Whether changes are recorded as revisions. Absent when the backend predates revisions. */
     revisions?: boolean;
+    /** With several sites: the site the values are for. */
+    site?: string;
 };
 
 export type GlobalsEditProps = SharedProps & {
@@ -337,9 +383,16 @@ export type GlobalsEditProps = SharedProps & {
     /** The values by field handle; empty before they are first saved. */
     values: Record<string, unknown>;
     options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+    /** With several sites: the fields whose values are the default site's. */
+    inherited?: string[];
+    /** With several sites, outside the default site: the default site's values. */
+    defaults?: Record<string, unknown> | null;
 };
 
-/** The JSON body of PUT /globals/{global}: every value of the set. */
+/**
+ * The JSON body of PUT /globals/{global}: every value of the set; outside
+ * the default site, the values the site overrides.
+ */
 export type GlobalPayload = { data: Record<string, unknown>; message?: string };
 
 export type RevisionAction = 'created' | 'updated' | 'published' | 'unpublished' | 'restored' | 'deleted';

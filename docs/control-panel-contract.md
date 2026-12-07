@@ -488,3 +488,50 @@ The search endpoint's errors are `{ message, code, errors? }`:
 ### The terms field
 
 A tag combobox: the terms as chips showing their titles, each with a remove button, and a text input with a suggestion list (the WAI-ARIA combobox pattern). Suggestions come from `search`. Matching terms come first, the most used first, so Enter reuses one; the last row offers whatever is typed as a new term ("Add new term"), unless it names a suggestion or a term already added. Enter adds the highlighted row, or the typed text; a comma ends a term; Backspace in the empty input removes the last chip; Escape closes the list. Typed text becomes a slug as the server's `content.Slugify` makes one ("Laravel Go" is `laravel-go`), and the server slugifies whatever it is sent the same way.
+
+## Sites
+
+With several sites in `sites.yaml` (see [Multi-site](multi-site.md)) the panel works in one site at a time. With one site, none of what follows is sent, and every prop and URL is as described above.
+
+### Shared props
+
+```ts
+type Site = { handle: string; title: string; locale: string; url: string; default: boolean }  // url: "/no", or an absolute URL
+
+site?: Site       // the site the panel works in
+sites?: Site[]    // the sites the user may work in, in sites.yaml order
+can.sites?: Record<string, boolean>  // with Config.User: every site, and whether the user may work in it
+```
+
+The site is the one `?site=<handle>` names on any panel URL, or else the one the `skriveri_site` cookie remembers (set, path the panel's path, whenever `?site=` names a site the user may work in), or else the first site the user may work in. A site the user may not work in, or that doesn't exist, is passed over. The sidebar shows a site switcher (a select, or the site's name when the user has only one); it hides with one site.
+
+In the panel's site, `nav.collections` and `nav.globals` list only the collections and global sets that are in it (their `sites:`, or the default site without). Entry lists, the dashboard's counts, the relationship field's `search`, and the deleted entries are the site's; `lookup` finds entries by ID in every site the user may work in.
+
+### Entries
+
+`Entry` gains `site: string` (the site's handle; the implicit site's is `default`) and `origin: string | null` (the ID of the entry it translates). Both are sent with one site too.
+
+An entry's page is in the entry's site: a `GET` of an entry in another site than the panel's redirects to the same page with `?site=<entry's site>`. With several sites, `Entries/Edit` for an entry also gets:
+
+```ts
+localizations: { site: string; title: string; locale: string; id: string; slug: string; status: 'draft' | 'published';
+                 original: boolean; current: boolean; url: string | null; cp_url: string }[]  // one per site, sites.yaml order; cp_url carries ?site=
+localize_to: { handle: string; title: string }[]  // sites the user may work in, that the collection is in, with no version yet
+```
+
+| Method | Path | Response | Body |
+|---|---|---|---|
+| POST | `/collections/{collection}/{entry}/localize` | redirect to the new entry's page with `?site=`, a `success` flash | `{site: string}` |
+
+Route name `skriveri.entries.localize`. It creates a draft copy of the original (whichever version `{entry}` is) in the site. A site that already has a version, an unknown site, or a collection not in the site goes back with an error on `site` (a `422` for a JSON client); a site the user may not work in, or no `create <collection> entries`, is `403`.
+
+### Globals
+
+`GlobalSet` gains `site: string`, the site the values are for, and `Globals/Edit` gets:
+
+```ts
+inherited: string[]                         // the fields whose values are the default site's
+defaults: Record<string, unknown> | null    // the default site's values; null in the default site
+```
+
+Outside the default site, `values` holds the site's own values with the default site's filling in the rest. The page shows an inherited field disabled, marked "Inherited from <default site>", with an Override button; an overridden one has a button to use the default site's value again. A save there sends only the overridden fields: `PUT` stores exactly what it is sent as the site's own values, so a field left out inherits. A set that isn't in the panel's site shows the default site's values, read-only.

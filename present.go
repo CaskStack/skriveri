@@ -137,7 +137,7 @@ func entryOptionJSON(e *content.Entry, now time.Time) map[string]any {
 
 // entryJSON returns an Entry, with its data values as the client reads
 // them. now decides whether the entry is scheduled.
-func entryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {
+func (c *CMS) entryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {
 	return map[string]any{
 		"id":        e.ID,
 		"slug":      e.Slug,
@@ -145,13 +145,15 @@ func entryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[strin
 		"scheduled": scheduled(e, now),
 		"date":      timeOrNull(e.Date),
 		"data":      dataJSON(e.Data, bp),
+		"site":      c.siteHandle(e.Site),
+		"origin":    stringOrNull(e.Origin),
 	}
 }
 
 // fullEntryJSON returns an Entry with its collection and timestamps, as
 // the skriveri:entry command and the get_entry tool show it.
-func fullEntryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {
-	out := entryJSON(e, bp, now)
+func (c *CMS) fullEntryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[string]any {
+	out := c.entryJSON(e, bp, now)
 	out["collection"] = e.Collection
 	out["created_at"] = e.CreatedAt.UTC().Format(time.RFC3339)
 	out["updated_at"] = e.UpdatedAt.UTC().Format(time.RFC3339)

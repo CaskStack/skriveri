@@ -26,15 +26,18 @@ func (c *CMS) globalRoutes(panel *routing.Router) {
 }
 
 // globalsNav returns the shared prop nav.globals: the global sets the
-// actor in ctx may view, empty when they cannot be read.
+// actor in ctx may view, in the panel's site, empty when they cannot be
+// read.
 func (c *CMS) globalsNav(ctx context.Context) []map[string]any {
 	sets, err := c.Globals(ctx)
 	if err != nil {
 		return []map[string]any{}
 	}
-	nav := make([]map[string]any, len(sets))
-	for i, set := range sets {
-		nav[i] = map[string]any{"handle": set.Handle, "title": globalTitle(set)}
+	nav := make([]map[string]any, 0, len(sets))
+	for _, set := range sets {
+		if c.inPanelSite(ctx, set.InSite) {
+			nav = append(nav, map[string]any{"handle": set.Handle, "title": globalTitle(set)})
+		}
 	}
 
 	return nav
@@ -59,7 +62,8 @@ func (c *CMS) globalsCan(ctx context.Context, perms *content.PermissionSet) map[
 	return out
 }
 
-// globalsEdit answers GET /globals/{global}: the Globals/Edit page.
+// globalsEdit answers GET /globals/{global}: the Globals/Edit page, in
+// the panel's site.
 func (c *CMS) globalsEdit(r *web.Request) *web.Response {
 	g, res := c.routeGlobal(r)
 	if res != nil {
@@ -84,12 +88,22 @@ func (c *CMS) globalsEdit(r *web.Request) *web.Response {
 		}
 	}
 
-	return inertia.Render("Globals/Edit", inertia.Props{
-		"global":    globalJSON(g),
+	global := globalJSON(g)
+	props := inertia.Props{
+		"global":    global,
 		"blueprint": blueprintJSON(g.Blueprint, nil),
 		"values":    dataJSON(g.Data, g.Blueprint),
 		"options":   map[string]any{"entries": related, "terms": terms},
-	})
+	}
+	sites, err := c.globalSiteProps(r, g, global)
+	if err != nil {
+		return c.unavailable(r, err)
+	}
+	for k, v := range sites {
+		props[k] = v
+	}
+
+	return inertia.Render("Globals/Edit", props)
 }
 
 // globalEntryTargets returns the collections an entries field of a global

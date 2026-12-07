@@ -12,7 +12,7 @@ import { fromDateInput, fromLocalInput, isDateOnly, timeZoneLabel, toDateInput, 
 import { entryPermission, useCan } from '../../lib/can';
 import { cpUrl } from '../../lib/paths';
 import { historyUrl } from '../../lib/revisions';
-import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status } from '../../types';
+import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Localization, Status } from '../../types';
 
 // Inertia's form types need concrete values, and a field value may be
 // anything that encodes to JSON.
@@ -69,7 +69,7 @@ function errorTarget(key: string): string {
 }
 
 function EntryForm() {
-    const { skriveri, collection, blueprint, entry, options } = usePage<EntriesEditProps>().props;
+    const { skriveri, collection, blueprint, entry, options, localizations, localize_to: localizeTo, site } = usePage<EntriesEditProps>().props;
     const base = skriveri.path;
     const indexHref = cpUrl(base, 'collections', collection.handle);
     const creating = entry === null;
@@ -179,9 +179,15 @@ function EntryForm() {
 
     const title = typeof form.data.data.title === 'string' && form.data.data.title.trim() !== '' ? form.data.data.title : null;
     const pageTitle = creating ? `New ${collection.title} entry` : (title ?? entry.slug);
+    // With several sites, the entry's URL is in its site, under its prefix.
+    const ownLocalization = localizations?.find((l) => l.current);
     const liveUrl =
-        !creating && entry.status === 'published' && collection.route && collection.route.includes('{slug}')
-            ? collection.route.replace('{slug}', encodeURIComponent(entry.slug))
+        !creating && entry.status === 'published'
+            ? ownLocalization
+                ? ownLocalization.url
+                : collection.route && collection.route.includes('{slug}')
+                  ? collection.route.replace('{slug}', encodeURIComponent(entry.slug))
+                  : null
             : null;
 
     return (
@@ -199,7 +205,12 @@ function EntryForm() {
                         Unsaved changes
                     </span>
                 ) : !creating ? (
-                    <StatusBadge status={entry.status} scheduled={entry.scheduled} date={entry.date} />
+                    <>
+                        <StatusBadge status={entry.status} scheduled={entry.scheduled} date={entry.date} />
+                        {site && <SiteBadge title={site.title} locale={site.locale} />}
+                    </>
+                ) : site ? (
+                    <SiteBadge title={site.title} locale={site.locale} />
                 ) : null
             }
             actions={
@@ -327,6 +338,15 @@ function EntryForm() {
                             )}
                         </div>
 
+                        {!creating && localizations && (
+                            <LocalizationsPanel
+                                localizations={localizations}
+                                localizeTo={abilities.create ? (localizeTo ?? []) : []}
+                                localizeHref={cpUrl(base, 'collections', collection.handle, entry.id, 'localize')}
+                                unsaved={dirty}
+                            />
+                        )}
+
                         {collection.revisions && !readOnly && (
                             <ChangeMessage value={form.data.message ?? ''} onChange={(message) => form.setData('message', message)} error={errors.message} />
                         )}
@@ -378,6 +398,83 @@ function EntryForm() {
                 </div>
             </form>
         </Layout>
+    );
+}
+
+/** The site an entry is in, beside its title. */
+function SiteBadge({ title, locale }: { title: string; locale: string }) {
+    return (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line ring-inset" title={`Site: ${title} (${locale})`}>
+            <Icon name="globe" className="size-3" />
+            {title}
+        </span>
+    );
+}
+
+/**
+ * The entry's versions in the other sites: a link to each, and a button to
+ * translate it for a site it has no version in yet, which creates a draft
+ * copy there and opens it.
+ */
+function LocalizationsPanel({
+    localizations,
+    localizeTo,
+    localizeHref,
+    unsaved,
+}: {
+    localizations: Localization[];
+    localizeTo: { handle: string; title: string }[];
+    localizeHref: string;
+    unsaved: boolean;
+}) {
+    const [busy, setBusy] = useState<string | null>(null);
+    const { errors } = usePage<EntriesEditProps>().props;
+    const localize = (site: string) => {
+        if (unsaved && !window.confirm('You have unsaved changes. Translate the saved version and leave this page?')) {
+            return;
+        }
+        setBusy(site);
+        router.post(localizeHref, { site }, { preserveScroll: true, onFinish: () => setBusy(null) });
+    };
+
+    return (
+        <section aria-labelledby="localizations-title" className="sk-card p-5">
+            <h2 id="localizations-title" className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink">
+                <Icon name="globe" className="size-4 text-subtle" />
+                Localisations
+            </h2>
+            <ul className="space-y-2">
+                {localizations.map((l) => (
+                    <li key={l.site} className="flex items-center justify-between gap-3 text-sm">
+                        <span className="min-w-0">
+                            {l.current ? (
+                                <span className="font-medium text-ink" aria-current="page">
+                                    {l.title}
+                                </span>
+                            ) : (
+                                <Link href={l.cp_url} className="font-medium text-accent hover:text-accent-hover">
+                                    {l.title}
+                                </Link>
+                            )}
+                            <span className="ml-1.5 text-xs text-subtle">{l.locale}</span>
+                            {l.original && <span className="ml-1.5 text-xs text-muted">· original</span>}
+                        </span>
+                        <StatusBadge status={l.status} />
+                    </li>
+                ))}
+            </ul>
+            {localizeTo.length > 0 && (
+                <div className="mt-4 space-y-2 border-t border-line pt-4">
+                    {localizeTo.map((s) => (
+                        <button key={s.handle} type="button" className="sk-btn sk-btn-secondary w-full justify-center" disabled={busy !== null} onClick={() => localize(s.handle)}>
+                            <Icon name="plus" className="size-4" />
+                            {busy === s.handle ? 'Creating…' : `Translate for ${s.title}`}
+                        </button>
+                    ))}
+                </div>
+            )}
+            {errors.site && <FieldError id="localize-error" message={errors.site} />}
+        </section>
     );
 }
 

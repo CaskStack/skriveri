@@ -414,7 +414,7 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 		return err
 	}
 	now := clockNow(ctx)
-	out := fullEntryJSON(e, bp, now)
+	out := cmd.cms.fullEntryJSON(e, bp, now)
 	if cmd.json {
 		return writeJSON(con, out)
 	}

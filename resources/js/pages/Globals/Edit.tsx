@@ -1,5 +1,5 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, type FormEvent } from 'react';
 import { ChangeMessage } from '../../components/ChangeMessage';
 import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
@@ -14,10 +14,14 @@ import type { Blueprint, GlobalsEditProps } from '../../types';
 // Inertia's form types need concrete values, and a field value may be
 // anything that encodes to JSON.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type FormShape = { data: Record<string, any>; message: string };
+type FormShape = { data: Record<string, any>; message: string; overrides: string[] };
 
-/** The form's starting values: the stored ones, or each field's empty value. */
-function initialValues(blueprint: Blueprint, values: Record<string, unknown>): FormShape {
+/**
+ * The form's starting values: the stored ones, or each field's empty value.
+ * overrides lists, outside the default site, the fields with a value of
+ * the site's own; the others show the default site's.
+ */
+function initialValues(blueprint: Blueprint, values: Record<string, unknown>, inherited: string[]): FormShape {
     const data: Record<string, unknown> = {};
     for (const field of blueprint.fields) {
         data[field.handle] = values[field.handle] ?? emptyValue(field);
@@ -26,15 +30,16 @@ function initialValues(blueprint: Blueprint, values: Record<string, unknown>): F
     for (const [key, value] of Object.entries(values)) {
         if (!(key in data)) data[key] = value;
     }
+    const overrides = Object.keys(data).filter((key) => key in values && !inherited.includes(key));
 
-    return { data, message: '' };
+    return { data, message: '', overrides };
 }
 
 export default function GlobalsEdit() {
     const { global } = usePage<GlobalsEditProps>().props;
 
     // A new key per set gives the form fresh state when moving between sets.
-    return <GlobalForm key={global.handle} />;
+    return <GlobalForm key={`${global.handle}:${global.site ?? ''}`} />;
 }
 
 function fieldHandle(key: string): string {
@@ -42,19 +47,34 @@ function fieldHandle(key: string): string {
 }
 
 function GlobalForm() {
-    const { skriveri, global, blueprint, values, options } = usePage<GlobalsEditProps>().props;
+    const { skriveri, global, blueprint, values, options, inherited = [], defaults = null, site, sites } = usePage<GlobalsEditProps>().props;
     const base = skriveri.path;
     const href = cpUrl(base, 'globals', global.handle);
+    // With several sites, outside the default site, a field without a value
+    // of its own shows the default site's, until it is overridden.
+    const fallback = defaults !== null && site !== undefined && !site.default;
+    const defaultSite = sites?.find((s) => s.default)?.title ?? 'the default site';
+    const notInSite = site !== undefined && global.site !== undefined && global.site !== site.handle;
 
     // What the user's roles allow. The backend refuses the rest; this only
     // keeps the page from offering it.
     const abilities = useCan().global(global.handle);
-    const readOnly = !abilities.edit;
-    const lockedReason = readOnly
-        ? `You can view these values, but changing them needs the “${globalPermission('edit', global.handle)}” permission.`
-        : null;
+    const readOnly = !abilities.edit || notInSite;
+    const lockedReason = notInSite
+        ? `This global set isn’t in ${site?.title}, so these are the values of ${defaultSite}. Switch to ${defaultSite} to change them, or add ${site?.handle} to the set’s sites.`
+        : readOnly
+          ? `You can view these values, but changing them needs the “${globalPermission('edit', global.handle)}” permission.`
+          : null;
 
-    const form = useForm<FormShape>(initialValues(blueprint, values));
+    const form = useForm<FormShape>(initialValues(blueprint, values, inherited));
+    const overridden = (handle: string) => !fallback || form.data.overrides.includes(handle);
+    const setOverride = (handle: string, on: boolean) =>
+        form.setData((prev) => ({
+            ...prev,
+            overrides: on ? [...prev.overrides.filter((h) => h !== handle), handle] : prev.overrides.filter((h) => h !== handle),
+            // Clearing an override shows the default site's value again.
+            data: on ? prev.data : { ...prev.data, [handle]: defaults?.[handle] ?? emptyValue(blueprint.fields.find((f) => f.handle === handle)!) },
+        }));
     const errors = form.errors as Record<string, string>;
     const order = (key: string) => {
         const index = blueprint.fields.findIndex((f) => f.handle === fieldHandle(key));
@@ -84,6 +104,15 @@ function GlobalForm() {
         // so a form's starting value, such as a toggle's false, isn't saved
         // as if someone had chosen it.
         form.transform((data) => {
+            if (fallback) {
+                // Only the site's own values: the rest stay inherited.
+                const own: Record<string, unknown> = {};
+                for (const handle of data.overrides) {
+                    own[handle] = data.data[handle];
+                }
+
+                return { data: own, message: data.message };
+            }
             const sent = { ...data.data };
             for (const field of blueprint.fields) {
                 if (!field.required && !(field.handle in values) && sameValue(sent[field.handle], emptyValue(field))) {
@@ -212,18 +241,50 @@ function GlobalForm() {
                                     The <code className="font-mono text-xs">{blueprint.handle}</code> blueprint has no fields yet.
                                 </p>
                             ) : (
-                                blueprint.fields.map((field) => (
-                                    <FieldShell
-                                        key={field.handle}
-                                        field={field}
-                                        value={form.data.data[field.handle]}
-                                        onChange={(value) => setField(field.handle, value)}
-                                        error={fieldError(field.handle)}
-                                        values={form.data.data}
-                                        entryOptions={options?.entries ?? {}}
-                                        termOptions={options?.terms ?? {}}
-                                    />
-                                ))
+                                blueprint.fields.map((field) => {
+                                    const shell = (
+                                        <FieldShell
+                                            field={field}
+                                            value={form.data.data[field.handle]}
+                                            onChange={(value) => setField(field.handle, value)}
+                                            error={fieldError(field.handle)}
+                                            values={form.data.data}
+                                            entryOptions={options?.entries ?? {}}
+                                            termOptions={options?.terms ?? {}}
+                                        />
+                                    );
+                                    if (!fallback) {
+                                        return <Fragment key={field.handle}>{shell}</Fragment>;
+                                    }
+                                    const own = overridden(field.handle);
+
+                                    return (
+                                        <div key={field.handle} className={own ? '' : 'rounded-lg border border-dashed border-line p-3'}>
+                                            <fieldset disabled={!own} className={own ? 'contents' : 'opacity-75'}>
+                                                {shell}
+                                            </fieldset>
+                                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                {own ? (
+                                                    <span className="text-muted">Overridden for {site?.title}</span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 text-muted">
+                                                        <Icon name="link" className="size-3" />
+                                                        Inherited from {defaultSite}
+                                                    </span>
+                                                )}
+                                                {!readOnly && (
+                                                    <button
+                                                        type="button"
+                                                        className="rounded font-medium text-accent hover:text-accent-hover"
+                                                        onClick={() => setOverride(field.handle, !own)}
+                                                    >
+                                                        {own ? `Use ${defaultSite}’s value` : 'Override'}
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })
                             )}
                         </section>
 
@@ -233,6 +294,14 @@ function GlobalForm() {
                             )}
                             {global.revisions && <HistoryPanel base={base} url={historyUrl(base, { global: global.handle })} unsaved={dirty} />}
                             <dl className="sk-card space-y-2 p-5 text-xs text-muted">
+                                {site && (
+                                    <div className="flex justify-between gap-3">
+                                        <dt>Site</dt>
+                                        <dd className="truncate text-subtle">
+                                            {site.title} ({site.locale})
+                                        </dd>
+                                    </div>
+                                )}
                                 <div className="flex justify-between gap-3">
                                     <dt>Handle</dt>
                                     <dd className="truncate font-mono text-subtle">{global.handle}</dd>
