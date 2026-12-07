@@ -30,7 +30,9 @@ go build -o app .
 | --- | --- | --- |
 | `/` | The featured and latest posts | `resources/views/home.html`, with the `skriveriEntries` view function |
 | `/blog` | Every published post, five to a page | `skriveri.Index("blog", "blog.index")` in `routes/web.go` |
-| `/blog/{slug}` | One post, its Markdown rendered, and its related posts | `skriveri.Show("blog", "blog.show")` |
+| `/blog/{slug}` | One post, its Markdown rendered, its tags, and its related posts | `skriveri.Show("blog", "blog.show")` |
+| `/tags` | Every tag a published post uses, with its count | `skriveri.TermIndex("tags", "tags.index")` |
+| `/tags/{slug}` | A tag's published posts, five to a page | `skriveri.ShowTerm("tags", "tags.show")` |
 | `/about` | A page from the `pages` collection | `skriveri.Show("pages", "pages.show")` on `/{slug}` |
 | `/cp` | Skriveri's control panel | Added by the package |
 | anything else | The site's 404 page | `resources/views/errors/404.html` |
@@ -40,13 +42,19 @@ The content is in `content/`:
 ```text
 content/
 ├── blueprints/blog.yaml, pages.yaml     the fields of each collection's entries
-└── collections/
-    ├── blog.yaml, pages.yaml            each collection's settings (route, dated)
-    ├── blog/*.md                        one post per file; the file name is the slug
-    └── pages/about.md
+├── blueprints/tag.yaml                  the fields of a tag (a description)
+├── collections/
+│   ├── blog.yaml, pages.yaml            each collection's settings (route, dated)
+│   ├── blog/*.md                        one post per file; the file name is the slug
+│   └── pages/about.md
+└── taxonomies/
+    ├── tags.yaml                        the tags taxonomy (its route and blueprint)
+    └── tags/*.md                        tags with a title or description of their own
 ```
 
-Two posts are deliberately hidden: `rendering-with-go-views.md` is a draft, and `database-driver-preview.md` is published but dated in the future, so it appears by itself on January 14, 2027. Both answer 404 and are left out of every list.
+Two posts are deliberately hidden: `rendering-with-go-views.md` is a draft, and `database-driver-preview.md` is published but dated in the future, so it appears by itself on January 14, 2027. Both answer 404 and are left out of every list, and their tags' counts: `/tags/views` and `/tags/database`, which only they use, answer 404 too.
+
+A post's tags are slugs in its `tags` field. A tag needs no file of its own: the others are titled from their slug, and files such as `laravel-go.md` give one a title and a description. The control panel's Tags page renames, merges, and deletes tags across every post.
 
 Edit a file in `content/` while the site runs and reload the page: Skriveri watches the directory, so no restart is needed. Run `go run . skriveri:doctor` to check that every file still reads.
 
@@ -133,7 +141,7 @@ main.go                  runs the application
 bootstrap/app.go         Options(): the Skriveri package, routes, views, head defaults
 routes/web.go            the public site's routes
 resources/resources.go   embeds resources/views into the binary
-resources/views/         layout, home, blog/index, blog/show, pages/show, errors/404, partials/post-card
+resources/views/         layout, home, blog/index, blog/show, pages/show, tags/index, tags/show, errors/404, partials/post-card
 public/                  css/site.css, images/favicon.svg, robots.txt
 content/                 blueprints, collections, and entries
 tests/                   tests.New and the feature tests

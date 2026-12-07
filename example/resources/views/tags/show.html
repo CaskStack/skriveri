@@ -1,0 +1,26 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<header class="page-header">
+    <p class="eyebrow"><a href="/tags">Tags</a></p>
+    <h1>{{.Term.Title}}</h1>
+    {{with .Term.Get "description"}}<p class="lead">{{.}}</p>{{end}}
+    <p class="meta term-count">{{.Term.Count}} {{if eq .Term.Count 1}}post{{else}}posts{{end}}</p>
+</header>
+
+<div class="post-list">
+    {{range .Entries}}
+        {{template "partials.post-card" .}}
+    {{else}}
+        <p class="empty">No posts have this tag yet.</p>
+    {{end}}
+</div>
+
+{{with .Paginator}}{{if gt .LastPage 1}}
+<nav class="pager" aria-label="Pagination">
+    {{with .PreviousPageURL}}<a href="{{.}}" rel="prev">← Newer posts</a>{{else}}<span></span>{{end}}
+    <span class="pager-status">Page {{.CurrentPage}} of {{.LastPage}}</span>
+    {{with .NextPageURL}}<a href="{{.}}" rel="next">Older posts →</a>{{else}}<span></span>{{end}}
+</nav>
+{{end}}{{end}}
+{{end}}

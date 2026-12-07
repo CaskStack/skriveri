@@ -19,6 +19,12 @@
         {{.Content}}
     </div>
 
+    {{with .Terms "tags"}}
+    <ul class="term-list" aria-label="Tags">
+        {{range .}}<li><a class="term" href="{{.URL}}">{{.Title}}</a></li>{{end}}
+    </ul>
+    {{end}}
+
     {{with .Related "related"}}
     <aside class="related" aria-labelledby="related-heading">
         <h2 id="related-heading" class="section-title">Related posts</h2>

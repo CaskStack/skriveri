@@ -36,6 +36,13 @@ fields:
           label: Guides
         - value: agents
           label: Agents
+  - handle: tags
+    type: terms
+    display: Tags
+    instructions: Pick existing tags where they fit; typing a new one creates it.
+    config:
+      taxonomy: tags
+      max_items: 5
   - handle: related
     type: entries
     display: Related posts
