@@ -1,0 +1,71 @@
+# Skriveri Starter: instructions for coding agents
+
+This is a Laravel Go application (`go.laravel.com`) with Skriveri, a CMS package, installed. It serves a blog and pages from content files, a control panel at `/cp` for signed-in users, and an MCP server for agents. The site is server-rendered Go HTML templates and one CSS file; there is no JavaScript build.
+
+## Layout
+
+```
+bootstrap/app.go        Options: Skriveri and its control panel gate, routes, middleware,
+                        SQLite, head metadata defaults.
+routes/web.go           Home, /feed.xml, /sitemap.xml, /login, /logout. Posts, the blog
+                        index, and pages are routed by cms.Routes from the collections' YAML.
+handlers/sessions/      Sign in (throttled) and sign out.
+handlers/feed/          The Atom feed of the latest public posts.
+handlers/sitemap/       The sitemap of every public entry.
+site/                   The site's head metadata for entries, view functions
+                        (readingTime, isCurrent), and the Share middleware.
+commands/user.go        user:create, which creates a control panel user or changes a password.
+models/user.go          The User model.
+database/               Migrations (users, sessions, cache, jobs) and the User factory.
+resources/views/        Templates: layout.html, home.html, blog/, pages/, partials/,
+                        auth/login.html, errors/.
+public/                 css/site.css, favicon.svg, robots.txt.
+content/                Collections, blueprints, and entries (see below).
+tests/                  tests.New and the feature tests.
+```
+
+## Content
+
+All content goes through Skriveri; never read entry files or the `skriveri_entries` table from Go code. Use `skriveri.From(ctx)` (`Published`, `PublishedBySlug`, `Entries`, `SaveEntry`, ...) in handlers, or `skriveriEntries` and `skriveriEntry` in views.
+
+- `content/collections/{handle}.yaml`: a collection's title, `route`, `dated`, and `sort`. `blog` is dated and routed at `/blog/{slug}`; `pages` is routed at `/{slug}` and sorted by `nav_order`, then `title`.
+- `content/blueprints/{handle}.yaml`: the fields an entry has. `blog`: title, excerpt, content, category (select), series (slug), featured (toggle), related (entries), revised (date). `pages`: title, description, content, show_in_nav (toggle), nav_order (integer).
+- `content/collections/{handle}/{slug}.md`: one entry per file. YAML front matter (`id`, `status`, `date`, `created_at`, `updated_at`, then the fields in blueprint order) and a Markdown body, which is the `content` field. A new file may leave out `id` and the timestamps; Skriveri adds them when it reads the file.
+
+Only published entries whose date has come are public. `status: draft` hides an entry; a future `date` schedules it. The `entries` field type holds entry IDs (ULIDs), not slugs.
+
+Prefer the MCP tools for writes: they validate against the blueprint first. `.mcp.json` starts the server with `go run . skriveri:mcp`. Create drafts unless asked to publish.
+
+## Commands
+
+Run commands with `laravel <command>` (or `go run . <command>`). Each Skriveri command prints JSON with `--json`:
+
+| Command | Does |
+| --- | --- |
+| `skriveri:collections --json` | Lists collections and entry counts. |
+| `skriveri:entries blog --json` | Lists a collection's entries (`--status=draft\|published`, `--limit=N`). |
+| `skriveri:entry blog writing-content --json` | Shows one entry, data included (or by ID). |
+| `skriveri:schema blog` | The JSON Schema an entry's data must satisfy. |
+| `skriveri:doctor --json` | Content files that can't be read or don't match their blueprint. |
+| `skriveri:make:collection {handle}` | A new collection and blueprint. It writes no `route:`; add one to the YAML, then restart. |
+| `skriveri:export {path}`, `skriveri:import {path}` | Copy content between the flat-file and database drivers. |
+| `skriveri:mcp` | The MCP server over stdio. |
+| `user:create {email} --password=... --json` | Creates a control panel user, or sets an existing user's password. |
+
+## Rules
+
+- Read the framework's bundled docs for the installed version, not your memory: `$(go list -m -f '{{.Dir}}' go.laravel.com)/docs/`. The skills in `.agents/skills/` say where to look. Skriveri's docs are in its module: `$(go list -m -f '{{.Dir}}' github.com/caskstack/skriveri)/docs/`.
+- Go 1.27. Run Go with `GOTOOLCHAIN=auto` if the local toolchain is older.
+- Collections, blueprints, and settings are YAML files. Adding a collection, or changing its `route`, needs a restart; entries don't.
+- A route that `cms.Routes` adds (`/blog`, `/blog/{slug}`, `/{slug}`) must not also be declared in `routes/web.go`: the application won't start. Use a more specific path, as `/feed.xml` is.
+- Views live in `resources/views/` and are embedded in the binary. Every page uses `{{template "layout" .}}`.
+- Keep the site free of external fonts, scripts, and CDNs.
+- Don't add Go dependencies without asking.
+
+## Verifying
+
+```bash
+gofmt -l . && go vet ./... && go test -race ./...
+```
+
+`gofmt -l` must print nothing. The tests read the real `content/` directory and pin the clock to 2026-12-15, so the scheduled example post stays scheduled; update them when you change the example content. After editing content by hand, run `laravel skriveri:doctor`.

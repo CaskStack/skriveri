@@ -1,0 +1,10 @@
+{{template "layout" .}}
+
+{{define "content"}}
+<section class="error-page" aria-labelledby="error-title">
+    <p class="kicker">Error {{.Status}}</p>
+    <h1 id="error-title">{{.Title}}</h1>
+    <p class="lead">{{.Message}}</p>
+    <p class="intro__actions"><a class="button" href="/">Go to the home page</a></p>
+</section>
+{{end}}

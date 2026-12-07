@@ -1,0 +1,23 @@
+# Build output
+/app
+/app.exe
+
+# Local settings and data
+.env
+.env.backup
+.env.production
+/storage/*
+!/storage/.gitignore
+
+# A go.work for developing against a local checkout of Skriveri
+/go.work
+/go.work.sum
+
+# Editors and systems
+*.log
+.DS_Store
+Thumbs.db
+/.idea
+/.vscode
+/.zed
+/node_modules

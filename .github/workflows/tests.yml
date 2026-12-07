@@ -49,3 +49,25 @@ jobs:
       - run: npm run build
       - name: The committed bundle matches the source
         run: git diff --exit-code -- dist
+
+  starter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: starter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: starter/go.mod
+          cache-dependency-path: starter/go.sum
+      - name: Go files are formatted
+        run: test -z "$(gofmt -l .)"
+      # As a user gets it: with the Skriveri version starter/go.mod requires.
+      - run: go vet ./...
+      - run: go test -race ./...
+      # Against this checkout's Skriveri source.
+      - name: Use this checkout's Skriveri
+        run: go work init . ..
+      - run: go vet ./...
+      - run: go test -race ./...

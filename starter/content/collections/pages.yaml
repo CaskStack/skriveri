@@ -1,0 +1,5 @@
+title: Pages
+route: /{slug}
+sort:
+  - field: nav_order
+  - field: title

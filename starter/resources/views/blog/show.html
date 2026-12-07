@@ -1,0 +1,45 @@
+{{template "layout" .}}
+
+{{define "content"}}
+{{with .Entry}}
+<article class="post">
+    <header class="post__header">
+        <p class="meta">
+            <a href="/blog">Blog</a>
+            {{with .Get "category"}}<span class="meta__sep" aria-hidden="true">·</span><span>{{title .}}</span>{{end}}
+        </p>
+        <h1>{{.Title}}</h1>
+        {{with .Get "excerpt"}}<p class="lead">{{.}}</p>{{end}}
+        <p class="meta">
+            {{if not .Date.IsZero}}<time datetime="{{date "2006-01-02" .Date}}">{{date "January 2, 2006" .Date}}</time><span class="meta__sep" aria-hidden="true">·</span>{{end}}
+            <span>{{readingTime .}} min read</span>
+            {{with .Get "revised"}}<span class="meta__sep" aria-hidden="true">·</span><span>Revised <time datetime="{{date "2006-01-02" .}}">{{date "January 2, 2006" .}}</time></span>{{end}}
+        </p>
+    </header>
+
+    {{with .Get "series"}}{{$series := .}}{{$current := $.Entry.Slug}}
+    <nav class="series" aria-labelledby="series-title">
+        <h2 id="series-title" class="series__title">Part of the {{$series}}</h2>
+        <ol>
+            {{range reverse (skriveriEntries "blog")}}{{if eq (.Get "series") $series}}
+            <li>{{if eq .Slug $current}}<span aria-current="page">{{.Title}}</span>{{else}}<a href="{{.URL}}">{{.Title}}</a>{{end}}</li>
+            {{end}}{{end}}
+        </ol>
+    </nav>
+    {{end}}
+
+    <div class="prose">
+        {{.Content}}
+    </div>
+</article>
+
+{{with .Related "related"}}
+<aside class="related" aria-labelledby="related-title">
+    <h2 id="related-title" class="section__title">Related posts</h2>
+    <div class="post-list">
+        {{range .}}{{template "partials.post-card" .}}{{end}}
+    </div>
+</aside>
+{{end}}
+{{end}}
+{{end}}

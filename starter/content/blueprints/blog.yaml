@@ -1,0 +1,50 @@
+title: Blog post
+fields:
+  - handle: title
+    type: text
+    display: Title
+    required: true
+    config:
+      max_length: 120
+  - handle: excerpt
+    type: textarea
+    display: Excerpt
+    instructions: One or two sentences for the blog index, the feed, and link previews.
+    required: true
+    config:
+      max_length: 300
+  - handle: content
+    type: markdown
+    display: Content
+  - handle: category
+    type: select
+    display: Category
+    required: true
+    config:
+      options:
+        - value: basics
+          label: Basics
+        - value: editing
+          label: Editing
+        - value: agents
+          label: Agents
+        - value: deploying
+          label: Deploying
+  - handle: series
+    type: slug
+    display: Series
+    instructions: Posts with the same series, such as "guide", link to each other in order.
+  - handle: featured
+    type: toggle
+    display: Featured
+    instructions: Featured posts are highlighted on the home page.
+  - handle: related
+    type: entries
+    display: Related posts
+    config:
+      collection: blog
+      max_items: 3
+  - handle: revised
+    type: date
+    display: Revised on
+    instructions: Set when you change a post in a way readers should know about. It shows under the title.
