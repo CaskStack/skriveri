@@ -17,6 +17,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Agents](#agents)
 - [Using content from Go](#using-content-from-go)
 - [Developing](#developing)
+- [Core and Pro](#core-and-pro)
 
 ## Install
 
@@ -278,6 +279,17 @@ npm run build
 ```
 
 See [AGENTS.md](AGENTS.md) for the conventions, and [docs/control-panel-contract.md](docs/control-panel-contract.md) for the contract between the panel's Go handlers and its React pages.
+
+## Core and Pro
+
+Everything in this repository is the core: MIT-licensed and free. A paid Pro module is planned, as a separate module that uses the same Go API. **It doesn't exist yet**, and neither do multilingual content or multi-site; this is what has been decided about them:
+
+- **Multilingual content will be in the core.** A site can have any number of languages. It is a separate feature from multi-site, and a language is never counted as a site.
+- **Agent access is in the core.** The MCP server is free. Per-agent permissions, approval workflows, and audit logs are left for Pro.
+- **Multi-site will be in Pro.** Running several sites from one installation needs Pro, with a licence for each site. The site an entry belongs to is part of the core's content format, so a Pro site's content can always be read and exported without a licence.
+- **Pro will be bought once per production site**, with a yearly renewal for updates and support. Development sites are free. Prices are not set yet.
+
+See [docs/architecture.md](docs/architecture.md) for the reasons.
 
 ## License
 
