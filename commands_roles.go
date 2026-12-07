@@ -129,6 +129,20 @@ func permissionDescription(s string) string {
 			return "Publish and unpublish " + which + ", and change published ones, with create or edit; implies view"
 		}
 	}
+	if p.IsTerm() {
+		which := "every taxonomy's terms"
+		if p.Taxonomy != "" {
+			which = "the " + p.Taxonomy + " taxonomy's terms"
+		}
+		switch p.TermAction {
+		case content.TermView:
+			return "Read " + which + " and how many entries use each"
+		case content.TermEdit:
+			return "Create and change " + which + ", and rename and merge them in every entry; implies view"
+		case content.TermDelete:
+			return "Delete " + which + ", and remove them from every entry; implies view"
+		}
+	}
 	switch p.Name {
 	case content.PermSuper:
 		return "Everything"

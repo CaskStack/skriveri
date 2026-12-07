@@ -47,7 +47,7 @@ func TestThePermissionsCommand(t *testing.T) {
 			t.Errorf("missing %q in %q", want, names)
 		}
 	}
-	if len(got) != 1+5+5*2+4+1 {
+	if len(got) != 1+5+5*2+3+4+1 {
 		t.Errorf("%d permissions", len(got))
 	}
 	s.Command("skriveri:permissions").AssertSuccessful().AssertOutputContains("edit blog entries").AssertOutputContains("implies view")

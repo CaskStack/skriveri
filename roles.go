@@ -278,14 +278,37 @@ func (c *CMS) SaveRole(ctx context.Context, role *content.Role) error {
 }
 
 // Permissions lists every valid permission string for the collections
-// that exist; see content.ParsePermission.
+// and taxonomies that exist; see content.ParsePermission.
 func (c *CMS) Permissions(ctx context.Context) ([]string, error) {
 	handles, err := c.collectionHandles(ctx)
 	if err != nil {
 		return nil, err
 	}
+	taxonomies, err := c.taxonomyHandles(ctx)
+	if err != nil {
+		return nil, err
+	}
 
-	return content.ValidPermissions(handles), nil
+	return content.ValidPermissionsWith(handles, taxonomies), nil
+}
+
+// taxonomyHandles returns the handles of every taxonomy, whatever the
+// actor in ctx may view.
+func (c *CMS) taxonomyHandles(ctx context.Context) ([]string, error) {
+	s, err := c.Store()
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.Taxonomies().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	handles := make([]string, len(all))
+	for i, t := range all {
+		handles[i] = t.Handle
+	}
+
+	return handles, nil
 }
 
 // collectionHandles returns the handles of every collection, whatever the
@@ -367,11 +390,14 @@ func (c *CMS) Allow(ctx context.Context, permission string) error {
 		return err
 	}
 	action := p.Name
-	if p.IsEntry() {
+	switch {
+	case p.IsEntry():
 		action = string(p.Action)
+	case p.IsTerm():
+		action = string(p.TermAction)
 	}
 
-	return &ForbiddenError{Permission: p.Name, Collection: p.Collection, Action: action}
+	return &ForbiddenError{Permission: p.Name, Collection: p.Collection, Taxonomy: p.Taxonomy, Action: action}
 }
 
 // Can reports whether the actor in ctx has a permission; see [CMS.Allow].
@@ -468,8 +494,9 @@ func (c *CMS) problemsAllowed(ctx context.Context) bool {
 // roleProblems lists what is wrong with the roles, for [CMS.Problems]: a
 // roles file that cannot be read (kind unreadable: no role allows
 // anything), and permissions that are not permissions or name a collection
-// that does not exist (kind invalid).
-func (c *CMS) roleProblems(ctx context.Context, collections []string) []Problem {
+// or taxonomy that does not exist (kind invalid). A nil list of handles
+// checks none.
+func (c *CMS) roleProblems(ctx context.Context, collections, taxonomies []string) []Problem {
 	if c.roles == nil {
 		return nil
 	}
@@ -479,7 +506,7 @@ func (c *CMS) roleProblems(ctx context.Context, collections []string) []Problem 
 	}
 	var out []Problem
 	for _, r := range roles {
-		for _, msg := range r.Check(collections) {
+		for _, msg := range r.CheckWith(collections, taxonomies) {
 			out = append(out, Problem{Path: c.rolesPath(), Kind: ProblemInvalid, Message: msg})
 		}
 	}
