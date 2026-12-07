@@ -138,8 +138,24 @@ The route is a bare route: it skips the web group's sessions, cookies, and CSRF 
 | `SKRIVERI_MCP_TOKEN` | (none) | The bearer token every HTTP request must send. Required, at least 32 characters, when the route is on. |
 | `SKRIVERI_MCP_READONLY` | `false` | Leaves out the tools that change content, over HTTP and stdio alike. |
 | `SKRIVERI_MCP_RATE_LIMIT` | `300` | How many requests a client may make to the HTTP route per minute; `0` turns the limit off. |
+| `SKRIVERI_MCP_ROLE` | (none) | A role in `roles.yaml` whose permissions the tools have, over HTTP and stdio alike. Unset, the tools may do everything. A role that isn't in `roles.yaml` stops the application from starting. |
 
-Each has a field in `skriveri.Config` (`MCP`, `MCPPath`, `MCPToken`, `MCPReadOnly`, `MCPRateLimit`) that you may set in code instead.
+Each has a field in `skriveri.Config` (`MCP`, `MCPPath`, `MCPToken`, `MCPReadOnly`, `MCPRateLimit`, `MCPRole`) that you may set in code instead.
+
+With a role, every tool is held to it as a person with that role is in the control panel (see [Roles and permissions](../README.md#roles-and-permissions)): `list_collections` lists only the collections it may view, `create_entry` and `update_entry` need `create` or `edit`, and `publish` too to publish or touch a published entry, and `content_problems` needs `view problems`. For example, a role that drafts blog posts but never publishes them:
+
+```yaml
+# content/roles.yaml
+agent:
+  title: Agent
+  permissions:
+    - view entries
+    - create blog entries
+    - edit blog entries
+    - upload assets
+```
+
+with `SKRIVERI_MCP_ROLE=agent`. `SKRIVERI_MCP_READONLY` still applies on top: it hides the write tools, where a role refuses the calls.
 
 ## Tools
 
@@ -198,6 +214,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `asset_too_large` | The file is over the site's limit or the tool's 5 MiB. | `max_bytes` |
 | `asset_path_invalid` | A `dir`, `path`, or `name` that isn't a safe relative path or a single file name: absolute, `..`, a `.` segment, a backslash or slash in a name, or a leading dot. | `path`, `field` (`dir`, `path`, or `file`) |
 | `assets_unavailable` | The site's assets disk can't be used or has no public URLs; a person must fix the settings, and `content_problems` reports it. | |
+| `forbidden` | The server's role (`SKRIVERI_MCP_ROLE`) doesn't allow the call. The message tells the agent not to retry and to tell its person. | `permission` (such as `publish blog entries`), and `action` and `collection` for entries |
 | `failed` | Anything else, such as a content directory that can't be read. | |
 
 For example, in the `blog` collection that `skriveri:make:collection blog --dated` makes, creating a post with a date that isn't one, no title, and a number for its Markdown content:
@@ -235,7 +252,9 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.
 - **Undo with Git.** With flat-file content in Git, every change an agent makes is a reviewable diff, and a deleted entry is in the history. With the database driver, back the database up, or snapshot it as files with `skriveri:export`.
 
-One token grants all an agent can do; per-agent permissions, approval workflows, and audit logs are not part of the MIT core.
+- **A role when you want it.** `SKRIVERI_MCP_ROLE` limits every tool to a role's permissions, such as drafts in one collection only.
+
+Every client with the token has the same role; per-agent (per-token) permissions, approval workflows, and audit logs are not part of the MIT core.
 
 ## Editing the files directly
 

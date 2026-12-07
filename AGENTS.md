@@ -33,12 +33,15 @@ cp.go, cp_entries.go The control panel's routes, gate, and handlers.
 cp_messages.go       The panel's validation messages, worded for people.
 commands.go          The skriveri:* console commands.
 commands_transfer.go skriveri:export and skriveri:import.
+commands_roles.go    skriveri:roles, skriveri:permissions, skriveri:make:role.
+roles.go             Users, actors (WithActor), roles.yaml, permission checks.
 commands_assets.go   skriveri:assets, skriveri:asset:add, skriveri:asset:delete.
 assets.go, cp_assets.go The assets service (on a storage disk) and the panel's asset routes.
 mcp.go               Wires the MCP server: the skriveri:mcp command and HTTP route.
 site*.go, markdown.go Public site handlers, view model, view functions, Markdown.
 mcp/                 The MCP server: tools, resources, errors.
-content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules.
+content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules,
+                     roles and permissions.
 storage/             Repository interfaces, Compose, Copy; storage/storagetest holds the contract tests.
 storage/flatfile/    Flat-file driver.
 storage/database/    Database driver; migrations/ holds its migration.

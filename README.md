@@ -99,6 +99,7 @@ Run these from your application's directory: Skriveri finds its content in `cont
 | `SKRIVERI_MCP_TOKEN` | (none) | The bearer token every MCP HTTP request must send. Required, at least 32 characters, when the route is on. |
 | `SKRIVERI_MCP_READONLY` | `false` | Leaves out the MCP tools that change content. |
 | `SKRIVERI_MCP_RATE_LIMIT` | `300` | Requests a client may make to the MCP HTTP route per minute; `0` turns the limit off. |
+| `SKRIVERI_MCP_ROLE` | (none) | A role in `roles.yaml` whose permissions the MCP server's tools have, over HTTP and stdio. Unset, they may do everything. See [Roles and permissions](#roles-and-permissions). |
 
 Each has a field in `skriveri.Config`. To set a value in code, pass a function to `skriveri.New`:
 
@@ -108,14 +109,16 @@ skriveri.New(func(cfg *skriveri.Config) {
 })
 ```
 
-Four settings exist only in code:
+Six settings exist only in code:
 
 - `Authorize` decides who may use the control panel (see below).
+- `User` describes the signed-in user to Skriveri: who they are and their roles (see [Roles and permissions](#roles-and-permissions)).
+- `Roles` supplies the roles from somewhere other than `content/roles.yaml` (any `skriveri.RoleSource`, such as `skriveri.StaticRoles`).
 - `Store` supplies a content store of your own (any `storage.Store`) instead of the one `SKRIVERI_DRIVER` chooses. Skriveri uses it as given and never closes it.
 - `FieldTypes` adds field types (`content.FieldType` values) to the built-in ones. A type with a built-in type's name replaces it.
 - `AssetExtensions` lists the file extensions that may be uploaded (default `content.DefaultAssetExtensions`; see [Assets](#assets)).
 
-Skriveri checks its settings when your application starts: an unknown driver, a database connection your application doesn't define, an empty content path, a content path that is a file, an invalid field type, an empty assets disk, an invalid assets path or maximum size, or an MCP route without a long enough token stops the application with an error that says what to set. It opens the content directory, and the database, the first time something reads content, not at startup.
+Skriveri checks its settings when your application starts: an unknown driver, a database connection your application doesn't define, an empty content path, a content path that is a file, an invalid field type, an empty assets disk, an invalid assets path or maximum size, an MCP route without a long enough token, or an `SKRIVERI_MCP_ROLE` that isn't a role in `roles.yaml` stops the application with an error that says what to set. It opens the content directory, and the database, the first time something reads content, not at startup.
 
 ## Who can use the control panel
 
@@ -132,6 +135,72 @@ skriveri.New(func(cfg *skriveri.Config) {
 ```
 
 `Authorize` replaces the default in every environment, `local` included. An error it returns fails the request as a server error. The panel's assets under `/vendor/skriveri/` are public static files and are served to anyone.
+
+## Roles and permissions
+
+`Authorize` lets people into the panel; roles decide what each may do there. Users are your application's, not Skriveri's: set `User` to say who the signed-in user is and which roles they have.
+
+```go
+skriveri.New(func(cfg *skriveri.Config) {
+    cfg.Authorize = func(r *web.Request) (bool, error) {
+        return r.User[models.User]().CanUseCMS, nil
+    }
+    cfg.User = func(r *web.Request) (skriveri.User, error) {
+        u := r.User[models.User]()
+        return skriveri.User{
+            ID:    strconv.FormatUint(uint64(u.ID), 10),
+            Name:  u.Name,
+            Email: u.Email,
+            Roles: u.CMSRoles,  // such as []string{"editor"}
+            Super: u.IsAdmin,   // may do everything, whatever the roles say
+        }, nil
+    }
+})
+```
+
+The panel shows the user's name and email, and hides what they may not do. Without `User`, everyone `Authorize` lets in may do everything, as before.
+
+Roles are a file, `content/roles.yaml`, so they are reviewed in Git like the rest of your content model:
+
+```yaml
+# content/roles.yaml
+editor:
+  title: Editor
+  permissions:
+    - view entries
+    - create blog entries
+    - edit blog entries
+    - upload assets
+publisher:
+  title: Publisher
+  permissions:
+    - edit blog entries
+    - publish blog entries
+admin:
+  permissions: [super]
+```
+
+A user's permissions are their roles' together. The permissions are:
+
+| Permission | Allows |
+| --- | --- |
+| `super` | Everything. |
+| `view entries`, `view <collection> entries` | Reading entries, of every collection or of one. A collection the user can't view is left out of the panel. |
+| `create entries`, `create <collection> entries` | Creating entries. Implies view. |
+| `edit entries`, `edit <collection> entries` | Changing entries. Implies view. |
+| `delete entries`, `delete <collection> entries` | Deleting entries, published ones included. Implies view. |
+| `publish entries`, `publish <collection> entries` | With create or edit: publishing, unpublishing, and changing published entries. Implies view. |
+| `view assets` | Listing and looking up assets. |
+| `upload assets` | Uploading into existing folders. Implies view assets. |
+| `delete assets` | Deleting assets. Implies view assets. |
+| `manage asset folders` | Creating and deleting folders, and uploading into a new one. Implies view assets. |
+| `view problems` | Seeing content problems: the dashboard's list and the MCP `content_problems` tool. |
+
+**The publish rule.** Creating an entry needs `create`; changing one needs `edit`. Either also needs `publish` when the entry is published before or after the save. So an editor without `publish` writes and changes drafts only: they can't publish, unpublish, or change what is live. `publish` alone allows nothing.
+
+Skriveri rereads `roles.yaml` when it changes, without a restart. A role naming a permission that doesn't exist, or a collection that doesn't, is reported by `skriveri:doctor` and its bad permissions allow nothing; a `roles.yaml` that can't be read allows nothing to anyone with roles until it is fixed. A user with a role the file doesn't define gets nothing from it, and Skriveri logs a warning.
+
+The rules are enforced in Skriveri's service layer, so they hold for the panel, the MCP server (with `SKRIVERI_MCP_ROLE`), and your own code that puts a user in the context with `skriveri.WithActor`. Code that doesn't, such as the console commands and your site's handlers, is unrestricted. A refused request answers `403` with the code `forbidden` and the permission it needs. `skriveri:roles`, `skriveri:permissions`, and `skriveri:make:role` list and edit roles.
 
 ## Content files
 
@@ -255,6 +324,9 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:assets [dir]` | Lists a folder of assets, the assets root unless given. | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `skriveri:asset:add {file}` | Adds a local file to the assets under a safe name that never overwrites. `--to=dir` (created when missing), `--name=` (the file's own name unless given). | The stored asset: `{path, name, dir, url, ...}` |
 | `skriveri:asset:delete {path}` | Deletes an asset, and lists the entries that still name it. | `{deleted, references: [{collection, id, slug, title, field}]}` |
+| `skriveri:roles` | Lists the roles in `roles.yaml`. | `[{handle, title, permissions}]` |
+| `skriveri:permissions` | Lists every permission a role may have, for the current collections. | `[{permission, description}]` |
+| `skriveri:make:role {handle}` | Creates or updates a role. `--title`, `--permission` (repeat it; given, they replace the role's permissions). Refuses a permission that doesn't exist. | `{handle, title, permissions}` |
 | `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |
 
 Asset errors with `--json` use the panel's codes (`asset_not_found`, `asset_type_not_allowed`, `asset_too_large`, `asset_path_invalid`, `assets_unavailable`). Paths given to `skriveri:asset:add`, `skriveri:export`, and `skriveri:import` are resolved against your application's base path, as `SKRIVERI_CONTENT_PATH` is. Dates in JSON are RFC 3339 strings, or `null`; a `date` field without a time is `YYYY-MM-DD`.

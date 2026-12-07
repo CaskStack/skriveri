@@ -8,10 +8,31 @@ All paths are relative to the panel's path (`/cp` by default), which every page 
 
 ```ts
 skriveri: { version: string; path: string }
-user?: { id: string }                       // absent for a guest in local development
+user?: { id: string; name?: string; email?: string }  // absent for a guest in local development; name and email only from Config.User
+can?: Abilities                             // only when Config.User is set; absent means the user may do everything
 nav: { collections: { handle: string; title: string }[]; assets: { url: string } }  // assets.url: the Assets page's path, such as "/cp/assets"
 errors: Record<string, string>              // Inertia validation errors
 ```
+
+```ts
+type Abilities = {
+  collections: Record<string, { view: boolean; create: boolean; edit: boolean; delete: boolean; publish: boolean }>  // only collections the user may view
+  assets: { view: boolean; upload: boolean; delete: boolean; folders: boolean }  // folders: create and delete folders, upload into a new one
+  problems: boolean                         // the dashboard's problems
+}
+```
+
+`nav.collections` and the dashboard's `collections` list only the collections the user may view. Pages hide what `can` doesn't allow: an entry needs `edit` (or `create`, when new) to be changed, and `publish` as well when it is published or is being published; without `publish`, the status can't be changed. The server enforces the same rules (see [Roles and permissions](../README.md#roles-and-permissions)), so hiding is a courtesy, not the check.
+
+## Forbidden
+
+A request the user's roles don't allow answers `403`. A page visit, or an Inertia request (a save, a delete), renders the page `Forbidden` with the shared props and:
+
+```ts
+{ status: 403; code: 'forbidden'; message: string; permission: string }  // permission: what is missing, such as "publish blog entries"
+```
+
+A JSON request (`Accept: application/json` without `X-Inertia`) gets `{ message: string; code: 'forbidden'; permission: string }`. An entry in a collection the user can't view, reached under a collection they can, is `404`.
 
 Flash messages are not props. Handlers flash them with `inertia.Flash(r, "success", …)` or `inertia.Flash(r, "error", …)`, and pages read them from the Inertia page's `flash` field.
 
@@ -66,7 +87,7 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 
 | Method and path | Page | Props |
 | --- | --- | --- |
-| `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` |
+| `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` (empty unless the user may view problems) |
 | `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
 | `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options` |
 | `POST /collections/{collection}` | redirect to the edit page | |
@@ -210,6 +231,7 @@ type AssetError = { message: string; code: string; errors?: Record<string, strin
 | 404 | `asset_not_found` | No such asset, or folder (delete; `browse` with an unknown `dir`) | — |
 | 409 | `folder_not_empty` | Deleting a folder that still holds files or folders | — |
 | 413 | `asset_too_large` | A file over `max_bytes` | `files.<i>` |
+| 403 | `forbidden` | The user's roles don't allow it; the body also has `permission`, such as `upload assets` (see [Forbidden](#forbidden)) | — |
 | 503 | `assets_unavailable` | The disk has no public URLs or can't be used | — |
 
 An upload reports every failing file at once, keyed by its index in `files[]`, and stores nothing. The status is `413` when any file is too large, and `422` otherwise; `code` is the first failing file's. For example:
