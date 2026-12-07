@@ -11,6 +11,12 @@ fields:
     display: Excerpt
     instructions: One or two sentences for the blog index and search results.
     required: true
+  - handle: cover
+    type: assets
+    display: Cover image
+    instructions: Shown at the top of the post. Upload or pick one image.
+    config:
+      max_items: 1
   - handle: content
     type: markdown
     display: Content

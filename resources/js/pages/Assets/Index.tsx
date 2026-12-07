@@ -478,7 +478,7 @@ function DeleteAssetDialog({ api, asset, onClose }: { api: AssetsApi; asset: Ass
                                                             {r.title || r.slug}
                                                         </Link>
                                                         <span className="shrink-0 text-xs text-muted">
-                                                            {r.collection_title} · {r.field}
+                                                            {r.collection_title} · {r.field_display || r.field}
                                                         </span>
                                                     </li>
                                                 ))}

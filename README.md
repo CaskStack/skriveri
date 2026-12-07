@@ -1,6 +1,6 @@
 # Skriveri
 
-A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints, a control panel, public rendering helpers, and an MCP server for AI agents, installed as one package.
+A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints, a control panel with asset uploads, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
 > **Status: 0.1.0, beta.** The first complete version works end to end: collections, blueprints, and entries in the control panel, from the console, and through the MCP server; flat-file and database storage with export and import between them; and handlers and view functions for your public site. Expect breaking changes before 1.0. Laravel Go itself is in beta too, so Skriveri pins a specific framework version and follows its upgrades. See [docs/architecture.md](docs/architecture.md) for what is built, its known limits, and what comes next.
 
@@ -12,6 +12,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Who can use the control panel](#who-can-use-the-control-panel)
 - [Content files](#content-files)
 - [Storage drivers](#storage-drivers)
+- [Assets](#assets)
 - [Console commands](#console-commands)
 - [Rendering your site](#rendering-your-site)
 - [Agents](#agents)
@@ -90,6 +91,9 @@ Run these from your application's directory: Skriveri finds its content in `cont
 | `SKRIVERI_CONTENT_PATH` | `content` | The directory that holds collections and blueprints, and with the flat-file driver the entries too. A relative path is resolved against your application's base path (the directory with `go.mod` while you develop, or `APP_BASE_PATH`). |
 | `SKRIVERI_WATCH` | `true` | Watches the content directory, so files changed outside the application (a `git pull`, an editor, an agent) show up without a restart. Turn it off in tests. |
 | `SKRIVERI_MARKDOWN_UNSAFE_HTML` | `false` | Lets raw HTML in Markdown fields through to your public pages. Turn it on only when everyone who writes content is trusted. |
+| `SKRIVERI_ASSETS_DISK` | `public` | The storage disk (one of `config.Filesystems.Disks`) that holds uploaded assets. It must give public URLs. See [Assets](#assets). |
+| `SKRIVERI_ASSETS_PATH` | `assets` | The directory on that disk that is the assets root; asset paths such as `images/cover.jpg` are relative to it. |
+| `SKRIVERI_ASSET_MAX_SIZE` | `16777216` (16 MiB) | The most bytes one uploaded file may have. The upload route's request limit follows from it. |
 | `SKRIVERI_MCP_ENABLED` | `false` | Turns the MCP server's HTTP route on. The `skriveri:mcp` command works either way. |
 | `SKRIVERI_MCP_PATH` | `/skriveri/mcp` | The path the MCP server's HTTP route answers at. |
 | `SKRIVERI_MCP_TOKEN` | (none) | The bearer token every MCP HTTP request must send. Required, at least 32 characters, when the route is on. |
@@ -104,13 +108,14 @@ skriveri.New(func(cfg *skriveri.Config) {
 })
 ```
 
-Three settings exist only in code:
+Four settings exist only in code:
 
 - `Authorize` decides who may use the control panel (see below).
 - `Store` supplies a content store of your own (any `storage.Store`) instead of the one `SKRIVERI_DRIVER` chooses. Skriveri uses it as given and never closes it.
 - `FieldTypes` adds field types (`content.FieldType` values) to the built-in ones. A type with a built-in type's name replaces it.
+- `AssetExtensions` lists the file extensions that may be uploaded (default `content.DefaultAssetExtensions`; see [Assets](#assets)).
 
-Skriveri checks its settings when your application starts: an unknown driver, a database connection your application doesn't define, an empty content path, a content path that is a file, an invalid field type, or an MCP route without a long enough token stops the application with an error that says what to set. It opens the content directory, and the database, the first time something reads content, not at startup.
+Skriveri checks its settings when your application starts: an unknown driver, a database connection your application doesn't define, an empty content path, a content path that is a file, an invalid field type, an empty assets disk, an invalid assets path or maximum size, or an MCP route without a long enough token stops the application with an error that says what to set. It opens the content directory, and the database, the first time something reads content, not at startup.
 
 ## Who can use the control panel
 
@@ -217,6 +222,22 @@ laravel skriveri:export content-export
 
 Export writes every collection, blueprint, and entry to the directory, creating it if needed, so it is a complete content directory; to return to flat files, export to `content` (with the database driver active), then set `SKRIVERI_DRIVER=flatfile`. Import copies another directory's collections and blueprints too, replacing those with the same handles (the active content directory's own files are never rewritten), and refuses, changing nothing, when an entry's slug is already used by a different entry; it names both. Both keep each entry's ID, slug, status, date, data, and `created_at`, but **`updated_at` becomes the time of the copy** for every entry written. Entries in the destination that the source lacks are left alone.
 
+## Assets
+
+Images, PDFs, and other files are uploaded in the control panel's Assets page, or picked and uploaded right from an `assets` field, and also with `skriveri:asset:add` and the MCP server's `upload_asset` tool. An `assets` field stores paths relative to the assets root, such as `images/cover.jpg`, so files you add through Git work the same way.
+
+**Where files go.** Assets live on one of your application's Laravel Go storage disks, `public` unless `SKRIVERI_ASSETS_DISK` names another, under the `assets` directory of it (`SKRIVERI_ASSETS_PATH`). The framework's `public` disk is the directory `storage/app/public`, and **Laravel Go serves it at `/storage` itself**, so `images/cover.jpg` is at `/storage/assets/images/cover.jpg`. There is no `storage:link` step: the framework mounts the disk, with `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. A route of your own at the same path wins over the mount, so don't route `/storage/...`. Keep `storage/` out of Git (`.gitignore` it) and on persistent disk in production; uploads are content too, so back them up.
+
+To keep assets in S3 or Laravel Cloud Object Storage, set `SKRIVERI_ASSETS_DISK` to that disk (such as `s3`); its files then have the bucket's public URLs, so the bucket must allow public reads. A disk without public URLs (a private bucket, a local disk without `Mount` and `Public`) can't be used for assets: the panel says so and refuses uploads, and `skriveri:doctor` reports it.
+
+**What may be uploaded.** By default: jpg, jpeg, png, gif, webp, avif, pdf, txt, csv, md, mp3, wav, ogg, m4a, mp4, webm, mov, zip, doc, docx, xls, xlsx, ppt, and pptx, up to 16 MiB each. SVG, HTML, JavaScript, and other active content are left out on purpose: uploads are served from your site's own origin, where a script inside such a file would run with your visitors' cookies. Add an extension with `cfg.AssetExtensions = append(cfg.AssetExtensions, "svg")` only if everyone who uploads is trusted. Images, PDFs, audio, and video must also really be what their extension says, so an HTML file renamed `photo.png` is refused.
+
+**Names.** File names are kept but made safe (`Café Menu.PDF` becomes `cafe-menu.pdf`), and a name that is taken gets `-2`, `-3`, and so on: nothing is ever overwritten. Assets can't be renamed or moved yet, because entries refer to them by path; deleting one leaves the entries that name it pointing at nothing, and the panel lists those entries before you delete.
+
+**In your views:** `{{skriveriAssetURL "images/logo.png"}}` gives a URL, and `{{with .Entry.Asset "cover"}}<img src="{{.URL}}" alt="">{{end}}` or `{{range .Entry.Assets "gallery"}}…{{end}}` read an entry's assets field. See [docs/rendering.md](docs/rendering.md#assets).
+
+In tests, `laraveltest.FakeDisk("public")` gives each test an empty disk of its own, still served at `/storage`.
+
 ## Console commands
 
 Every command prints a table or message for people and, with `--json`, stable JSON for scripts and agents. Each command's `--help` describes its JSON. With `--json`, errors are JSON too: `{"error": {"code": "collection_not_found", "message": "..."}}`, with a non-zero exit status. A published entry whose date is still to come is listed as `scheduled`. Run them with `laravel <command>` while you develop, or your built binary (`./app <command>`) in production.
@@ -231,17 +252,20 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`, `--route` (its entries' URL pattern, such as `/blog/{slug}`; none unless given). Never overwrites. | `{collection, blueprint}` |
 | `skriveri:export {path}` | Writes every collection, blueprint, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, entries}` |
 | `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, entries: {total, created, updated, unchanged}, conflicts, skipped}` |
+| `skriveri:assets [dir]` | Lists a folder of assets, the assets root unless given. | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
+| `skriveri:asset:add {file}` | Adds a local file to the assets under a safe name that never overwrites. `--to=dir` (created when missing), `--name=` (the file's own name unless given). | The stored asset: `{path, name, dir, url, ...}` |
+| `skriveri:asset:delete {path}` | Deletes an asset, and lists the entries that still name it. | `{deleted, references: [{collection, id, slug, title, field}]}` |
 | `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |
 
-Paths given to `skriveri:export` and `skriveri:import` are resolved against your application's base path, as `SKRIVERI_CONTENT_PATH` is. Dates in JSON are RFC 3339 strings, or `null`; a `date` field without a time is `YYYY-MM-DD`.
+Asset errors with `--json` use the panel's codes (`asset_not_found`, `asset_type_not_allowed`, `asset_too_large`, `asset_path_invalid`, `assets_unavailable`). Paths given to `skriveri:asset:add`, `skriveri:export`, and `skriveri:import` are resolved against your application's base path, as `SKRIVERI_CONTENT_PATH` is. Dates in JSON are RFC 3339 strings, or `null`; a `date` field without a time is `YYYY-MM-DD`.
 
 ## Rendering your site
 
-Skriveri doesn't take over your routes. You declare the pages that show content with its handlers (`skriveri.Show`, `skriveri.Index`, or `ShowPage` and `IndexPage` for an Inertia frontend), render them with your own views, and read content anywhere in a view with `skriveriEntries`, `skriveriEntry`, and `skriveriMarkdown`. Only published entries whose date has come are shown. `cms.Routes(route)` can mount every collection that has a `route` at once. See [docs/rendering.md](docs/rendering.md).
+Skriveri doesn't take over your routes. You declare the pages that show content with its handlers (`skriveri.Show`, `skriveri.Index`, or `ShowPage` and `IndexPage` for an Inertia frontend), render them with your own views, and read content anywhere in a view with `skriveriEntries`, `skriveriEntry`, `skriveriMarkdown`, and `skriveriAssetURL`. Only published entries whose date has come are shown. `cms.Routes(route)` can mount every collection that has a `route` at once. See [docs/rendering.md](docs/rendering.md).
 
 ## Agents
 
-Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, held to the same validation as people. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
+Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, and list, upload, and delete assets, held to the same validation as people. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
 
 ## Using content from Go
 

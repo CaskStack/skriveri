@@ -1,6 +1,7 @@
 package skriveri
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -156,4 +157,38 @@ func (cmd *mcpCommand) Run(ctx context.Context, con *console.Console) error {
 	// error. The console's input is nil when standard input is a pipe, as
 	// it is under an MCP client, so the server reads the process's own.
 	return mcp.ServeStdio(ctx, cmd.cms.MCPService(), cmd.cms.mcpOptions(cfg, logger), os.Stdin, os.Stdout)
+}
+
+func (s mcpService) ListAssetsJSON(ctx context.Context, dir string) (map[string]any, error) {
+	listing, err := s.CMS.Assets(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return assetListingJSON(listing), nil
+}
+
+func (s mcpService) UploadAssetJSON(ctx context.Context, dir, name string, data []byte) (map[string]any, error) {
+	a, err := s.CMS.StoreAsset(ctx, dir, name, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+
+	return assetJSON(a), nil
+}
+
+func (s mcpService) DeleteAssetJSON(ctx context.Context, path string) (map[string]any, error) {
+	if err := s.CMS.DeleteAsset(ctx, path); err != nil {
+		return nil, err
+	}
+	refs, err := s.CMS.AssetReferences(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]map[string]any, len(refs))
+	for i, ref := range refs {
+		list[i] = map[string]any{"collection": ref.Collection, "id": ref.ID, "slug": ref.Slug, "title": ref.Title, "field": ref.Field}
+	}
+
+	return map[string]any{"deleted": path, "references": list}, nil
 }

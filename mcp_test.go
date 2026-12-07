@@ -312,8 +312,8 @@ func testMCPOverStdio(t *testing.T, s *site, env []string) {
 	if err != nil {
 		t.Fatalf("listing tools: %v\n%s", err, stderr.String())
 	}
-	if len(tools.Tools) != 5 {
-		t.Errorf("--read-only served %d tools, want 5", len(tools.Tools))
+	if len(tools.Tools) != 6 {
+		t.Errorf("--read-only served %d tools, want 6 (list_assets is read-only)", len(tools.Tools))
 	}
 	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "list_entries", Arguments: map[string]any{"collection": "blog"}})
 	if err != nil || res.IsError {

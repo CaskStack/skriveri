@@ -33,6 +33,10 @@ const (
 	CodeInvalidQuery = "invalid_query"
 	// CodeInvalidConfig: a collection or blueprint definition is invalid.
 	CodeInvalidConfig = "invalid_config"
+	// The asset tools fail with the asset codes of the content package:
+	// asset_not_found, asset_type_not_allowed, asset_too_large,
+	// asset_path_invalid, and assets_unavailable.
+
 	// CodeFailed: anything else, such as a store that cannot open.
 	CodeFailed = "failed"
 )
@@ -108,6 +112,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	var taken *storage.SlugTakenError
 	var qerr *content.QueryError
 	var cerr *content.ConfigError
+	if ae := assetFailure(err); ae != nil {
+		return ae
+	}
 	switch {
 	case errors.As(err, &te):
 		return te

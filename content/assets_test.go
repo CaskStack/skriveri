@@ -27,7 +27,6 @@ func TestSafeAssetName(t *testing.T) {
 		"no-extension":            "no-extension",
 		"日本.png":                  "",
 		"   ":                     "",
-		"../../etc/passwd":        "etcpasswd",
 		`C:\Users\me\a.txt`:       "cusersmea.txt",
 	} {
 		if got := content.SafeAssetName(in); got != want {
@@ -116,6 +115,22 @@ func TestAssetContentMatches(t *testing.T) {
 	for _, ext := range content.DefaultAssetExtensions {
 		if ext == "svg" || ext == "html" || ext == "js" || ext == "htm" {
 			t.Errorf("active content %q is allowed by default", ext)
+		}
+	}
+}
+
+func TestCheckAssetName(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"cover.jpg", "Cover Photo.JPG", "a..b.txt", "日本.png", "x"} {
+		if err := content.CheckAssetName(name, "name"); err != nil {
+			t.Errorf("CheckAssetName(%q) = %v", name, err)
+		}
+	}
+	for _, name := range []string{"../x", "a/b.txt", `a\b.txt`, "..", ".", " .. ", ".env", "..hidden.txt", "x/..", "a\x00b"} {
+		err := content.CheckAssetName(name, "file")
+		var aerr *content.AssetError
+		if !errors.As(err, &aerr) || aerr.Code != content.AssetPathInvalid || aerr.Field != "file" {
+			t.Errorf("CheckAssetName(%q) = %v, want asset_path_invalid on file", name, err)
 		}
 	}
 }

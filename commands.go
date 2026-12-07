@@ -32,6 +32,9 @@ func (c *CMS) commands() []laravel.Command {
 		&makeCollectionCommand{cms: c},
 		&exportCommand{cms: c},
 		&importCommand{cms: c},
+		&assetsCommand{cms: c},
+		&assetAddCommand{cms: c},
+		&assetDeleteCommand{cms: c},
 	}
 }
 
@@ -100,6 +103,9 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 	var notFound *storage.NotFoundError
 	var verr *content.ValidationError
 	var cerr *content.ConfigError
+	if ae := assetCommandError(err); ae != nil {
+		return ae
+	}
 	switch {
 	case errors.As(err, &ce):
 		return ce

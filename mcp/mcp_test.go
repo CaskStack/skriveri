@@ -34,7 +34,7 @@ type agent struct {
 
 // newCMS builds an application whose content directory holds the blog
 // (dated, with every built-in field type) and pages collections.
-func newCMS(t *testing.T) (*skriveri.CMS, context.Context) {
+func newCMS(t *testing.T, with ...laraveltest.Option) (*skriveri.CMS, context.Context) {
 	t.Helper()
 	dir := t.TempDir()
 	for _, bp := range []*content.Blueprint{storagetest.BlogBlueprint(), storagetest.PageBlueprint()} {
@@ -56,10 +56,10 @@ func newCMS(t *testing.T) (*skriveri.CMS, context.Context) {
 			t.Errorf("closing the CMS: %v", err)
 		}
 	})
-	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{cms}}, laraveltest.Env(map[string]string{
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{cms}}, append([]laraveltest.Option{laraveltest.Env(map[string]string{
 		"SKRIVERI_CONTENT_PATH": dir,
 		"SKRIVERI_WATCH":        "false",
-	}))
+	})}, with...)...)
 
 	return cms, client.Context()
 }
@@ -198,7 +198,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	a := connect(t, mcp.Options{Version: "test"})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "create_entry", "delete_entry", "get_collection", "get_entry", "list_collections", "list_entries", "update_entry"}
+	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "get_collection", "get_entry", "list_assets", "list_collections", "list_entries", "update_entry", "upload_asset"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -206,7 +206,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	if init.ServerInfo.Name != "skriveri" || init.ServerInfo.Version != "test" {
 		t.Fatalf("server info = %+v", init.ServerInfo)
 	}
-	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed"} {
+	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "asset_type_not_allowed"} {
 		if !strings.Contains(init.Instructions, s) {
 			t.Errorf("instructions do not mention %q:\n%s", s, init.Instructions)
 		}
@@ -218,7 +218,7 @@ func TestReadOnlyLeavesOutTheWriteTools(t *testing.T) {
 	a := connect(t, mcp.Options{ReadOnly: true})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "get_collection", "get_entry", "list_collections", "list_entries"}
+	want := []string{"content_problems", "get_collection", "get_entry", "list_assets", "list_collections", "list_entries"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}

@@ -113,8 +113,10 @@ type AssetReference struct {
 	// ID, Slug, and Title identify the entry; Title is its title field, or
 	// its slug.
 	ID, Slug, Title string
-	// Field is the handle of the assets field that holds the path.
-	Field string
+	// Field is the handle of the assets field that holds the path, and
+	// FieldDisplay its display name from the blueprint, or its handle when
+	// it has none.
+	Field, FieldDisplay string
 }
 
 // errNoApplication is returned by the asset methods when their context
@@ -491,6 +493,9 @@ func (c *CMS) prepareUpload(u AssetUpload) (*preparedUpload, error) {
 	refuse := func(code, format string, args ...any) *content.AssetError {
 		return &content.AssetError{Code: code, Field: "file", Name: u.Name, Path: u.Name, Index: -1, Message: fmt.Sprintf(format, args...)}
 	}
+	if err := content.CheckAssetName(u.Name, "file"); err != nil {
+		return nil, err
+	}
 	ext := content.AssetExtension(u.Name)
 	if !slices.Contains(c.cfg.AssetExtensions, ext) {
 		e := refuse(content.AssetTypeNotAllowed, "the file %q is not a type that may be uploaded: its extension must be one of %s", u.Name, strings.Join(c.cfg.AssetExtensions, ", "))
@@ -591,6 +596,9 @@ func (c *CMS) freeName(ctx context.Context, disk *disks.Disk, dir, name string, 
 // nothing is left of is an asset_path_invalid error on "name".
 func (c *CMS) CreateAssetFolder(ctx context.Context, dir, name string) (*AssetFolder, error) {
 	if err := content.CheckAssetPath(dir, "dir", true); err != nil {
+		return nil, err
+	}
+	if err := content.CheckAssetName(name, "name"); err != nil {
 		return nil, err
 	}
 	safe := content.SafeAssetName(name)
@@ -730,6 +738,7 @@ func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, 
 					Slug:            e.Slug,
 					Title:           entryTitle(e),
 					Field:           f.Handle,
+					FieldDisplay:    cmp.Or(f.Display, f.Handle),
 				})
 			}
 		}
@@ -815,4 +824,32 @@ func plural(n int, one, many string) string {
 	}
 
 	return fmt.Sprintf("%d %s", n, many)
+}
+
+// AssetURL returns the public URL of the asset at a path relative to the
+// assets root, such as "images/cover.jpg", without reading the file. An
+// invalid path is an asset_path_invalid error, and a disk without public
+// URLs an assets_unavailable error.
+func (c *CMS) AssetURL(ctx context.Context, p string) (string, error) {
+	if err := content.CheckAssetPath(p, "path", false); err != nil {
+		return "", err
+	}
+	disk, err := c.readyDisk(ctx, false)
+	if err != nil {
+		return "", err
+	}
+
+	return disk.URL(ctx, c.diskPath(p))
+}
+
+// siteAsset returns the public site's view of the asset at a checked path.
+func (c *CMS) siteAsset(ctx context.Context, p string) (SiteAsset, error) {
+	url, err := c.AssetURL(ctx, p)
+	if err != nil {
+		return SiteAsset{}, err
+	}
+	ext := content.AssetExtension(p)
+	kind := content.AssetKind(ext)
+
+	return SiteAsset{Path: p, Name: path.Base(p), URL: url, MIME: content.AssetMIME(ext), Kind: kind, IsImage: kind == content.KindImage}, nil
 }

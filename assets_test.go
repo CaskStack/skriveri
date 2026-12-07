@@ -31,8 +31,8 @@ func TestAssetReferencesAreFoundWithEitherDriver(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []skriveri.AssetReference{
-			{Collection: "blog", CollectionTitle: "Blog", ID: two.ID, Slug: "two", Title: "Apple", Field: "images"},
-			{Collection: "blog", CollectionTitle: "Blog", ID: one.ID, Slug: "one", Title: "Zebra", Field: "images"},
+			{Collection: "blog", CollectionTitle: "Blog", ID: two.ID, Slug: "two", Title: "Apple", Field: "images", FieldDisplay: "images"},
+			{Collection: "blog", CollectionTitle: "Blog", ID: one.ID, Slug: "one", Title: "Zebra", Field: "images", FieldDisplay: "images"},
 		}
 		if len(refs) != len(want) || refs[0] != want[0] || refs[1] != want[1] {
 			t.Fatalf("references = %+v, want %+v", refs, want)
@@ -40,7 +40,7 @@ func TestAssetReferencesAreFoundWithEitherDriver(t *testing.T) {
 		// The file needn't exist; the panel answers in its shape.
 		asJSON(s.Client).Get("/cp/assets/references?path=images/a.png").AssertOK().
 			AssertJSONPath("references.0", map[string]any{
-				"collection": "blog", "collection_title": "Blog", "id": two.ID, "slug": "two", "title": "Apple", "field": "images",
+				"collection": "blog", "collection_title": "Blog", "id": two.ID, "slug": "two", "title": "Apple", "field": "images", "field_display": "images",
 				"edit_url": "/cp/collections/blog/" + two.ID,
 			}).
 			AssertJSONCount("references", 2)
@@ -95,11 +95,18 @@ func TestTheAssetServiceRefusesUnsafePaths(t *testing.T) {
 			}
 		})
 	}
-	// An upload's name is made safe rather than refused: no name reaches
-	// outside its folder.
-	a, err := cms.StoreAsset(ctx, "docs", "../../etc/passwd.txt", strings.NewReader("x"))
-	if err != nil || a.Path != "docs/etcpasswd.txt" {
-		t.Fatalf("StoreAsset with a path as its name = %+v, %v", a, err)
+	// A name with a path in it is refused too, for files and folders.
+	for _, name := range []string{"../../etc/passwd.txt", "a/b.txt", `a\b.txt`, ".env", ".."} {
+		var aerr *content.AssetError
+		if _, err := cms.StoreAsset(ctx, "docs", name, strings.NewReader("x")); !errors.As(err, &aerr) || aerr.Code != content.AssetPathInvalid || aerr.Field != "file" {
+			t.Errorf("StoreAsset(%q) = %v", name, err)
+		}
+		if _, err := cms.CreateAssetFolder(ctx, "", name); !errors.As(err, &aerr) || aerr.Code != content.AssetPathInvalid || aerr.Field != "name" {
+			t.Errorf("CreateAssetFolder(%q) = %v", name, err)
+		}
+	}
+	if l, _ := cms.Assets(ctx, ""); len(l.Folders) != 0 || len(l.Assets) != 0 {
+		t.Errorf("something was stored: %+v", l)
 	}
 	if _, err := cms.Assets(ctx, ""); err != nil {
 		t.Errorf("the root: %v", err)

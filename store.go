@@ -125,9 +125,12 @@ type problemReporter interface {
 }
 
 // Problems lists what is wrong with the content: a content directory that
-// does not exist, files the store could not read, collections whose blueprint does not exist, and, with the database
-// driver, a database Skriveri cannot read entries from (such as one where
-// migrate has not created the entries table). With the database driver the
+// does not exist, files the store could not read, collections whose
+// blueprint does not exist, with the database driver a database Skriveri
+// cannot read entries from (such as one where migrate has not created the
+// entries table), and an assets disk that cannot be used (missing from the
+// storage configuration, without public URLs, or unreadable; its path is
+// "storage disk <name>, directory <path>"). With the database driver the
 // files are only collections and blueprints: entry files under the content
 // path are not read. When the store cannot open, that is the only problem.
 // Each problem's Kind says whether what it is about was skipped

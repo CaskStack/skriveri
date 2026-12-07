@@ -151,6 +151,37 @@ func CheckAssetPath(p, field string, dir bool) error {
 	return nil
 }
 
+// CheckAssetName checks a file or folder name a person or agent gave, before
+// [SafeAssetName] makes it safe: a name is one segment, so one with a path
+// separator ("/" or "\\"), one that is "." or "..", or one that starts
+// with a dot is an asset_path_invalid error on field, rather than being
+// quietly folded into another name. field names the input, such as "name"
+// or "file".
+func CheckAssetName(name, field string) error {
+	why := ""
+	switch trimmed := strings.TrimSpace(name); {
+	case strings.ContainsAny(name, `/\`):
+		why = "it has a path separator"
+	case trimmed == "." || trimmed == "..":
+		why = `it is "." or ".."`
+	case strings.HasPrefix(trimmed, "."):
+		why = "it starts with a dot"
+	case strings.ContainsFunc(name, unicode.IsControl):
+		why = "it has control characters"
+	default:
+		return nil
+	}
+
+	return &AssetError{
+		Code:    AssetPathInvalid,
+		Field:   field,
+		Path:    name,
+		Name:    name,
+		Index:   -1,
+		Message: fmt.Sprintf("the name %q is not a valid file or folder name: %s; give a single name without slashes or a leading dot, such as \"cover.jpg\" or \"images\"", name, why),
+	}
+}
+
 // maxAssetNameLength is the longest name SafeAssetName returns, in bytes.
 const maxAssetNameLength = 120
 

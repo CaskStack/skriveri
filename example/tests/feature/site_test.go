@@ -1,10 +1,13 @@
 package feature_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"go.laravel.com/laraveltest"
+
+	"github.com/caskstack/skriveri"
 
 	"app/tests"
 )
@@ -108,4 +111,19 @@ func TestTheControlPanelIsClosedElsewhere(t *testing.T) {
 	}))
 
 	client.Get("/cp").AssertForbidden()
+}
+
+func TestUploadedAssetsAreServedFromThePublicDisk(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk("public"))
+	cms := skriveri.From(client.Context())
+
+	asset, err := cms.StoreAsset(client.Context(), "images", "Cover Photo.txt", strings.NewReader("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asset.Path != "images/cover-photo.txt" || !strings.HasSuffix(asset.URL, "/storage/assets/images/cover-photo.txt") {
+		t.Fatalf("asset = %+v", asset)
+	}
+	client.Get("/storage/assets/images/cover-photo.txt").AssertOK().AssertSee("hello")
+	client.Command("skriveri:doctor").AssertSuccessful()
 }

@@ -102,7 +102,8 @@ type Problem struct {
 // Options configures a server.
 type Options struct {
 	// ReadOnly leaves out the tools that change content (create_entry,
-	// update_entry, and delete_entry), so an agent can read but not write.
+	// update_entry, delete_entry, upload_asset, and delete_asset), so an
+	// agent can read but not write.
 	ReadOnly bool
 	// Version is the version the server reports to clients.
 	Version string
@@ -170,9 +171,15 @@ New entries are drafts unless you pass status "published"; publish only when you
 `)
 	}
 	b.WriteString(`
+Assets are uploaded files, such as images and PDFs. An entry's assets field holds their paths, relative to the assets root, such as "images/cover.jpg". list_assets lists a folder's files with their public URLs.`)
+	if !readOnly {
+		b.WriteString(` upload_asset stores a file sent as base64 (at most 5 MiB) under a safe name that never overwrites another, and returns the path to use; delete_asset deletes one and lists the entries that still name it.`)
+	}
+	b.WriteString("\n")
+	b.WriteString(`
 Entry dates are RFC 3339 in UTC, such as "2024-05-01T14:30:00Z", or YYYY-MM-DD for midnight UTC. Date fields in data are YYYY-MM-DD, or RFC 3339 when the field has config time: true.
 
-A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; slug_taken names the entry that has the slug. Fix the arguments and call the tool again.
+A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; slug_taken names the entry that has the slug; the asset tools fail with asset_not_found, asset_type_not_allowed, asset_too_large, asset_path_invalid, or assets_unavailable. Fix the arguments and call the tool again.
 
 Call content_problems to see what is wrong with the content: each problem's kind is "unreadable" (the file was skipped, so its entry is not on the site), "invalid" (it is read and still shown, but has values that break its blueprint), or "missing" (the content directory was not found, so there is no content: a person must start the server from the application's directory or set APP_BASE_PATH).`)
 

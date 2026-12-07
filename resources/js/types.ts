@@ -166,6 +166,7 @@ export type AssetReference = {
     title: string;
     /** The assets field's handle. */
     field: string;
+    field_display?: string;
     edit_url: string;
 };
 

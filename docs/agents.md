@@ -127,7 +127,7 @@ curl https://example.com/skriveri/mcp \
 
 A request without the right token gets `401 Unauthorized` with a `WWW-Authenticate: Bearer` header, and never reaches the server. The token is compared in constant time.
 
-The route is a bare route: it skips the web group's sessions, cookies, and CSRF protection, which a bearer token makes unnecessary. Each client may make `SKRIVERI_MCP_RATE_LIMIT` requests a minute (300 unless set; failed attempts count too), a request body may be at most 4 MiB, and a request has 30 seconds to answer. Rate limits are counted in your application's cache, so use the `database` or `redis` cache store in production. Serve the route over HTTPS only: the token travels in every request.
+The route is a bare route: it skips the web group's sessions, cookies, and CSRF protection, which a bearer token makes unnecessary. Each client may make `SKRIVERI_MCP_RATE_LIMIT` requests a minute (300 unless set; failed attempts count too), a request body may be at most 8 MiB (room for a 5 MiB file sent to `upload_asset` in base64), and a request has 30 seconds to answer. Rate limits are counted in your application's cache, so use the `database` or `redis` cache store in production. Serve the route over HTTPS only: the token travels in every request.
 
 ## Settings
 
@@ -154,9 +154,14 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date` | `{entry}` as `get_entry` returns it |
 | `update_entry` | `id`, and at least one of `slug`, `status`, `date` (`null` removes it), `data` | `{entry}` |
 | `delete_entry` | `id` | `{deleted: {id, collection, slug, title}}` |
+| `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
+| `upload_asset` | `name` (with its extension, such as `cover.jpg`), `content` (the file's bytes, base64, at most 5 MiB decoded), and optionally `dir` | `{asset}`, as `list_assets` shows one |
+| `delete_asset` | `path` | `{deleted, references: [{collection, id, slug, title, field}]}`: the entries that still name it |
 | `content_problems` | none | `{problems: [{path, message, kind}], count}` |
 
 `where` conditions all must match. `field` is a built-in attribute (`id`, `slug`, `status`, `date`, `created_at`, `updated_at`) or a data field's handle, and `op` is one of `eq`, `ne`, `in` (value is a list), `lt`, `lte`, `gt`, `gte` (strings, numbers, and dates), or `contains` (a substring of a string field, or an item of a list field). `order_by` replaces the collection's default order, which is its `sort` setting, or newest first for a dated collection.
+
+An entry's `assets` field holds asset paths relative to the assets root, such as `images/cover.jpg`. To give an entry an image, an agent uploads it with `upload_asset` and puts the returned `path` (which may differ from the name sent: names are made safe, and a taken name gets `-2`) in the field with `create_entry` or `update_entry`. `upload_asset` follows the site's rules: only the allowed types (never SVG, HTML, or scripts by default), content that matches its extension, no more than the site's own size limit as well as the tool's 5 MiB, and a `name` that is one file name, with no slash and no leading dot. It never overwrites a file, and it can't read files from the server's disk: the bytes come in the call. People add larger files with `skriveri:asset:add` or the control panel. `get_entry` and `list_entries` return an assets field's paths as before; `list_assets` gives their URLs.
 
 `update_entry` changes only what it is given. Data keys it receives replace those fields' values, a key set to `null` removes that field, and keys it doesn't receive keep their values. The whole entry is then validated again, as a save from the control panel is.
 
@@ -188,6 +193,11 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `invalid_arguments` | The arguments don't fit the tool: one is missing, unknown, or of the wrong type, or an operator is unknown. | `argument`, and `valid_ops` for an unknown operator. |
 | `invalid_query` | The store rejected a `list_entries` filter, such as a field name that can't exist. | `collection` |
 | `invalid_config` | A collection or blueprint file is invalid; a person must fix it. | `kind`, `handle`, `problems` |
+| `asset_not_found` | No asset or folder has that path. | `path`, `field` |
+| `asset_type_not_allowed` | The file's extension isn't allowed, or its content doesn't match its extension (an HTML file named `photo.png`). | `path` (the name sent), `field`, and `allowed`, the extensions that are |
+| `asset_too_large` | The file is over the site's limit or the tool's 5 MiB. | `max_bytes` |
+| `asset_path_invalid` | A `dir`, `path`, or `name` that isn't a safe relative path or a single file name: absolute, `..`, a `.` segment, a backslash or slash in a name, or a leading dot. | `path`, `field` (`dir`, `path`, or `file`) |
+| `assets_unavailable` | The site's assets disk can't be used or has no public URLs; a person must fix the settings, and `content_problems` reports it. | |
 | `failed` | Anything else, such as a content directory that can't be read. | |
 
 For example, in the `blog` collection that `skriveri:make:collection blog --dated` makes, creating a post with a date that isn't one, no title, and a number for its Markdown content:
@@ -219,7 +229,8 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 
 - **Off by default.** The HTTP route answers only when `SKRIVERI_MCP_ENABLED` is on, and then only to requests with the token. The stdio command runs only where someone can already run your application's commands.
 - **A long secret.** The token must be at least 32 characters, travels as a bearer token, and is compared in constant time. Rotate it by changing `SKRIVERI_MCP_TOKEN` and restarting.
-- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, and `delete_entry` altogether: the agent never sees them.
+- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `delete_entry`, `upload_asset`, and `delete_asset` altogether (`list_assets` stays): the agent never sees them.
+- **No server files.** `upload_asset` takes the file's bytes in the call; no tool reads a path on the server's disk, and asset paths can't climb out of the assets root or reach hidden files.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.
 - **Undo with Git.** With flat-file content in Git, every change an agent makes is a reviewable diff, and a deleted entry is in the history. With the database driver, back the database up, or snapshot it as files with `skriveri:export`.

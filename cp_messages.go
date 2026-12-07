@@ -191,7 +191,12 @@ func assetPanelMessage(e *content.AssetError) string {
 	case content.AssetPathInvalid:
 		switch e.Field {
 		case "name":
+			if strings.Contains(e.Message, "not a valid file or folder name") {
+				return "Use a single folder name, without slashes or a leading dot, such as photos or 2024."
+			}
 			return "Use a folder name with letters or digits, such as photos or 2024."
+		case "file":
+			return fmt.Sprintf("%s isn't a valid file name. Rename it without slashes or a leading dot, such as photo.jpg.", name)
 		case "dir":
 			return "That folder isn't a valid asset folder."
 		}

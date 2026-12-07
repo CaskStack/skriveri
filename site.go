@@ -573,6 +573,7 @@ func (c *CMS) registerSite(app *laravel.Registrar) {
 //	{{range skriveriEntries "blog" 5}}<a href="{{.URL}}">{{.Title}}</a>{{end}}
 //	{{with skriveriEntry "pages" "about"}}{{.Content}}{{end}}
 //	{{skriveriMarkdown .Text}}
+//	<img src="{{skriveriAssetURL "images/logo.png"}}" alt="">
 //
 // They close over the CMS, so they belong to the application that
 // installed it, and read through the render's ctx, opening the store on
@@ -620,6 +621,11 @@ func (c *CMS) viewFuncs(ctx context.Context) template.FuncMap {
 			}
 
 			return p.entry(e)
+		},
+		// skriveriAssetURL returns the public URL of an asset, by its
+		// path relative to the assets root.
+		"skriveriAssetURL": func(path string) (string, error) {
+			return c.AssetURL(ctx, path)
 		},
 		// skriveriMarkdown renders Markdown text to HTML, as markdown
 		// fields render.

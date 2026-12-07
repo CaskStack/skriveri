@@ -16,6 +16,7 @@ This document records the decisions, how the pieces fit, what is built, its know
 | Control panel | Inertia and React, pre-built and embedded | It matches what new Laravel Go applications ship with, and applications need no Node to install Skriveri. |
 | Public site rendering | Laravel's HTML views plus Go helpers, with Inertia page handlers too | The application's handlers stay in charge of routing. |
 | Go version | 1.27 | Laravel Go's minimum. |
+| Assets | Files on a Laravel Go storage disk (`public` by default), through the framework's `storage` package; entries hold paths | The framework already abstracts local and S3 disks and serves public disks at `/storage`, so Skriveri needs no file interface or route of its own. Paths keep content files plain and portable. |
 | Agent access | An MCP server in the MIT core, off by default over HTTP and token-protected | Being operable by agents is the reason to choose Skriveri. Permissions per agent, approval workflows, and audit logs are left for a paid tier. |
 
 ## Package layout
@@ -29,18 +30,23 @@ cp.go, cp_entries.go The control panel's routes, gate, and handlers.
 cp_messages.go       The panel's validation messages, worded for people.
 commands.go          The skriveri:* console commands.
 commands_transfer.go skriveri:export and skriveri:import.
+commands_assets.go   skriveri:assets, skriveri:asset:add, skriveri:asset:delete.
+assets.go            The assets service: listing, uploads, folders, references.
+cp_assets.go         The panel's asset browser and its JSON endpoints.
 mcp.go               The MCP server's route and the skriveri:mcp command.
 site.go              Public site handlers (Show, Index, ShowPage, IndexPage),
                      CMS.Routes, and the view functions.
 site_entry.go        SiteEntry, the view model, and entry URLs.
 site_service.go      Which entries the public site shows (Published).
 markdown.go          Markdown rendering for the public site, cached.
-mcp/                 The MCP server: tools, resources, errors, HTTP handler.
+mcp/                 The MCP server: tools (assets.go: the asset tools),
+                     resources, errors, HTTP handler.
 views/               Embedded HTML views (namespace "skriveri").
 dist/                The control panel's built bundle, committed.
 resources/           The control panel's React source.
-content/             Entry, Collection, Blueprint, EntryQuery, and the
-                     built-in field types.
+content/             Entry, Collection, Blueprint, EntryQuery, the
+                     built-in field types, and the asset rules (names,
+                     paths, types, signatures, AssetError).
 storage/             The repository interfaces, Compose, and Copy.
 storage/storagetest/ The contract tests both drivers pass.
 storage/flatfile/    The flat-file driver and its in-memory index.
@@ -54,13 +60,14 @@ Methods on `*skriveri.CMS` are the one API to content. The control panel's handl
 - Reading: `Collections`, `Collection`, `Blueprint` (a collection's blueprint; an empty one when its file is missing, which `Problems` reports), `Schema` (JSON Schema of an entry's data), `DefaultQuery` (the collection's sort, or newest first for a dated collection), `Entries`, `CountEntries`, `SearchEntries`, `Entry`, `EntryBySlug`.
 - Public reading: `Published` and `PublishedBySlug` return only entries that are published and not dated in the future, by the application's clock.
 - Writing: `SaveEntry` checks the slug, status, and date, drops empty values (`content.IsEmpty`: `null`, `""`, and `[]` mean "no value", so a required field rejects them), and validates and normalises the data with `Blueprint.Validate`. It returns every problem at once as a `*content.ValidationError` naming the collection, entry, and blueprint, and storage errors such as `*storage.SlugTakenError` unchanged. An entry can't move between collections. Creating an entry in a dated collection without a date dates it now, by the application's clock, in UTC; updating never adds a date. A save that changes nothing changes nothing: the flat-file driver compares what each version would write, not the file, so a hand-written file stays byte-identical and `updated_at` stays put, and the database driver compares the values. `ValidateEntry` runs the same checks without saving, and takes problems the caller found itself while reading its input (a date the MCP server or the panel could not parse), listing them among the attribute problems; so a caller that can't build the whole entry still reports everything wrong with it in one `*content.ValidationError`. `DeleteEntry`, and `CreateCollection`, which never overwrites (`ErrExists`) and takes the collection's route, checked as a collection file's is (`skriveri:make:collection --route`).
+- Assets: `AssetsAvailable`, `Assets` (a folder's folders and files, hiding dot-names), `Asset`, `LookupAssets` (at most 100 paths; unknown or invalid ones are nil), `StoreAsset` and `StoreAssets`, `CreateAssetFolder`, `DeleteAsset`, `DeleteAssetFolder` (only when empty, dot-files aside), `AssetReferences` (the entries whose fields name a path), and `AssetURL`. Every path is checked with `content.CheckAssetPath` (relative, no `.`, `..`, or dot-prefixed segment, no backslash) and every name with `content.CheckAssetName` (one segment, no leading dot) before the disk is touched; refusals are `*content.AssetError` values with a code (`asset_path_invalid`, `asset_not_found`, `asset_type_not_allowed`, `asset_too_large`, `folder_not_empty`, `assets_unavailable`), the field, the path, and for types the allowed extensions. `StoreAssets` checks every file first (an allowed extension, the size limit, content that matches its extension by magic bytes for images, PDF, audio, and video) and stores none when any fails (`*content.AssetUploadError`). Names are made safe (lowercase, accents folded, spaces to hyphens) and never overwrite: a taken name, file or folder, gets `-2`, `-3`, and so on, chosen under a mutex on the `CMS`.
 - `Problems`, `Store`, `FieldTypes`, `Close`, `MCPService`, `EntryURL`, `Markdown`.
 
 `SearchEntries` matches the title or slug ignoring case. The query language has only a case-sensitive `contains`, so search filters a collection's matching entries in memory.
 
 Every method takes a context. With the database driver the context must carry the application (a request's, command's, job's, or test client's), because the driver queries the database the context carries; the flat-file driver ignores it.
 
-Console commands (`skriveri:collections`, `entries`, `entry`, `schema`, `doctor`, `make:collection`, `export`, `import`, `mcp`) print tables, and stable JSON with `--json`, in the control panel contract's shapes. `skriveri:entry` takes an entry's ID, or a collection and a slug. With `--json`, an error is JSON too, `{"error": {"code", "message", ...}}` on standard output, with a non-zero exit (2 for wrong arguments, 1 otherwise). An unknown collection's error lists the collections there are.
+Console commands (`skriveri:collections`, `entries`, `entry`, `schema`, `doctor`, `make:collection`, `export`, `import`, `mcp`, `assets`, `asset:add`, `asset:delete`) print tables, and stable JSON with `--json`, in the control panel contract's shapes. `skriveri:entry` takes an entry's ID, or a collection and a slug. With `--json`, an error is JSON too, `{"error": {"code", "message", ...}}` on standard output, with a non-zero exit (2 for wrong arguments, 1 otherwise). An unknown collection's error lists the collections there are.
 
 ## Configuration and the store's lifecycle
 
@@ -69,7 +76,7 @@ Console commands (`skriveri:collections`, `entries`, `entry`, `schema`, `doctor`
 - **Migrations are always registered.** `Register` calls `app.Migrations(migrations.All...)` with either driver. Migrations only run when someone runs `migrate` (or a test uses `laraveltest.RefreshDatabase`), so an application with only flat files and no database is unaffected; one with a database gets an empty `skriveri_entries` table, and can switch to the database driver, and fill it with `skriveri:import`, without a code change.
 - The store opens lazily, on the first call that reads content, under a mutex, so it opens once per `CMS` value however many goroutines ask, and an application that never reads content (most tests) opens no watcher. A failed open is returned with the path and setting to fix, and the next call tries again. Opening the database store touches no database: each query uses the context's.
 - Laravel Go gives packages no shutdown hook of their own, and `App.Close` closes only the framework's resources. Skriveri registers a tick, `skriveri:close-store`, with `RunOnShutdown` and an interval so long it never runs otherwise, so the watcher closes when a server, queue worker, or long-running command stops. Closing needs no context, so it is the same for both drivers. One-off commands don't run ticks and simply exit. Code that builds an application by hand, as tests do, calls `(*CMS).Close`.
-- `Problems` lists files the store could not read (with the database driver, only collection and blueprint files: entry files are not read), collections whose blueprint is missing, a store that cannot open, and with the database driver a database Skriveri cannot use, found by counting one collection's entries, with a hint to run `migrate`. Each problem has a kind: `unreadable` (the file was skipped and is not on the site), `invalid` (the file was loaded and is still shown, but has values its blueprint doesn't allow), or `missing` (the content directory does not exist, so there is no content; the message names the path and says to run from the application's directory or set `APP_BASE_PATH` or `SKRIVERI_CONTENT_PATH`). `skriveri:mcp` also writes that as a one-line warning on standard error when it starts. Paths inside the application's base path are relative to it. The dashboard, `skriveri:doctor`, and the `content_problems` tool all show them.
+- `Problems` lists files the store could not read (with the database driver, only collection and blueprint files: entry files are not read), collections whose blueprint is missing, a store that cannot open, and with the database driver a database Skriveri cannot use, found by counting one collection's entries, with a hint to run `migrate`, and an assets disk that is missing from `config.Storage`, has no public URLs, or can't be listed (kind `unreadable`, path `storage disk <name>, directory <path>`). Each problem has a kind: `unreadable` (the file was skipped and is not on the site), `invalid` (the file was loaded and is still shown, but has values its blueprint doesn't allow), or `missing` (the content directory does not exist, so there is no content; the message names the path and says to run from the application's directory or set `APP_BASE_PATH` or `SKRIVERI_CONTENT_PATH`). `skriveri:mcp` also writes that as a one-line warning on standard error when it starts. Paths inside the application's base path are relative to it. The dashboard, `skriveri:doctor`, and the `content_problems` tool all show them.
 
 ## The control panel
 
@@ -78,6 +85,7 @@ The panel is an Inertia application of its own, separate from any Inertia fronte
 - Its routes join the application's `web` group under `SKRIVERI_CP_PATH` (`/cp` by default), so they get sessions, encrypted cookies, and CSRF protection.
 - The route group adds its own `inertia.Middleware` with the root view `skriveri::cp` and the root element id `skriveri`. When the application has Inertia middleware too, the panel's runs inside it and replaces its root view and shared props for the panel's routes only.
 - The React source in `resources/js` builds with Vite to `dist/app.js` and `dist/style.css`. `dist/` is committed and embedded, and Laravel serves it at `/vendor/skriveri/`.
+- **Assets.** `GET {cp}/assets` is an Inertia page; the browser's other calls are JSON endpoints in a `Router.JSON()` group (browse, lookup, references, upload, delete, and folders), so even the framework's own refusals (`413`, `419`, `401`, `403`) answer JSON. Uploads are multipart (`files[]`), limited per route with `web.Limits`. They need the CSRF token like any other write: the panel's root view carries it in `<meta name="csrf-token">`, and fetch calls send it as `X-CSRF-TOKEN`. Errors are `{message, code, errors?}`, worded for people (`cp_messages.go`).
 - **Resilience.** The shared props never fail: when the collections can't be read (the store can't open, say), `nav` is empty. The dashboard then lists the open error, or a database that isn't migrated, among its problems, with counts of zero, so the panel explains what to fix instead of answering `500`. The collection and entry pages redirect there, with an error flash, when the content can't be read.
 
 Consequences to keep in mind:
@@ -117,11 +125,11 @@ type EntryRepository interface {
 
 ## Public site rendering
 
-The application declares its content routes in `routes/web.go` with handlers Skriveri provides: `Show` and `Index` render the application's HTML views with a `ShowData` or `IndexData` (`SiteEntry` values with URLs, titles, rendered Markdown, and related entries), and `ShowPage` and `IndexPage` render Inertia pages. They show only public entries. `(*CMS).Routes` mounts `Show` and `Index` for every collection whose route has `{slug}`. Laravel matches routes before it serves `public/`, so when no entry matches, `Show` serves the file from `public/` that its route hides (such as `/robots.txt` under `/{slug}`). `Index` and `IndexPage` answer `404` past the last page. View functions (`skriveriEntries`, `skriveriEntry`, `skriveriMarkdown`) read content from any view, through the render's context. Markdown renders with goldmark, without raw HTML unless `SKRIVERI_MARKDOWN_UNSAFE_HTML` is on, into a bounded cache keyed by the entry, field, and source. See [rendering.md](rendering.md).
+The application declares its content routes in `routes/web.go` with handlers Skriveri provides: `Show` and `Index` render the application's HTML views with a `ShowData` or `IndexData` (`SiteEntry` values with URLs, titles, rendered Markdown, and related entries), and `ShowPage` and `IndexPage` render Inertia pages. They show only public entries. `(*CMS).Routes` mounts `Show` and `Index` for every collection whose route has `{slug}`. Laravel matches routes before it serves `public/`, so when no entry matches, `Show` serves the file from `public/` that its route hides (such as `/robots.txt` under `/{slug}`). `Index` and `IndexPage` answer `404` past the last page. View functions (`skriveriEntries`, `skriveriEntry`, `skriveriMarkdown`, `skriveriAssetURL`) and `SiteEntry.Assets`/`Asset` read content from any view, through the render's context. Markdown renders with goldmark, without raw HTML unless `SKRIVERI_MARKDOWN_UNSAFE_HTML` is on, into a bounded cache keyed by the entry, field, and source. See [rendering.md](rendering.md).
 
 ## The MCP server
 
-The `mcp` package builds a Model Context Protocol server on the service layer (the `mcp.Service` interface, which `(*CMS).MCPService` returns): tools to list collections, get a collection with its blueprint and JSON Schema, list, search, and get entries, create, update, and delete entries, and list content problems, and two resources. Tool errors are structured (`validation_failed`, `slug_taken`, and so on) and say what to fix. The `skriveri:mcp` command serves it over standard input and output; when `SKRIVERI_MCP_ENABLED` is on, a bare route serves it over Streamable HTTP, statelessly, behind a bearer token of at least 32 characters, with a rate limit, a body limit, and a timeout. A read-only mode leaves out the write tools. See [agents.md](agents.md).
+The `mcp` package builds a Model Context Protocol server on the service layer (the `mcp.Service` interface, which `(*CMS).MCPService` returns): tools to list collections, get a collection with its blueprint and JSON Schema, list, search, and get entries, create, update, and delete entries, list, upload (base64, at most 5 MiB), and delete assets, and list content problems, and two resources. Tool errors are structured (`validation_failed`, `slug_taken`, and so on) and say what to fix. The `skriveri:mcp` command serves it over standard input and output; when `SKRIVERI_MCP_ENABLED` is on, a bare route serves it over Streamable HTTP, statelessly, behind a bearer token of at least 32 characters, with a rate limit, a body limit, and a timeout. A read-only mode leaves out the write tools. See [agents.md](agents.md).
 
 ## Known limits
 
@@ -130,7 +138,8 @@ The `mcp` package builds a Model Context Protocol server on the service layer (t
 - **MySQL and MariaDB are untested** with the database driver (and its migration).
 - **`cms.Routes` needs a restart** to pick up a new collection or a changed collection route; entries need none. It replaces hand-written routes for the same collection rather than adding to them: an application that has both stops at startup with a route pattern conflict.
 - **Relationship fields** offer at most 500 entries in the panel.
-- **Not yet:** asset uploads (assets are paths), taxonomies, globals, revisions, roles and per-user permissions, and multi-site.
+- **Assets** have no rename or move, metadata (alt text, captions), thumbnails or image editing, or per-asset permissions. "Never overwrite" is checked within one process: storage disks have no create-if-absent write, so two servers storing the same name at the same moment can collide. Width and height are read for JPEG, PNG, and GIF only. Listings stat every file, and read each image's header for its size, which is one request per file on S3; S3 disks are untested. `AssetReferences` queries every collection with an assets field. The content check sniffs magic bytes for binary formats only: text, Office, and ZIP files are trusted by extension, and SVG is not allowed by default.
+- **Not yet:** taxonomies, globals, revisions, roles and per-user permissions, and multi-site.
 
 ## What's built
 
@@ -141,13 +150,14 @@ The `mcp` package builds a Model Context Protocol server on the service layer (t
 5. The database driver, passing the same contract tests on SQLite and PostgreSQL; driver selection; export and import.
 6. Public rendering: handlers, the view model, view functions, Inertia page handlers, and `cms.Routes`.
 7. The MCP server over stdio and HTTP.
+8. Assets: uploads to a storage disk, the panel's asset browser, the asset commands and MCP tools, and asset URLs in views.
 
 ## What's next
 
 1. A starter kit: an application with Skriveri, a site theme, and example content.
-2. Asset uploads and an asset browser in the panel.
-3. A search endpoint for relationship fields, and search pushed down to the store.
-4. Data-field conditions in SQL for the database driver, and MySQL support.
+2. A search endpoint for relationship fields, and search pushed down to the store.
+3. Data-field conditions in SQL for the database driver, and MySQL support.
+4. Asset metadata (alt text), rename and move, and thumbnails.
 5. Taxonomies, globals, revisions, roles, and multi-site.
 
 ## Tracking Laravel Go

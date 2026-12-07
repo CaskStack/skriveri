@@ -250,6 +250,7 @@ func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {
 		"slug":             ref.Slug,
 		"title":            ref.Title,
 		"field":            ref.Field,
+		"field_display":    ref.FieldDisplay,
 		"edit_url":         cpPath + "/collections/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID),
 	}
 }

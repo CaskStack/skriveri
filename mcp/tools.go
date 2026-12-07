@@ -193,10 +193,12 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		}, t.deleteEntry)
 	}
 
+	t.registerAssets(add, readOnly)
+
 	add(&sdk.Tool{
 		Name:        ToolContentProblems,
 		Title:       "List content problems",
-		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), entries with values that break their blueprint, collections whose blueprint is missing, and, when entries are stored in a database, a database Skriveri cannot use. Each has a path (relative to the application's directory), a message saying how to fix it, and a kind: \"unreadable\" when the file was skipped, so its entry is not on the site, \"invalid\" when it was read and is still shown on the site, or \"missing\" when the content directory was not found, so there is no content at all (the server is probably running from the wrong directory). Empty when all is well.",
+		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), entries with values that break their blueprint, collections whose blueprint is missing, when entries are stored in a database, a database Skriveri cannot use, and an assets disk that can't be used or has no public URLs. Each has a path (relative to the application's directory), a message saying how to fix it, and a kind: \"unreadable\" when the file was skipped, so its entry is not on the site, \"invalid\" when it was read and is still shown on the site, or \"missing\" when the content directory was not found, so there is no content at all (the server is probably running from the wrong directory). Empty when all is well.",
 		InputSchema: objectSchema(nil),
 		Annotations: readOnlyHints,
 	}, t.contentProblems)

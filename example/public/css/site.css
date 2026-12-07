@@ -164,6 +164,7 @@ code { font-family: var(--mono); font-size: 0.875em; background: var(--code-bg);
 .prose th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 .prose img { max-width: 100%; height: auto; border-radius: 10px; }
+.post .cover { display: block; width: 100%; height: auto; border-radius: 12px; margin: 0 0 2rem; }
 
 .related { margin-top: 3.5rem; }
 

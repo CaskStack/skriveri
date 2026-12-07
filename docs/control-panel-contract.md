@@ -132,6 +132,7 @@ type AssetReference = {
   collection: string; collection_title: string
   id: string; slug: string; title: string
   field: string          // the assets field's handle
+  field_display: string  // the field's display name from the blueprint, or its handle when it has none
   edit_url: string       // the entry's edit page, a path such as "/cp/collections/blog/01HZY..."
 }
 ```
@@ -157,7 +158,8 @@ All under the panel's path, behind the same gate as the rest of the panel. Route
 
 - An unknown or invalid `dir` on the page or `browse` is a `404` (`asset_not_found` / `asset_path_invalid` as JSON on `browse`; the page answers the panel's ordinary 404). `dir` missing or `""` is the assets root, which lists as empty until the first upload creates it.
 - Uploading into a `dir` that does not exist creates it (an invalid `dir` is refused).
-- File names are kept but made safe: lowercased; spaces become hyphens; anything but ASCII letters, digits, `-`, `_`, and `.` is dropped (accents are dropped from their letters: `Café Menu.PDF` becomes `cafe-menu.pdf`); leading dots are removed; a name with nothing left before the extension becomes `file.<ext>`. A name that is taken gets `-2`, `-3`, … before the extension; nothing is ever overwritten. Folder names follow the same rules (a folder name with nothing left is refused, and a taken folder name gets `-2` too, so the response's `folder.name` may differ from the name sent).
+- A file or folder name is one segment: a name with a path separator (`/` or `\`), one that is `.` or `..`, or one that starts with a dot is refused with `422 asset_path_invalid` on `name` (`files.<i>` for uploads), not folded into a safe name. (Browsers send only a file's base name, so this mostly concerns other clients.)
+- Other file names are kept but made safe: lowercased; spaces become hyphens; anything but ASCII letters, digits, `-`, `_`, and `.` is dropped (accents are dropped from their letters: `Café Menu.PDF` becomes `cafe-menu.pdf`); a name with nothing left before the extension becomes `file.<ext>`. A name that is taken gets `-2`, `-3`, … before the extension; nothing is ever overwritten. Folder names follow the same rules (a folder name with nothing left is refused, and a taken folder name gets `-2` too, so the response's `folder.name` may differ from the name sent).
 - Allowed types are `upload.extensions`. Images, PDFs, audio, and video must also look like what their extension says: an HTML file named `photo.png` is refused.
 - After a change the Assets page reloads its props (an Inertia reload of `/assets?dir=…`).
 
@@ -202,7 +204,7 @@ type AssetError = { message: string; code: string; errors?: Record<string, strin
 
 | Status | `code` | When | `errors` keys |
 | --- | --- | --- | --- |
-| 422 | `asset_path_invalid` | A `dir`, `path`, or folder `name` that is not a safe relative path (absolute, `..`, `.` segments, backslashes, a segment starting with a dot), or a `path` missing | `dir`, `path`, `name` |
+| 422 | `asset_path_invalid` | A `dir` or `path` that is not a safe relative path (absolute, `..`, `.` segments, backslashes, a segment starting with a dot), a `path` missing, or a folder `name` or file name with a path separator, that is `.` or `..`, that starts with a dot, or (folders) with no letters or digits | `dir`, `path`, `name`, `files.<i>` |
 | 422 | `asset_type_not_allowed` | A file whose extension is not allowed, or whose content doesn't match it | `files.<i>` |
 | 422 | `invalid_arguments` | An upload with no files | `files` |
 | 404 | `asset_not_found` | No such asset, or folder (delete; `browse` with an unknown `dir`) | — |

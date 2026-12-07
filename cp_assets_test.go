@@ -148,9 +148,9 @@ func TestUploadedNamesAreMadeSafeAndNeverOverwrite(t *testing.T) {
 		AssertJSONPath("assets.0.path", "cafe-menu.pdf").
 		AssertJSONPath("assets.1.path", "cafe-menu-2.pdf")
 	upload(s, "", file("CAFE MENU.pdf", pdfData)).AssertCreated().AssertJSONPath("assets.0.path", "cafe-menu-3.pdf")
-	upload(s, "", file("日本.txt", "x"), file("..hidden.txt", "y")).AssertCreated().
+	upload(s, "", file("日本.txt", "x"), file("Hello, World!.txt", "y")).AssertCreated().
 		AssertJSONPath("assets.0.path", "file.txt").
-		AssertJSONPath("assets.1.path", "hidden.txt")
+		AssertJSONPath("assets.1.path", "hello-world.txt")
 	// A folder's name is taken too.
 	asJSON(s.Client).PostJSON("/cp/assets/folders", map[string]any{"dir": "", "name": "notes.txt"}).AssertCreated().
 		AssertJSONPath("folder.name", "notes.txt")
@@ -166,7 +166,6 @@ func TestUploadsMustBeAnAllowedType(t *testing.T) {
 		file("page.html", "<html></html>"),
 		file("app.js", "alert(1)"),
 		file("noext", "x"),
-		file(".env", "SECRET=1"),
 	} {
 		res := upload(s, "", f).AssertUnprocessable().AssertJSONPath("code", content.AssetTypeNotAllowed)
 		assertErrors(t, res, map[string]string{"files.0": f.Name + " is not a type you can upload. Allowed: jpg, jpeg, png, gif, webp, avif, pdf, txt, csv, md, mp3, wav, ogg, m4a, mp4, webm, mov, zip, doc, docx, xls, xlsx, ppt, pptx."})
@@ -178,6 +177,16 @@ func TestUploadsMustBeAnAllowedType(t *testing.T) {
 		upload(s, "", file(name, data)).AssertUnprocessable().AssertJSONPath("code", content.AssetTypeNotAllowed)
 	}
 	upload(s, "", file("none.png", "")).AssertUnprocessable()
+
+	// A name is one segment: dot segments and leading dots are refused, not
+	// folded into a safe name. (The framework keeps only the base name of
+	// an uploaded file, so a separator never reaches the handler; the
+	// service refuses one, as TestTheAssetServiceRefusesUnsafePaths shows.)
+	for _, name := range []string{".env", "..hidden.txt", ".."} {
+		res := upload(s, "", file("ok.txt", "x"), file(name, "x")).AssertUnprocessable().AssertJSONPath("code", content.AssetPathInvalid)
+		assertErrors(t, res, map[string]string{"files.1": name + " isn't a valid file name. Rename it without slashes or a leading dot, such as photo.jpg."})
+	}
+	s.Disk("public").AssertMissing("assets/ok.txt").AssertMissing("assets/env")
 	upload(s, "").AssertUnprocessable().AssertJSONPath("code", "invalid_arguments")
 	s.Disk("public").AssertMissing("assets/logo.svg").AssertMissing("assets/a.jpg")
 }
@@ -210,7 +219,12 @@ func TestAssetFoldersAreCreatedAndDeleted(t *testing.T) {
 		AssertJSONPath("folder.path", "summer-photos-2")
 	api.PostJSON("/cp/assets/folders", map[string]any{"dir": "summer-photos", "name": "2024"}).AssertCreated().
 		AssertJSONPath("folder.path", "summer-photos/2024")
-	for _, name := range []string{"", "...", "日本"} {
+	for _, name := range []string{"../x", "a/b", `a\b`, ".", "..", ".hidden", "x/.."} {
+		res := api.PostJSON("/cp/assets/folders", map[string]any{"dir": "", "name": name}).AssertUnprocessable().AssertJSONPath("code", content.AssetPathInvalid)
+		assertErrors(t, res, map[string]string{"name": "Use a single folder name, without slashes or a leading dot, such as photos or 2024."})
+	}
+	api.Get("/cp/assets/browse").AssertOK().AssertJSONPath("folders.0.name", "summer-photos").AssertJSONCount("folders", 2)
+	for _, name := range []string{"", "!!!", "日本"} {
 		res := api.PostJSON("/cp/assets/folders", map[string]any{"dir": "", "name": name}).AssertUnprocessable().AssertJSONPath("code", content.AssetPathInvalid)
 		assertErrors(t, res, map[string]string{"name": "Use a folder name with letters or digits, such as photos or 2024."})
 	}

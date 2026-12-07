@@ -1,6 +1,7 @@
 package skriveri_test
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
+	"go.laravel.com/webtest"
 
 	"github.com/caskstack/skriveri"
 	"github.com/caskstack/skriveri/content"
@@ -33,6 +35,8 @@ func siteViews() fstest.MapFS {
 <p class="summary">{{.Entry.HTML "summary"}}</p>
 {{range .Entry.Related "related"}}<a class="related" href="{{.URL}}">{{.Title}}</a>{{end}}
 {{with .Extra}}<p class="extra">{{.note}}</p>{{end}}
+{{with .Entry.Asset "images"}}<img class="cover" src="{{.URL}}" alt="">{{end}}
+{{range .Entry.Assets "images"}}<a class="asset {{.Kind}}" data-image="{{.IsImage}}" href="{{.URL}}">{{.Name}}</a>{{end}}
 </article>{{end}}`)},
 		"blog/index.html": {Data: []byte(`{{template "layout" .}}{{define "content"}}<h1>{{.Collection.Title}}</h1>
 <ul>{{range .Entries}}<li>[{{.Slug}}]</li>{{end}}</ul>
@@ -42,7 +46,9 @@ func siteViews() fstest.MapFS {
 		"home.html": {Data: []byte(`{{template "layout" .}}{{define "content"}}<ul>{{range skriveriEntries "blog" 2}}<li>[{{.Slug}}] {{.Title}}</li>{{end}}</ul>
 {{with skriveriEntry "pages" "about"}}<section>{{.Content}}</section>{{end}}
 {{with skriveriEntry "pages" "missing"}}<p>never</p>{{end}}
-<div class="md">{{skriveriMarkdown "*hi* <b>raw</b>"}}</div>{{end}}`)},
+<div class="md">{{skriveriMarkdown "*hi* <b>raw</b>"}}</div>
+<img class="logo" src="{{skriveriAssetURL "brand/logo.png"}}" alt="">{{end}}`)},
+		"bad-asset.html": {Data: []byte(`{{skriveriAssetURL "../secret.txt"}}`)},
 	}
 }
 
@@ -639,4 +645,30 @@ func TestTheGuidesViewsRender(t *testing.T) {
 		AssertSeeHTML(`<a href="/blog/other">Other</a>`)
 	s.Get("/blog/undated").AssertOK().AssertDontSee("<time")
 	s.Get("/blog").AssertOK().AssertSeeInOrder("Hello", "Other", "Other&#39;s summary", "Undated")
+}
+
+func TestViewsLinkAnEntrysAssets(t *testing.T) {
+	t.Parallel()
+	s := publicSite(t, func(route *routing.Router, cms *skriveri.CMS) {
+		blogRoutes()(route, cms)
+		route.View("/bad", "bad-asset", nil)
+	}, laraveltest.FakeDisk("public"), laraveltest.Env(map[string]string{"APP_URL": "http://example.com"}))
+	if _, err := s.cms.StoreAsset(s.ctx(), "images", "cover.png", bytes.NewReader(webtest.FakeImage("f", "c.png", 2, 2).Content)); err != nil {
+		t.Fatal(err)
+	}
+	// Paths need no file, and an invalid one is left out.
+	dated(s, t, "hello", "Hello", "", day, map[string]any{"images": []any{"images/cover.png", "docs/menu.pdf", "images/.hidden.png"}})
+
+	s.Get("/blog/hello").AssertOK().
+		AssertSeeHTML(`<img class="cover" src="http://example.com/storage/assets/images/cover.png" alt="">`).
+		AssertSeeHTML(`<a class="asset image" data-image="true" href="http://example.com/storage/assets/images/cover.png">cover.png</a>`).
+		AssertSeeHTML(`<a class="asset document" data-image="false" href="http://example.com/storage/assets/docs/menu.pdf">menu.pdf</a>`).
+		AssertDontSee(".hidden")
+	s.Get("/storage/assets/images/cover.png").AssertOK().AssertHeader("Content-Type", "image/png")
+	s.Get("/").AssertOK().AssertSeeHTML(`<img class="logo" src="http://example.com/storage/assets/brand/logo.png" alt="">`)
+	s.Get("/bad").AssertInternalServerError()
+
+	// An entry without assets has none.
+	dated(s, t, "plain", "Plain", "", day, nil)
+	s.Get("/blog/plain").AssertOK().AssertDontSee(`class="cover"`)
 }

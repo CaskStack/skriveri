@@ -227,8 +227,34 @@ Any view can read content without a handler of its own:
 | `skriveriEntries "blog" 5` | The collection's public entries in its default order, at most 5 (leave the number out for all). |
 | `skriveriEntry "pages" "about"` | The public entry with that slug, or nothing, so `with` skips it. |
 | `skriveriMarkdown text` | Markdown rendered to HTML, with the same safety setting as fields. |
+| `skriveriAssetURL "images/logo.png"` | The public URL of an asset, by its path relative to the assets root. A path that isn't a safe relative path, or a disk without public URLs, fails the render. |
 
 An unknown collection fails the render, so a typo shows up in your tests.
+
+## Assets
+
+An `assets` field holds paths relative to the assets root (`SKRIVERI_ASSETS_PATH` on the `SKRIVERI_ASSETS_DISK` disk), such as `images/cover.jpg`. A `SiteEntry` turns them into links:
+
+```html
+{{with .Entry.Asset "cover"}}
+    {{if .IsImage}}<img class="cover" src="{{.URL}}" alt="">{{end}}
+{{end}}
+
+<ul>
+    {{range .Entry.Assets "downloads"}}
+        <li><a href="{{.URL}}">{{.Name}}</a> ({{.MIME}})</li>
+    {{end}}
+</ul>
+```
+
+| Method | Returns |
+| --- | --- |
+| `.Assets "field"` | The field's assets as `SiteAsset` values, in the field's order. |
+| `.Asset "field"` | The field's first asset, or nothing, so `with` skips it. |
+
+A `SiteAsset` has `Path`, `Name`, `URL`, `MIME`, `Kind` (`image`, `video`, `audio`, `document`, or `other`), and `IsImage`. They come from the path alone: rendering reads no files and makes no requests to the disk, so a page stays fast on S3, and an asset deleted since the entry was saved still gives a URL (which then answers `404`). A path that isn't a safe relative path, such as one with `..`, is skipped. Outside an entry, `{{skriveriAssetURL "images/logo.png"}}` gives an asset's URL.
+
+The public disk serves its files at `/storage/...` itself; see the README's [Assets](../README.md#assets) section.
 
 ## Inertia pages
 

@@ -389,3 +389,59 @@ func (e *SiteEntry) props() (map[string]any, error) {
 		"html":       html,
 	}, nil
 }
+
+// SiteAsset is an asset as the public site's views see it: a file an
+// entry's assets field names.
+//
+//	{{with .Entry.Asset "cover"}}<img src="{{.URL}}" alt="">{{end}}
+type SiteAsset struct {
+	// Path is relative to the assets root, such as "images/cover.jpg".
+	Path string
+	// Name is the file's name, such as "cover.jpg".
+	Name string
+	// URL is the file's public URL.
+	URL string
+	// MIME is the file's content type, from its extension.
+	MIME string
+	// Kind is "image", "video", "audio", "document", or "other", from
+	// its extension.
+	Kind string
+	// IsImage is true for an image, for an <img> rather than a link.
+	IsImage bool
+}
+
+// Assets returns the assets an assets field names, in the field's order,
+// with their public URLs. It reads no files: a path whose file is gone
+// still has a URL, and a path that is not a valid asset path (such as one
+// to a hidden file) is left out. It fails when the assets disk can't give
+// public URLs.
+func (e *SiteEntry) Assets(handle string) ([]SiteAsset, error) {
+	paths := stringList(e.entry.Data[handle])
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	out := make([]SiteAsset, 0, len(paths))
+	for _, p := range paths {
+		if content.CheckAssetPath(p, "path", false) != nil {
+			continue
+		}
+		a, err := e.p.cms.siteAsset(e.p.ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+
+	return out, nil
+}
+
+// Asset returns the first asset an assets field names, or nil, so
+// {{with}} skips a field without one; see [SiteEntry.Assets].
+func (e *SiteEntry) Asset(handle string) (*SiteAsset, error) {
+	list, err := e.Assets(handle)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+
+	return &list[0], nil
+}
