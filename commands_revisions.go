@@ -192,7 +192,7 @@ func (*revisionCommand) Description() string {
 }
 
 func (cmd *revisionCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {revision: {..., snapshot: {slug, status, date, data}}}, with diff: {revision, against, older, newer, changes: [{field, change, old, new, label, type, lines?}]} when --diff is given`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {revision: {..., snapshot: {slug, status, date, data}}}, with diff: {revision, against, older, newer, changes: [{field, change, old, new, label, type, lines?, items?}]} when --diff is given`)
 	flags.BoolVar(&cmd.diff, "diff", false, "Compare the revision with another version")
 	flags.StringVar(&cmd.against, "against", AgainstCurrent, "With --diff: current, previous, or another revision's ID")
 }
@@ -275,6 +275,17 @@ func (cmd *revisionCommand) run(ctx context.Context, con *console.Console) error
 					prefix = "+ "
 				}
 				con.Line(prefix + l.Text)
+			}
+		} else if items, ok := ch["items"].(map[string]any); ok {
+			added, removed := items["added"].([]string), items["removed"].([]string)
+			for _, s := range removed {
+				con.Line("- " + s)
+			}
+			for _, s := range added {
+				con.Line("+ " + s)
+			}
+			if len(added) == 0 && len(removed) == 0 {
+				con.Line("  same items in a new order: " + valueText(ch["new"]))
 			}
 		} else {
 			if ch["change"] != content.ChangeAdded {

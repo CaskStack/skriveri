@@ -216,7 +216,7 @@ func (c *CMS) revisionsRestore(r *web.Request) *web.Response {
 	if res.Recorded != nil {
 		recorded = revisionJSON(res.Recorded, revisionTitle(res.Recorded, title))
 	}
-	when := res.Revision.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC")
+	when := revisionTime(res.Revision.CreatedAt)
 	msg := fmt.Sprintf("Restored the version of %s.", when)
 	switch {
 	case res.Recreated:

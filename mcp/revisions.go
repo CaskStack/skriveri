@@ -90,7 +90,7 @@ func (t *tools) registerRevisions(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolGetRevision,
 		Title:       "Get a revision",
-		Description: "Read a revision: its snapshot (an entry's slug, status, date, and data, or a global set's data) and how it differs from the current version, field by field (changes: [{field, change, old, new}], with lines for long text). against \"previous\" shows what the revision's own change did instead. Use it to check what restore_revision would bring back.",
+		Description: "Read a revision: its snapshot (an entry's slug, status, date, and data, or a global set's data) and how it differs from the current version, field by field (changes: [{field, change, old, new}], with lines for long text, and items: {added, removed} for lists such as terms). against \"previous\" shows what the revision's own change did instead. Use it to check what restore_revision would bring back.",
 		InputSchema: objectSchema(map[string]any{
 			"id":      prop("string", "The revision's ID, from list_revisions."),
 			"against": prop("string", "What to compare with: \"current\" (the default), \"previous\", or another revision's ID of the same entry or global set."),

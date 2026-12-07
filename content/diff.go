@@ -49,6 +49,12 @@ type FieldChange struct {
 	// Lines compares the two values line by line when they are long text
 	// (see [DiffData]); it is nil otherwise.
 	Lines []DiffLine
+	// Added and Removed are, when both values are lists of strings (such
+	// as a terms, entries, or assets field's) or absent, the items only in
+	// the newer version and only in the older, in their order; both are
+	// empty, not nil, when only the order changed. They are nil for other
+	// values.
+	Added, Removed []string
 }
 
 // DiffData compares two versions of a data map, older first, and returns
@@ -119,8 +125,44 @@ func DiffValue(field string, old any, hadOld bool, cur any, hasNew bool, long bo
 			ch.Lines = DiffLines(os, ns)
 		}
 	}
+	ol, oldList := stringItems(ch.Old)
+	nl, newList := stringItems(ch.New)
+	if (oldList || ch.Old == nil) && (newList || ch.New == nil) && (oldList || newList) {
+		ch.Added, ch.Removed = []string{}, []string{}
+		for _, s := range nl {
+			if !slices.Contains(ol, s) {
+				ch.Added = append(ch.Added, s)
+			}
+		}
+		for _, s := range ol {
+			if !slices.Contains(nl, s) {
+				ch.Removed = append(ch.Removed, s)
+			}
+		}
+	}
 
 	return ch, true
+}
+
+// stringItems returns a plain list value's items when every one is a
+// string.
+func stringItems(v any) ([]string, bool) {
+	switch list := v.(type) {
+	case []string:
+		return list, true
+	case []any:
+		out := make([]string, 0, len(list))
+		for _, item := range list {
+			s, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
+		}
+		return out, true
+	}
+
+	return nil, false
 }
 
 // maxDiffCells bounds the work of the line comparison: past it, the lines

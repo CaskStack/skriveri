@@ -154,6 +154,13 @@ func revisionMessage(ctx context.Context) string {
 	return s
 }
 
+// revisionTime writes when a revision was made as the control panel shows
+// dates and times ("Dec 7, 2026, 6:05 AM"), in UTC, which it names: the
+// server doesn't know the reader's time zone.
+func revisionTime(t time.Time) string {
+	return t.UTC().Format("Jan 2, 2006, 3:04 PM") + " UTC"
+}
+
 // history records the revision of one change, once it is saved. A nil
 // history records nothing: the subject's revisions are off.
 type history struct {
@@ -533,7 +540,7 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 	slices.Sort(res.Dropped)
 	ctx = context.WithValue(ctx, revisionActionKey{}, content.RevisionRestored)
 	if revisionMessage(ctx) == "" {
-		ctx = WithRevisionMessage(ctx, fmt.Sprintf("Restored the version of %s (revision %s)", rev.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"), rev.ID))
+		ctx = WithRevisionMessage(ctx, fmt.Sprintf("Restored the version of %s (revision %s)", revisionTime(rev.CreatedAt), rev.ID))
 	}
 	if rev.Subject.Kind == content.SubjectGlobal {
 		g, recorded, err := c.saveGlobal(ctx, rev.Subject.Handle, data)

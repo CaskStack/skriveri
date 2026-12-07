@@ -133,6 +133,7 @@ func TestTheRevisionEndpointComparesAndRestores(t *testing.T) {
 			AssertJSONPath("restored.id", first).
 			AssertJSONPath("recorded.action", "restored").
 			AssertJSONPath("recorded.message", "Back to the first").
+			AssertJSONPath("message", "Restored the version of "+list[len(list)-1].CreatedAt.UTC().Format("Jan 2, 2006, 3:04 PM")+" UTC.").
 			AssertJSONPath("recorded.actor", map[string]any{"id": "u1", "name": "Ada Lovelace"}).
 			AssertJSONPath("dropped", []any{}).
 			AssertJSONPath("recreated", false).

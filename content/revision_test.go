@@ -126,19 +126,21 @@ func TestDiffData(t *testing.T) {
 		"title": "Hello", "body": "One\nTwo\n", "notes": "short", "featured": false, "category": "news",
 		"tags": []string{"a"}, "day": day, "count": int64(1), "related": []string{"01J0000000000000000000000A"},
 		"cover": []string{"a.jpg"}, "gone": "bye", "same": "x",
+		"topics": []any{"workflow", "cms"}, "shuffled": []string{"a", "b"}, "dropped": []string{"x"},
 	}
 	newer := map[string]any{
 		"title": "Hello, world", "body": "One\nTwo, three\n", "notes": "short", "featured": true, "category": "tips",
 		"tags": []string{"a", "b"}, "day": day.AddDate(0, 0, 1), "count": int64(2), "related": []string{},
 		"cover": []string{"b.jpg"}, "extra": "new", "same": "x",
+		"topics": []any{"git-workflow", "cms"}, "shuffled": []string{"b", "a"},
 	}
-	order := []string{"title", "body", "notes", "featured", "category", "tags", "day", "count", "related", "cover"}
+	order := []string{"title", "body", "notes", "featured", "category", "tags", "day", "count", "related", "cover", "topics"}
 	changes := content.DiffData(older, newer, order, func(f string) bool { return f == "notes" || f == "body" })
 	var got []string
 	for _, ch := range changes {
 		got = append(got, ch.Field+":"+ch.Change)
 	}
-	want := []string{"title:changed", "body:changed", "featured:changed", "category:changed", "tags:changed", "day:changed", "count:changed", "related:changed", "cover:changed", "extra:added", "gone:removed"}
+	want := []string{"title:changed", "body:changed", "featured:changed", "category:changed", "tags:changed", "day:changed", "count:changed", "related:changed", "cover:changed", "topics:changed", "dropped:removed", "extra:added", "gone:removed", "shuffled:changed"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("DiffData = %v\nwant %v", got, want)
 	}
@@ -157,6 +159,25 @@ func TestDiffData(t *testing.T) {
 	}
 	if byField["gone"].New != nil || byField["extra"].Old != nil {
 		t.Errorf("added and removed carry one value: %+v %+v", byField["extra"], byField["gone"])
+	}
+	// Lists of strings, such as terms, list the items added and removed.
+	items := func(f string) [2][]string { return [2][]string{byField[f].Added, byField[f].Removed} }
+	for field, want := range map[string][2][]string{
+		"topics":   {{"git-workflow"}, {"workflow"}},
+		"tags":     {{"b"}, {}},
+		"related":  {{}, {"01J0000000000000000000000A"}},
+		"cover":    {{"b.jpg"}, {"a.jpg"}},
+		"shuffled": {{}, {}},
+		"dropped":  {{}, {"x"}},
+	} {
+		if got := items(field); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s items = %#v, want %#v", field, got, want)
+		}
+	}
+	for _, field := range []string{"title", "body", "featured", "category", "day", "count", "extra", "gone"} {
+		if byField[field].Added != nil || byField[field].Removed != nil {
+			t.Errorf("%s has items: %+v", field, byField[field])
+		}
 	}
 	if len(content.DiffData(older, older, order, nil)) != 0 {
 		t.Error("the same data differs")

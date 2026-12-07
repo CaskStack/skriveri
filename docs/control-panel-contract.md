@@ -231,6 +231,8 @@ type FieldChange = {
   label: string                    // the field's display name
   type: string | null              // the field type; "attribute" for slug, status, and date; null for a field the blueprint no longer has
   lines?: DiffLine[]               // for markdown and textarea fields, and any text of more than one line
+  items?: { added: string[]; removed: string[] }  // for lists of strings, such as a terms field's slugs: the items only in
+                                   // the newer version and only in the older; both empty when only the order changed
 }
 
 type DiffVersion = { id: string | null; current: boolean; created_at: string | null; action?: RevisionAction } | null

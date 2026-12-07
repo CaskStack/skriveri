@@ -133,6 +133,9 @@ func fieldChangeJSON(ch content.FieldChange, bp *content.Blueprint) map[string]a
 	if ch.Lines != nil {
 		out["lines"] = ch.Lines
 	}
+	if ch.Added != nil {
+		out["items"] = map[string]any{"added": ch.Added, "removed": ch.Removed}
+	}
 
 	return out
 }

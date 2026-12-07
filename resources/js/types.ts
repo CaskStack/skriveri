@@ -381,6 +381,8 @@ export type FieldChange = {
     /** The field's type; "attribute" for an entry's slug, status, and date; null for a field the blueprint no longer has. */
     type: string | null;
     lines?: DiffLine[];
+    /** For a list of strings, such as a terms field's slugs: the items only in the newer version, and only in the older. */
+    items?: { added: string[]; removed: string[] };
 };
 
 /** One side of a comparison: a revision, or the current version (id null); null when that version doesn't exist. */

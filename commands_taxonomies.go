@@ -308,7 +308,7 @@ func (cmd *renameTermCommand) run(ctx context.Context, con *console.Console) err
 			merged = true
 		}
 	}
-	n, err := cmd.cms.RenameTerm(ctx, taxonomy, from, to, cmd.merge)
+	n, err := cmd.cms.RenameTerm(consoleChange(ctx, ""), taxonomy, from, to, cmd.merge)
 	if errors.Is(err, ErrExists) {
 		return &commandError{code: codeTermExists, message: err.Error() + " (add --merge)", details: map[string]any{"taxonomy": taxonomy, "term": to}, exit: 1}
 	}

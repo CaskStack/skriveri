@@ -430,7 +430,7 @@ func (c *CMS) termsRename(r *web.Request) *web.Response {
 			verb = "merged"
 		}
 	}
-	n, err := c.RenameTerm(r, tax.Handle, t.Slug, p.Slug, p.Merge)
+	n, err := c.RenameTerm(c.panelChange(r, ""), tax.Handle, t.Slug, p.Slug, p.Merge)
 	if err != nil {
 		var verr *content.ValidationError
 		switch {
@@ -462,7 +462,7 @@ func (c *CMS) termsDestroy(r *web.Request) *web.Response {
 	if res != nil {
 		return res
 	}
-	n, err := c.DeleteTerm(r, tax.Handle, t.Slug, true)
+	n, err := c.DeleteTerm(c.panelChange(r, ""), tax.Handle, t.Slug, true)
 	if err != nil {
 		return c.termFailure(r, tax, err)
 	}

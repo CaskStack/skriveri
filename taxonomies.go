@@ -635,17 +635,20 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 	}
 	changed := 0
 	if removeFromEntries {
+		rctx := termChange(ctx, slug, "")
 		for _, e := range using {
-			for _, field := range holds[e.ID] {
-				e.Data[field] = replaceTerm(e.Data[field], slug, "")
-			}
-			e.Data = withoutEmpty(e.Data)
-			if err := s.Entries().Save(ctx, e); err != nil {
+			err := c.saveTermRewrite(rctx, s, e, func() {
+				for _, field := range holds[e.ID] {
+					e.Data[field] = replaceTerm(e.Data[field], slug, "")
+				}
+				e.Data = withoutEmpty(e.Data)
+			})
+			if err != nil {
 				return changed, fmt.Errorf("skriveri: removed term %q of taxonomy %q from %d entries, but could not save entry %q in collection %q: %w; delete the term again to finish", slug, taxonomy, changed, e.Slug, e.Collection, err)
 			}
 			changed++
 		}
-		if _, err := rewriteGlobalTerms(ctx, s, taxonomy, slug, ""); err != nil {
+		if _, err := c.rewriteGlobalTerms(rctx, s, taxonomy, slug, ""); err != nil {
 			return changed, fmt.Errorf("%w; delete the term again to finish", err)
 		}
 	}
@@ -743,16 +746,19 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 		}
 	}
 	changed := 0
+	rctx := termChange(ctx, from, to)
 	for _, e := range using {
-		for _, field := range holds[e.ID] {
-			e.Data[field] = replaceTerm(e.Data[field], from, to)
-		}
-		if err := s.Entries().Save(ctx, e); err != nil {
+		err := c.saveTermRewrite(rctx, s, e, func() {
+			for _, field := range holds[e.ID] {
+				e.Data[field] = replaceTerm(e.Data[field], from, to)
+			}
+		})
+		if err != nil {
 			return changed, fmt.Errorf("skriveri: renamed term %q of taxonomy %q to %q in %d entries, but could not save entry %q in collection %q: %w; rename it again with merge to finish", from, taxonomy, to, changed, e.Slug, e.Collection, err)
 		}
 		changed++
 	}
-	if _, err := rewriteGlobalTerms(ctx, s, taxonomy, from, to); err != nil {
+	if _, err := c.rewriteGlobalTerms(rctx, s, taxonomy, from, to); err != nil {
 		return changed, fmt.Errorf("%w; rename it again with merge to finish", err)
 	}
 

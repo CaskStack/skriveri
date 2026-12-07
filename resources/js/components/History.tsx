@@ -374,6 +374,8 @@ function ChangeView({ change }: { change: FieldChange }) {
             </div>
             {change.lines ? (
                 <LineDiff lines={change.lines} />
+            ) : change.items ? (
+                <ItemDiff change={change} items={change.items} />
             ) : (
                 <dl className="grid gap-px text-sm sm:grid-cols-2">
                     <div className="min-w-0 px-3 py-2">
@@ -389,6 +391,39 @@ function ChangeView({ change }: { change: FieldChange }) {
                 </dl>
             )}
         </div>
+    );
+}
+
+/** A list's items (such as a terms field's slugs): those kept, removed, and added. */
+function ItemDiff({ change, items }: { change: FieldChange; items: NonNullable<FieldChange['items']> }) {
+    const after = Array.isArray(change.new) ? change.new.map(String) : [];
+    const kept = after.filter((item) => !items.added.includes(item));
+    if (items.added.length === 0 && items.removed.length === 0) {
+        return <p className="px-3 py-2 text-sm text-muted">Same items in a new order: {after.join(', ')}</p>;
+    }
+
+    return (
+        <ul className="flex flex-wrap gap-1.5 px-3 py-2 text-sm" aria-label={`${change.label}: what changed`}>
+            {items.removed.map((item) => (
+                <li key={`-${item}`} className="rounded-md bg-danger-soft px-2 py-0.5 break-all text-ink line-through decoration-danger/60">
+                    <span className="sr-only">Removed: </span>
+                    {item}
+                </li>
+            ))}
+            {items.added.map((item) => (
+                <li key={`+${item}`} className="rounded-md bg-success-soft px-2 py-0.5 font-medium break-all text-ink">
+                    <span aria-hidden="true">+ </span>
+                    <span className="sr-only">Added: </span>
+                    {item}
+                </li>
+            ))}
+            {kept.map((item) => (
+                <li key={`=${item}`} className="rounded-md bg-sunken px-2 py-0.5 break-all text-muted">
+                    <span className="sr-only">Kept: </span>
+                    {item}
+                </li>
+            ))}
+        </ul>
     );
 }
 
