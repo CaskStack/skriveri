@@ -182,7 +182,8 @@ func (p *presenter) term(taxonomy, slug string, count int) (*SiteTerm, error) {
 	p.terms.mu.Unlock()
 	out := &SiteTerm{Taxonomy: taxonomy, Slug: slug, Title: content.TermTitle(slug), Count: count, Data: map[string]any{}, bp: bp, p: p}
 	if u, ok := termURL(t, slug).(string); ok {
-		out.URL = u
+		// Terms are shared: a term's page is in the site the page is in.
+		out.URL = siteURL(p.cms.SiteFrom(p.ctx), u)
 	}
 	if stored != nil {
 		out.Title, out.Data, out.updatedAt = stored.DisplayTitle(), stored.Data, stored.UpdatedAt
@@ -508,7 +509,7 @@ func (t *SiteTerm) props() (map[string]any, error) {
 // taxonomy whose route has {slug}, rendering "<taxonomy>.show", and a
 // TermIndex route at the route's fixed prefix, rendering
 // "<taxonomy>.index"; each answers 404 until the application has its view.
-func (c *CMS) termSiteRoutes(route *routing.Router, opts []SiteOption) {
+func (c *CMS) termSiteRoutes(route *routing.Router, name string, opts []SiteOption) {
 	taxonomies, err := c.Taxonomies(context.Background())
 	if err != nil {
 		panic(fmt.Errorf("skriveri: cannot add the routes of the taxonomies: %w", err))
@@ -519,10 +520,10 @@ func (c *CMS) termSiteRoutes(route *routing.Router, opts []SiteOption) {
 			continue
 		}
 		route.Get(t.Route, ShowTerm(t.Handle, t.Handle+".show", optional...)).
-			Name("skriveri.site.taxonomies." + t.Handle + ".show")
+			Name("skriveri.site." + name + "taxonomies." + t.Handle + ".show")
 		if parent := indexPath(t.Route); parent != "" {
 			route.Get(parent, TermIndex(t.Handle, t.Handle+".index", optional...)).
-				Name("skriveri.site.taxonomies." + t.Handle + ".index")
+				Name("skriveri.site." + name + "taxonomies." + t.Handle + ".index")
 		}
 	}
 }

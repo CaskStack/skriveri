@@ -57,6 +57,8 @@ type SiteEntry struct {
 	ID string
 	// Collection is the handle of the entry's collection.
 	Collection string
+	// Site is the handle of the entry's site.
+	Site string
 	// Slug identifies the entry in its collection and in URLs.
 	Slug string
 	// Title is the entry's "title" field, or its slug when it has none.
@@ -80,6 +82,8 @@ type SiteEntry struct {
 	entry *content.Entry
 	bp    *content.Blueprint
 	p     *presenter
+	// locs holds what Localizations found, once it has looked.
+	locs *[]SiteLocalization
 }
 
 // Entry returns the stored entry.
@@ -210,6 +214,7 @@ func (p *presenter) entry(e *content.Entry) (*SiteEntry, error) {
 	return &SiteEntry{
 		ID:         e.ID,
 		Collection: e.Collection,
+		Site:       p.cms.siteHandle(e.Site),
 		Slug:       e.Slug,
 		Title:      entryTitle(e),
 		URL:        p.cms.entryURLIn(col, e),
@@ -377,6 +382,7 @@ func (e *SiteEntry) props() (map[string]any, error) {
 	return map[string]any{
 		"id":         e.ID,
 		"collection": e.Collection,
+		"site":       e.Site,
 		"slug":       e.Slug,
 		"url":        link,
 		"title":      e.Title,

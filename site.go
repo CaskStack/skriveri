@@ -185,11 +185,14 @@ func Show(collection, name string, opts ...SiteOption) web.Handler {
 // collection, and those a [WithData] option adds. The application's web
 // middleware needs inertia.Middleware.
 //
-// entry is an object with id, collection, slug, url (null when the
-// collection has no route), title, status, date (RFC 3339 or null),
-// updated_at, data (every field's value), and html (each markdown field of
-// the blueprint rendered to HTML, keyed by its handle). collection is an
-// object with handle, title, dated, route, and blueprint.
+// entry is an object with id, collection, site (its site's handle), slug,
+// url (null when the collection has no route), title, status, date (RFC
+// 3339 or null), updated_at, data (every field's value), and html (each
+// markdown field of the blueprint rendered to HTML, keyed by its handle).
+// collection is an object with handle, title, dated, route, and
+// blueprint. localizations lists the entry's versions in every site, as
+// [SiteEntry.Localizations] does, each with site, title, locale,
+// language, url, and current; it is empty with one site.
 func ShowPage(collection, component string, opts ...SiteOption) web.Handler {
 	o := siteOpts(opts)
 
@@ -208,6 +211,15 @@ func ShowPage(collection, component string, opts ...SiteOption) web.Handler {
 		}
 		props["entry"] = entry
 		props["collection"] = collectionJSON(col)
+		locs, err := e.Localizations()
+		if err != nil {
+			return web.Fail(err)
+		}
+		list := make([]map[string]any, len(locs))
+		for i, l := range locs {
+			list[i] = map[string]any{"site": l.Site, "title": l.Title, "locale": l.Locale, "language": l.Language, "url": l.URL, "current": l.Current}
+		}
+		props["localizations"] = list
 
 		return inertia.Render(component, props)
 	}
@@ -253,6 +265,13 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 		head.Merge(r, o.head(r, e))
 	default:
 		head.Merge(r, entryHead(e))
+	}
+	if !o.noHead && p.cms.MultiSite(r) {
+		locs, err := e.Localizations()
+		if err != nil {
+			return nil, nil, nil, web.Fail(err)
+		}
+		head.Merge(r, hreflangHead(r, p.cms, locs))
 	}
 
 	return e, col, extra, nil
@@ -487,7 +506,12 @@ func viewName(name string) string {
 
 // Routes adds a Show route for every collection whose YAML has a route
 // pattern with a {slug} parameter, such as "/blog/{slug}", rendering the
-// view "<collection>.show" (resources/views/<collection>/show.html). When
+// view "<collection>.show" (resources/views/<collection>/show.html).
+//
+// With several sites, it adds them once per site a collection is in, as
+// [CMS.SiteRoutes] does: under the site's prefix or for its host, named
+// skriveri.site.<site>.<collection>.show in a site other than the
+// default. Taxonomies, shared by every site, get their routes in each. When
 // the pattern is a fixed path followed by /{slug}, it also adds an Index
 // route at that path ("/blog") rendering "<collection>.index", which
 // answers 404 Not Found until the application has that view. A pattern of
@@ -530,21 +554,41 @@ func (c *CMS) Routes(route *routing.Router, opts ...SiteOption) {
 	if err != nil {
 		panic(fmt.Errorf("skriveri: cannot add the routes of the collections: %w", err))
 	}
+	sites := c.Sites(context.Background())
+	if len(sites) == 1 && !sites[0].Absolute() && sites[0].Prefix() == "" {
+		c.collectionRoutes(route, cols, sites[0], "", opts)
+		c.termSiteRoutes(route, "", opts)
+		return
+	}
+	for i, site := range sites {
+		r := c.siteRouter(route, sites, site)
+		name := ""
+		if i > 0 {
+			name = site.Handle + "."
+		}
+		c.collectionRoutes(r, cols, site, name, opts)
+		c.termSiteRoutes(r, name, opts)
+	}
+}
+
+// collectionRoutes adds the routes of the collections in a site, whose
+// names have name after "skriveri.site.".
+func (c *CMS) collectionRoutes(route *routing.Router, cols []*content.Collection, site *content.Site, name string, opts []SiteOption) {
+	def := c.siteHandle("")
 	for _, col := range cols {
-		if !strings.Contains(col.Route, "{slug}") {
+		if !strings.Contains(col.Route, "{slug}") || !col.InSite(site.Handle, def) {
 			continue
 		}
 		// No Where constraint on {slug}: Show checks it, and serves a file
 		// of the public directory that the route would otherwise hide.
 		route.Get(col.Route, Show(col.Handle, col.Handle+".show", opts...)).
-			Name("skriveri.site." + col.Handle + ".show")
+			Name("skriveri.site." + name + col.Handle + ".show")
 		if parent := indexPath(col.Route); parent != "" {
 			index := append(append([]SiteOption(nil), opts...), func(o *siteOptions) { o.optionalView = true })
 			route.Get(parent, Index(col.Handle, col.Handle+".index", index...)).
-				Name("skriveri.site." + col.Handle + ".index")
+				Name("skriveri.site." + name + col.Handle + ".index")
 		}
 	}
-	c.termSiteRoutes(route, opts)
 }
 
 // indexPath returns the path an index of a route pattern's entries lives
@@ -574,6 +618,7 @@ func (c *CMS) registerSite(app *laravel.Registrar) {
 	c.site = &siteState{markdown: newMarkdown(c.cfg.UnsafeMarkdownHTML)}
 	app.ViewFuncs(c.viewFuncs)
 	app.ViewFuncs(c.globalViewFuncs)
+	app.ViewFuncs(c.siteViewFuncs)
 }
 
 // viewFuncs returns the functions every view may call to read content:
