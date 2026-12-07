@@ -12,7 +12,8 @@ jobs:
   go:
     runs-on: ubuntu-latest
     services:
-      # The database driver's tests run on PostgreSQL as well as SQLite.
+      # The database driver's tests run on PostgreSQL, MySQL, and MariaDB
+      # as well as SQLite.
       postgres:
         image: postgres:16
         env:
@@ -25,8 +26,34 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: skriveri_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+          MARIADB_DATABASE: skriveri_test
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       SKRIVERI_TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:5432/skriveri_test
+      SKRIVERI_TEST_MYSQL_URL: mysql://root@127.0.0.1:3306/skriveri_test
+      SKRIVERI_TEST_MARIADB_URL: mariadb://root@127.0.0.1:3307/skriveri_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

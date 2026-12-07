@@ -196,9 +196,11 @@ Skriveri never creates the content directory just by looking for it: a missing d
 | Driver | Entries live in | Suits |
 | --- | --- | --- |
 | `flatfile` (default) | Markdown files under `content/collections/` | Sites whose content belongs in Git: reviewed in pull requests, edited by hand or by an agent. |
-| `database` | The `skriveri_entries` table of your application's database (PostgreSQL or SQLite) | Larger sites, or content edited only through the panel and the API. |
+| `database` | The `skriveri_entries` table of your application's database (SQLite, PostgreSQL, MySQL 8, or MariaDB 10.11+) | Larger sites, or content edited only through the panel and the API. |
 
-An application that uses only flat files needs no database at all. Skriveri registers the migration for its entries table either way, so `migrate` creates the table in any application that has a database, and switching drivers later needs no code change. So an application with flat-file content and a database gets an unused, empty `skriveri_entries` table when you run `migrate`; leave it, and it is there if you switch. MySQL and MariaDB are untested.
+An application that uses only flat files needs no database at all. Skriveri registers the migration for its entries table either way, so `migrate` creates the table in any application that has a database, and switching drivers later needs no code change. So an application with flat-file content and a database gets an unused, empty `skriveri_entries` table when you run `migrate`; leave it, and it is there if you switch. Run `migrate` after upgrading Skriveri too: a migration may add a column, such as the one search uses.
+
+With the database driver, filters, sorting, paging, counts, and search run in the database, so a page of a large collection reads only that page. A query falls back to loading the collection's matching entries and finishing in Go only when SQL can't match Skriveri's rules exactly: on a field type your application registered, on an order by a list field, or when an entry holds a value in a form Skriveri doesn't write (after a blueprint change or a hand edit, say). Search is a case-insensitive substring match on the title and slug, not full-text search.
 
 To move from flat files to the database:
 
@@ -268,7 +270,7 @@ Pass the request's (or command's, or job's) context: the database driver queries
 go vet ./... && go test ./...
 ```
 
-The database driver's tests run on SQLite, and on PostgreSQL too when `SKRIVERI_TEST_POSTGRES_URL` names a database, such as `postgres://postgres@127.0.0.1/skriveri_test`.
+The database driver's tests run on SQLite, and also on each server whose URL is set: `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`), `SKRIVERI_TEST_MYSQL_URL` (such as `mysql://root@127.0.0.1:3306/skriveri_test`), and `SKRIVERI_TEST_MARIADB_URL` (such as `mariadb://root@127.0.0.1:3307/skriveri_test`). Each MySQL and MariaDB test creates and drops a database of its own, so the user needs the right to create databases.
 
 The control panel is a React and Inertia application in `resources/js`. Its build output in `dist/` is committed and embedded in the Go package, so applications that install Skriveri don't need Node. After changing the frontend, rebuild and commit `dist/`:
 
