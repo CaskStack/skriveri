@@ -213,6 +213,10 @@ const stdioHelperDir = "SKRIVERI_TEST_MCP_STDIO_DIR"
 // that URL.
 const stdioHelperDatabase = "SKRIVERI_TEST_MCP_STDIO_DATABASE"
 
+// stdioHelperRole names the environment variable that gives
+// TestMCPCommandHelperProcess an MCP role (SKRIVERI_MCP_ROLE).
+const stdioHelperRole = "SKRIVERI_TEST_MCP_STDIO_ROLE"
+
 // TestMCPCommandHelperProcess is the agent's side of
 // TestTheMCPCommandServesOverStdio, which runs this test binary as the
 // command an MCP client launches.
@@ -222,6 +226,9 @@ func TestMCPCommandHelperProcess(t *testing.T) {
 		t.Skip("run by TestTheMCPCommandServesOverStdio")
 	}
 	var with []laraveltest.Option
+	if role := os.Getenv(stdioHelperRole); role != "" {
+		with = append(with, laraveltest.Env(map[string]string{"SKRIVERI_MCP_ROLE": role}))
+	}
 	if url := os.Getenv(stdioHelperDatabase); url != "" {
 		with = append(with, withSQLite, laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": url}))
 	}

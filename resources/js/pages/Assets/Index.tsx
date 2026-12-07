@@ -11,6 +11,7 @@ import { Spinner } from '../../components/Spinner';
 import { UploadList } from '../../components/UploadList';
 import { ApiError } from '../../lib/api';
 import { absoluteUrl, acceptFor, assetsApi, assetsPageUrl, formatBytes, type AssetsApi } from '../../lib/assets';
+import { useCan } from '../../lib/can';
 import { formatDateTime, formatRelative } from '../../lib/dates';
 import { cpUrl } from '../../lib/paths';
 import { useFileDrop } from '../../lib/useFileDrop';
@@ -38,6 +39,7 @@ export default function AssetsIndex() {
     const { skriveri, dir, breadcrumbs, folders, assets, upload, available, problem } = props;
     const base = skriveri.path;
     const api = useMemo(() => assetsApi(base), [base]);
+    const can = useCan();
 
     const [view, setView] = useState<View>(storedView);
     const [detail, setDetail] = useState<Asset | null>(null);
@@ -54,7 +56,7 @@ export default function AssetsIndex() {
     });
     const dirRef = useRef(dir);
     dirRef.current = dir;
-    const dragging = useFileDrop(null, (files) => uploads.add(files, dirRef.current, upload), available);
+    const dragging = useFileDrop(null, (files) => uploads.add(files, dirRef.current, upload), available && can.assets.upload);
 
     const changeView = (next: View) => {
         setView(next);
@@ -86,14 +88,18 @@ export default function AssetsIndex() {
             actions={
                 available && (
                     <>
-                        <button type="button" className="sk-btn sk-btn-secondary" onClick={() => setCreatingFolder(true)}>
-                            <Icon name="folderPlus" />
-                            New folder
-                        </button>
-                        <button type="button" className="sk-btn sk-btn-primary" onClick={pickFiles}>
-                            <Icon name="upload" />
-                            Upload
-                        </button>
+                        {can.assets.folders && (
+                            <button type="button" className="sk-btn sk-btn-secondary" onClick={() => setCreatingFolder(true)}>
+                                <Icon name="folderPlus" />
+                                New folder
+                            </button>
+                        )}
+                        {can.assets.upload && (
+                            <button type="button" className="sk-btn sk-btn-primary" onClick={pickFiles}>
+                                <Icon name="upload" />
+                                Upload
+                            </button>
+                        )}
                         <input
                             ref={fileInput}
                             type="file"
@@ -132,7 +138,7 @@ export default function AssetsIndex() {
                                 {folders.length > 0 && assets.length > 0 && ' · '}
                                 {assets.length > 0 && `${assets.length} ${assets.length === 1 ? 'file' : 'files'}`}
                                 {empty && 'Empty'}
-                                <span className="hidden sm:inline"> · Drop files anywhere to upload them here.</span>
+                                {can.assets.upload && <span className="hidden sm:inline"> · Drop files anywhere to upload them here.</span>}
                             </p>
                             <div role="group" aria-label="View" className="inline-flex shrink-0 rounded-lg bg-sunken p-0.5 ring-1 ring-line ring-inset">
                                 {(['grid', 'list'] as const).map((v) => (
@@ -153,13 +159,19 @@ export default function AssetsIndex() {
 
                         {empty ? (
                             <EmptyState icon={dir === '' ? 'image' : 'folder'} title={dir === '' ? 'No assets yet' : 'This folder is empty'}>
-                                <p>Upload images, documents and other files to use them in entries. You can also drop files onto this page.</p>
+                                {can.assets.upload ? (
+                                    <p>Upload images, documents and other files to use them in entries. You can also drop files onto this page.</p>
+                                ) : (
+                                    <p>Files appear here once someone uploads them.</p>
+                                )}
                                 <div className="mt-4 flex flex-wrap justify-center gap-2">
-                                    <button type="button" className="sk-btn sk-btn-primary" onClick={pickFiles}>
-                                        <Icon name="upload" />
-                                        Upload files
-                                    </button>
-                                    {dir !== '' && (
+                                    {can.assets.upload && (
+                                        <button type="button" className="sk-btn sk-btn-primary" onClick={pickFiles}>
+                                            <Icon name="upload" />
+                                            Upload files
+                                        </button>
+                                    )}
+                                    {dir !== '' && can.assets.folders && (
                                         <button
                                             type="button"
                                             className="sk-btn sk-btn-danger"
@@ -186,14 +198,16 @@ export default function AssetsIndex() {
                                                 {folder.name}
                                             </span>
                                         </Link>
-                                        <button
-                                            type="button"
-                                            className="sk-btn absolute top-1.5 right-1.5 bg-surface/90 p-1.5 text-muted opacity-0 shadow-xs ring-1 ring-line group-focus-within:opacity-100 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100 pointer-coarse:opacity-100"
-                                            aria-label={`Delete folder ${folder.name}`}
-                                            onClick={() => setDeletingFolder(folder)}
-                                        >
-                                            <Icon name="trash" className="size-3.5" />
-                                        </button>
+                                        {can.assets.folders && (
+                                            <button
+                                                type="button"
+                                                className="sk-btn absolute top-1.5 right-1.5 bg-surface/90 p-1.5 text-muted opacity-0 shadow-xs ring-1 ring-line group-focus-within:opacity-100 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100 pointer-coarse:opacity-100"
+                                                aria-label={`Delete folder ${folder.name}`}
+                                                onClick={() => setDeletingFolder(folder)}
+                                            >
+                                                <Icon name="trash" className="size-3.5" />
+                                            </button>
+                                        )}
                                     </li>
                                 ))}
                                 {assets.map((asset) => (
@@ -254,14 +268,16 @@ export default function AssetsIndex() {
                                                 <td className="hidden px-4 py-2 text-right text-subtle sm:table-cell">—</td>
                                                 <td className="hidden px-4 py-2 text-right text-subtle md:table-cell">—</td>
                                                 <td className="relative z-10 px-4 py-2 text-right">
-                                                    <button
-                                                        type="button"
-                                                        className="sk-btn sk-btn-ghost p-1.5 hover:text-danger"
-                                                        aria-label={`Delete folder ${folder.name}`}
-                                                        onClick={() => setDeletingFolder(folder)}
-                                                    >
-                                                        <Icon name="trash" />
-                                                    </button>
+                                                    {can.assets.folders && (
+                                                        <button
+                                                            type="button"
+                                                            className="sk-btn sk-btn-ghost p-1.5 hover:text-danger"
+                                                            aria-label={`Delete folder ${folder.name}`}
+                                                            onClick={() => setDeletingFolder(folder)}
+                                                        >
+                                                            <Icon name="trash" />
+                                                        </button>
+                                                    )}
                                                 </td>
                                             </tr>
                                         ))}
@@ -290,14 +306,16 @@ export default function AssetsIndex() {
                                                     <CopyButton text={absoluteUrl(asset.url)} what="URL" className="sk-btn sk-btn-ghost p-1.5">
                                                         <span className="sr-only">Copy the URL of {asset.name}</span>
                                                     </CopyButton>
-                                                    <button
-                                                        type="button"
-                                                        className="sk-btn sk-btn-ghost p-1.5 hover:text-danger"
-                                                        aria-label={`Delete ${asset.name}`}
-                                                        onClick={() => setDeleting(asset)}
-                                                    >
-                                                        <Icon name="trash" />
-                                                    </button>
+                                                    {can.assets.delete && (
+                                                        <button
+                                                            type="button"
+                                                            className="sk-btn sk-btn-ghost p-1.5 hover:text-danger"
+                                                            aria-label={`Delete ${asset.name}`}
+                                                            onClick={() => setDeleting(asset)}
+                                                        >
+                                                            <Icon name="trash" />
+                                                        </button>
+                                                    )}
                                                 </td>
                                             </tr>
                                         ))}
@@ -322,10 +340,14 @@ export default function AssetsIndex() {
             <DetailDialog
                 asset={detail}
                 onClose={() => setDetail(null)}
-                onDelete={(asset) => {
-                    setDetail(null);
-                    setDeleting(asset);
-                }}
+                onDelete={
+                    can.assets.delete
+                        ? (asset) => {
+                              setDetail(null);
+                              setDeleting(asset);
+                          }
+                        : undefined
+                }
             />
             <DeleteAssetDialog api={api} asset={deleting} onClose={() => setDeleting(null)} />
             <DeleteFolderDialog
@@ -346,7 +368,7 @@ export default function AssetsIndex() {
     );
 }
 
-function DetailDialog({ asset, onClose, onDelete }: { asset: Asset | null; onClose: () => void; onDelete: (asset: Asset) => void }) {
+function DetailDialog({ asset, onClose, onDelete }: { asset: Asset | null; onClose: () => void; onDelete?: (asset: Asset) => void }) {
     // Keep showing the asset while the dialog closes.
     const [shown, setShown] = useState(asset);
     useEffect(() => {
@@ -369,10 +391,14 @@ function DetailDialog({ asset, onClose, onDelete }: { asset: Asset | null; onClo
                         <AssetDetails asset={shown} />
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-line bg-sunken px-5 py-3">
-                        <button type="button" className="sk-btn sk-btn-danger" onClick={() => onDelete(shown)}>
-                            <Icon name="trash" />
-                            Delete
-                        </button>
+                        {onDelete ? (
+                            <button type="button" className="sk-btn sk-btn-danger" onClick={() => onDelete(shown)}>
+                                <Icon name="trash" />
+                                Delete
+                            </button>
+                        ) : (
+                            <span />
+                        )}
                         <div className="flex flex-wrap gap-2">
                             <CopyButton text={shown.path} what="path" />
                             <CopyButton text={absoluteUrl(shown.url)} what="URL" />

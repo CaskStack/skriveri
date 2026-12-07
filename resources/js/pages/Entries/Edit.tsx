@@ -7,6 +7,7 @@ import { emptyValue } from '../../fields';
 import { FieldError, FieldShell, fieldId } from '../../fields/FieldShell';
 import { SlugInput } from '../../fields/SlugInput';
 import { fromDateInput, fromLocalInput, isDateOnly, timeZoneLabel, toDateInput, toLocalInput, today } from '../../lib/dates';
+import { entryPermission, useCan } from '../../lib/can';
 import { cpUrl } from '../../lib/paths';
 import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status } from '../../types';
 
@@ -69,6 +70,17 @@ function EntryForm() {
     const indexHref = cpUrl(base, 'collections', collection.handle);
     const creating = entry === null;
 
+    // What the user's roles allow. The backend refuses the rest; this only
+    // keeps the page from offering it.
+    const abilities = useCan().collection(collection.handle);
+    const publishPermission = entryPermission('publish', collection.handle);
+    const lockedReason = !(creating ? abilities.create : abilities.edit)
+        ? `You can view this entry, but changing it needs the “${entryPermission(creating ? 'create' : 'edit', collection.handle)}” permission.`
+        : !creating && entry.status === 'published' && !abilities.publish
+          ? `This entry is published, so changing it needs the “${publishPermission}” permission. Ask someone who can publish to make changes or unpublish it.`
+          : null;
+    const readOnly = lockedReason !== null;
+
     const form = useForm<FormShape>(initialValues(collection, blueprint, entry));
     const errors = form.errors as Record<string, string>;
     // List problems in the order the form shows them.
@@ -97,7 +109,7 @@ function EntryForm() {
 
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
-        if (form.processing) return;
+        if (form.processing || readOnly) return;
         const options = {
             preserveScroll: true,
             // Keep the form on errors; take fresh props after a save.
@@ -188,21 +200,33 @@ function EntryForm() {
             }
             actions={
                 <>
-                    {!creating && <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} />}
-                    <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
-                        {form.processing ? (
-                            <>
-                                <Spinner />
-                                Saving…
-                            </>
-                        ) : (
-                            'Save'
-                        )}
-                    </button>
+                    {!creating && abilities.delete && (
+                        <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} />
+                    )}
+                    {!readOnly && (
+                        <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
+                            {form.processing ? (
+                                <>
+                                    <Spinner />
+                                    Saving…
+                                </>
+                            ) : (
+                                'Save'
+                            )}
+                        </button>
+                    )}
                 </>
             }
         >
             <form id="entry-form" onSubmit={submit} noValidate>
+                {lockedReason && (
+                    <div role="status" className="mb-6 flex items-start gap-3 rounded-xl border border-line bg-sunken p-4 text-sm text-muted">
+                        <Icon name="lock" className="mt-0.5 size-4 text-subtle" />
+                        <p>{lockedReason}</p>
+                    </div>
+                )}
+                {/* A disabled fieldset disables every control in it, so a read-only entry can't be edited. */}
+                <fieldset disabled={readOnly} className="contents">
                 {errorKeys.length > 0 && (
                     <div
                         ref={summaryRef}
@@ -261,7 +285,12 @@ function EntryForm() {
 
                     <aside aria-label="Entry settings" className="space-y-4 lg:sticky lg:top-20">
                         <div className="sk-card space-y-5 p-5">
-                            <StatusControl value={form.data.status} onChange={(status) => form.setData('status', status)} error={errors.status} />
+                            <StatusControl
+                                value={form.data.status}
+                                onChange={(status) => form.setData('status', status)}
+                                error={errors.status}
+                                lockedReason={!abilities.publish && !readOnly ? `Publishing needs the “${publishPermission}” permission, so you can save drafts only.` : undefined}
+                            />
 
                             <div>
                                 <label htmlFor="entry-slug" className="mb-1.5 block text-sm font-medium text-ink">
@@ -315,20 +344,24 @@ function EntryForm() {
                             </dl>
                         )}
 
-                        <p className="hidden px-1 text-xs text-subtle lg:block">
+                        <p className={`hidden px-1 text-xs text-subtle ${readOnly ? '' : 'lg:block'}`}>
                             Press <kbd className="rounded border border-line bg-surface px-1 font-sans">Ctrl</kbd> +{' '}
                             <kbd className="rounded border border-line bg-surface px-1 font-sans">S</kbd> to save.
                         </p>
                     </aside>
                 </div>
 
+                </fieldset>
+
                 <div className="mt-6 flex items-center justify-between gap-3 lg:hidden">
                     <Link href={indexHref} className="sk-btn sk-btn-ghost">
                         Back to {collection.title}
                     </Link>
-                    <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing}>
-                        {form.processing ? 'Saving…' : 'Save'}
-                    </button>
+                    {!readOnly && (
+                        <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing}>
+                            {form.processing ? 'Saving…' : 'Save'}
+                        </button>
+                    )}
                 </div>
             </form>
         </Layout>
@@ -357,7 +390,7 @@ function EntryDate({ value, onChange, error }: { value: string | null; onChange:
                 </label>
                 <button
                     type="button"
-                    className="rounded text-xs font-medium text-accent hover:text-accent-hover"
+                    className="rounded text-xs font-medium text-accent hover:text-accent-hover disabled:hidden"
                     onClick={() => {
                         if (withTime) {
                             // Keep the calendar date shown, without its time.
@@ -403,22 +436,38 @@ function EntryDate({ value, onChange, error }: { value: string | null; onChange:
     );
 }
 
-function StatusControl({ value, onChange, error }: { value: Status; onChange: (status: Status) => void; error?: string }) {
+function StatusControl({
+    value,
+    onChange,
+    error,
+    lockedReason,
+}: {
+    value: Status;
+    onChange: (status: Status) => void;
+    error?: string;
+    /** Why the user can't change the status, which disables the control. */
+    lockedReason?: string;
+}) {
+    const describedBy = [error ? 'entry-status-error' : '', lockedReason ? 'entry-status-locked' : ''].filter(Boolean).join(' ') || undefined;
+
     const options: { value: Status; label: string }[] = [
         { value: 'draft', label: 'Draft' },
         { value: 'published', label: 'Published' },
     ];
 
     return (
-        <fieldset aria-describedby={error ? 'entry-status-error' : undefined}>
-            <legend className="mb-1.5 block text-sm font-medium text-ink">Status</legend>
+        <fieldset aria-describedby={describedBy} disabled={lockedReason !== undefined} className="disabled:opacity-100">
+            <legend className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+                Status
+                {lockedReason && <Icon name="lock" className="size-3.5 text-subtle" />}
+            </legend>
             <div className="grid grid-cols-2 rounded-lg bg-sunken p-0.5 ring-1 ring-line ring-inset">
                 {options.map((option) => (
                     <label
                         key={option.value}
-                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
-                            value === option.value ? 'bg-surface font-medium text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:text-ink'
-                        }`}
+                        className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
+                            value === option.value ? 'bg-surface font-medium text-ink shadow-xs ring-1 ring-line' : 'text-muted'
+                        } ${lockedReason ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:text-ink'}`}
                     >
                         <input
                             id={`entry-status-${option.value}`}
@@ -437,6 +486,11 @@ function StatusControl({ value, onChange, error }: { value: Status; onChange: (s
                     </label>
                 ))}
             </div>
+            {lockedReason && (
+                <p id="entry-status-locked" className="mt-1.5 text-xs text-muted">
+                    {lockedReason}
+                </p>
+            )}
             {error && <FieldError id="entry-status-error" message={error} />}
         </fieldset>
     );

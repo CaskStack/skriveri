@@ -36,6 +36,9 @@ func (c *CMS) dashboard(r *web.Request) *web.Response {
 	if problems == nil {
 		problems = []Problem{}
 	}
+	// A user who may not see problems sees none, but still sees why the
+	// collections can't be listed.
+	showProblems := c.problemsAllowed(r)
 	list := []map[string]any{}
 	cols, err := c.Collections(r)
 	if err != nil {
@@ -53,7 +56,9 @@ func (c *CMS) dashboard(r *web.Request) *web.Response {
 				if c.usesDatabase() {
 					p = c.databaseProblem(countErr)
 				}
-				problems = addProblem(problems, p)
+				if showProblems {
+					problems = addProblem(problems, p)
+				}
 			}
 		}
 		item := collectionJSON(col)
@@ -127,6 +132,13 @@ func (c *CMS) entriesCreate(r *web.Request) *web.Response {
 	if res != nil {
 		return res
 	}
+	// The form would be refused on save; say so before it is filled in.
+	if err := c.Allow(r, content.EntryPermission(content.ActionCreate, col.Handle)); err != nil {
+		if ferr := asForbidden(err); ferr != nil {
+			return forbidden(r, ferr)
+		}
+		return c.unavailable(r, err)
+	}
 
 	return c.editPage(r, col, nil)
 }
@@ -181,7 +193,8 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 func (c *CMS) entryOptions(r *web.Request, collection string) ([]map[string]string, error) {
 	out := []map[string]string{}
 	col, err := c.Collection(r, collection)
-	if errors.Is(err, storage.ErrNotFound) {
+	if errors.Is(err, storage.ErrNotFound) || asForbidden(err) != nil {
+		// A user who may not view the collection gets no choices from it.
 		return out, nil
 	}
 	if err != nil {
@@ -239,6 +252,9 @@ func (c *CMS) entriesDestroy(r *web.Request) *web.Response {
 	if err := c.DeleteEntry(r, e.ID); err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return web.Abort(http.StatusNotFound)
+		}
+		if ferr := asForbidden(err); ferr != nil {
+			return forbidden(r, ferr)
 		}
 		return web.Fail(err)
 	}
@@ -326,6 +342,9 @@ func parseEntryDate(s string) (time.Time, error) {
 func (c *CMS) saveFailure(r *web.Request, e *content.Entry, err error) *web.Response {
 	var verr *content.ValidationError
 	var taken *storage.SlugTakenError
+	if ferr := asForbidden(err); ferr != nil {
+		return forbidden(r, ferr)
+	}
 	switch {
 	case errors.As(err, &verr):
 		bp, _ := c.Blueprint(r, e.Collection)
@@ -389,6 +408,9 @@ func (c *CMS) routeCollection(r *web.Request) (*content.Collection, *web.Respons
 	if errors.Is(err, storage.ErrNotFound) {
 		return nil, web.Abort(http.StatusNotFound)
 	}
+	if ferr := asForbidden(err); ferr != nil {
+		return nil, forbidden(r, ferr)
+	}
 	if err != nil {
 		return nil, c.unavailable(r, err)
 	}
@@ -402,6 +424,9 @@ func (c *CMS) routeCollection(r *web.Request) (*content.Collection, *web.Respons
 // and what fixes it, with the error flashed; anything else, such as a save,
 // fails as usual.
 func (c *CMS) unavailable(r *web.Request, err error) *web.Response {
+	if ferr := asForbidden(err); ferr != nil {
+		return forbidden(r, ferr)
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead || !r.HasSession() {
 		return web.Fail(err)
 	}
@@ -418,7 +443,9 @@ func (c *CMS) routeEntry(r *web.Request) (*content.Collection, *content.Entry, *
 		return nil, nil, res
 	}
 	e, err := c.Entry(r, r.PathValue("entry"))
-	if errors.Is(err, storage.ErrNotFound) || err == nil && e.Collection != col.Handle {
+	if errors.Is(err, storage.ErrNotFound) || err == nil && e.Collection != col.Handle || asForbidden(err) != nil {
+		// An entry of a collection the user may not view, given under the
+		// route of one they may, is not this collection's: a 404.
 		return nil, nil, web.Abort(http.StatusNotFound)
 	}
 	if err != nil {

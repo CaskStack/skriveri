@@ -780,6 +780,11 @@ func (t *tools) contentProblems(ctx context.Context, raw json.RawMessage) (*sdk.
 	if err := decode(raw, &struct{}{}); err != nil {
 		return nil, err
 	}
+	if a, ok := t.svc.(Authorizer); ok {
+		if err := a.Allow(ctx, content.PermViewProblems); err != nil {
+			return nil, err
+		}
+	}
 	problems := t.svc.Problems(ctx)
 	if problems == nil {
 		problems = []Problem{}

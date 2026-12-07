@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -61,8 +62,12 @@ func (c *CMS) registerMCP(app *laravel.Registrar, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	// Every request acts with the MCP role, when there is one.
+	withRole := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(c.mcpActor(r.Context())))
+	})
 	app.Bare(func(route *routing.Router, _ *config.Config) {
-		r := route.Handle(cfg.MCPPath, handler).
+		r := route.Handle(cfg.MCPPath, withRole).
 			Name("skriveri.mcp").
 			// The handler limits its own body and run time: a standard
 			// handler reads the body itself and answers after the route's
@@ -156,7 +161,11 @@ func (cmd *mcpCommand) Run(ctx context.Context, con *console.Console) error {
 	// the process's own, even with -q, and diagnostics go to standard
 	// error. The console's input is nil when standard input is a pipe, as
 	// it is under an MCP client, so the server reads the process's own.
-	return mcp.ServeStdio(ctx, cmd.cms.MCPService(), cmd.cms.mcpOptions(cfg, logger), os.Stdin, os.Stdout)
+	if cfg.MCPRole != "" {
+		con.Verbosef("Acting with the role %q (SKRIVERI_MCP_ROLE).", cfg.MCPRole)
+	}
+
+	return mcp.ServeStdio(cmd.cms.mcpActor(ctx), cmd.cms.MCPService(), cmd.cms.mcpOptions(cfg, logger), os.Stdin, os.Stdout)
 }
 
 func (s mcpService) ListAssetsJSON(ctx context.Context, dir string) (map[string]any, error) {

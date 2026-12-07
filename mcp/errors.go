@@ -37,6 +37,10 @@ const (
 	// asset_not_found, asset_type_not_allowed, asset_too_large,
 	// asset_path_invalid, and assets_unavailable.
 
+	// CodeForbidden: the server's role (SKRIVERI_MCP_ROLE) doesn't allow
+	// the call; permission names the permission it needs.
+	CodeForbidden = content.CodeForbidden
+
 	// CodeFailed: anything else, such as a store that cannot open.
 	CodeFailed = "failed"
 )
@@ -112,6 +116,15 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	var taken *storage.SlugTakenError
 	var qerr *content.QueryError
 	var cerr *content.ConfigError
+	var ferr *content.ForbiddenError
+	if errors.As(err, &ferr) {
+		details := map[string]any{"permission": ferr.Permission, "action": ferr.Action, "collection": orNull(ferr.Collection)}
+		return &toolError{
+			Code:    CodeForbidden,
+			Message: fmt.Sprintf("This server's role doesn't allow that: you need the %q permission. Don't retry; tell the person you are working for, who can give the role (SKRIVERI_MCP_ROLE) that permission in roles.yaml.", ferr.Permission),
+			Details: details,
+		}
+	}
 	if ae := assetFailure(err); ae != nil {
 		return ae
 	}

@@ -83,6 +83,18 @@ type Service interface {
 	EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any
 }
 
+// Authorizer is implemented by a Service whose calls are limited by
+// permissions, as (*skriveri.CMS).MCPService's are when the context
+// carries an actor (SKRIVERI_MCP_ROLE). The content_problems tool asks it
+// for the "view problems" permission, because Service.Problems has no
+// error to refuse with. Every other refusal is the service's own: a
+// *content.ForbiddenError, which a tool reports with the code forbidden.
+type Authorizer interface {
+	// Allow returns nil when the context's actor has a permission, such
+	// as "view problems", and otherwise a *content.ForbiddenError.
+	Allow(ctx context.Context, permission string) error
+}
+
 // Problem is a piece of content or configuration that Skriveri could not
 // fully read.
 type Problem struct {
@@ -180,6 +192,8 @@ Assets are uploaded files, such as images and PDFs. An entry's assets field hold
 Entry dates are RFC 3339 in UTC, such as "2024-05-01T14:30:00Z", or YYYY-MM-DD for midnight UTC. Date fields in data are YYYY-MM-DD, or RFC 3339 when the field has config time: true.
 
 A tool that fails returns isError with structured content {code, message, ...}: validation_failed lists each failing field with its rule and a message saying what a valid value looks like; collection_not_found lists the existing collections; slug_taken names the entry that has the slug; the asset tools fail with asset_not_found, asset_type_not_allowed, asset_too_large, asset_path_invalid, or assets_unavailable. Fix the arguments and call the tool again.
+
+A tool may also fail with forbidden when this server's role doesn't allow the call: permission names what it needs. Don't retry it; tell the person you are working for.
 
 Call content_problems to see what is wrong with the content: each problem's kind is "unreadable" (the file was skipped, so its entry is not on the site), "invalid" (it is read and still shown, but has values that break its blueprint), or "missing" (the content directory was not found, so there is no content: a person must start the server from the application's directory or set APP_BASE_PATH).`)
 

@@ -35,6 +35,9 @@ func (c *CMS) commands() []laravel.Command {
 		&assetsCommand{cms: c},
 		&assetAddCommand{cms: c},
 		&assetDeleteCommand{cms: c},
+		&rolesCommand{cms: c},
+		&permissionsCommand{cms: c},
+		&makeRoleCommand{cms: c},
 	}
 }
 
@@ -131,6 +134,9 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 			details: map[string]any{"kind": cerr.Kind, "handle": cerr.Handle, "problems": cerr.Problems},
 			exit:    1,
 		}
+	case asForbidden(err) != nil:
+		ferr := asForbidden(err)
+		return &commandError{code: content.CodeForbidden, message: err.Error(), details: map[string]any{"permission": ferr.Permission}, exit: 1}
 	case errors.Is(err, ErrExists):
 		return &commandError{code: codeExists, message: err.Error(), exit: 1}
 	}

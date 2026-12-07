@@ -79,6 +79,26 @@ type Config struct {
 	//		}
 	//	})
 	Authorize func(r *web.Request) (bool, error)
+	// User describes the control panel's current user: who they are, for
+	// the panel to show, and the roles they hold, which decide what they
+	// may do. It runs for every panel request that Authorize lets through
+	// (in the local environment without Authorize, for guests too), and an
+	// error fails the request. Users are the application's: Skriveri never
+	// stores them. A user with Super set may do everything.
+	//
+	// When User is nil, everyone Authorize lets in may do everything, and
+	// the panel shows the signed-in user's ID. For example:
+	//
+	//	cfg.User = func(r *web.Request) (skriveri.User, error) {
+	//		u := r.User[models.User]()
+	//		return skriveri.User{ID: fmt.Sprint(u.ID), Name: u.Name, Email: u.Email,
+	//			Roles: []string{u.Role}, Super: u.IsAdmin}, nil
+	//	}
+	User func(r *web.Request) (User, error)
+	// Roles is where the roles come from. It is nil unless set, which
+	// means the roles.yaml file in ContentPath, reread whenever it
+	// changes; see [RoleSource] and [StaticRoles].
+	Roles RoleSource
 
 	// Driver chooses where entries are stored: [DriverFlatFile] (Markdown
 	// files under ContentPath) or [DriverDatabase] (the application's
@@ -164,6 +184,12 @@ type Config struct {
 	// server's HTTP route per minute; 0 means no limit.
 	// SKRIVERI_MCP_RATE_LIMIT sets it, and it is 300 unless set.
 	MCPRateLimit int
+	// MCPRole is the handle of the role, from roles.yaml, that every MCP
+	// request acts with, over HTTP and standard input and output alike, so
+	// agents may do only what it allows. SKRIVERI_MCP_ROLE sets it; unset,
+	// agents may do everything (that MCPReadOnly leaves them). A handle
+	// that names no role stops the application from starting.
+	MCPRole string
 }
 
 // CMS is the Skriveri package and its service. Install it with
@@ -192,6 +218,14 @@ type CMS struct {
 
 	// site is the public site's state; see site.go.
 	site *siteState
+
+	// roles is where the roles come from; see roles.go.
+	roles RoleSource
+	// loggedRoles holds the unknown role handles already logged.
+	loggedRoles sync.Map
+	// warn, when set, receives the warnings that are otherwise logged;
+	// tests set it.
+	warn func(msg string)
 }
 
 // New returns the package. Each configure function changes the settings
@@ -234,6 +268,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		MCPToken:     env.String("SKRIVERI_MCP_TOKEN", ""),
 		MCPReadOnly:  env.Bool("SKRIVERI_MCP_READONLY", false),
 		MCPRateLimit: env.Int("SKRIVERI_MCP_RATE_LIMIT", 300),
+		MCPRole:      env.String("SKRIVERI_MCP_ROLE", ""),
 	}
 	for _, change := range c.configure {
 		change(&cfg)
@@ -255,9 +290,14 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	if err != nil {
 		return err
 	}
+	cfg.MCPRole = strings.TrimSpace(cfg.MCPRole)
 	c.cfg = cfg
 	c.types = types
 	c.basePath = app.Config().App.BasePath
+	c.roles = roleSource(cfg, c.basePath)
+	if err := c.checkMCPRole(); err != nil {
+		return err
+	}
 
 	app.Services(c)
 	app.Commands(c.commands()...)

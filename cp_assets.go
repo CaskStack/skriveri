@@ -46,6 +46,12 @@ func (c *CMS) assetRoutes(panel *routing.Router) {
 // unknown or invalid dir is a 404. When assets can't be used, the page
 // still renders, with available false and the problem.
 func (c *CMS) assetsIndex(r *web.Request) *web.Response {
+	if err := c.Allow(r, content.PermViewAssets); err != nil {
+		if ferr := asForbidden(err); ferr != nil {
+			return forbidden(r, ferr)
+		}
+		return web.Fail(err)
+	}
 	listing, res := c.assetListing(r)
 	if res != nil {
 		if res.Status == http.StatusNotFound {
@@ -90,6 +96,8 @@ func (c *CMS) assetListing(r *web.Request) (map[string]any, *web.Response) {
 	listing, err := c.Assets(r, dir)
 	var aerr *content.AssetError
 	switch {
+	case asForbidden(err) != nil:
+		return nil, forbiddenJSON(asForbidden(err))
 	case errors.As(err, &aerr) && aerr.Code == content.AssetsUnavailable:
 		out["available"] = false
 		out["problem"] = assetPanelMessage(aerr)
@@ -265,6 +273,8 @@ func assetErrorResponse(err error, status int) *web.Response {
 	var upErr *content.AssetUploadError
 	var aerr *content.AssetError
 	switch {
+	case asForbidden(err) != nil:
+		return forbiddenJSON(asForbidden(err))
 	case errors.As(err, &upErr):
 		code := upErr.Code()
 		st := http.StatusUnprocessableEntity

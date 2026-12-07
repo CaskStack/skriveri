@@ -28,19 +28,40 @@ type existsError struct{ message string }
 func (e *existsError) Error() string        { return e.message }
 func (e *existsError) Is(target error) bool { return target == ErrExists }
 
-// Collections returns every collection, sorted by handle.
+// Collections returns every collection, sorted by handle. With an actor in
+// ctx, it returns only the collections the actor may view.
 func (c *CMS) Collections(ctx context.Context) ([]*content.Collection, error) {
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
 	}
+	cols, err := s.Collections().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	set, err := c.permissionsOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if set == nil {
+		return cols, nil
+	}
+	viewable := make([]*content.Collection, 0, len(cols))
+	for _, col := range cols {
+		if set.CanEntries(content.ActionView, col.Handle) {
+			viewable = append(viewable, col)
+		}
+	}
 
-	return s.Collections().All(ctx)
+	return viewable, nil
 }
 
 // Collection returns the collection with the given handle, or an error
-// matching [storage.ErrNotFound].
+// matching [storage.ErrNotFound]. An actor in ctx needs view on it.
 func (c *CMS) Collection(ctx context.Context, handle string) (*content.Collection, error) {
+	if err := c.allowEntries(ctx, content.ActionView, handle); err != nil {
+		return nil, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
@@ -52,7 +73,11 @@ func (c *CMS) Collection(ctx context.Context, handle string) (*content.Collectio
 // Blueprint returns the blueprint of the collection with the given handle.
 // A collection whose blueprint does not exist gets an empty blueprint with
 // that handle, so its entries can hold no data; [CMS.Problems] reports it.
+// An actor in ctx needs view on the collection.
 func (c *CMS) Blueprint(ctx context.Context, collection string) (*content.Blueprint, error) {
+	if err := c.allowEntries(ctx, content.ActionView, collection); err != nil {
+		return nil, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
@@ -117,6 +142,9 @@ func defaultQuery(col *content.Collection) content.EntryQuery {
 
 // Entries returns the entries a query selects.
 func (c *CMS) Entries(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
+	if err := c.allowEntries(ctx, content.ActionView, q.Collection); err != nil {
+		return nil, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
@@ -128,6 +156,9 @@ func (c *CMS) Entries(ctx context.Context, q content.EntryQuery) ([]*content.Ent
 // CountEntries returns how many entries a query matches, ignoring its limit
 // and offset.
 func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, error) {
+	if err := c.allowEntries(ctx, content.ActionView, q.Collection); err != nil {
+		return 0, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return 0, err
@@ -175,19 +206,30 @@ func (c *CMS) SearchEntries(ctx context.Context, q content.EntryQuery, text stri
 }
 
 // Entry returns the entry with the given ID, or an error matching
-// [storage.ErrNotFound].
+// [storage.ErrNotFound]. An actor in ctx needs view on its collection.
 func (c *CMS) Entry(ctx context.Context, id string) (*content.Entry, error) {
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
 	}
+	e, err := s.Entries().Find(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.allowEntries(ctx, content.ActionView, e.Collection); err != nil {
+		return nil, err
+	}
 
-	return s.Entries().Find(ctx, id)
+	return e, nil
 }
 
 // EntryBySlug returns the entry with the given slug in a collection, or an
-// error matching [storage.ErrNotFound].
+// error matching [storage.ErrNotFound]. An actor in ctx needs view on the
+// collection.
 func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
+	if err := c.allowEntries(ctx, content.ActionView, collection); err != nil {
+		return nil, err
+	}
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
@@ -216,7 +258,17 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 // Creating an entry in a dated collection without a date dates it now, by
 // the application's clock in ctx (the system clock when ctx carries no
 // application). Updating an entry never gives it a date it does not have.
+//
+// An actor in ctx needs create on the collection to create an entry, or
+// edit to change one, and publish as well when the entry is published
+// before or after the save (a new entry without a status is published).
+// So an editor without publish may write and change drafts but not
+// publish, unpublish, or change a published entry. The check comes before
+// validation: a *ForbiddenError says nothing about the entry's values.
 func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, error) {
+	if err := c.allowSave(ctx, e); err != nil {
+		return nil, err
+	}
 	s, ent, err := c.checkEntry(ctx, e, nil)
 	if err != nil {
 		return nil, err
@@ -237,8 +289,12 @@ func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 // listed with the entry's attribute problems, before the data's, so a
 // caller that cannot build the whole entry still reports everything that
 // is wrong with it in one error, naming the collection, the entry, and the
-// blueprint. Store errors are returned as SaveEntry returns them.
+// blueprint. Store errors are returned as SaveEntry returns them, and an
+// actor in ctx needs the permissions SaveEntry needs.
 func (c *CMS) ValidateEntry(ctx context.Context, e *content.Entry, problems ...content.FieldError) error {
+	if err := c.allowSave(ctx, e); err != nil {
+		return err
+	}
 	_, _, err := c.checkEntry(ctx, e, problems)
 
 	return err
@@ -334,11 +390,21 @@ func withoutEmpty(data map[string]any) map[string]any {
 }
 
 // DeleteEntry deletes the entry with the given ID, or returns an error
-// matching [storage.ErrNotFound].
+// matching [storage.ErrNotFound]. An actor in ctx needs delete on its
+// collection; deleting a published entry needs no publish.
 func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 	s, err := c.Store()
 	if err != nil {
 		return err
+	}
+	if _, restricted := ActorFrom(ctx); restricted {
+		e, err := s.Entries().Find(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := c.allowEntries(ctx, content.ActionDelete, e.Collection); err != nil {
+			return err
+		}
 	}
 
 	return s.Entries().Delete(ctx, id)
@@ -348,8 +414,12 @@ func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 // an error matching [ErrExists], when either already exists, so it never
 // overwrites configuration. An invalid definition, such as a Route that
 // does not start with "/", returns a *content.ConfigError. The content
-// directory and its subdirectories are created as needed.
+// directory and its subdirectories are created as needed. An actor in ctx
+// needs the super permission.
 func (c *CMS) CreateCollection(ctx context.Context, col *content.Collection, bp *content.Blueprint) error {
+	if err := c.allowSuper(ctx, "create collections"); err != nil {
+		return err
+	}
 	if col == nil || bp == nil {
 		return errors.New("skriveri: CreateCollection needs a collection and a blueprint")
 	}

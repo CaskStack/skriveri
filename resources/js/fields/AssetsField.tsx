@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon';
 import { Spinner } from '../components/Spinner';
 import { UploadList } from '../components/UploadList';
 import { ApiError } from '../lib/api';
+import { useCan } from '../lib/can';
 import { acceptFor, assetsApi, formatBytes, type AssetsApi } from '../lib/assets';
 import { useFileDrop } from '../lib/useFileDrop';
 import { useUploads } from '../lib/useUploads';
@@ -37,6 +38,8 @@ export function AssetsField({ field, id, value, onChange, error }: FieldProps) {
     const label = field.display || field.handle;
     const max = configNumber(field.config, 'max_items');
     const full = max !== undefined && paths.length >= max;
+    // Browsing and previews need view assets; uploads need upload assets.
+    const can = useCan().assets;
 
     const [known, setKnown] = useState<Known>({});
     const [lookupFailed, setLookupFailed] = useState(false);
@@ -51,7 +54,7 @@ export function AssetsField({ field, id, value, onChange, error }: FieldProps) {
     const unknown = paths.filter((p) => !(p in known));
     const unknownKey = unknown.join('\n');
     useEffect(() => {
-        if (unknown.length === 0 || lookupFailed) return;
+        if (unknown.length === 0 || lookupFailed || !can.view) return;
         const abort = new AbortController();
         api.lookup(unknown, abort.signal).then(
             (found) =>
@@ -67,7 +70,7 @@ export function AssetsField({ field, id, value, onChange, error }: FieldProps) {
 
         return () => abort.abort();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [unknownKey, api, lookupFailed]);
+    }, [unknownKey, api, lookupFailed, can.view]);
 
     // Keep focus on the control that moved, or the next one after a removal.
     useEffect(() => {
@@ -187,6 +190,7 @@ export function AssetsField({ field, id, value, onChange, error }: FieldProps) {
             )}
 
             {lookupFailed && paths.length > 0 && <p className="text-xs text-muted">Previews aren’t available: the files couldn’t be looked up.</p>}
+            {!can.view && <p className="text-xs text-muted">Browsing assets needs the “view assets” permission, so enter paths by hand.</p>}
 
             {full ? (
                 <p className="text-xs text-subtle">
@@ -194,18 +198,20 @@ export function AssetsField({ field, id, value, onChange, error }: FieldProps) {
                 </p>
             ) : (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <button
-                        ref={addRef}
-                        type="button"
-                        className="sk-btn sk-btn-secondary"
-                        onClick={() => setPicking(true)}
-                        aria-invalid={error ? true : undefined}
-                    >
-                        <Icon name="plus" />
-                        {paths.length === 0 ? `Choose ${max === 1 ? 'a file' : 'files'}` : 'Add'}
-                    </button>
+                    {can.view && (
+                        <button
+                            ref={addRef}
+                            type="button"
+                            className="sk-btn sk-btn-secondary"
+                            onClick={() => setPicking(true)}
+                            aria-invalid={error ? true : undefined}
+                        >
+                            <Icon name="plus" />
+                            {paths.length === 0 ? `Choose ${max === 1 ? 'a file' : 'files'}` : 'Add'}
+                        </button>
+                    )}
                     {!typing && (
-                        <button type="button" className="rounded text-xs font-medium text-muted hover:text-ink" onClick={() => setTyping(true)}>
+                        <button type="button" className="rounded text-xs font-medium text-muted hover:text-ink disabled:hidden" onClick={() => setTyping(true)}>
                             Enter a path by hand
                         </button>
                     )}
@@ -233,6 +239,7 @@ export function AssetsField({ field, id, value, onChange, error }: FieldProps) {
                     startDir={lastDir.current}
                     onDir={(dir) => (lastDir.current = dir)}
                     taken={paths}
+                    canUpload={can.upload}
                     remaining={max === undefined ? Infinity : Math.max(0, max - paths.length)}
                     onCancel={() => setPicking(false)}
                     onChoose={(assets) => {
@@ -324,6 +331,8 @@ type PickerProps = {
     onDir: (dir: string) => void;
     /** Paths the field already has. */
     taken: string[];
+    /** Whether the user may upload (the "upload assets" permission). */
+    canUpload: boolean;
     /** How many more the field takes. */
     remaining: number;
     onCancel: () => void;
@@ -331,7 +340,7 @@ type PickerProps = {
 };
 
 /** The asset browser: folders to open, files to select, and uploads into the open folder. */
-function Picker({ api, titleId, label, startDir, onDir, taken, remaining, onCancel, onChoose }: PickerProps) {
+function Picker({ api, titleId, label, startDir, onDir, taken, canUpload, remaining, onCancel, onChoose }: PickerProps) {
     const [dir, setDir] = useState(startDir);
     const [listing, setListing] = useState<AssetListing | null>(null);
     const [loading, setLoading] = useState(true);
@@ -394,7 +403,7 @@ function Picker({ api, titleId, label, startDir, onDir, taken, remaining, onCanc
     const available = listing?.available ?? false;
     const dirRef = useRef(dir);
     dirRef.current = listing?.dir ?? dir;
-    const dragging = useFileDrop(body, (files) => uploads.add(files, dirRef.current, rules), available);
+    const dragging = useFileDrop(body, (files) => uploads.add(files, dirRef.current, rules), available && canUpload);
 
     const atLimit = remaining !== Infinity && remaining !== 1 && chosen.length >= remaining;
     const crumbs = listing?.breadcrumbs?.length ? listing.breadcrumbs : [{ name: 'Assets', dir: '' }];
@@ -427,7 +436,7 @@ function Picker({ api, titleId, label, startDir, onDir, taken, remaining, onCanc
                     </nav>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                    {available && (
+                    {available && canUpload && (
                         <>
                             <button type="button" className="sk-btn sk-btn-secondary" onClick={() => fileInput.current?.click()}>
                                 <Icon name="upload" />
@@ -485,11 +494,17 @@ function Picker({ api, titleId, label, startDir, onDir, taken, remaining, onCanc
                 ) : empty ? (
                     <div className="flex flex-col items-center gap-3 py-14 text-center">
                         <Icon name="image" className="size-7 text-subtle" />
-                        <p className="text-sm text-muted">This folder is empty. Upload files, or drop them here.</p>
-                        <button type="button" className="sk-btn sk-btn-primary" onClick={() => fileInput.current?.click()}>
-                            <Icon name="upload" />
-                            Upload files
-                        </button>
+                        {canUpload ? (
+                            <>
+                                <p className="text-sm text-muted">This folder is empty. Upload files, or drop them here.</p>
+                                <button type="button" className="sk-btn sk-btn-primary" onClick={() => fileInput.current?.click()}>
+                                    <Icon name="upload" />
+                                    Upload files
+                                </button>
+                            </>
+                        ) : (
+                            <p className="text-sm text-muted">This folder is empty.</p>
+                        )}
                     </div>
                 ) : (
                     <ul className={`grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>

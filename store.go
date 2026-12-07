@@ -137,7 +137,17 @@ type problemReporter interface {
 // ([ProblemUnreadable]) or is in use despite it ([ProblemInvalid]), or
 // that the content directory does not exist ([ProblemMissing]), and its
 // path is relative to the application's base path when it is inside it.
+//
+// The roles are checked too: a roles file that cannot be read
+// ([ProblemUnreadable]), and permissions that are not permissions or name
+// a collection that does not exist ([ProblemInvalid]).
+//
+// An actor in ctx without the "view problems" permission gets none: use
+// [CMS.Allow] to tell that apart from content without problems.
 func (c *CMS) Problems(ctx context.Context) []Problem {
+	if !c.problemsAllowed(ctx) {
+		return nil
+	}
 	s, err := c.Store()
 	if err != nil {
 		return []Problem{c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error())}
@@ -149,8 +159,14 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	cols, err := s.Collections().All(ctx)
 	if err != nil {
 		out = append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
+		out = append(out, c.roleProblems(ctx, nil)...)
 		return append(out, c.assetProblems(ctx)...)
 	}
+	handles := make([]string, len(cols))
+	for i, col := range cols {
+		handles[i] = col.Handle
+	}
+	out = append(out, c.roleProblems(ctx, handles)...)
 	configPath := ""
 	if c.cfg.Store == nil {
 		configPath = c.cfg.ContentPath

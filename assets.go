@@ -34,6 +34,14 @@ import (
 //
 // Every method takes a context that must carry the application (a
 // request's, command's, job's, or test client's), whose disks it uses.
+//
+// With an actor in the context (see [WithActor]), listing, looking up, and
+// finding the references of assets need "view assets"; storing them
+// "upload assets", and "manage asset folders" as well to upload into a
+// folder that does not exist yet; deleting them "delete assets"; and
+// creating and deleting folders "manage asset folders". Otherwise they
+// return a *ForbiddenError. AssetsAvailable and AssetURL, which the public
+// site uses, are not restricted.
 
 // defaultAssetMaxSize is the most bytes one uploaded file may have unless
 // SKRIVERI_ASSET_MAX_SIZE says otherwise: 16 MiB.
@@ -211,6 +219,9 @@ func (c *CMS) diskPath(p string) string {
 // root, which lists as empty until something is stored in it; any other
 // folder that does not exist is an asset_not_found error.
 func (c *CMS) Assets(ctx context.Context, dir string) (*AssetListing, error) {
+	if err := c.allowAssets(ctx, content.PermViewAssets); err != nil {
+		return nil, err
+	}
 	if err := content.CheckAssetPath(dir, "dir", true); err != nil {
 		return nil, err
 	}
@@ -262,6 +273,9 @@ func (c *CMS) Assets(ctx context.Context, dir string) (*AssetListing, error) {
 // Asset returns the asset at a path relative to the assets root, or an
 // asset_not_found error.
 func (c *CMS) Asset(ctx context.Context, p string) (*Asset, error) {
+	if err := c.allowAssets(ctx, content.PermViewAssets); err != nil {
+		return nil, err
+	}
 	if err := content.CheckAssetPath(p, "path", false); err != nil {
 		return nil, err
 	}
@@ -281,6 +295,9 @@ func (c *CMS) Asset(ctx context.Context, p string) (*Asset, error) {
 // path where there is no file or that is not a valid asset path, as an
 // entry may name a file that isn't there. It looks up at most 100 paths.
 func (c *CMS) LookupAssets(ctx context.Context, paths []string) (map[string]*Asset, error) {
+	if err := c.allowAssets(ctx, content.PermViewAssets); err != nil {
+		return nil, err
+	}
 	if len(paths) > maxAssetLookups {
 		return nil, fmt.Errorf("skriveri: %d asset paths were asked for at once; ask for at most %d", len(paths), maxAssetLookups)
 	}
@@ -399,12 +416,25 @@ func (c *CMS) StoreAssets(ctx context.Context, dir string, uploads []AssetUpload
 	if len(uploads) == 0 {
 		return nil, errors.New("skriveri: there are no files to upload")
 	}
+	if err := c.allowAssets(ctx, content.PermUploadAssets); err != nil {
+		return nil, err
+	}
 	if err := content.CheckAssetPath(dir, "dir", true); err != nil {
 		return nil, err
 	}
 	disk, err := c.readyDisk(ctx, false)
 	if err != nil {
 		return nil, err
+	}
+	if dir != "" && !c.Can(ctx, content.PermManageAssetFolders) {
+		// Uploading into a folder that is not there creates it.
+		ok, err := disk.DirectoryExists(ctx, c.diskPath(dir))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, c.allowAssets(ctx, content.PermManageAssetFolders)
+		}
 	}
 
 	files := make([]*preparedUpload, len(uploads))
@@ -595,6 +625,9 @@ func (c *CMS) freeName(ctx context.Context, disk *disks.Disk, dir, name string, 
 // "-3", and so on, so the folder's name may differ from name. A name
 // nothing is left of is an asset_path_invalid error on "name".
 func (c *CMS) CreateAssetFolder(ctx context.Context, dir, name string) (*AssetFolder, error) {
+	if err := c.allowAssets(ctx, content.PermManageAssetFolders); err != nil {
+		return nil, err
+	}
 	if err := content.CheckAssetPath(dir, "dir", true); err != nil {
 		return nil, err
 	}
@@ -632,6 +665,9 @@ func (c *CMS) CreateAssetFolder(ctx context.Context, dir, name string) (*AssetFo
 // returns an asset_not_found error. Entries that use it keep the path; see
 // [CMS.AssetReferences].
 func (c *CMS) DeleteAsset(ctx context.Context, p string) error {
+	if err := c.allowAssets(ctx, content.PermDeleteAssets); err != nil {
+		return err
+	}
 	if err := content.CheckAssetPath(p, "path", false); err != nil {
 		return err
 	}
@@ -657,6 +693,9 @@ func (c *CMS) DeleteAsset(ctx context.Context, p string) error {
 // whose names start with a dot, such as .gitkeep, which are never listed,
 // don't count and go with it. The assets root itself can't be deleted.
 func (c *CMS) DeleteAssetFolder(ctx context.Context, p string) error {
+	if err := c.allowAssets(ctx, content.PermManageAssetFolders); err != nil {
+		return err
+	}
 	if err := content.CheckAssetPath(p, "path", false); err != nil {
 		return err
 	}
@@ -708,6 +747,9 @@ func (c *CMS) DeleteAssetFolder(ctx context.Context, p string) error {
 // sorted by collection and title, whether or not the file exists. It
 // reads the entries of every collection with an assets field.
 func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, error) {
+	if err := c.allowAssets(ctx, content.PermViewAssets); err != nil {
+		return nil, err
+	}
 	if err := content.CheckAssetPath(p, "path", false); err != nil {
 		return nil, err
 	}

@@ -3,10 +3,29 @@
 
 export type Status = 'draft' | 'published';
 
+/** What the user may do with one collection's entries. */
+export type CollectionAbilities = { view: boolean; create: boolean; edit: boolean; delete: boolean; publish: boolean };
+
+/** What the user may do with assets. */
+export type AssetAbilities = { view: boolean; upload: boolean; delete: boolean; folders: boolean };
+
+/**
+ * What the user may do, when the application describes its users and their
+ * roles (Config.User). Absent otherwise: everyone let in may do everything.
+ * collections lists only the collections the user may view.
+ */
+export type Abilities = {
+    collections: Record<string, CollectionAbilities>;
+    assets: AssetAbilities;
+    problems: boolean;
+};
+
 /** Props every control panel page receives. */
 export type SharedProps = {
     skriveri: { version: string; path: string };
-    user?: { id: string };
+    /** name and email are present when the application describes its users (Config.User). */
+    user?: { id: string; name?: string; email?: string };
+    can?: Abilities;
     nav: {
         collections: { handle: string; title: string }[];
         /** Absent when the backend predates assets. */
@@ -171,3 +190,12 @@ export type AssetReference = {
 };
 
 export type AssetsIndexProps = SharedProps & AssetListing;
+
+/** The Forbidden page: a request the user's roles don't allow. */
+export type ForbiddenProps = SharedProps & {
+    status: 403;
+    code: 'forbidden';
+    message: string;
+    /** The permission that is missing, such as "edit blog entries". */
+    permission: string;
+};

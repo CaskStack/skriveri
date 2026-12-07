@@ -1,5 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCan } from '../lib/can';
 import { cpUrl } from '../lib/paths';
 import type { SharedProps } from '../types';
 import { Flash } from './Flash';
@@ -90,17 +91,7 @@ export function Layout({ title, breadcrumbs = [], actions, meta, children }: Lay
                                 ))}
                             </ol>
                         </nav>
-                        {props.user && (
-                            <div className="flex items-center gap-2 text-sm text-muted" title={`Signed in as user ${props.user.id}`}>
-                                <span className="flex size-7 items-center justify-center rounded-full bg-sunken ring-1 ring-line">
-                                    <Icon name="user" className="size-3.5" />
-                                </span>
-                                <span className="hidden max-w-40 truncate sm:inline">
-                                    <span className="sr-only">Signed in as user </span>
-                                    {props.user.id}
-                                </span>
-                            </div>
-                        )}
+                        {props.user && <CurrentUser user={props.user} />}
                     </div>
                 </header>
 
@@ -117,6 +108,30 @@ export function Layout({ title, breadcrumbs = [], actions, meta, children }: Lay
             </div>
 
             <Flash />
+        </div>
+    );
+}
+
+/** Who is signed in: their name and email, or their ID when the application says no more. */
+function CurrentUser({ user }: { user: NonNullable<SharedProps['user']> }) {
+    const name = user.name?.trim() || user.email?.trim() || null;
+    const email = user.name?.trim() && user.email?.trim() ? user.email.trim() : null;
+    const label = name ?? `User ${user.id}`;
+    const initial = name ? name.charAt(0).toUpperCase() : null;
+
+    return (
+        <div className="flex min-w-0 items-center gap-2.5 text-sm" title={email ? `Signed in as ${label} (${email})` : `Signed in as ${label}`}>
+            <span
+                aria-hidden="true"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent ring-1 ring-line"
+            >
+                {initial ?? <Icon name="user" className="size-3.5" />}
+            </span>
+            <span className="hidden min-w-0 flex-col leading-tight sm:flex">
+                <span className="sr-only">Signed in as </span>
+                <span className="max-w-48 truncate font-medium text-ink">{label}</span>
+                {email && <span className="max-w-48 truncate text-xs text-muted">{email}</span>}
+            </span>
         </div>
     );
 }
@@ -142,8 +157,10 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     const iconClass = (active: boolean) => `size-4 ${active ? 'text-accent' : 'text-subtle group-hover:text-muted'}`;
 
     const collections = props.nav?.collections ?? [];
-    // Absent from a backend that predates assets.
-    const assetsHref = typeof props.nav?.assets?.url === 'string' && props.nav.assets.url !== '' ? props.nav.assets.url : null;
+    const can = useCan();
+    // Absent from a backend that predates assets, and hidden from a user who may not view them.
+    const assetsHref =
+        can.assets.view && typeof props.nav?.assets?.url === 'string' && props.nav.assets.url !== '' ? props.nav.assets.url : null;
     const assetsPath = assetsHref ? new URL(assetsHref, window.location.href).pathname.replace(/\/+$/, '') : null;
     const assetsActive = assetsPath !== null && (path === assetsPath || path.startsWith(`${assetsPath}/`));
 
