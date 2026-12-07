@@ -38,13 +38,19 @@ commands_roles.go    skriveri:roles, skriveri:permissions, skriveri:make:role.
 roles.go             Users, actors, roles.yaml, and the permission checks.
 assets.go            The assets service: listing, uploads, folders, references.
 cp_assets.go         The panel's asset browser and its JSON endpoints.
+taxonomies.go        The taxonomy service: taxonomies, terms, counts, rename.
+cp_taxonomies.go     The panel's term pages and the term search endpoint.
+commands_taxonomies.go skriveri:taxonomies, terms, make:taxonomy, term:rename.
+site_terms.go        Term pages and indexes, SiteTerm, and the term view functions.
+mcp_taxonomies.go    The taxonomy half of the MCP service.
 mcp.go               The MCP server's route and the skriveri:mcp command.
 site.go              Public site handlers (Show, Index, ShowPage, IndexPage),
                      CMS.Routes, and the view functions.
 site_entry.go        SiteEntry, the view model, and entry URLs.
 site_service.go      Which entries the public site shows (Published).
 markdown.go          Markdown rendering for the public site, cached.
-mcp/                 The MCP server: tools (assets.go: the asset tools),
+mcp/                 The MCP server: tools (assets.go: the asset tools;
+                     taxonomies.go: the term tools),
                      resources, errors, HTTP handler.
 views/               Embedded HTML views (namespace "skriveri").
 dist/                The control panel's built bundle, committed.
@@ -108,7 +114,8 @@ Consequences to keep in mind:
 - **Collection**: a named set of entries (`blog`, `pages`), with a route pattern, a default sort, and a blueprint.
 - **Blueprint**: the fields an entry has, defined in YAML under the application's `content/blueprints/`.
 - **Entry**: an id (ULID), collection, slug, status, date, and a map of field values.
-- **Field type**: validates, stores, and presents one kind of value: text, textarea, markdown, toggle, select, date, integer, slug, entries (relationship), and assets (paths). Applications add more through `Config.FieldTypes`.
+- **Field type**: validates, stores, and presents one kind of value: text, textarea, markdown, toggle, select, date, integer, slug, entries (relationship), assets (paths), and terms (term slugs). Applications add more through `Config.FieldTypes`.
+- **Taxonomy** and **term**: see [Taxonomies](#taxonomies).
 
 ## Storage
 
@@ -133,7 +140,7 @@ type EntryRepository interface {
   - **The in-memory fallback.** SQL is exact only on values in the form Skriveri writes them. Before a query on data fields, one probe query looks for an entry it could select whose fields aren't in that form (a fractional number in an integer field, a date in another form, a list with a non-string item, a number beyond ±2^53, and so on, typically after a blueprint change or a hand edit). If it finds one, that query loads the rows the rest of its SQL selects and finishes in memory with the evaluator. So do queries on a field type the application registered, queries comparing a field with a value of another kind (a time with a text field), and orders by a list field. A test observer (`WithPlanObserver`) checks which path a query took.
 - `storage.Compose` joins a configuration store (flat files with `WithoutEntries`) with any entry repository; the database driver's `NewStore` is built on it.
 - One contract test suite (`storage/storagetest`) runs against both drivers, and the database driver's tests include a file to database to file round trip.
-- `storage.Copy` copies blueprints, collections, and entries between any two stores, keeping IDs, slugs, statuses, dates, data, and `created_at`; `updated_at` becomes the time of the copy. `skriveri:export` copies the active store into a flat-file directory; `skriveri:import` copies a flat-file directory into the active store, after a plan that counts created, updated, and unchanged entries (`--dry-run` stops there) and refuses, changing nothing, when an entry's slug is taken by an entry the source doesn't have. When either side is the active content directory, its collection and blueprint files are left as they are written.
+- `storage.Copy` copies blueprints, collections, taxonomies, stored terms, and entries between any two stores, keeping IDs, slugs, statuses, dates, data, and `created_at`; `updated_at` becomes the time of the copy. `skriveri:export` copies the active store into a flat-file directory; `skriveri:import` copies a flat-file directory into the active store, after a plan that counts created, updated, and unchanged entries (`--dry-run` stops there) and refuses, changing nothing, when an entry's slug is taken by an entry the source doesn't have. When either side is the active content directory, its collection, blueprint, and taxonomy files are left as they are written. Both report the taxonomies and stored terms they copied (`taxonomies`, `terms` in `--json`).
 
 ## Public site rendering
 
@@ -143,6 +150,26 @@ The application declares its content routes in `routes/web.go` with handlers Skr
 
 The `mcp` package builds a Model Context Protocol server on the service layer (the `mcp.Service` interface, which `(*CMS).MCPService` returns): tools to list collections, get a collection with its blueprint and JSON Schema, list, search, and get entries, create, update, and delete entries, list, upload (base64, at most 5 MiB), and delete assets, and list content problems, and two resources. Tool errors are structured (`validation_failed`, `slug_taken`, and so on) and say what to fix. The `skriveri:mcp` command serves it over standard input and output; when `SKRIVERI_MCP_ENABLED` is on, a bare route serves it over Streamable HTTP, statelessly, behind a bearer token of at least 32 characters, with a rate limit, a body limit, and a timeout. A read-only mode leaves out the write tools. See [agents.md](agents.md).
 
+## Taxonomies
+
+A taxonomy, such as `tags`, groups entries by terms. It is configuration: `content/taxonomies/{handle}.yaml`, with `title`, an optional `route` with `{slug}` (such as `/tags/{slug}`), and an optional `blueprint` for its terms' fields, in that key order:
+
+```yaml
+title: Tags
+route: /tags/{slug}
+blueprint: tag
+```
+
+An entry holds terms in a `terms` field (`config: {taxonomy: tags, max_items: 5}`), as a list of term slugs in the order given. Saving slugifies each value with the same rules as an entry slug (`Laravel Go` becomes `laravel-go`) and drops duplicates, so typing a new term into an entry creates it. A term **exists** when an entry uses it or it is stored; it is **stored** when it has a title or field values: one file, `content/taxonomies/{handle}/{slug}.md`, Markdown with YAML front matter (`title`, `created_at`, `updated_at`, then the blueprint's fields in blueprint order, then unknown keys sorted; a `markdown` field named `content` is the body), or one row of the database driver's `skriveri_terms` table (`taxonomy` varchar(64) and `slug` varchar(200), the primary key; `title` varchar(255); `data` JSON; `created_at`, `updated_at`), with byte-wise collations as the entries table has. A term without a stored title is titled from its slug (`laravel-go` gives `Laravel Go`).
+
+- **Repositories.** `storage.TaxonomyRepository` (`All`, `Find`, `Save`, `Delete`, which refuses while terms are stored) and `storage.TermRepository` (`All`, `Find`, `Save`, `Delete`) are in both drivers and in the contract suite. `EntryRepository.CountItems` counts the entries per term, with a grouped SQL query on the database driver and from the index on flat files. Renames are the service's work: it rewrites the entries and moves the stored data with these methods.
+- **Service.** `Taxonomies`, `Taxonomy`, `TaxonomyBlueprint`, `TermSchema` (JSON Schema of a term), `CreateTaxonomy`, `Terms` (search on slug and title; sort by `title`, `slug`, or `count`; paged), `Term`, `TermUsage`, `TermEntries`, `SaveTerm` and `ValidateTerm` (the blueprint's rules; a `*content.ValidationError` naming the taxonomy and term), `RenameTerm` (rewrites every entry that uses the term, and moves its stored data; onto an existing term only with `merge`, else `ErrExists`), and `DeleteTerm` (the stored data, and by default the slug from every entry). Counts are over every entry, whatever its status, ignoring the actor's collection permissions; the site counts only public entries.
+- **Permissions.** `view {taxonomy} terms`, `edit {taxonomy} terms`, `delete {taxonomy} terms`, and the same without a taxonomy for all of them. `edit` and `delete` imply `view`. Renaming needs `edit`. Typing a new term into an entry needs only the entry's own permissions. A refusal is a `*content.ForbiddenError` with the taxonomy set.
+- **Panel.** A "Taxonomies" sidebar section; a terms list with search, sort by title, slug, or count, and pages; a term page to edit the title and fields, rename (with merge), and delete, each confirm stating how many entries change; and a tag combobox for `terms` fields backed by `GET {cp}/taxonomies/{handle}/terms/search`. See [control-panel-contract.md](control-panel-contract.md#taxonomies).
+- **Site.** `cms.Routes` adds a term page (view `{handle}.show`, the file `views/{handle}/show.html`) at the taxonomy's route and an index (view `{handle}.index`) at the route without `/{slug}`, each answering 404 until its view exists; `ShowTerm`, `TermIndex`, `ShowTermPage`, and `TermIndexPage` are the standalone handlers. `SiteEntry.Terms`, `skriveriTerms`, and `skriveriTerm` read terms in views. See [rendering.md](rendering.md#taxonomies).
+- **Console and MCP.** `skriveri:taxonomies`, `skriveri:terms`, `skriveri:make:taxonomy`, and `skriveri:term:rename`, all with `--json`; the MCP tools `list_taxonomies`, `list_terms`, `save_term`, `rename_term`, and `delete_term`. See [agents.md](agents.md).
+- **Problems.** `Problems` (so `skriveri:doctor`, the dashboard, and `content_problems`) reports an unreadable or invalid taxonomy or term file, a term file whose name isn't a slug, a term directory without a taxonomy file, a `terms` field naming a taxonomy that doesn't exist, a taxonomy route without `{slug}`, a taxonomy naming a missing blueprint, and a term blueprint field named like a term attribute.
+
 ## Known limits
 
 - **Search is a substring test, not full-text search.** One phrase, case-insensitive, over the slug and title; no ranking, stemming, or per-word matching. The flat-file driver scans its in-memory index; the database driver scans the collection's rows in SQL (no full-text index), which is fast for tens of thousands of entries per collection.
@@ -151,7 +178,8 @@ The `mcp` package builds a Model Context Protocol server on the service layer (t
 - **`cms.Routes` needs a restart** to pick up a new collection or a changed collection route; entries need none. It replaces hand-written routes for the same collection rather than adding to them: an application that has both stops at startup with a route pattern conflict.
 - **Assets** have no rename or move, metadata (alt text, captions), thumbnails or image editing, or per-asset permissions. "Never overwrite" is checked within one process: storage disks have no create-if-absent write, so two servers storing the same name at the same moment can collide. Width and height are read for JPEG, PNG, and GIF only. Listings stat every file, and read each image's header for its size, which is one request per file on S3; S3 disks are untested. `AssetReferences` queries every collection with an assets field. The content check sniffs magic bytes for binary formats only: text, Office, and ZIP files are trusted by extension, and SVG is not allowed by default.
 - **Roles** are per collection, not per entry or field; there is no "own entries only". Roles are edited in `roles.yaml` or with `skriveri:make:role`, not in the panel. The MCP server has one role for every client, not one per token. Actors are not recorded on entries (no audit log).
-- **Not yet:** taxonomies, globals, revisions, and multi-site.
+- **Taxonomies** are flat: no parent terms or hierarchy. A taxonomy is shared by every collection; a `terms` field can't limit which collections use it, and its counts are over every collection. Terms are ordered by title, slug, or count only, with no manual order. Renaming or deleting a used term rewrites each entry that uses it, one save at a time and not in a transaction: an error part way stops with the entries changed so far, and the message says to run it again. Counts read every entry's terms (grouped SQL on the database driver), with no cache. A taxonomy's site views are `{handle}.show` and `{handle}.index`, the same names a collection with the same handle would use. `cms.Routes` needs a restart to pick up a new taxonomy route.
+- **Not yet:** globals, revisions, and multi-site.
 
 ## What's built
 
@@ -165,12 +193,13 @@ The `mcp` package builds a Model Context Protocol server on the service layer (t
 8. Assets: uploads to a storage disk, the panel's asset browser, the asset commands and MCP tools, and asset URLs in views.
 9. Roles and permissions: `Config.User`, `roles.yaml`, enforcement in the service layer, the panel's `can` prop and `Forbidden` page, `SKRIVERI_MCP_ROLE`, and the role commands.
 10. Relationship field search: the panel's `entries/search` and `entries/lookup` endpoints, `LookupEntries` in the service layer, and a searchable combobox for `entries` fields.
+11. Taxonomies: taxonomy files, the `terms` field type, stored terms in both drivers, the term service, the panel's term pages and tag combobox, term pages and view functions on the site, the taxonomy commands and MCP tools, and terms in export and import.
 
 ## What's next
 
 1. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, and indexes on often-queried data fields.
 2. Asset metadata (alt text), rename and move, and thumbnails.
-3. Taxonomies, globals, revisions, and multi-site.
+3. Globals, revisions, and multi-site; hierarchical and per-collection taxonomies.
 
 ## Tracking Laravel Go
 

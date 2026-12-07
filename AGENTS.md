@@ -33,6 +33,8 @@ cp.go, cp_entries.go The control panel's routes, gate, and handlers.
 cp_messages.go       The panel's validation messages, worded for people.
 commands.go          The skriveri:* console commands.
 commands_transfer.go skriveri:export and skriveri:import.
+taxonomies.go        The taxonomy service; cp_taxonomies.go, site_terms.go,
+                     commands_taxonomies.go, mcp_taxonomies.go use it.
 commands_roles.go    skriveri:roles, skriveri:permissions, skriveri:make:role.
 roles.go             Users, actors (WithActor), roles.yaml, permission checks.
 commands_assets.go   skriveri:assets, skriveri:asset:add, skriveri:asset:delete.

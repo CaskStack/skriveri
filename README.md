@@ -11,6 +11,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Settings](#settings)
 - [Who can use the control panel](#who-can-use-the-control-panel)
 - [Content files](#content-files)
+- [Taxonomies](#taxonomies)
 - [Storage drivers](#storage-drivers)
 - [Assets](#assets)
 - [Console commands](#console-commands)
@@ -195,6 +196,9 @@ A user's permissions are their roles' together. The permissions are:
 | `delete assets` | Deleting assets. Implies view assets. |
 | `manage asset folders` | Creating and deleting folders, and uploading into a new one. Implies view assets. |
 | `view problems` | Seeing content problems: the dashboard's list and the MCP `content_problems` tool. |
+| `view terms`, `view <taxonomy> terms` | Listing a taxonomy's terms in the panel and through the MCP server. Typing a term into an entry needs only the entry's permissions. |
+| `edit terms`, `edit <taxonomy> terms` | Changing a term's title and fields, and renaming or merging it in every entry. Implies view. |
+| `delete terms`, `delete <taxonomy> terms` | Deleting a term and removing it from every entry. Implies view. |
 
 **The publish rule.** Creating an entry needs `create`; changing one needs `edit`. Either also needs `publish` when the entry is published before or after the save. So an editor without `publish` writes and changes drafts only: they can't publish, unpublish, or change what is live. `publish` alone allows nothing.
 
@@ -225,7 +229,7 @@ route: /blog/{slug}
 dated: true
 ```
 
-A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), and `assets` (file paths):
+A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), `assets` (file paths), and `terms` (tags; see [Taxonomies](#taxonomies)):
 
 ```yaml
 # content/blueprints/blog.yaml
@@ -265,12 +269,36 @@ Run `skriveri:doctor` to list content problems, and what to fix in each: files S
 
 Skriveri never creates the content directory just by looking for it: a missing directory is empty content, and the first collection, blueprint, or entry you save creates it.
 
+## Taxonomies
+
+A taxonomy groups entries by terms, such as tags. Define one with `skriveri:make:taxonomy tags --route=/tags/{slug}`, which writes a YAML file, and give a blueprint a `terms` field:
+
+```yaml
+# content/taxonomies/tags.yaml
+title: Tags
+route: /tags/{slug}
+blueprint: tag      # optional: fields for each term, such as a description
+```
+
+```yaml
+# in content/blueprints/blog.yaml
+  - handle: tags
+    type: terms
+    config:
+      taxonomy: tags
+      max_items: 5
+```
+
+An entry stores the terms' slugs, `tags: [laravel-go, cms]`, and typing a new one creates it: in the panel's tag field, which suggests existing terms as you type, from the console, or through the MCP server. A term needs no file until it has a title or fields of its own; then it is `content/taxonomies/tags/{slug}.md` (or a row of `skriveri_terms` with the database driver). The panel's Taxonomies section lists each taxonomy's terms with how many entries use them, edits a term, and renames, merges, or deletes one across every entry that uses it. `cms.Routes` adds a page for each term, listing its published entries, and an index of the terms, rendered with your views `tags/show.html` and `tags/index.html`; `.Terms "tags"` and `skriveriTerms` read them in any view. See [docs/rendering.md](docs/rendering.md#taxonomies).
+
+Taxonomies are flat (no parent terms) and shared by every collection.
+
 ## Storage drivers
 
 | Driver | Entries live in | Suits |
 | --- | --- | --- |
 | `flatfile` (default) | Markdown files under `content/collections/` | Sites whose content belongs in Git: reviewed in pull requests, edited by hand or by an agent. |
-| `database` | The `skriveri_entries` table of your application's database (SQLite, PostgreSQL, MySQL 8, or MariaDB 10.11+) | Larger sites, or content edited only through the panel and the API. |
+| `database` | The `skriveri_entries` table (and `skriveri_terms`, for terms with a title or fields) of your application's database (SQLite, PostgreSQL, MySQL 8, or MariaDB 10.11+) | Larger sites, or content edited only through the panel and the API. |
 
 An application that uses only flat files needs no database at all. Skriveri registers the migration for its entries table either way, so `migrate` creates the table in any application that has a database, and switching drivers later needs no code change. So an application with flat-file content and a database gets an unused, empty `skriveri_entries` table when you run `migrate`; leave it, and it is there if you switch. Run `migrate` after upgrading Skriveri too: a migration may add a column, such as the one search uses.
 
@@ -321,8 +349,12 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
 | `skriveri:doctor` | Lists content problems, a missing content directory among them. Exits with status 1 when there are any. | `[{path, message, kind}]` |
 | `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`, `--route` (its entries' URL pattern, such as `/blog/{slug}`; none unless given). Never overwrites. | `{collection, blueprint}` |
-| `skriveri:export {path}` | Writes every collection, blueprint, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, entries}` |
-| `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, entries: {total, created, updated, unchanged}, conflicts, skipped}` |
+| `skriveri:export {path}` | Writes every collection, blueprint, taxonomy, term, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, taxonomies, terms, entries}` |
+| `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, taxonomies, terms, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, taxonomies, terms, entries: {total, created, updated, unchanged}, conflicts, skipped}` |
+| `skriveri:taxonomies` | Lists taxonomies with their term counts. | `[{handle, title, route, blueprint, terms}]` |
+| `skriveri:terms {taxonomy}` | Lists a taxonomy's terms with how many entries use each. `--search=`, `--sort=title\|slug\|count`, `--desc`, `--limit=N`. | `[{slug, title, count, stored, updated_at}]` |
+| `skriveri:make:taxonomy {handle}` | Creates a taxonomy. `--title`, `--route` (with `{slug}`), `--blueprint` (an existing blueprint for its terms' fields). Never overwrites. | `{handle, title, route, blueprint}` |
+| `skriveri:term:rename {taxonomy} {from} {to}` | Renames a term in every entry that uses it, moving its title and fields. `--merge` to rename onto a term that exists. | `{taxonomy, from, to, merged, entries}` |
 | `skriveri:assets [dir]` | Lists a folder of assets, the assets root unless given. | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `skriveri:asset:add {file}` | Adds a local file to the assets under a safe name that never overwrites. `--to=dir` (created when missing), `--name=` (the file's own name unless given). | The stored asset: `{path, name, dir, url, ...}` |
 | `skriveri:asset:delete {path}` | Deletes an asset, and lists the entries that still name it. | `{deleted, references: [{collection, id, slug, title, field}]}` |
