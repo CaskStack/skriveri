@@ -95,7 +95,7 @@ func (t *SiteTerm) HTML(handle string) (template.HTML, error) {
 	}
 	key := "term\x00" + t.Taxonomy + "\x00" + t.Slug + "\x00" + handle + "\x00" + t.updatedAt.UTC().Format(time.RFC3339Nano)
 
-	return t.p.cms.site.markdown.renderCached(key, src)
+	return t.p.cms.site.markdown.RenderCached(key, src)
 }
 
 // Content returns the term's "content" field as HTML; see [SiteTerm.HTML].

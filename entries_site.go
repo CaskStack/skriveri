@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/internal/markdown"
 )
 
 // errNotRegistered is returned by the public site's helpers when the CMS
@@ -22,7 +23,7 @@ var errNotRegistered = errors.New("skriveri: the CMS has not been registered: li
 // siteState is what the public site keeps on a CMS. Register builds it
 // afresh, so it belongs to one application.
 type siteState struct {
-	markdown *markdown
+	markdown *markdown.Renderer
 }
 
 // SiteCollection is a collection as the public site's views see it.
@@ -116,7 +117,7 @@ func (e *SiteEntry) HTML(handle string) (template.HTML, error) {
 	}
 	key := e.ID + "\x00" + handle + "\x00" + e.UpdatedAt.UTC().Format(time.RFC3339Nano)
 
-	return e.p.cms.site.markdown.renderCached(key, src)
+	return e.p.cms.site.markdown.RenderCached(key, src)
 }
 
 // Content returns the entry's "content" field as HTML; see [SiteEntry.HTML].

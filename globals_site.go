@@ -75,7 +75,7 @@ func (g *SiteGlobal) HTML(handle string) (template.HTML, error) {
 	}
 	key := "global\x00" + g.Handle + "\x00" + handle + "\x00" + g.UpdatedAt.UTC().Format(time.RFC3339Nano)
 
-	return g.cms.site.markdown.renderCached(key, src)
+	return g.cms.site.markdown.RenderCached(key, src)
 }
 
 // Assets returns the assets an assets field names, with their public
