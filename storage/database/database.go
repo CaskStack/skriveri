@@ -27,13 +27,19 @@
 //
 //	id          ULID, primary key
 //	collection  collection handle
-//	slug        unique per collection
+//	site        site handle; '' for the default site
+//	origin      the ID of the entry this one translates; null for an original
+//	slug        unique per collection and site
 //	status      draft or published
 //	date        the entry's date; null when it has none
 //	data        the entry's field values as a JSON object (jsonb on PostgreSQL)
 //	search      every top-level string in data, lowercased, as a JSON object;
 //	            Skriveri keeps it up to date for searching
 //	created_at, updated_at
+//
+// The default site is stored as an empty string rather than by its handle, so that the
+// handle can change, as it does when a sites.yaml is added to an
+// installation that had none, without updating a row.
 //
 // Times are stored in UTC, truncated to the second. The text columns
 // compare byte-wise, as Skriveri's queries do: they use the "C" collation
@@ -245,6 +251,8 @@ func reading(ctx context.Context) context.Context {
 type row struct {
 	ID         string     `db:"id"`
 	Collection string     `db:"collection"`
+	Site       string     `db:"site"`
+	Origin     *string    `db:"origin"`
 	Slug       string     `db:"slug"`
 	Status     string     `db:"status"`
 	Date       *time.Time `db:"date"`
@@ -299,6 +307,7 @@ func (d *decoder) entry(ctx context.Context, rw row) (*content.Entry, error) {
 	e := &content.Entry{
 		ID:         rw.ID,
 		Collection: rw.Collection,
+		Site:       rw.Site,
 		Slug:       rw.Slug,
 		Status:     content.Status(rw.Status),
 		Data:       data,
@@ -307,6 +316,9 @@ func (d *decoder) entry(ctx context.Context, rw row) (*content.Entry, error) {
 	}
 	if rw.Date != nil {
 		e.Date = rw.Date.UTC()
+	}
+	if rw.Origin != nil {
+		e.Origin = *rw.Origin
 	}
 	return e, nil
 }
@@ -348,10 +360,18 @@ func (r *Entries) Find(ctx context.Context, id string) (*content.Entry, error) {
 	return r.one(ctx, id, func(d sqlDialect) string { return d.q("id") + " = ?" }, id)
 }
 
-// FindBySlug returns the entry with the given slug in a collection, or a
-// *storage.NotFoundError.
+// FindBySlug returns the entry with the given slug in a collection, in the
+// default site, or a *storage.NotFoundError.
 func (r *Entries) FindBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
-	return r.one(ctx, collection+"/"+slug, func(d sqlDialect) string { return d.q("collection") + " = ? and " + d.q("slug") + " = ?" }, collection, slug)
+	return r.FindBySlugInSite(ctx, collection, "", slug)
+}
+
+// FindBySlugInSite returns the entry with the given slug in a collection
+// and site, or a *storage.NotFoundError.
+func (r *Entries) FindBySlugInSite(ctx context.Context, collection, site, slug string) (*content.Entry, error) {
+	return r.one(ctx, storage.SlugKey(collection, site, slug), func(d sqlDialect) string {
+		return d.q("collection") + " = ? and " + d.q("site") + " = ? and " + d.q("slug") + " = ?"
+	}, collection, site, slug)
 }
 
 // prepared is a query ready to run.
@@ -584,6 +604,10 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 	if !ent.Date.IsZero() {
 		dateArg = &ent.Date
 	}
+	var originArg *string
+	if ent.Origin != "" {
+		originArg = &ent.Origin
+	}
 	table := d.q(Table)
 	existing, err := db.Select[row](reading(ctx), "select "+d.columns()+" from "+table+" where "+d.q("id")+" = ?", ent.ID)
 	if err != nil {
@@ -597,12 +621,12 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 			return nil
 		}
 		ent.UpdatedAt = now
-		set := []string{"collection", "slug", "status", "date", "data", "search", "updated_at"}
+		set := []string{"collection", "site", "origin", "slug", "status", "date", "data", "search", "updated_at"}
 		for i, c := range set {
 			set[i] = d.q(c) + " = ?"
 		}
 		res, err := db.Exec(ctx, "update "+table+" set "+strings.Join(set, ", ")+" where "+d.q("id")+" = ?",
-			ent.Collection, ent.Slug, string(ent.Status), dateArg, data, search, ent.UpdatedAt, ent.ID)
+			ent.Collection, ent.Site, originArg, ent.Slug, string(ent.Status), dateArg, data, search, ent.UpdatedAt, ent.ID)
 		if err != nil {
 			return err
 		}
@@ -617,15 +641,18 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 		ent.CreatedAt = ent.CreatedAt.UTC().Truncate(time.Second)
 	}
 	ent.UpdatedAt = now
-	_, err = db.Exec(ctx, "insert into "+table+" ("+d.columns()+", "+d.q("search")+") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		ent.ID, ent.Collection, ent.Slug, string(ent.Status), dateArg, data, ent.CreatedAt, ent.UpdatedAt, search)
+	_, err = db.Exec(ctx, "insert into "+table+" ("+d.columns()+", "+d.q("search")+") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		ent.ID, ent.Collection, ent.Site, originArg, ent.Slug, string(ent.Status), dateArg, data, ent.CreatedAt, ent.UpdatedAt, search)
 	return err
 }
 
 // unchanged reports whether saving ent over the stored row old would
 // change nothing.
 func unchanged(old row, ent *content.Entry, data string) bool {
-	if old.Collection != ent.Collection || old.Slug != ent.Slug || old.Status != string(ent.Status) {
+	if old.Collection != ent.Collection || old.Site != ent.Site || old.Slug != ent.Slug || old.Status != string(ent.Status) {
+		return false
+	}
+	if (old.Origin == nil) != (ent.Origin == "") || (old.Origin != nil && *old.Origin != ent.Origin) {
 		return false
 	}
 	if (old.Date == nil) != ent.Date.IsZero() || (old.Date != nil && !old.Date.Equal(ent.Date)) {
@@ -642,9 +669,9 @@ func unchanged(old row, ent *content.Entry, data string) bool {
 // conflict explains a unique violation: the slug is taken, or (rarely) an
 // entry with the same ID was created at the same moment.
 func (r *Entries) conflict(ctx context.Context, d sqlDialect, ent *content.Entry, cause error) error {
-	holders, err := db.Select[string](reading(ctx), "select "+d.q("id")+" from "+d.q(Table)+" where "+d.q("collection")+" = ? and "+d.q("slug")+" = ? and "+d.q("id")+" <> ?", ent.Collection, ent.Slug, ent.ID)
+	holders, err := db.Select[string](reading(ctx), "select "+d.q("id")+" from "+d.q(Table)+" where "+d.q("collection")+" = ? and "+d.q("site")+" = ? and "+d.q("slug")+" = ? and "+d.q("id")+" <> ?", ent.Collection, ent.Site, ent.Slug, ent.ID)
 	if err == nil && len(holders) > 0 {
-		return &storage.SlugTakenError{Collection: ent.Collection, Slug: ent.Slug, ID: holders[0]}
+		return &storage.SlugTakenError{Collection: ent.Collection, Site: ent.Site, Slug: ent.Slug, ID: holders[0]}
 	}
 	return fmt.Errorf("skriveri: cannot save entry %s (%q in collection %q): another entry with the same ID was saved at the same time; try again: %w", ent.ID, ent.Slug, ent.Collection, cause)
 }

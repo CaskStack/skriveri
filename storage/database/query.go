@@ -158,6 +158,9 @@ func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, b
 		}
 	}
 	p.base.add(d.q("collection")+" = ?", q.Collection)
+	if q.Site != content.AllSites {
+		p.base.add(d.q("site")+" = ?", q.Site)
+	}
 	if q.Status != "" {
 		p.base.add(d.q("status")+" = ?", string(q.Status))
 	}
@@ -302,7 +305,7 @@ func (pl *planner) search(fields []string, text string) {
 	var args []any
 	for _, field := range fields {
 		switch field {
-		case content.AttrID, content.AttrSlug, content.AttrStatus:
+		case content.AttrID, content.AttrSlug, content.AttrStatus, content.AttrOrigin:
 			terms = append(terms, d.contains("lower("+d.q(field)+")"))
 			args = append(args, text)
 			continue
@@ -339,7 +342,7 @@ func (pl *planner) orderBy(o content.Order) {
 	}
 	if content.IsAttribute(o.Field) {
 		col := d.q(o.Field)
-		if o.Field == content.AttrDate {
+		if o.Field == content.AttrDate || o.Field == content.AttrOrigin {
 			pl.order = append(pl.order, "("+col+" is null) asc")
 		}
 		pl.order = append(pl.order, col+dir)
@@ -742,6 +745,18 @@ func attributeCondition(d sqlDialect, c content.Condition) (clause string, args 
 	switch c.Field {
 	case content.AttrID, content.AttrSlug, content.AttrStatus:
 		return stringCondition(d, d.q(c.Field), c)
+	case content.AttrOrigin:
+		// Null when missing, so only ne matches a missing origin; any
+		// other condition on null is unknown, and selects nothing.
+		clause, args, ok := stringCondition(d, d.q(c.Field), c)
+		if !ok {
+			return "", nil, false
+		}
+		col := d.q(c.Field)
+		if c.Op == content.Ne {
+			return "(" + col + " is null or " + clause + ")", args, true
+		}
+		return "(" + col + " is not null and " + clause + ")", args, true
 	case content.AttrDate:
 		return timeCondition(d.q(c.Field), true, c)
 	case content.AttrCreatedAt, content.AttrUpdatedAt:

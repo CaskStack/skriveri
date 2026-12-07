@@ -68,7 +68,7 @@ func validQueryField(f string) bool {
 
 func (o Order) check() error {
 	if !validQueryField(o.Field) {
-		return fmt.Errorf("cannot sort by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at) or a field handle", o.Field)
+		return fmt.Errorf("cannot sort by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at, origin) or a field handle", o.Field)
 	}
 	if o.Dir != "" && o.Dir != Asc && o.Dir != Desc {
 		return fmt.Errorf("direction %q for %q is invalid: use %q or %q", o.Dir, o.Field, Asc, Desc)
@@ -83,8 +83,9 @@ func (o Order) check() error {
 // # Values
 //
 // A field's value is a built-in attribute (id, slug, status, date,
-// created_at, updated_at) or a data field. A data field that is absent or
-// nil, an empty ID, and a zero date or timestamp are missing.
+// created_at, updated_at, origin) or a data field. A data field that is
+// absent or nil, an empty ID or origin, and a zero date or timestamp are
+// missing.
 //
 // Values are compared by kind: strings (byte-wise, case-sensitive),
 // numbers (any Go integer or float type, or json.Number; integers compare
@@ -124,9 +125,19 @@ func (o Order) check() error {
 // lists. Ties are broken by ID ascending, so results are deterministic
 // (IDs are ULIDs, so with no Orders entries come in creation order).
 // Offset skips entries after sorting; a Limit of 0 means no limit.
+//
+// # Sites
+//
+// A query reads one site's entries: Site, where empty is the default site
+// (as [Entry.Site] is), or every site's with [AllSites]. The service layer
+// fills an empty Site from the context's site before the query reaches a
+// store, so a store only ever sees the default site as empty.
 type EntryQuery struct {
 	// Collection is the handle of the collection to query. Required.
 	Collection string
+	// Site is the handle of the site whose entries the query selects:
+	// empty for the default site, or [AllSites] for every site.
+	Site string
 	// Conditions must all match.
 	Conditions []Condition
 	// Status, when not empty, matches only entries with that status.
@@ -144,6 +155,9 @@ type EntryQuery struct {
 	// Offset is the number of matching entries to skip.
 	Offset int
 }
+
+// AllSites is the [EntryQuery.Site] that selects the entries of every site.
+const AllSites = "*"
 
 // DefaultSearchFields returns the fields a search looks in when
 // [EntryQuery.SearchFields] is empty: the slug and the title.
@@ -163,6 +177,13 @@ func (q EntryQuery) Where(field string, op Op, value any) EntryQuery {
 // OrderBy returns a copy of q with an added sort key.
 func (q EntryQuery) OrderBy(field string, dir Dir) EntryQuery {
 	q.Orders = append(append([]Order(nil), q.Orders...), Order{Field: field, Dir: dir})
+	return q
+}
+
+// WithSite returns a copy of q that selects the entries of one site: a
+// handle, empty for the default site, or [AllSites].
+func (q EntryQuery) WithSite(site string) EntryQuery {
+	q.Site = site
 	return q
 }
 
@@ -217,13 +238,16 @@ func (q EntryQuery) Validate() error {
 	if !ValidHandle(q.Collection) {
 		return fail("collection handle %q is invalid: %s", q.Collection, HandleRule)
 	}
+	if q.Site != "" && q.Site != AllSites && !ValidHandle(q.Site) {
+		return fail("site %q is invalid: use a site's handle, empty for the default site, or %q for every site", q.Site, AllSites)
+	}
 	if q.Status != "" && !q.Status.Valid() {
 		return fail("status %q is invalid: use %q or %q", q.Status, StatusDraft, StatusPublished)
 	}
 	for i, c := range q.Conditions {
 		where := fmt.Sprintf("condition %d (%s %s)", i, c.Field, c.Op)
 		if !validQueryField(c.Field) {
-			return fail("%s: cannot filter by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at) or a field handle", where, c.Field)
+			return fail("%s: cannot filter by %q: use a built-in attribute (id, slug, status, date, created_at, updated_at, origin) or a field handle", where, c.Field)
 		}
 		if !c.Op.Valid() {
 			return fail("%s: unknown operator %q: use one of eq, ne, in, lt, lte, gt, gte, contains", where, c.Op)
@@ -262,10 +286,14 @@ func (q EntryQuery) Validate() error {
 	return nil
 }
 
-// Match reports whether e is in the query's collection, has its status (if
-// set), satisfies every condition, and contains the search text (if any).
+// Match reports whether e is in the query's collection and site, has its
+// status (if set), satisfies every condition, and contains the search text
+// (if any).
 func (q EntryQuery) Match(e *Entry) bool {
 	if e == nil || e.Collection != q.Collection {
+		return false
+	}
+	if q.Site != AllSites && e.Site != q.Site {
 		return false
 	}
 	if q.Status != "" {

@@ -18,7 +18,8 @@ import (
 // RevisionsTable is the name of the table that holds revisions: one row
 // per revision, with columns id (ULID, primary key), subject ("entry" or
 // "global"), handle (the entry's collection or the global set's handle),
-// entry (the entry's ID, empty for a global set), action, actor_id,
+// entry (the entry's ID, empty for a global set), site (a global set's
+// site, empty for the default site and for entries), action, actor_id,
 // actor_name, message, snapshot (JSON: slug, status, date,
 // entry_created_at, and data; jsonb on PostgreSQL), and created_at. One
 // index, on subject, handle, entry, and id, serves listing a subject's
@@ -58,6 +59,7 @@ type revisionRow struct {
 	Subject   string    `db:"subject"`
 	Handle    string    `db:"handle"`
 	Entry     string    `db:"entry"`
+	Site      string    `db:"site"`
 	Action    string    `db:"action"`
 	ActorID   string    `db:"actor_id"`
 	ActorName string    `db:"actor_name"`
@@ -67,7 +69,7 @@ type revisionRow struct {
 }
 
 func revisionColumns(d sqlDialect, alias string) string {
-	names := []string{"id", "subject", "handle", "entry", "action", "actor_id", "actor_name", "message", "snapshot", "created_at"}
+	names := []string{"id", "subject", "handle", "entry", "site", "action", "actor_id", "actor_name", "message", "snapshot", "created_at"}
 	for i, n := range names {
 		names[i] = alias + d.q(n)
 	}
@@ -77,11 +79,11 @@ func revisionColumns(d sqlDialect, alias string) string {
 
 // subjectWhere selects a subject's rows.
 func subjectWhere(d sqlDialect) string {
-	return d.q("subject") + " = ? and " + d.q("handle") + " = ? and " + d.q("entry") + " = ?"
+	return d.q("subject") + " = ? and " + d.q("handle") + " = ? and " + d.q("entry") + " = ? and " + d.q("site") + " = ?"
 }
 
 func subjectArgs(s content.RevisionSubject) []any {
-	return []any{s.Kind, s.Handle, s.Entry}
+	return []any{s.Kind, s.Handle, s.Entry, s.Site}
 }
 
 // encodeSnapshot writes a revision's snapshot as the JSON of the snapshot
@@ -92,6 +94,12 @@ func encodeSnapshot(rev *content.Revision) (string, error) {
 		snap["data"] = map[string]any{}
 	}
 	if rev.Subject.Kind == content.SubjectEntry {
+		if rev.Site != "" {
+			snap["site"] = rev.Site
+		}
+		if rev.Origin != "" {
+			snap["origin"] = rev.Origin
+		}
 		snap["slug"] = rev.Slug
 		snap["status"] = string(rev.Status)
 		if !rev.Date.IsZero() {
@@ -113,7 +121,7 @@ func (rw revisionRow) revision() (*content.Revision, error) {
 	}
 	rev := &content.Revision{
 		ID:        rw.ID,
-		Subject:   content.RevisionSubject{Kind: rw.Subject, Handle: rw.Handle, Entry: rw.Entry},
+		Subject:   content.RevisionSubject{Kind: rw.Subject, Handle: rw.Handle, Entry: rw.Entry, Site: rw.Site},
 		Action:    content.RevisionAction(rw.Action),
 		CreatedAt: rw.CreatedAt.UTC(),
 		ActorID:   rw.ActorID,
@@ -156,6 +164,12 @@ func (rw revisionRow) revision() (*content.Revision, error) {
 		return t.UTC(), nil
 	}
 	if rev.Slug, err = str("slug"); err != nil {
+		return nil, err
+	}
+	if rev.Site, err = str("site"); err != nil {
+		return nil, err
+	}
+	if rev.Origin, err = str("origin"); err != nil {
 		return nil, err
 	}
 	status, err := str("status")
@@ -210,8 +224,8 @@ func (r *Revisions) Add(ctx context.Context, rev *content.Revision) error {
 	}
 	if len(existing) == 0 {
 		insert := func(ctx context.Context) error {
-			_, err := db.Exec(ctx, "insert into "+table+" ("+revisionColumns(d, "")+") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-				c.ID, c.Subject.Kind, c.Subject.Handle, c.Subject.Entry, string(c.Action), c.ActorID, c.ActorName, c.Message, snapshot, c.CreatedAt)
+			_, err := db.Exec(ctx, "insert into "+table+" ("+revisionColumns(d, "")+") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				c.ID, c.Subject.Kind, c.Subject.Handle, c.Subject.Entry, c.Subject.Site, string(c.Action), c.ActorID, c.ActorName, c.Message, snapshot, c.CreatedAt)
 			return err
 		}
 		if db.InTransaction(ctx) {
@@ -366,15 +380,16 @@ func (r *Revisions) Subjects(ctx context.Context) ([]content.RevisionSubject, er
 		Subject string `db:"subject"`
 		Handle  string `db:"handle"`
 		Entry   string `db:"entry"`
+		Site    string `db:"site"`
 	}
-	cols := d.q("subject") + ", " + d.q("handle") + ", " + d.q("entry")
+	cols := d.q("subject") + ", " + d.q("handle") + ", " + d.q("entry") + ", " + d.q("site")
 	rows, err := db.Select[subjectRow](reading(ctx), "select distinct "+cols+" from "+d.q(RevisionsTable)+" order by "+cols)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: cannot list the subjects of the revisions: %w", err)
 	}
 	out := make([]content.RevisionSubject, len(rows))
 	for i, rw := range rows {
-		out[i] = content.RevisionSubject{Kind: rw.Subject, Handle: rw.Handle, Entry: rw.Entry}
+		out[i] = content.RevisionSubject{Kind: rw.Subject, Handle: rw.Handle, Entry: rw.Entry, Site: rw.Site}
 	}
 
 	return out, nil

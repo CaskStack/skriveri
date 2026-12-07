@@ -30,7 +30,8 @@ import (
 // noise. Each revision is one YAML file, written atomically:
 //
 //	<dir>/entries/<collection>/<entry id>/<revision id>.yaml
-//	<dir>/globals/<handle>/<revision id>.yaml
+//	<dir>/globals/<handle>/<revision id>.yaml           the default site's values
+//	<dir>/globals/<handle>/<site>/<revision id>.yaml    another site's values
 //
 // A file holds the revision's id, subject, action, created_at, actor,
 // message, and snapshot, with keys in a fixed order and the data's keys
@@ -91,6 +92,9 @@ func (r *Revisions) subjectDir(s content.RevisionSubject) string {
 		return filepath.Join(r.dir, "entries", s.Handle, s.Entry)
 	}
 
+	if s.Site != "" {
+		return filepath.Join(r.dir, "globals", s.Handle, s.Site)
+	}
 	return filepath.Join(r.dir, "globals", s.Handle)
 }
 
@@ -404,6 +408,21 @@ func (r *Revisions) Subjects(ctx context.Context) ([]content.RevisionSubject, er
 		} else if len(revs) > 0 {
 			out = append(out, s)
 		}
+		sites, err := subdirs(filepath.Join(r.dir, "globals", handle))
+		if err != nil {
+			return nil, err
+		}
+		for _, site := range sites {
+			s := content.GlobalSiteSubject(handle, site)
+			if s.Check() != nil {
+				continue
+			}
+			if revs, err := r.ids(s); err != nil {
+				return nil, err
+			} else if len(revs) > 0 {
+				out = append(out, s)
+			}
+		}
 	}
 
 	return out, nil
@@ -530,6 +549,8 @@ type revisionFile struct {
 	Collection     string         `yaml:"collection"`
 	Entry          string         `yaml:"entry"`
 	Global         string         `yaml:"global"`
+	Site           string         `yaml:"site"`
+	Origin         string         `yaml:"origin"`
 	Action         string         `yaml:"action"`
 	CreatedAt      string         `yaml:"created_at"`
 	ActorID        string         `yaml:"actor_id"`
@@ -543,7 +564,8 @@ type revisionFile struct {
 }
 
 // renderRevision writes a revision as YAML, keys in a fixed order: id,
-// subject, collection and entry (or global), action, created_at, the
+// subject, collection and entry (or global), the site and origin when
+// set, action, created_at, the
 // actor and message when set, then an entry's slug, status, date (when
 // set), and entry_created_at, and last data, its keys sorted.
 func renderRevision(rev *content.Revision) ([]byte, error) {
@@ -559,8 +581,17 @@ func renderRevision(rev *content.Revision) ([]byte, error) {
 	if rev.Subject.Kind == content.SubjectEntry {
 		add("collection", scalar(rev.Subject.Handle))
 		add("entry", scalar(rev.Subject.Entry))
+		if rev.Site != "" {
+			add("site", scalar(rev.Site))
+		}
+		if rev.Origin != "" {
+			add("origin", scalar(rev.Origin))
+		}
 	} else {
 		add("global", scalar(rev.Subject.Handle))
+		if rev.Subject.Site != "" {
+			add("site", scalar(rev.Subject.Site))
+		}
 	}
 	add("action", scalar(string(rev.Action)))
 	add("created_at", timestampNode(formatTime(rev.CreatedAt)))
@@ -621,6 +652,9 @@ func readRevision(path string) (*content.Revision, error) {
 	}
 	dir, name := filepath.Split(path)
 	want := filepath.Join("globals", rev.Subject.Handle)
+	if rev.Subject.Site != "" {
+		want = filepath.Join(want, rev.Subject.Site)
+	}
 	if rev.Subject.Kind == content.SubjectEntry {
 		want = filepath.Join("entries", rev.Subject.Handle, rev.Subject.Entry)
 	}
@@ -651,8 +685,9 @@ func parseRevision(raw []byte) (*content.Revision, error) {
 	switch f.Subject {
 	case content.SubjectEntry:
 		rev.Subject = content.EntrySubject(f.Collection, f.Entry)
+		rev.Site, rev.Origin = f.Site, f.Origin
 	case content.SubjectGlobal:
-		rev.Subject = content.GlobalSubject(f.Global)
+		rev.Subject = content.GlobalSiteSubject(f.Global, f.Site)
 	default:
 		return nil, fmt.Errorf("subject %q is not %q or %q", f.Subject, content.SubjectEntry, content.SubjectGlobal)
 	}

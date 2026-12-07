@@ -38,6 +38,10 @@ type GlobalSet struct {
 	// when a new one is recorded. Nil means [DefaultRevisionsKeep], and 0
 	// keeps every revision.
 	RevisionsKeep *int `yaml:"revisions_keep,omitempty"`
+	// Sites lists the handles of the sites the set has values for, from
+	// sites.yaml. Empty means the default site only. A site's values fall
+	// back, field by field, to the default site's.
+	Sites []string `yaml:"sites,omitempty"`
 }
 
 // KeepRevisions returns how many revisions of the set's values are kept:
@@ -64,6 +68,7 @@ func (g *GlobalSet) Clone() *GlobalSet {
 	}
 	c := *g
 	c.RevisionsKeep = cloneInt(g.RevisionsKeep)
+	c.Sites = append([]string(nil), g.Sites...)
 
 	return &c
 }
@@ -81,6 +86,7 @@ func (g *GlobalSet) Check() error {
 	if g.RevisionsKeep != nil && *g.RevisionsKeep < 0 {
 		cerr.Problems = append(cerr.Problems, fmt.Sprintf("revisions_keep is %d: use how many revisions to keep, such as 50, or 0 to keep them all", *g.RevisionsKeep))
 	}
+	cerr.Problems = append(cerr.Problems, checkSiteList(g.Sites)...)
 	if len(cerr.Problems) > 0 {
 		return cerr
 	}
@@ -110,7 +116,7 @@ func (g *GlobalSet) EncodeYAML() ([]byte, error) {
 	if err := g.Check(); err != nil {
 		return nil, err
 	}
-	if g.Title == "" && g.Blueprint == "" && !g.Revisions && g.RevisionsKeep == nil {
+	if g.Title == "" && g.Blueprint == "" && !g.Revisions && g.RevisionsKeep == nil && len(g.Sites) == 0 {
 		return []byte("{}\n"), nil
 	}
 
@@ -142,10 +148,13 @@ func SaveGlobalSet(path string, g *GlobalSet) error {
 	return nil
 }
 
-// GlobalValues are the stored values of one global set.
+// GlobalValues are the stored values of one global set in one site.
 type GlobalValues struct {
 	// Handle is the global set's handle.
 	Handle string
+	// Site is the handle of the site the values are for, or empty for the
+	// default site, as [Entry.Site] is.
+	Site string
 	// Data holds the values, keyed by field handle, normalised as an
 	// entry's data is.
 	Data map[string]any
@@ -173,6 +182,9 @@ func (g *GlobalValues) Check() error {
 	verr := &ValidationError{Global: g.Handle}
 	if !ValidHandle(g.Handle) {
 		verr.add("handle", "handle", fmt.Sprintf("global set handle %q is invalid: %s", g.Handle, HandleRule))
+	}
+	if g.Site != "" && !ValidSiteHandle(g.Site) {
+		verr.add(AttrSite, "handle", fmt.Sprintf("site handle %q is invalid: %s", g.Site, SiteHandleRule))
 	}
 	keys := make([]string, 0, len(g.Data))
 	for k := range g.Data {

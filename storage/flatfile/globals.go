@@ -21,7 +21,8 @@ import (
 )
 
 // Global sets: definitions in globals/<handle>.yaml, values in
-// globals/<handle>/values.yaml.
+// globals/<handle>/values.yaml for the default site, and in
+// globals/<handle>/<site>.yaml for any other.
 
 // globalValuesFile is the name of a global set's values file in its
 // directory.
@@ -43,14 +44,27 @@ func (s *Store) globalSetPath(handle string) string {
 	return filepath.Join(s.globalsDir(), handle+".yaml")
 }
 
-func (s *Store) globalValuesPath(handle string) string {
-	return filepath.Join(s.globalsDir(), handle, globalValuesFile)
+func (s *Store) globalValuesPath(handle, site string) string {
+	if site == "" {
+		return filepath.Join(s.globalsDir(), handle, globalValuesFile)
+	}
+	return filepath.Join(s.globalsDir(), handle, site+".yaml")
 }
 
-// GlobalValuesPath returns the path of a global set's values file.
+// GlobalValuesPath returns the path of a global set's values file in the
+// default site.
 func (s *Store) GlobalValuesPath(handle string) string {
-	return s.globalValuesPath(handle)
+	return s.globalValuesPath(handle, "")
 }
+
+// GlobalSiteValuesPath returns the path of a global set's values file in
+// a site: empty for the default site.
+func (s *Store) GlobalSiteValuesPath(handle, site string) string {
+	return s.globalValuesPath(handle, site)
+}
+
+// globalKey is the index's key for a global set's values in a site.
+func globalKey(handle, site string) string { return handle + "/" + site }
 
 // globalBlueprint returns a global set's blueprint, or an empty blueprint
 // with its handle when none is defined.
@@ -89,32 +103,56 @@ func (s *Store) scanGlobals(idx *index) error {
 		if !de.IsDir() || strings.HasPrefix(de.Name(), ".") {
 			continue
 		}
-		path := filepath.Join(s.globalsDir(), de.Name(), globalValuesFile)
-		raw, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
+		files, err := readDir(filepath.Join(s.globalsDir(), de.Name()))
 		if err != nil {
-			idx.report(path, err)
+			idx.report(filepath.Join(s.globalsDir(), de.Name()), err)
 			continue
 		}
-		g, ok := idx.globalSets[de.Name()]
-		if !ok {
-			idx.report(path, fmt.Errorf("values were found but global set %q is not defined: add %s", de.Name(), s.globalSetPath(de.Name())))
-			continue
+		for _, f := range files {
+			name := f.Name()
+			if f.IsDir() || strings.HasPrefix(name, ".") || filepath.Ext(name) != ".yaml" {
+				continue
+			}
+			path := filepath.Join(s.globalsDir(), de.Name(), name)
+			site := strings.TrimSuffix(name, ".yaml")
+			if name == globalValuesFile {
+				site = ""
+			} else if !content.ValidSiteHandle(site) {
+				idx.report(path, fmt.Errorf("%q is not a site handle (%s), so the file is not read: name a site's values file after the site, such as no.yaml, or the default site's values.yaml", site, content.SiteHandleRule))
+				continue
+			}
+			s.scanGlobalValues(idx, de.Name(), site, path)
 		}
-		values, err := parseGlobals(raw, g.Handle, idx.globalBlueprint(g), s.types)
-		if err != nil {
-			idx.report(path, err)
-			continue
-		}
-		if fi, err := os.Stat(path); err == nil {
-			values.UpdatedAt = fi.ModTime().UTC().Truncate(time.Second)
-		}
-		idx.globals[g.Handle] = &globalRecord{values: values, path: path}
 	}
 
 	return nil
+}
+
+// scanGlobalValues reads one values file of a global set into idx.
+func (s *Store) scanGlobalValues(idx *index, handle, site, path string) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		idx.report(path, err)
+		return
+	}
+	g, ok := idx.globalSets[handle]
+	if !ok {
+		idx.report(path, fmt.Errorf("values were found but global set %q is not defined: add %s", handle, s.globalSetPath(handle)))
+		return
+	}
+	values, err := parseGlobals(raw, g.Handle, idx.globalBlueprint(g), s.types)
+	if err != nil {
+		idx.report(path, err)
+		return
+	}
+	values.Site = site
+	if fi, err := os.Stat(path); err == nil {
+		values.UpdatedAt = fi.ModTime().UTC().Truncate(time.Second)
+	}
+	idx.globals[globalKey(g.Handle, site)] = &globalRecord{values: values, path: path}
 }
 
 // renderGlobals writes a global set's values as a YAML mapping: fields in
@@ -274,6 +312,10 @@ func (r globalSetRepo) Save(ctx context.Context, g *content.GlobalSet) error {
 type globalRepo struct{ s *Store }
 
 func (r globalRepo) Find(ctx context.Context, handle string) (*content.GlobalValues, error) {
+	return r.FindInSite(ctx, handle, "")
+}
+
+func (r globalRepo) FindInSite(ctx context.Context, handle, site string) (*content.GlobalValues, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -282,11 +324,11 @@ func (r globalRepo) Find(ctx context.Context, handle string) (*content.GlobalVal
 	if _, ok := r.s.idx.globalSets[handle]; !ok {
 		return nil, &storage.NotFoundError{Kind: content.KindGlobalSet, Key: handle}
 	}
-	if rec, ok := r.s.idx.globals[handle]; ok {
+	if rec, ok := r.s.idx.globals[globalKey(handle, site)]; ok {
 		return rec.values.Clone(), nil
 	}
 
-	return &content.GlobalValues{Handle: handle, Data: map[string]any{}}, nil
+	return &content.GlobalValues{Handle: handle, Site: site, Data: map[string]any{}}, nil
 }
 
 func (r globalRepo) All(ctx context.Context) ([]*content.GlobalValues, error) {
@@ -299,7 +341,9 @@ func (r globalRepo) All(ctx context.Context) ([]*content.GlobalValues, error) {
 	for _, rec := range r.s.idx.globals {
 		out = append(out, rec.values.Clone())
 	}
-	slices.SortFunc(out, func(a, b *content.GlobalValues) int { return cmp.Compare(a.Handle, b.Handle) })
+	slices.SortFunc(out, func(a, b *content.GlobalValues) int {
+		return cmp.Or(cmp.Compare(a.Handle, b.Handle), cmp.Compare(a.Site, b.Site))
+	})
 
 	return out, nil
 }
@@ -336,8 +380,8 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	}
 	// Compare what each would write rather than the file itself, so a
 	// save that changes nothing leaves a hand-written file as it is.
-	existing := idx.globals[values.Handle]
-	was := &content.GlobalValues{Handle: values.Handle}
+	existing := idx.globals[globalKey(values.Handle, values.Site)]
+	was := &content.GlobalValues{Handle: values.Handle, Site: values.Site}
 	if existing != nil {
 		was = existing.values
 	}
@@ -353,7 +397,12 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	if err != nil {
 		return err
 	}
-	path := s.globalValuesPath(handle)
+	if values.Site != "" {
+		if _, err := element(values.Site); err != nil {
+			return err
+		}
+	}
+	path := s.globalValuesPath(handle, values.Site)
 	// Parse what will be written, so the index holds exactly what a reload
 	// would read.
 	stored, err := parseGlobals(raw, values.Handle, bp, s.types)
@@ -369,8 +418,9 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 		return fmt.Errorf("skriveri: the values of global set %q were written, but their time could not be set: %w", values.Handle, err)
 	}
 	stored.UpdatedAt = now
+	stored.Site = values.Site
 	s.mu.Lock()
-	idx.globals[values.Handle] = &globalRecord{values: stored, path: path}
+	idx.globals[globalKey(values.Handle, values.Site)] = &globalRecord{values: stored, path: path}
 	delete(idx.problems, path)
 	s.mu.Unlock()
 	g.UpdatedAt = now

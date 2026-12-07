@@ -26,6 +26,13 @@ func (r reloadingGlobals) Find(ctx context.Context, handle string) (*content.Glo
 	return r.s.Globals().Find(ctx, handle)
 }
 
+func (r reloadingGlobals) FindInSite(ctx context.Context, handle, site string) (*content.GlobalValues, error) {
+	if err := r.s.Reload(); err != nil {
+		return nil, err
+	}
+	return r.s.Globals().FindInSite(ctx, handle, site)
+}
+
 func (r reloadingGlobals) All(ctx context.Context) ([]*content.GlobalValues, error) {
 	if err := r.s.Reload(); err != nil {
 		return nil, err

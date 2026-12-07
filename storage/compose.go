@@ -130,7 +130,7 @@ func (r composedCollections) Delete(ctx context.Context, handle string) error {
 	if _, err := r.CollectionRepository.Find(ctx, handle); err != nil {
 		return err
 	}
-	n, err := r.entries.Count(ctx, content.NewQuery(handle))
+	n, err := r.entries.Count(ctx, content.NewQuery(handle).WithSite(content.AllSites))
 	if err != nil {
 		return fmt.Errorf("skriveri: cannot count the entries of collection %q before deleting it: %w", handle, err)
 	}

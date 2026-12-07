@@ -17,6 +17,7 @@ import (
 // Front matter keys for built-in attributes, in file order.
 const (
 	keyID        = "id"
+	keyOrigin    = "origin"
 	keyStatus    = "status"
 	keyDate      = "date"
 	keyCreatedAt = "created_at"
@@ -71,7 +72,8 @@ func valueNode(v any) (*yaml.Node, error) {
 }
 
 // render writes an entry as Markdown with YAML front matter. Keys come in a
-// fixed order: id, status, date (if set), created_at, updated_at, then data
+// fixed order: id, origin (if set), status, date (if set), created_at,
+// updated_at, then data
 // fields in blueprint order, then other data fields sorted by key. The body
 // field's string value, if any, becomes the file body.
 func render(e *content.Entry, bp *content.Blueprint) ([]byte, error) {
@@ -84,6 +86,9 @@ func render(e *content.Entry, bp *content.Blueprint) ([]byte, error) {
 		status = content.StatusPublished
 	}
 	add(keyID, scalar(e.ID))
+	if e.Origin != "" {
+		add(keyOrigin, scalar(e.Origin))
+	}
 	add(keyStatus, scalar(string(status)))
 	if !e.Date.IsZero() {
 		add(keyDate, timestampNode(formatDate(e.Date)))
@@ -240,12 +245,12 @@ func genericValue(v any) any {
 // parse reads an entry file. Fields the blueprint defines are normalised by
 // their field type; a value that fails is kept as written and reported as a
 // warning. Errors that make the file unusable are returned as err.
-func parse(raw []byte, collection, slug string, bp *content.Blueprint, types *content.FieldTypes) (*parsed, error) {
+func parse(raw []byte, collection, site, slug string, bp *content.Blueprint, types *content.FieldTypes) (*parsed, error) {
 	fm, body, hasFM, err := splitFrontMatter(raw)
 	if err != nil {
 		return nil, err
 	}
-	p := &parsed{entry: &content.Entry{Collection: collection, Slug: slug, Status: content.StatusPublished, Data: map[string]any{}}}
+	p := &parsed{entry: &content.Entry{Collection: collection, Site: site, Slug: slug, Status: content.StatusPublished, Data: map[string]any{}}}
 	e := p.entry
 	seen := map[string]bool{}
 	if hasFM && len(bytes.TrimSpace(fm)) > 0 {
@@ -334,6 +339,15 @@ func (p *parsed) set(key string, v any, line int) error {
 			return fmt.Errorf("line %d: id %v is not a valid ID: use a 26-character upper-case ULID, or remove the line to have one assigned", line, v)
 		}
 		e.ID = s
+	case keyOrigin:
+		if v == nil || v == "" {
+			return nil
+		}
+		s, ok := v.(string)
+		if !ok || !content.ValidID(s) {
+			return fmt.Errorf("line %d: origin %v is not an entry ID: use the 26-character ID of the entry this one translates, or remove the line for an original", line, v)
+		}
+		e.Origin = s
 	case keyStatus:
 		if v == nil {
 			return nil

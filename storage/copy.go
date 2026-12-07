@@ -11,7 +11,7 @@ import (
 const copyPage = 500
 
 // Copy copies every blueprint, collection, taxonomy, global set, entry,
-// and term from src to dst
+// and term from src to dst, in every site,
 // through the repository interfaces only, so it moves content between any
 // two drivers (for example, flat files to a database and back). It returns
 // the number of entries copied.
@@ -20,7 +20,8 @@ const copyPage = 500
 // first, replacing definitions with the same handles in dst; then the stored
 // values of each global set, which an unchanged value in dst leaves as it
 // is. Entries are saved collection by collection in ID
-// order and keep their IDs, slugs, statuses, dates, data, and CreatedAt, so
+// order and keep their IDs, sites, origins, slugs, statuses, dates, data,
+// and CreatedAt, so
 // copying again updates the same entries rather than duplicating them. An
 // entry whose content is unchanged in dst is left as it is. UpdatedAt is
 // not kept: [EntryRepository.Save] sets it to the time of the copy for each
@@ -69,7 +70,7 @@ func Copy(ctx context.Context, dst, src Store) (int, error) {
 	n := 0
 	for _, c := range collections {
 		for offset := 0; ; offset += copyPage {
-			page, err := src.Entries().Query(ctx, content.NewQuery(c.Handle).WithLimit(copyPage).WithOffset(offset))
+			page, err := src.Entries().Query(ctx, content.NewQuery(c.Handle).WithSite(content.AllSites).WithLimit(copyPage).WithOffset(offset))
 			if err != nil {
 				return n, fmt.Errorf("skriveri: copy: cannot read the entries of collection %q: %w", c.Handle, err)
 			}
@@ -115,6 +116,9 @@ func copyGlobals(ctx context.Context, dst, src Store) error {
 	}
 	for _, v := range values {
 		if err := dst.Globals().Save(ctx, v); err != nil {
+			if v.Site != "" {
+				return fmt.Errorf("skriveri: copy: cannot save the values of global set %q in site %q: %w", v.Handle, v.Site, err)
+			}
 			return fmt.Errorf("skriveri: copy: cannot save the values of global set %q: %w", v.Handle, err)
 		}
 	}

@@ -113,6 +113,10 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("GlobalsInvalid", h(testGlobalsInvalid))
 	t.Run("GlobalsReturnsCopies", h(testGlobalsReturnsCopies))
 	t.Run("GlobalsConcurrentSaves", h(testGlobalsConcurrentSaves))
+	t.Run("SiteEntries", h(testSiteEntries))
+	t.Run("SiteCountItems", h(testSiteCountItems))
+	t.Run("SiteQueryMatrix", h(testSiteQueryMatrix))
+	t.Run("SiteGlobals", h(testSiteGlobals))
 }
 
 type suite struct {

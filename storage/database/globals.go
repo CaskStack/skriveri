@@ -15,9 +15,10 @@ import (
 )
 
 // GlobalsTable is the name of the table that holds the values of global
-// sets: one row per set that has values, with columns handle (the set's
-// handle, primary key), data (the values as a JSON object, jsonb on
-// PostgreSQL), and updated_at.
+// sets: one row per set and site that has values, with columns handle (the
+// set's handle), site (empty for the default site; with handle, the primary
+// key), data (the values as a JSON object, jsonb on PostgreSQL), and
+// updated_at.
 const GlobalsTable = "skriveri_globals"
 
 // Globals is the database repository of global sets' values. It implements
@@ -47,12 +48,13 @@ func NewGlobals(sets storage.GlobalSetRepository, blueprints storage.BlueprintRe
 // globalRow is one row of the globals table.
 type globalRow struct {
 	Handle    string    `db:"handle"`
+	Site      string    `db:"site"`
 	Data      string    `db:"data"`
 	UpdatedAt time.Time `db:"updated_at"`
 }
 
 func globalColumns(d sqlDialect) string {
-	return d.q("handle") + ", " + d.q("data") + ", " + d.q("updated_at")
+	return d.q("handle") + ", " + d.q("site") + ", " + d.q("data") + ", " + d.q("updated_at")
 }
 
 // set returns a defined global set and its blueprint (nil when the
@@ -78,12 +80,18 @@ func (g *Globals) values(rw globalRow, bp *content.Blueprint) (*content.GlobalVa
 	}
 	normalise(data, bp, g.r.types)
 
-	return &content.GlobalValues{Handle: rw.Handle, Data: data, UpdatedAt: rw.UpdatedAt.UTC()}, nil
+	return &content.GlobalValues{Handle: rw.Handle, Site: rw.Site, Data: data, UpdatedAt: rw.UpdatedAt.UTC()}, nil
 }
 
-// Find returns a global set's values: empty values when the set has none
-// stored, or a *storage.NotFoundError when it is not defined.
+// Find returns a global set's values in the default site: empty values
+// when the set has none stored, or a *storage.NotFoundError when it is not
+// defined.
 func (g *Globals) Find(ctx context.Context, handle string) (*content.GlobalValues, error) {
+	return g.FindInSite(ctx, handle, "")
+}
+
+// FindInSite returns a global set's values in a site, as Find does.
+func (g *Globals) FindInSite(ctx context.Context, handle, site string) (*content.GlobalValues, error) {
 	ctx, d, err := g.r.conn(ctx)
 	if err != nil {
 		return nil, err
@@ -92,12 +100,12 @@ func (g *Globals) Find(ctx context.Context, handle string) (*content.GlobalValue
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Select[globalRow](reading(ctx), "select "+globalColumns(d)+" from "+d.q(GlobalsTable)+" where "+d.q("handle")+" = ?", handle)
+	rows, err := db.Select[globalRow](reading(ctx), "select "+globalColumns(d)+" from "+d.q(GlobalsTable)+" where "+d.q("handle")+" = ? and "+d.q("site")+" = ?", handle, site)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: cannot read the values of global set %q: %w", handle, err)
 	}
 	if len(rows) == 0 {
-		return &content.GlobalValues{Handle: handle, Data: map[string]any{}}, nil
+		return &content.GlobalValues{Handle: handle, Site: site, Data: map[string]any{}}, nil
 	}
 
 	return g.values(rows[0], bp)
@@ -129,7 +137,9 @@ func (g *Globals) All(ctx context.Context) ([]*content.GlobalValues, error) {
 		}
 		out = append(out, v)
 	}
-	slices.SortFunc(out, func(a, b *content.GlobalValues) int { return cmp.Compare(a.Handle, b.Handle) })
+	slices.SortFunc(out, func(a, b *content.GlobalValues) int {
+		return cmp.Or(cmp.Compare(a.Handle, b.Handle), cmp.Compare(a.Site, b.Site))
+	})
 
 	return out, nil
 }
@@ -165,7 +175,7 @@ func (g *Globals) Save(ctx context.Context, values *content.GlobalValues) error 
 	var updated time.Time
 	write := func(ctx context.Context) error {
 		var err error
-		updated, err = g.write(ctx, d, v.Handle, data, now)
+		updated, err = g.write(ctx, d, v.Handle, v.Site, data, now)
 		return err
 	}
 	for attempt := 0; ; attempt++ {
@@ -191,9 +201,9 @@ func (g *Globals) Save(ctx context.Context, values *content.GlobalValues) error 
 // write inserts or updates a set's row and returns its updated_at. It
 // writes nothing when the stored values are the same, and stores no row
 // for empty values when there is none.
-func (g *Globals) write(ctx context.Context, d sqlDialect, handle, data string, now time.Time) (time.Time, error) {
+func (g *Globals) write(ctx context.Context, d sqlDialect, handle, site, data string, now time.Time) (time.Time, error) {
 	table := d.q(GlobalsTable)
-	existing, err := db.Select[globalRow](reading(ctx), "select "+globalColumns(d)+" from "+table+" where "+d.q("handle")+" = ?", handle)
+	existing, err := db.Select[globalRow](reading(ctx), "select "+globalColumns(d)+" from "+table+" where "+d.q("handle")+" = ? and "+d.q("site")+" = ?", handle, site)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -201,7 +211,7 @@ func (g *Globals) write(ctx context.Context, d sqlDialect, handle, data string, 
 		if data == "{}" {
 			return time.Time{}, nil
 		}
-		_, err := db.Exec(ctx, "insert into "+table+" ("+globalColumns(d)+") values (?, ?, ?)", handle, data, now)
+		_, err := db.Exec(ctx, "insert into "+table+" ("+globalColumns(d)+") values (?, ?, ?, ?)", handle, site, data, now)
 		return now, err
 	}
 	old := existing[0]
@@ -210,7 +220,7 @@ func (g *Globals) write(ctx context.Context, d sqlDialect, handle, data string, 
 			return old.UpdatedAt.UTC(), nil
 		}
 	}
-	_, err = db.Exec(ctx, "update "+table+" set "+d.q("data")+" = ?, "+d.q("updated_at")+" = ? where "+d.q("handle")+" = ?", data, now, handle)
+	_, err = db.Exec(ctx, "update "+table+" set "+d.q("data")+" = ?, "+d.q("updated_at")+" = ? where "+d.q("handle")+" = ? and "+d.q("site")+" = ?", data, now, handle, site)
 
 	return now, err
 }

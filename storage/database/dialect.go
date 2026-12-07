@@ -24,7 +24,7 @@ func (d sqlDialect) q(name string) string { return d.Quote(name) }
 
 // columns lists the table's columns in the order rows are scanned.
 func (d sqlDialect) columns() string {
-	names := []string{"id", "collection", "slug", "status", "date", "data", "created_at", "updated_at"}
+	names := []string{"id", "collection", "site", "origin", "slug", "status", "date", "data", "created_at", "updated_at"}
 	for i, n := range names {
 		names[i] = d.q(n)
 	}

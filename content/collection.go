@@ -16,6 +16,9 @@ type Collection struct {
 	Blueprint string `yaml:"blueprint,omitempty"`
 	// Route is an optional URL pattern for entries, such as "/blog/{slug}".
 	Route string `yaml:"route,omitempty"`
+	// Sites lists the handles of the sites the collection's entries are
+	// in, from sites.yaml. Empty means the default site only.
+	Sites []string `yaml:"sites,omitempty"`
 	// Dated collections give their entries a publication date.
 	Dated bool `yaml:"dated,omitempty"`
 	// Sort is the default order of entries; see [Collection.Query].
@@ -61,6 +64,7 @@ func (c *Collection) Clone() *Collection {
 	}
 	cp := *c
 	cp.Sort = append([]Order(nil), c.Sort...)
+	cp.Sites = append([]string(nil), c.Sites...)
 	cp.RevisionsKeep = cloneInt(c.RevisionsKeep)
 	return &cp
 }
@@ -81,6 +85,7 @@ func (c *Collection) Check() error {
 	if c.RevisionsKeep != nil && *c.RevisionsKeep < 0 {
 		cerr.Problems = append(cerr.Problems, fmt.Sprintf("revisions_keep is %d: use how many revisions of each entry to keep, such as 50, or 0 to keep them all", *c.RevisionsKeep))
 	}
+	cerr.Problems = append(cerr.Problems, checkSiteList(c.Sites)...)
 	for i, o := range c.Sort {
 		if err := o.check(); err != nil {
 			cerr.Problems = append(cerr.Problems, fmt.Sprintf("sort %d: %v", i, err))

@@ -30,14 +30,17 @@ const (
 	AttrDate      = "date"
 	AttrCreatedAt = "created_at"
 	AttrUpdatedAt = "updated_at"
+	// AttrOrigin is the ID of the entry a localisation translates; see
+	// [Entry.Origin].
+	AttrOrigin = "origin"
 )
 
 // IsAttribute reports whether name is a built-in entry attribute that
-// queries can filter and order by: id, slug, status, date, created_at, or
-// updated_at.
+// queries can filter and order by: id, slug, status, date, created_at,
+// updated_at, or origin.
 func IsAttribute(name string) bool {
 	switch name {
-	case AttrID, AttrSlug, AttrStatus, AttrDate, AttrCreatedAt, AttrUpdatedAt:
+	case AttrID, AttrSlug, AttrStatus, AttrDate, AttrCreatedAt, AttrUpdatedAt, AttrOrigin:
 		return true
 	}
 	return false
@@ -55,6 +58,16 @@ type Entry struct {
 	ID string
 	// Collection is the handle of the collection the entry belongs to.
 	Collection string
+	// Site is the handle of the site the entry belongs to, or empty for
+	// the default site. Storage keeps the default site as empty, so the
+	// default site's handle can change (a sites.yaml added to an install
+	// that had none, say) without moving any entry. See [EntryQuery.Site].
+	Site string
+	// Origin is the ID of the entry this one translates, or empty for an
+	// entry that is no translation: an original. Every localisation of a
+	// piece of content has the original's ID here, and the original has
+	// none. Uniqueness of a slug is per collection and site.
+	Origin string
 	// Slug identifies the entry within its collection and in URLs.
 	Slug string
 	// Status is draft or published. Storage treats an empty status as
@@ -100,6 +113,8 @@ func (e *Entry) Value(field string) (any, bool) {
 		return e.CreatedAt, !e.CreatedAt.IsZero()
 	case AttrUpdatedAt:
 		return e.UpdatedAt, !e.UpdatedAt.IsZero()
+	case AttrOrigin:
+		return e.Origin, e.Origin != ""
 	}
 	v, ok := e.Data[field]
 	if !ok || v == nil {
@@ -109,8 +124,9 @@ func (e *Entry) Value(field string) (any, bool) {
 }
 
 // Check validates the entry's own attributes (not its field values; see
-// [Blueprint.Validate]): the collection handle, the slug, the status, the ID
-// when one is set, and the data keys. It returns a *ValidationError.
+// [Blueprint.Validate]): the collection handle, the site handle and origin
+// when set, the slug, the status, the ID when one is set, and the data
+// keys. It returns a *ValidationError.
 func (e *Entry) Check() error {
 	verr := &ValidationError{Collection: e.Collection, Entry: e.Slug}
 	if e.ID != "" {
@@ -118,6 +134,14 @@ func (e *Entry) Check() error {
 	}
 	if !ValidHandle(e.Collection) {
 		verr.add(AttrCollection, "handle", fmt.Sprintf("collection handle %q is invalid: %s", e.Collection, HandleRule))
+	}
+	if e.Site != "" && !ValidSiteHandle(e.Site) {
+		verr.add(AttrSite, "handle", fmt.Sprintf("site handle %q is invalid: %s", e.Site, SiteHandleRule))
+	}
+	if e.Origin != "" && !ValidID(e.Origin) {
+		verr.add(AttrOrigin, "id", fmt.Sprintf("origin %q is invalid: use the 26-character ID of the entry this one translates, or leave it empty for an original", e.Origin))
+	} else if e.Origin != "" && e.Origin == e.ID {
+		verr.add(AttrOrigin, "origin", fmt.Sprintf("entry %s cannot be a translation of itself: leave origin empty for an original", e.ID))
 	}
 	if !ValidSlug(e.Slug) {
 		verr.add(AttrSlug, "slug", fmt.Sprintf("slug %q is invalid: %s", e.Slug, SlugRule))
@@ -149,6 +173,10 @@ func (e *Entry) Check() error {
 
 // AttrCollection names the entry's collection in validation errors.
 const AttrCollection = "collection"
+
+// AttrSite names the entry's site in validation errors. It is not a query
+// attribute: queries choose a site with [EntryQuery.Site].
+const AttrSite = "site"
 
 // CloneData returns a deep copy of a data map: nested maps and slices are
 // copied, other values are copied by assignment.

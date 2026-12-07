@@ -92,6 +92,13 @@ func (r reloadingEntries) FindBySlug(ctx context.Context, collection, slug strin
 	return r.s.Entries().FindBySlug(ctx, collection, slug)
 }
 
+func (r reloadingEntries) FindBySlugInSite(ctx context.Context, collection, site, slug string) (*content.Entry, error) {
+	if err := r.s.Reload(); err != nil {
+		return nil, err
+	}
+	return r.s.Entries().FindBySlugInSite(ctx, collection, site, slug)
+}
+
 func (r reloadingEntries) Query(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
 	if err := r.s.Reload(); err != nil {
 		return nil, err

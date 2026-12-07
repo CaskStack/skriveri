@@ -5,18 +5,27 @@
 //
 //	blueprints/<handle>.yaml           blueprint definitions
 //	collections/<handle>.yaml          collection definitions
-//	collections/<handle>/<slug>.md     one entry per file
+//	collections/<handle>/<slug>.md     one entry per file, in the default site
+//	collections/<handle>/<site>/<slug>.md  an entry of another site
 //	taxonomies/<handle>.yaml           taxonomy definitions
 //	taxonomies/<handle>/<slug>.md      a term's stored data, one per file
 //	globals/<handle>.yaml              global set definitions
-//	globals/<handle>/values.yaml       a global set's values
+//	globals/<handle>/values.yaml       a global set's values, in the default site
+//	globals/<handle>/<site>.yaml       its values in another site
 //
 // An entry file is Markdown with YAML front matter. The front matter keys
-// come in a fixed order: id, status, date (when set), created_at,
-// updated_at, then data fields in blueprint order, then any other data
-// fields sorted by key. The "content" field is the file body rather than a
-// front matter key, unless the blueprint defines "content" as a field of a
-// type other than markdown. The slug is the file name.
+// come in a fixed order: id, origin (when set), status, date (when set),
+// created_at, updated_at, then data fields in blueprint order, then any
+// other data fields sorted by key. The "content" field is the file body
+// rather than a front matter key, unless the blueprint defines "content"
+// as a field of a type other than markdown. The slug is the file name.
+//
+// The site is the directory: an entry directly in its collection's
+// directory is in the default site, whose handle the store never needs to
+// know (an [content.Entry] keeps the default site as an empty Site), and
+// one in a subdirectory is in the site that subdirectory is named after.
+// So adding sites to an installation that had none moves no file. The site
+// is never written in the front matter.
 //
 // Files may be written by hand or by an agent: a file without an id (or
 // without timestamps) is given them on load, and a missing status means
@@ -180,15 +189,15 @@ type record struct {
 
 // index is the in-memory view of the root directory.
 type index struct {
-	entries     map[string]*record           // by ID
-	slugs       map[string]map[string]string // collection → slug → ID
+	entries     map[string]*record                      // by ID
+	slugs       map[string]map[string]map[string]string // collection → site → slug → ID
 	collections map[string]*content.Collection
 	blueprints  map[string]*content.Blueprint
 	taxonomies  map[string]*content.Taxonomy
 	terms       map[string]map[string]*termRecord // taxonomy → slug
 	problems    map[string][]problem              // by path
 	globalSets  map[string]*content.GlobalSet
-	globals     map[string]*globalRecord // by handle
+	globals     map[string]*globalRecord // by globalKey(handle, site)
 }
 
 // problem is one problem with a file.
@@ -200,7 +209,7 @@ type problem struct {
 func newIndex() *index {
 	return &index{
 		entries:     map[string]*record{},
-		slugs:       map[string]map[string]string{},
+		slugs:       map[string]map[string]map[string]string{},
 		collections: map[string]*content.Collection{},
 		blueprints:  map[string]*content.Blueprint{},
 		taxonomies:  map[string]*content.Taxonomy{},
@@ -233,19 +242,31 @@ func (x *index) add(path string, kind ProblemKind, errs []error) {
 
 func (x *index) put(r *record) {
 	x.entries[r.entry.ID] = r
-	m := x.slugs[r.entry.Collection]
+	sites := x.slugs[r.entry.Collection]
+	if sites == nil {
+		sites = map[string]map[string]string{}
+		x.slugs[r.entry.Collection] = sites
+	}
+	m := sites[r.entry.Site]
 	if m == nil {
 		m = map[string]string{}
-		x.slugs[r.entry.Collection] = m
+		sites[r.entry.Site] = m
 	}
 	m[r.entry.Slug] = r.entry.ID
 }
 
 func (x *index) remove(r *record) {
 	delete(x.entries, r.entry.ID)
-	if m := x.slugs[r.entry.Collection]; m != nil && m[r.entry.Slug] == r.entry.ID {
+	if m := x.slugs[r.entry.Collection][r.entry.Site]; m != nil && m[r.entry.Slug] == r.entry.ID {
 		delete(m, r.entry.Slug)
 	}
+}
+
+// slugOwner returns the ID of the entry with a slug in a collection and
+// site.
+func (x *index) slugOwner(collection, site, slug string) (string, bool) {
+	id, ok := x.slugs[collection][site][slug]
+	return id, ok
 }
 
 // blueprintFor returns the collection's blueprint, or an empty blueprint
@@ -385,8 +406,13 @@ func (s *Store) collectionPath(handle string) string {
 	return filepath.Join(s.collectionsDir(), handle+".yaml")
 }
 
-func (s *Store) entryPath(collection, slug string) string {
-	return filepath.Join(s.collectionsDir(), collection, slug+".md")
+// entryPath returns the file of an entry: in its collection's directory
+// for the default site (""), and in a subdirectory named after any other.
+func (s *Store) entryPath(collection, site, slug string) string {
+	if site == "" {
+		return filepath.Join(s.collectionsDir(), collection, slug+".md")
+	}
+	return filepath.Join(s.collectionsDir(), collection, site, slug+".md")
 }
 
 // element returns name when it can be one element of a file path: it has
@@ -419,18 +445,23 @@ func (s *Store) writableCollectionPath(handle string) (string, error) {
 	return s.collectionPath(handle), nil
 }
 
-// writableEntryPath is entryPath for a collection and slug a caller
+// writableEntryPath is entryPath for a collection, site, and slug a caller
 // supplied.
-func (s *Store) writableEntryPath(collection, slug string) (string, error) {
+func (s *Store) writableEntryPath(collection, site, slug string) (string, error) {
 	collection, err := element(collection)
 	if err != nil {
 		return "", err
+	}
+	if site != "" {
+		if site, err = element(site); err != nil {
+			return "", err
+		}
 	}
 	slug, err = element(slug)
 	if err != nil {
 		return "", err
 	}
-	return s.entryPath(collection, slug), nil
+	return s.entryPath(collection, site, slug), nil
 }
 
 // readDir lists a directory, treating a missing one as empty.
@@ -547,7 +578,28 @@ func (s *Store) scan() (*index, error) {
 	return idx, nil
 }
 
+// hasEntryFiles reports whether dir, or a site directory in it, holds
+// entry files.
 func hasEntryFiles(dir string) bool {
+	des, _ := readDir(dir)
+	for _, de := range des {
+		if strings.HasPrefix(de.Name(), ".") {
+			continue
+		}
+		if de.IsDir() {
+			if content.ValidSiteHandle(de.Name()) && hasEntryFiles1(filepath.Join(dir, de.Name())) {
+				return true
+			}
+			continue
+		}
+		if filepath.Ext(de.Name()) == ".md" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasEntryFiles1(dir string) bool {
 	des, _ := readDir(dir)
 	for _, de := range des {
 		if !de.IsDir() && filepath.Ext(de.Name()) == ".md" && !strings.HasPrefix(de.Name(), ".") {
@@ -557,7 +609,35 @@ func hasEntryFiles(dir string) bool {
 	return false
 }
 
+// scanCollection reads a collection's entry files: those in its directory,
+// in the default site, and those in each subdirectory named like a site
+// handle, in that site. Other subdirectories, and deeper directories, are
+// not read.
 func (s *Store) scanCollection(idx *index, c *content.Collection, dir string) error {
+	des, err := readDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, de := range des {
+		name := de.Name()
+		if !de.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		sub := filepath.Join(dir, name)
+		if !content.ValidSiteHandle(name) {
+			// Not a site's directory, so not content: ignored, as every
+			// subdirectory was before there were sites.
+			continue
+		}
+		if err := s.scanSite(idx, c, sub, name); err != nil {
+			idx.report(sub, err)
+		}
+	}
+	return s.scanSite(idx, c, dir, "")
+}
+
+// scanSite reads the entry files directly in dir, as entries of a site.
+func (s *Store) scanSite(idx *index, c *content.Collection, dir, site string) error {
 	des, err := readDir(dir)
 	if err != nil {
 		return err
@@ -574,7 +654,7 @@ func (s *Store) scanCollection(idx *index, c *content.Collection, dir string) er
 			idx.report(path, fmt.Errorf("file name %q is not a valid slug: %s; rename the file", slug, content.SlugRule))
 			continue
 		}
-		rec, warnings, err := s.loadEntry(c, bp, path, slug)
+		rec, warnings, err := s.loadEntry(c, bp, path, site, slug)
 		if err != nil {
 			idx.report(path, err)
 			continue
@@ -593,12 +673,12 @@ func (s *Store) scanCollection(idx *index, c *content.Collection, dir string) er
 
 // loadEntry reads one entry file, giving it an ID and timestamps if it
 // lacks them.
-func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, slug string) (*record, []error, error) {
+func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, site, slug string) (*record, []error, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := parse(raw, c.Handle, slug, bp, s.types)
+	p, err := parse(raw, c.Handle, site, slug, bp, s.types)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -642,7 +722,7 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, sl
 		if out, err = render(e, bp); err != nil {
 			return nil, nil, err
 		}
-		canonical, err := parse(out, c.Handle, slug, bp, s.types)
+		canonical, err := parse(out, c.Handle, site, slug, bp, s.types)
 		if err != nil {
 			return nil, nil, fmt.Errorf("the entry could not be read back after giving it its %s: %w", strings.Join(p.missing, ", "), err)
 		}

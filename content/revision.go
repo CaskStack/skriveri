@@ -90,6 +90,12 @@ type RevisionSubject struct {
 	Handle string
 	// Entry is the entry's ID; empty for a global set.
 	Entry string
+	// Site is the site of a global set's values: empty for the default
+	// site, as [GlobalValues.Site] is. Each site's values have a history
+	// of their own. It is always empty for an entry, whose ID is its own
+	// in every site: the entry's site is in its snapshot
+	// ([Revision.Site]).
+	Site string
 }
 
 // EntrySubject returns the subject of an entry's revisions.
@@ -97,15 +103,26 @@ func EntrySubject(collection, id string) RevisionSubject {
 	return RevisionSubject{Kind: SubjectEntry, Handle: collection, Entry: id}
 }
 
-// GlobalSubject returns the subject of a global set's revisions.
+// GlobalSubject returns the subject of a global set's revisions in the
+// default site.
 func GlobalSubject(handle string) RevisionSubject {
 	return RevisionSubject{Kind: SubjectGlobal, Handle: handle}
 }
 
-// String names the subject, as "entry blog/01HZ..." or "global site".
+// GlobalSiteSubject returns the subject of the revisions of a global set's
+// values in a site: empty for the default site.
+func GlobalSiteSubject(handle, site string) RevisionSubject {
+	return RevisionSubject{Kind: SubjectGlobal, Handle: handle, Site: site}
+}
+
+// String names the subject, as "entry blog/01HZ...", "global site", or in
+// a site other than the default "global site (site no)".
 func (s RevisionSubject) String() string {
 	if s.Kind == SubjectEntry {
 		return fmt.Sprintf("entry %s/%s", s.Handle, s.Entry)
+	}
+	if s.Site != "" {
+		return fmt.Sprintf("%s %s (site %s)", s.Kind, s.Handle, s.Site)
 	}
 
 	return s.Kind + " " + s.Handle
@@ -119,6 +136,9 @@ func (s RevisionSubject) Check() error {
 		if !ValidID(s.Entry) {
 			return fmt.Errorf("skriveri: revision subject: entry ID %q is invalid: use a 26-character upper-case ULID", s.Entry)
 		}
+		if s.Site != "" {
+			return fmt.Errorf("skriveri: revision subject: an entry's revisions have no site in their subject, but %q was given; the site is in the snapshot", s.Site)
+		}
 	case SubjectGlobal:
 		if s.Entry != "" {
 			return fmt.Errorf("skriveri: revision subject: a global set's revisions have no entry ID, but %q was given", s.Entry)
@@ -128,6 +148,9 @@ func (s RevisionSubject) Check() error {
 	}
 	if !ValidHandle(s.Handle) {
 		return fmt.Errorf("skriveri: revision subject: handle %q is invalid: %s", s.Handle, HandleRule)
+	}
+	if s.Site != "" && !ValidSiteHandle(s.Site) {
+		return fmt.Errorf("skriveri: revision subject: site %q is invalid: %s", s.Site, SiteHandleRule)
 	}
 
 	return nil
@@ -154,6 +177,11 @@ type Revision struct {
 	// be empty.
 	Message string
 
+	// Site and Origin are an entry's site (empty for the default site)
+	// and origin, as stored; they are empty for a global set, whose site
+	// is in its subject.
+	Site   string
+	Origin string
 	// Slug, Status, Date, and EntryCreatedAt are an entry's attributes as
 	// stored; they are empty for a global set.
 	Slug           string
@@ -188,6 +216,12 @@ func (r *Revision) Check() error {
 	if !r.Action.Valid() {
 		return fmt.Errorf("skriveri: revision of %s: action %q is invalid", r.Subject, r.Action)
 	}
+	if r.Site != "" && !ValidSiteHandle(r.Site) {
+		return fmt.Errorf("skriveri: revision of %s: site %q is invalid: %s", r.Subject, r.Site, SiteHandleRule)
+	}
+	if r.Origin != "" && !ValidID(r.Origin) {
+		return fmt.Errorf("skriveri: revision of %s: origin %q is not an entry ID", r.Subject, r.Origin)
+	}
 	if r.Subject.Kind == SubjectEntry && r.Status != "" && !r.Status.Valid() {
 		return fmt.Errorf("skriveri: revision of %s: status %q is invalid", r.Subject, r.Status)
 	}
@@ -210,6 +244,8 @@ func RevisionOf(e *Entry, action RevisionAction) *Revision {
 	return &Revision{
 		Subject:        EntrySubject(e.Collection, e.ID),
 		Action:         action,
+		Site:           e.Site,
+		Origin:         e.Origin,
 		Slug:           e.Slug,
 		Status:         status,
 		Date:           e.Date.UTC().Truncate(time.Second),
@@ -225,7 +261,7 @@ func SameSnapshot(a, b *Revision) bool {
 		return a == b
 	}
 
-	return a.Slug == b.Slug && a.Status == b.Status && a.Date.Equal(b.Date) && SameData(a.Data, b.Data)
+	return a.Site == b.Site && a.Origin == b.Origin && a.Slug == b.Slug && a.Status == b.Status && a.Date.Equal(b.Date) && SameData(a.Data, b.Data)
 }
 
 // SameData reports whether two data maps hold the same values once both

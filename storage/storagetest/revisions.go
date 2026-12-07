@@ -38,6 +38,7 @@ func RunRevisions(t *testing.T, newRepo func(t *testing.T) (storage.RevisionRepo
 	t.Run("Deleted", h(testRevisionDeleted))
 	t.Run("ReturnsCopies", h(testRevisionReturnsCopies))
 	t.Run("ConcurrentAppends", h(testRevisionConcurrentAppends))
+	t.Run("Sites", h(testRevisionSites))
 }
 
 // Fixed IDs the revision suite's entries use.
