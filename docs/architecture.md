@@ -168,9 +168,9 @@ The `mcp` package builds a Model Context Protocol server on the service layer (t
 
 ## What's next
 
-2. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, and indexes on often-queried data fields.
-3. Asset metadata (alt text), rename and move, and thumbnails.
-4. Taxonomies, globals, revisions, and multi-site.
+1. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, and indexes on often-queried data fields.
+2. Asset metadata (alt text), rename and move, and thumbnails.
+3. Taxonomies, globals, revisions, and multi-site.
 
 ## Tracking Laravel Go
 
