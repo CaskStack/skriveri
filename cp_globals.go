@@ -101,8 +101,12 @@ type globalPayload struct {
 }
 
 // globalsUpdate answers PUT /globals/{global}: it saves the set's values,
-// all of them, as the page sends them.
+// all of them, as the page sends them. A user who may not edit the set is
+// refused with the edit permission named, even when they may not view it.
 func (c *CMS) globalsUpdate(r *web.Request) *web.Response {
+	if err := c.allowGlobals(r, content.ActionEdit, r.PathValue("global")); err != nil {
+		return c.unavailable(r, err)
+	}
 	g, res := c.routeGlobal(r)
 	if res != nil {
 		return res

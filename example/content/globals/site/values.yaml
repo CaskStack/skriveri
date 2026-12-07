@@ -1,0 +1,6 @@
+site_name: Skriveri
+tagline: A CMS for Laravel Go
+footer: |-
+  An example site for Skriveri, a CMS for Laravel Go.
+
+  Content lives in `content/` as Markdown files.

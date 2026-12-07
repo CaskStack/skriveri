@@ -1,0 +1,25 @@
+title: Site settings
+fields:
+  - handle: site_name
+    type: text
+    display: Site name
+    instructions: Shown in the header of every page.
+    required: true
+    config:
+      max_length: 60
+  - handle: tagline
+    type: text
+    display: Tagline
+    instructions: A few words beside the site's name.
+    config:
+      max_length: 80
+  - handle: logo
+    type: assets
+    display: Logo
+    instructions: Shown in the header in place of the pen. A square image works best.
+    config:
+      max_items: 1
+  - handle: footer
+    type: markdown
+    display: Footer
+    instructions: Shown at the bottom of every page.
