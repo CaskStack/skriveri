@@ -190,6 +190,28 @@ func (r *Entries) clock(ctx context.Context) (now time.Time) {
 	return date.Now(ctx).UTC().Truncate(time.Second)
 }
 
+// reading returns the context to run a query that returns rows with: ctx,
+// with its values (so the query runs on ctx's database and joins ctx's
+// transaction) but without its cancellation. Callers check ctx.Err()
+// before they query.
+//
+// This works around a lost wakeup in database/sql in Go 1.27.0. When a
+// query's context can be canceled, database/sql starts a goroutine that
+// closes the *sql.Rows once the rows end, taking the rows' new
+// closingMutex for writing while the caller still takes it for reading
+// (Rows.Err, Rows.Close). If a reader holds the mutex when the closer's
+// first compare-and-swap fails and lets go before its second, the closer
+// marks the unlocked mutex "writer waiting" and sleeps with no one left to
+// wake it; every later reader then waits for it, and the query never
+// returns. A context that cannot be canceled starts no such goroutine. It
+// hung the contract suite's concurrent tests on SQLite about once in
+// several hundred runs. The cost is that a canceled context no longer
+// interrupts a SELECT that is already running; Skriveri's queries read
+// one collection. Remove this once Go's database/sql is fixed.
+func reading(ctx context.Context) context.Context {
+	return context.WithoutCancel(ctx)
+}
+
 // row is one row of the table.
 type row struct {
 	ID         string     `db:"id"`
@@ -279,7 +301,7 @@ func (r *Entries) one(ctx context.Context, key, where string, args ...any) (*con
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Select[row](ctx, "select "+columns+" from "+Table+" where "+where, args...)
+	rows, err := db.Select[row](reading(ctx), "select "+columns+" from "+Table+" where "+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: cannot read entry %s: %w", key, err)
 	}
@@ -342,7 +364,7 @@ func (r *Entries) Query(ctx context.Context, q content.EntryQuery) ([]*content.E
 			args = append(args, q.Offset)
 		}
 	}
-	rows, err := db.Select[row](ctx, sql, args...)
+	rows, err := db.Select[row](reading(ctx), sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: cannot query entries of collection %q: %w", q.Collection, err)
 	}
@@ -364,7 +386,7 @@ func (r *Entries) Count(ctx context.Context, q content.EntryQuery) (int, error) 
 		return 0, err
 	}
 	if p.exact {
-		n, err := db.SelectOne[int64](ctx, "select count(*) from "+Table+" where "+joinAnd(p.where), p.args...)
+		n, err := db.SelectOne[int64](reading(ctx), "select count(*) from "+Table+" where "+joinAnd(p.where), p.args...)
 		if err != nil {
 			return 0, fmt.Errorf("skriveri: cannot count entries of collection %q: %w", q.Collection, err)
 		}
@@ -451,7 +473,7 @@ func (r *Entries) write(ctx context.Context, ent *content.Entry, data string, no
 	if !ent.Date.IsZero() {
 		dateArg = &ent.Date
 	}
-	existing, err := db.Select[row](ctx, "select "+columns+" from "+Table+" where \"id\" = ?", ent.ID)
+	existing, err := db.Select[row](reading(ctx), "select "+columns+" from "+Table+" where \"id\" = ?", ent.ID)
 	if err != nil {
 		return err
 	}
@@ -504,7 +526,7 @@ func unchanged(old row, ent *content.Entry, data string) bool {
 // conflict explains a unique violation: the slug is taken, or (rarely) an
 // entry with the same ID was created at the same moment.
 func (r *Entries) conflict(ctx context.Context, ent *content.Entry, cause error) error {
-	holders, err := db.Select[string](ctx, "select \"id\" from "+Table+` where "collection" = ? and "slug" = ? and "id" <> ?`, ent.Collection, ent.Slug, ent.ID)
+	holders, err := db.Select[string](reading(ctx), "select \"id\" from "+Table+` where "collection" = ? and "slug" = ? and "id" <> ?`, ent.Collection, ent.Slug, ent.ID)
 	if err == nil && len(holders) > 0 {
 		return &storage.SlugTakenError{Collection: ent.Collection, Slug: ent.Slug, ID: holders[0]}
 	}
