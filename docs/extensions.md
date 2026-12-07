@@ -193,7 +193,7 @@ Besides the service layer, the core exports what its own panel, console, and MCP
 
 ## A worked example: a content freeze
 
-A freeze stops every change to entries and global values while `SKRIVERI_FREEZE_UNTIL` is in the future: before a launch, during an audit. Reading is unaffected. It is in the core's tests, as `example_extension_test.go`, so it stays correct.
+A freeze stops every change to entries and global values while `SKRIVERI_FREEZE_UNTIL` is in the future: before a launch, during an audit. Reading is unaffected. It is in the core's tests, as `extension_example_test.go`, so it stays correct.
 
 ```go
 type Freeze struct {

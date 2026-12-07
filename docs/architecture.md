@@ -26,46 +26,63 @@ This document records the decisions, how the pieces fit, what is built, its know
 | The site of a call | A `SiteScoper` decides it, from the call's context, and whether the context may work there; without one, the site is the one named, `""` by default | The core passes the site through every entry, global, and revision call; Pro puts it in the context (`WithSite`, the panel's switcher, `--site`, the MCP `site` argument). |
 | `sites:` on collections and global sets | Parsed and kept by the core (`Collection.Sites`, `GlobalSet.Sites`, `InSite`), interpreted only by an extension | The configuration files are decoded strictly, so the key must be known to the core; reading it is harmless, and keeps one file format whether or not Pro is installed. |
 | The panel's extension UI | Generic props the core's built bundle renders, not components an extension injects: a shared `switcher`, an entry's `versions` and `live_url`, a global set's `fallback`, `readonly_reason`, and `details` | The panel ships pre-built and embedded, so an extension can't ship React of its own without a plugin loader, a second build, and a fragile internal API. Generic, documented props keep the contract testable from Go. Per component: the site switcher became `switcher`; the localisations panel `versions`; the site badge on an entry's page is drawn from `switcher`; the entry's site URL `live_url`; the inherited-globals editor `fallback`; the read-only notice for a set outside the site `readonly_reason`; the site row in the details `details`; the translate action a route of Pro's (`PanelRoutes`) that `versions.create` posts to. |
+| Package layout | One root package, `skriveri`, with files named feature first; code moves to a package under `internal/` only when it has a real boundary | See [Package layout](#package-layout). |
 
 ## Package layout
+
+**Decision (0.2.x).** The root package stays one package. Its files are methods on `*skriveri.CMS` that share unexported state (the store, the field type registry, the site state, the revision state), and splitting it into subpackages such as `panel`, `console`, and `site` would mean exporting that state or passing it through new interfaces, which would widen the public API to make the repository look tidier. Instead:
+
+- **Files are named feature first**, so a feature's files sort together: `<feature>.go` is its service layer, and `<feature>_panel.go`, `<feature>_commands.go`, `<feature>_mcp.go`, `<feature>_site.go`, and `<feature>_present.go` its control panel handlers, console commands, MCP wiring, public site, and JSON shapes. Where one feature's code reaches into another's it is named for the one that owns it (`taxonomies_globals.go`: rewriting terms in global sets). Tests sit beside their source (`<feature>_panel_test.go`). Files that serve every feature keep names of their own: `skriveri.go`, `store.go`, `extension.go`, `actor.go`, `present.go`, `panel.go`, `panel_messages.go`, `commands.go`, `mcp.go`, `site.go`, `site_published.go`, and the cross-cutting tests (`database_test.go` with `forEachDriver`, `fixtures_test.go`).
+- **Code moves to `internal/` only with a real boundary**: it needs neither `*CMS` nor the root's unexported types, becomes a small package with a narrow API, imports nothing back from the root, and exports nothing from the root that wasn't exported before. An exported root name it held stays in the root with the same signature. So far that is the Markdown renderer (`internal/markdown`). The panel's validation wording (`panel_messages.go`) stays: it shares the root's `selectOptions`, `sentence`, `formatBytes`, and the date rule with the panel, the asset service, the console, and the extension helpers, and moving them would make a grab-bag package. The asset name, type, and signature checks already live in `content`; what is left in `assets.go` works on the CMS's disk and settings.
+- **Revisit after 1.0.** If the root keeps growing, consider subpackages for the panel, the console, and the public site then, when the API they need from the root is known and stable.
 
 ```
 skriveri.go          The package: Config, New, Register, From; driver settings.
 store.go             Opening and closing the content store; Problems.
-service.go           The service layer (see below).
-present.go           Content in the control panel contract's JSON shapes.
-cp.go, cp_entries.go The control panel's routes, gate, and handlers.
-cp_messages.go       The panel's validation messages, worded for people.
-commands.go          The skriveri:* console commands.
-commands_transfer.go skriveri:export and skriveri:import.
-commands_assets.go   skriveri:assets, skriveri:asset:add, skriveri:asset:delete.
-service_globals.go   Globals in the service layer; cp_globals.go, site_globals.go,
-                     commands_globals.go, and mcp_globals.go use them.
-revisions.go         Revisions in the service layer; cp_revisions.go,
-                     commands_revisions.go, commands_transfer_revisions.go,
-                     mcp_revisions.go, and present_revisions.go use them.
 extension.go         The extension seam: Extension, Extend, the hooks, Ability,
                      Authorize, and the helpers extensions use.
 actor.go             Users and actors (WithActor, ActorFrom).
-assets.go            The assets service: listing, uploads, folders, references.
-cp_assets.go         The panel's asset browser and its JSON endpoints.
-taxonomies.go        The taxonomy service: taxonomies, terms, counts, rename.
-cp_taxonomies.go     The panel's term pages and the term search endpoint.
-commands_taxonomies.go skriveri:taxonomies, terms, make:taxonomy, term:rename.
-site_terms.go        Term pages and indexes, SiteTerm, and the term view functions.
-mcp_taxonomies.go    The taxonomy half of the MCP service.
-mcp.go               The MCP server's route and the skriveri:mcp command.
+present.go           Content in the control panel contract's JSON shapes.
+panel.go             The control panel's routes, gate, shared props, and dashboard.
+panel_messages.go    The panel's validation messages, worded for people.
+commands.go          Registers the skriveri:* commands, their shared helpers,
+                     and skriveri:doctor.
+mcp.go               The MCP server's route, the skriveri:mcp command, and the
+                     entry half of the MCP service.
 site.go              Public site handlers (Show, Index, ShowPage, IndexPage),
-                     CMS.Routes, and the view functions.
-site_entry.go        SiteEntry, the view model, and entry URLs.
-site_service.go      Which entries the public site shows (Published).
-markdown.go          Markdown rendering for the public site, cached.
+                     CMS.Routes, the view functions, and CMS.Markdown.
+site_published.go    Which entries the public site shows (Published).
+entries.go           The service layer for collections and entries (see below);
+                     entries_panel.go, entries_commands.go (collections, entries,
+                     entry, schema, make:collection), and entries_site.go
+                     (SiteEntry, the view model, and entry URLs) use it.
+assets.go            The assets service: listing, uploads, folders, references;
+                     assets_panel.go (the asset browser and its JSON endpoints),
+                     assets_commands.go, and assets_mcp.go use it.
+taxonomies.go        The taxonomy service: taxonomies, terms, counts, rename;
+                     taxonomies_panel.go, taxonomies_commands.go,
+                     taxonomies_mcp.go, and taxonomies_site.go (term pages,
+                     SiteTerm, the term view functions) use it.
+                     taxonomies_problems.go, taxonomies_globals.go, and
+                     taxonomies_revisions.go: its problems, and renames
+                     that reach global sets and revisions.
+globals.go           Globals in the service layer; globals_panel.go,
+                     globals_site.go, globals_commands.go, and globals_mcp.go
+                     use them.
+revisions.go         Revisions in the service layer; revisions_panel.go,
+                     revisions_commands.go, revisions_mcp.go, and
+                     revisions_present.go use them.
+transfer_commands.go skriveri:export and skriveri:import; transfer_revisions.go
+                     carries revisions with --with-revisions.
+internal/markdown/   Markdown rendering for the public site, cached.
 mcp/                 The MCP server: tools (assets.go: the asset tools;
                      taxonomies.go: the term tools),
                      resources, errors, HTTP handler.
 views/               Embedded HTML views (namespace "skriveri").
 dist/                The control panel's built bundle, committed.
-resources/           The control panel's React source.
+resources/           The control panel's React source, and its Node tooling
+                     (package.json, vite.config.ts, tsconfig.json), which
+                     builds to dist/.
 content/             Entry, Collection, Blueprint, EntryQuery, the
                      built-in field types, and the asset rules (names,
                      paths, types, signatures, AssetError), the actions
@@ -112,15 +129,15 @@ The panel is an Inertia application of its own, separate from any Inertia fronte
 
 - Its routes join the application's `web` group under `SKRIVERI_CP_PATH` (`/cp` by default), so they get sessions, encrypted cookies, and CSRF protection.
 - The route group adds its own `inertia.Middleware` with the root view `skriveri::cp` and the root element id `skriveri`. When the application has Inertia middleware too, the panel's runs inside it and replaces its root view and shared props for the panel's routes only.
-- The React source in `resources/js` builds with Vite to `dist/app.js` and `dist/style.css`. `dist/` is committed and embedded, and Laravel serves it at `/vendor/skriveri/`.
-- **Assets.** `GET {cp}/assets` is an Inertia page; the browser's other calls are JSON endpoints in a `Router.JSON()` group (browse, lookup, references, upload, delete, and folders), so even the framework's own refusals (`413`, `419`, `401`, `403`) answer JSON. Uploads are multipart (`files[]`), limited per route with `web.Limits`. They need the CSRF token like any other write: the panel's root view carries it in `<meta name="csrf-token">`, and fetch calls send it as `X-CSRF-TOKEN`. Errors are `{message, code, errors?}`, worded for people (`cp_messages.go`).
+- The React source in `resources/js` builds with Vite, run from `resources/`, to `dist/app.js` and `dist/style.css`. `dist/` is committed and embedded, and Laravel serves it at `/vendor/skriveri/`.
+- **Assets.** `GET {cp}/assets` is an Inertia page; the browser's other calls are JSON endpoints in a `Router.JSON()` group (browse, lookup, references, upload, delete, and folders), so even the framework's own refusals (`413`, `419`, `401`, `403`) answer JSON. Uploads are multipart (`files[]`), limited per route with `web.Limits`. They need the CSRF token like any other write: the panel's root view carries it in `<meta name="csrf-token">`, and fetch calls send it as `X-CSRF-TOKEN`. Errors are `{message, code, errors?}`, worded for people (`panel_messages.go`).
 - **Resilience.** The shared props never fail: when the collections can't be read (the store can't open, say), `nav` is empty. The dashboard then lists the open error, or a database that isn't migrated, among its problems, with counts of zero, so the panel explains what to fix instead of answering `500`. The collection and entry pages redirect there, with an error flash, when the content can't be read.
 
 Consequences to keep in mind:
 
 - **Asset version.** The panel leaves `inertia.Middleware.Version` unset, so it reports the application's own Vite manifest hash. An application's Inertia middleware checks each visit's version before the panel's runs, so the two must agree; a different panel version would turn every panel navigation into a full page load. Asset URLs carry a content hash, so browsers still fetch a new bundle after an upgrade.
 - **Sign-in.** A gate middleware runs first on the panel's route group, so it covers every panel route, and before the panel's Inertia work. `Config.Authorize` decides who may use the panel. When it is nil, the panel is open in the `local` environment (`config.App.Env`) and answers `403` in every other, like Laravel's first-party dashboards. When it is set, a guest fails with `auth.ErrUnauthenticated` (a redirect to the route named `login`, or a `401` without one, exactly as `auth.Authenticate` answers), and a signed-in user for whom `Authorize` returns false gets a `403`; an error from it fails the request. The gate checks for a guest with `auth.ID` rather than adding `auth.Authenticate`, which panics in an application without `auth.Session`. A refused Inertia visit answers `409` with `X-Inertia-Location`, so the browser reloads the page in full and shows the login or error page rather than the panel's client trying to render one of the application's pages. Panel pages receive a `user` prop: without `Config.User`, the signed-in user's `id` (from `auth.ID`), since the framework has no generic way to read a name or email from an application's user type; with it, the `id`, `name`, and `email` it returns. With an `Authorizer` installed, a `can` prop says what the user may do, and the panel hides what they can't. After `Authorize`, the gate calls `Config.User` (an error fails the request) and puts the user in the request's context as the actor. A `*content.ForbiddenError` from the service layer answers `403`: the `Forbidden` Inertia page, or `{message, code: "forbidden", permission}` for JSON clients. The assets under `/vendor/skriveri/` stay public.
-- **Pages.** The routes, pages, and props are fixed by [control-panel-contract.md](control-panel-contract.md). Saves take a JSON body, decoded with exact numbers so integer fields keep their value (the browser itself holds integers exactly only up to 2^53). A failed save redirects back with errors keyed `slug`, `status`, `date`, or `data.<field>` in the session, as the framework's validation does, but without flashing the submitted input as old input: Inertia keeps the form's state itself, and an entry's body can exceed what a cookie session holds. Messages are worded for people from the failed rule and the field's config (`cp_messages.go`, using `content.FieldError`'s `Params`); the MCP server, the console, and the Go API keep the precise messages. JSON clients get a `422`. Successful saves and deletes flash a `success` message with `inertia.Flash`. A relationship field searches its target collection through two JSON endpoints, `entries/search` and `entries/lookup`, built on `SearchEntries` and `LookupEntries`; the edit page sends only the entries a field already links to, so a collection of any size can be linked to.
+- **Pages.** The routes, pages, and props are fixed by [control-panel-contract.md](control-panel-contract.md). Saves take a JSON body, decoded with exact numbers so integer fields keep their value (the browser itself holds integers exactly only up to 2^53). A failed save redirects back with errors keyed `slug`, `status`, `date`, or `data.<field>` in the session, as the framework's validation does, but without flashing the submitted input as old input: Inertia keeps the form's state itself, and an entry's body can exceed what a cookie session holds. Messages are worded for people from the failed rule and the field's config (`panel_messages.go`, using `content.FieldError`'s `Params`); the MCP server, the console, and the Go API keep the precise messages. JSON clients get a `422`. Successful saves and deletes flash a `success` message with `inertia.Flash`. A relationship field searches its target collection through two JSON endpoints, `entries/search` and `entries/lookup`, built on `SearchEntries` and `LookupEntries`; the edit page sends only the entries a field already links to, so a collection of any size can be linked to.
 
 ## Content model
 
