@@ -1,4 +1,4 @@
-import type { Field, EntryOption } from '../types';
+import type { Field, EntriesFieldOptions } from '../types';
 import { fieldType } from './registry';
 import { UnsupportedField } from './UnsupportedField';
 
@@ -8,7 +8,7 @@ type FieldShellProps = {
     onChange: (value: unknown) => void;
     error?: string;
     values: Record<string, unknown>;
-    entryOptions: Record<string, EntryOption[]>;
+    entryOptions: Record<string, EntriesFieldOptions>;
 };
 
 /** The id of a blueprint field's control, used by labels and the error summary. */

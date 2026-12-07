@@ -97,7 +97,57 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 
 `{entry}` is the entry's ID. When the content can't be read (the store can't open, or the database isn't migrated), the collection and entry pages redirect to the dashboard with an `error` flash instead of failing; the dashboard lists what to fix. The index reads `search`, `status`, and `page` from the query string.
 
-`options` on the edit page holds the choices for relationship fields: `options.entries[fieldHandle]` is an `{ id: string; title: string }[]` of the entries the field may pick from.
+`options` on the edit page describes the relationship (`entries`) fields: `options.entries[fieldHandle]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those.
+
+## Relationship fields
+
+An `entries` field's value is unchanged on the wire: an array of entry IDs, in order. Its UI is a searchable combobox that asks two JSON endpoints for entries, so a collection of any size can be linked to.
+
+### Shapes
+
+```ts
+type EntryOption = {
+  id: string
+  title: string          // the "title" data field, or the slug when there is none
+  slug: string
+  status: 'draft' | 'published'
+  scheduled: boolean     // published, but dated in the future (as on EntrySummary)
+  date?: string          // RFC 3339, UTC; absent when the entry has no date
+}
+type EntriesTarget = {
+  handle: string
+  title: string          // the collection's title; its handle made readable when access isn't "ok"
+  access: 'ok' | 'forbidden' | 'missing'
+}
+type EntriesFieldOptions = {
+  collections: EntriesTarget[]                  // the field's target collections: config.collection, or the current collection
+  selected: Record<string, EntryOption | null>  // the stored IDs; null when no target the user may view holds the ID
+}
+```
+
+- `collections` holds one target today, since a field's config names one collection; the shape allows more, and the field shows a switcher when it has more than one it may search.
+- `access` is `forbidden` when the user lacks `view <collection> entries` (checked first, so such a user isn't told whether the collection exists), and `missing` when there is no such collection. With no target `ok`, `selected` is `{}`, and the field shows the stored IDs read-only with a short explanation.
+- `selected` is filled for an existing entry's stored IDs, so the first render needs no request. The field looks up any other ID it holds (a blueprint default, say) with `lookup`. `null` means the entry no longer exists (or is in another collection); the field shows it as "No longer exists", removable.
+
+### Routes
+
+All under the panel's path, behind the same gate, registered as JSON routes. Both need `view <collection> entries`.
+
+| Method and path | Name | Response |
+| --- | --- | --- |
+| `GET /collections/{collection}/entries/search?q=&limit=&exclude=` | `skriveri.entries.search` | `{ entries: EntryOption[]; has_more: boolean }` |
+| `GET /collections/{collection}/entries/lookup?id=a&id=b` | `skriveri.entries.lookup` | `{ entries: Record<string, EntryOption \| null> }` |
+
+- `search` matches entries whose title or slug contains `q`, ignoring case, as the index's search does, in the collection's default order (its sort, or newest first for a dated collection). An empty `q` lists every entry in that order. Drafts and scheduled entries are included. `limit` is 20 unless given, from 1 to 50. `exclude` leaves out one ID (the entry being edited); `has_more` is exact either way.
+- `lookup` takes at most 100 IDs (`id` or `id[]`). An ID that isn't an entry of the collection, including one that isn't an entry ID at all, is `null`.
+
+Errors are `{ message, code, errors? }`, as on the asset endpoints:
+
+| Status | `code` | When | `errors` keys |
+| --- | --- | --- | --- |
+| 404 | `collection_not_found` | No such collection | — |
+| 403 | `forbidden` | No `view <collection> entries`; the body also has `permission` (see [Forbidden](#forbidden)) | — |
+| 422 | `invalid_arguments` | `limit` not a whole number from 1 to 50, or more than 100 IDs | `limit`, `id` |
 
 ## Saving an entry
 

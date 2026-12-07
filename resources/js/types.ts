@@ -90,7 +90,34 @@ export type Entry = {
     data: Record<string, unknown>;
 };
 
-export type EntryOption = { id: string; title: string };
+/** What a relationship field shows of an entry it links to or offers. */
+export type EntryOption = {
+    id: string;
+    title: string;
+    slug: string;
+    status: Status;
+    /** Published, but dated in the future: not on the site until then. */
+    scheduled: boolean;
+    /** RFC 3339; absent when the entry has no date. */
+    date?: string;
+};
+
+/**
+ * A collection an entries field links to. access is "forbidden" when the
+ * user may not view it (the field then shows the stored IDs read-only), and
+ * "missing" when there is no such collection.
+ */
+export type EntriesTarget = { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing' };
+
+/** What the edit page sends for one entries field. */
+export type EntriesFieldOptions = {
+    collections: EntriesTarget[];
+    /** The entries the field links to, by ID; null when none of the viewable targets holds the ID. */
+    selected: Record<string, EntryOption | null>;
+};
+
+/** GET {cp}/collections/{collection}/entries/search. */
+export type EntrySearchResult = { entries: EntryOption[]; has_more: boolean };
 
 /**
  * unreadable: the file was skipped, so its entry isn't on the site.
@@ -121,7 +148,7 @@ export type EntriesEditProps = SharedProps & {
     collection: Collection;
     blueprint: Blueprint;
     entry: Entry | null;
-    options: { entries?: Record<string, EntryOption[]> };
+    options: { entries?: Record<string, EntriesFieldOptions> };
 };
 
 /** The JSON body of POST and PUT /collections/{collection}[/{entry}]. */
