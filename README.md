@@ -204,6 +204,7 @@ A user's permissions are their roles' together. The permissions are:
 | `delete terms`, `delete <taxonomy> terms` | Deleting a term and removing it from every entry. Implies view. |
 | `view globals`, `view <set> globals` | Reading global sets' values, of every set or of one. A set the user can't view is left out of the panel. |
 | `edit globals`, `edit <set> globals` | Changing global sets' values. Implies view. |
+| `access sites`, `access <site> site` | With [several sites](docs/multi-site.md): working in every site, or in one, besides the other permissions. A role with neither works in the default site only, so roles written before sites keep working. |
 
 **The publish rule.** Creating an entry needs `create`; changing one needs `edit`. Either also needs `publish` when the entry is published before or after the save. So an editor without `publish` writes and changes drafts only: they can't publish, unpublish, or change what is live. `publish` alone allows nothing.
 
@@ -437,8 +438,24 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:revisions:prune` | Deletes revisions past each collection's or set's `revisions_keep`, or past `--keep=N`. | `{pruned}` |
 | `skriveri:make:global {handle}` | Creates a global set and a starter blueprint with `title` and `content` fields. `--title`. Never overwrites. | `{global, blueprint}` |
 | `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |
+| `skriveri:sites` | Lists the sites in `sites.yaml`, the default first; without it, the one implicit site. | `{configured, sites: [{handle, title, locale, language, url, default}]}` |
+| `skriveri:entry:localize {id} {site}` | Translates an entry for another site: a draft copy of the original there, linked to it. `--message`. | The new entry, as `skriveri:entry` prints it |
+
+With [several sites](docs/multi-site.md), `skriveri:entries`, `entry`, `globals`, `global`, `global:set`, and `revisions` take `--site=<handle>`, and work in the default site without it. `skriveri:entry --json` includes `site` and `origin`.
 
 Asset errors with `--json` use the panel's codes (`asset_not_found`, `asset_type_not_allowed`, `asset_too_large`, `asset_path_invalid`, `assets_unavailable`). Paths given to `skriveri:asset:add`, `skriveri:export`, and `skriveri:import` are resolved against your application's base path, as `SKRIVERI_CONTENT_PATH` is. Dates in JSON are RFC 3339 strings, or `null`; a `date` field without a time is `YYYY-MM-DD`.
+
+## Sites and translations
+
+Several sites, such as languages or markets, can share one installation. List them in `content/sites.yaml`, the default first, and list the sites each collection and global set is in:
+
+```yaml
+# content/sites.yaml
+en: {title: English, locale: en-GB, url: /}
+no: {title: Norsk, locale: nb-NO, url: /no}
+```
+
+Each site has its own entries, linked to their originals as translations, and its own global values, which fall back to the default site's field by field. The public site gets each site's routes under its prefix or host, with `hreflang` links and a language switcher. The panel works in one site at a time, and `access no site` limits a role to one site. Without `sites.yaml` nothing changes. See [docs/multi-site.md](docs/multi-site.md).
 
 ## Rendering your site
 

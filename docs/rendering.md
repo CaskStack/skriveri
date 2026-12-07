@@ -351,6 +351,32 @@ Only public entries count: published, and not dated in the future (with `Include
 
 For an Inertia frontend, `ShowTermPage` and `TermIndexPage` send the props `term` (`slug`, `title`, `url`, `count`, `data`, `html`), `taxonomy` (`handle`, `title`, `route`), `entries` and `pagination` (as `IndexPage` sends them), or `taxonomy` and `terms`.
 
+## Sites
+
+With several sites in `content/sites.yaml` (see [multi-site.md](multi-site.md)), `cms.Routes` registers each collection and taxonomy once per site it is in, under the site's path prefix or for its host. Register routes of your own once per site with `cms.SiteRoutes`:
+
+```go
+cms.SiteRoutes(route, func(route *routing.Router, site *content.Site) {
+	route.View("/", "home", nil).Name("home")
+	route.Get("/blog", skriveri.Index("blog", "blog.index")).Name("blog.index")
+	route.Get("/blog/{slug}", skriveri.Show("blog", "blog.show")).Name("blog.show")
+})
+```
+
+The callback runs once per site, in the order `sites.yaml` lists them. Its router adds the site's prefix (`/no/blog/{slug}`) or host, and runs each request in that site. Route names outside the default site begin with the site's handle (`no.blog.show`). With one site at `/`, it runs once with `route` itself, so the routes are exactly as without `SiteRoutes`.
+
+In a site's routes, the handlers and view functions read that site's content: `Show` finds the slug in the site, `Index` and `skriveriEntries` list its entries, `skriveriGlobal` reads its global values, and term pages count its entries. An entry with no public version in the site answers 404.
+
+| In a view | Gives |
+| --- | --- |
+| `{{skriveriLang}}` | The site's locale, for `<html lang>`. |
+| `{{skriveriSite}}` | The current `*content.Site`: `.Handle`, `.Title`, `.Locale`, `.Language()`, `.URL`. |
+| `{{range skriveriSites}}` | Each site's home page: `.Site`, `.Title`, `.Locale`, `.Language`, `.URL`, `.Current`. |
+| `{{range .Entry.Localizations}}` | The entry's versions the site shows (published, not in the future, in a routed site), in the same shape, the entry's own with `.Current`. Empty when no other site has one. |
+| `{{.Entry.Site}}` | The handle of the entry's site. |
+
+`Show` adds to the page's head an alternate link per version (`<link rel="alternate" hreflang="nb-NO" href="https://…/no/blog/hello">`), one with `hreflang="x-default"` for the default site's, and `og:locale`, with absolute URLs; `WithoutHead` leaves them out. `ShowPage` sends the versions as the prop `localizations`. `.URL` and `cms.EntryURL` include the site's prefix or host.
+
 ## Inertia pages
 
 If your site is an Inertia frontend, use `ShowPage` and `IndexPage`, which take a page component instead of a view. They take the same options; your web middleware needs `inertia.Middleware`.
