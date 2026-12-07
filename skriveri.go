@@ -131,6 +131,18 @@ type Config struct {
 	// FieldTypes are field types to register alongside the built-in ones.
 	// A type with the name of a built-in type replaces it.
 	FieldTypes []content.FieldType
+	// RevisionsPath is the directory where the flat-file driver keeps
+	// revisions, the history of the entries and global sets whose YAML
+	// says revisions: true. It is outside the content directory on
+	// purpose: revisions are history, which Git already keeps for content
+	// files. SKRIVERI_REVISIONS_PATH sets it, and it is
+	// storage/skriveri/revisions unless set; a relative path is resolved
+	// against the application's base path. The database driver keeps
+	// revisions in its skriveri_revisions table instead.
+	RevisionsPath string
+	// Revisions, when set, is the revision repository Skriveri uses
+	// instead of the one the driver chooses.
+	Revisions storage.RevisionRepository
 	// UnsafeMarkdownHTML lets raw HTML in Markdown fields through to the
 	// public site's pages. It is off unless SKRIVERI_MARKDOWN_UNSAFE_HTML
 	// turns it on, so content written by agents or untrusted editors cannot
@@ -226,6 +238,9 @@ type CMS struct {
 	// warn, when set, receives the warnings that are otherwise logged;
 	// tests set it.
 	warn func(msg string)
+
+	// revs is the revision repository; see revisions.go.
+	revs revisionState
 }
 
 // New returns the package. Each configure function changes the settings
@@ -255,6 +270,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		DatabaseConnection: env.String("SKRIVERI_DB_CONNECTION", ""),
 		ContentPath:        env.String("SKRIVERI_CONTENT_PATH", "content"),
 		Watch:              env.Bool("SKRIVERI_WATCH", true),
+		RevisionsPath:      env.String("SKRIVERI_REVISIONS_PATH", DefaultRevisionsPath),
 
 		UnsafeMarkdownHTML: env.Bool("SKRIVERI_MARKDOWN_UNSAFE_HTML", false),
 
@@ -283,6 +299,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	if err := resolveContentPath(&cfg, app.Config().App.BasePath); err != nil {
 		return err
 	}
+	resolveRevisionsPath(&cfg, app.Config().App.BasePath)
 	if err := checkAssets(&cfg); err != nil {
 		return err
 	}
@@ -295,6 +312,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	c.types = types
 	c.basePath = app.Config().App.BasePath
 	c.roles = roleSource(cfg, c.basePath)
+	c.revs.reset()
 	if err := c.checkMCPRole(); err != nil {
 		return err
 	}

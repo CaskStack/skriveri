@@ -52,7 +52,7 @@ func TestRevisionContractDialects(t *testing.T) {
 func TestRevisionCheck(t *testing.T) {
 	dialects(t, func(t *testing.T, ctx context.Context, conn *db.DB) {
 		r := database.NewRevisions()
-		good := &content.Revision{Subject: content.GlobalSubject("site"), Action: content.ActionUpdated, Data: map[string]any{"a": "b"}}
+		good := &content.Revision{Subject: content.GlobalSubject("site"), Action: content.RevisionUpdated, Data: map[string]any{"a": "b"}}
 		if err := r.Add(ctx, good); err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +93,7 @@ func TestRevisionsWithoutTable(t *testing.T) {
 	if _, err := r.CheckRevisions(ctx); err == nil {
 		t.Fatal("CheckRevisions without the table: no error")
 	}
-	if err := r.Add(ctx, &content.Revision{Subject: content.GlobalSubject("site"), Action: content.ActionUpdated}); err == nil || !strings.Contains(err.Error(), "revision") {
+	if err := r.Add(ctx, &content.Revision{Subject: content.GlobalSubject("site"), Action: content.RevisionUpdated}); err == nil || !strings.Contains(err.Error(), "revision") {
 		t.Fatalf("Add without the table = %v", err)
 	}
 }

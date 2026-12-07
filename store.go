@@ -185,6 +185,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 			out = append(out, c.databaseProblem(err))
 		}
 	}
+	out = append(out, c.revisionProblems(ctx, s)...)
 
 	return append(out, c.assetProblems(ctx)...)
 }

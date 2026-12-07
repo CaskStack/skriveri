@@ -348,7 +348,7 @@ func (r *Revisions) Deleted(ctx context.Context, collection string) ([]*content.
 		// The newest revision that can be read.
 		for _, rid := range ids {
 			if list := r.read(s, []string{rid}); len(list) > 0 {
-				if list[0].Action == content.ActionDeleted {
+				if list[0].Action == content.RevisionDeleted {
 					out = append(out, list[0])
 				}
 				break

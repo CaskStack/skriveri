@@ -290,19 +290,36 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 // So an editor without publish may write and change drafts but not
 // publish, unpublish, or change a published entry. The check comes before
 // validation: a *ForbiddenError says nothing about the entry's values.
+//
+// When the collection's revisions are on, a save that changes the entry
+// records a revision of it, with the message [WithRevisionMessage] gives;
+// see [CMS.Revisions].
 func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, error) {
+	saved, _, err := c.saveEntry(ctx, e)
+
+	return saved, err
+}
+
+// saveEntry saves e as SaveEntry does, and returns the revision it
+// recorded, if any.
+func (c *CMS) saveEntry(ctx context.Context, e *content.Entry) (*content.Entry, *content.Revision, error) {
 	if err := c.allowSave(ctx, e); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s, ent, err := c.checkEntry(ctx, e, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	history := c.entryHistory(ctx, s, ent)
 	if err := s.Entries().Save(ctx, ent); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	saved, err := s.Entries().Find(ctx, ent.ID)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	return s.Entries().Find(ctx, ent.ID)
+	return saved, history.recordEntry(ctx, saved), nil
 }
 
 // ValidateEntry checks an entry exactly as [CMS.SaveEntry] does, without
@@ -416,23 +433,28 @@ func withoutEmpty(data map[string]any) map[string]any {
 
 // DeleteEntry deletes the entry with the given ID, or returns an error
 // matching [storage.ErrNotFound]. An actor in ctx needs delete on its
-// collection; deleting a published entry needs no publish.
+// collection; deleting a published entry needs no publish. When the
+// collection's revisions are on, the deletion is recorded as a revision
+// that keeps the entry's last snapshot, so it can be restored (see
+// [CMS.DeletedEntries]).
 func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 	s, err := c.Store()
 	if err != nil {
 		return err
 	}
-	if _, restricted := ActorFrom(ctx); restricted {
-		e, err := s.Entries().Find(ctx, id)
-		if err != nil {
-			return err
-		}
-		if err := c.allowEntries(ctx, content.ActionDelete, e.Collection); err != nil {
-			return err
-		}
+	e, err := s.Entries().Find(ctx, id)
+	if err != nil {
+		return err
 	}
+	if err := c.allowEntries(ctx, content.ActionDelete, e.Collection); err != nil {
+		return err
+	}
+	if err := s.Entries().Delete(ctx, id); err != nil {
+		return err
+	}
+	c.recordDeletion(ctx, s, e)
 
-	return s.Entries().Delete(ctx, id)
+	return nil
 }
 
 // CreateCollection creates a collection and its blueprint. It refuses, with

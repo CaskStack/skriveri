@@ -417,7 +417,7 @@ func (c *CMS) entriesDestroy(r *web.Request) *web.Response {
 	if res != nil {
 		return res
 	}
-	if err := c.DeleteEntry(r, e.ID); err != nil {
+	if err := c.DeleteEntry(c.panelChange(r, deleteMessage(r)), e.ID); err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return web.Abort(http.StatusNotFound)
 		}
@@ -437,6 +437,8 @@ type entryPayload struct {
 	Status string         `json:"status"`
 	Date   *string        `json:"date"`
 	Data   map[string]any `json:"data"`
+	// Message says what changed and why, for the entry's history.
+	Message string `json:"message"`
 }
 
 // save reads the request's payload into e and saves it through the
@@ -464,7 +466,7 @@ func (c *CMS) save(r *web.Request, e *content.Entry) *web.Response {
 		}
 		e.Date = d
 	}
-	saved, err := c.SaveEntry(r, e)
+	saved, err := c.SaveEntry(c.panelChange(r, p.Message), e)
 	if err != nil {
 		return c.saveFailure(r, e, err)
 	}

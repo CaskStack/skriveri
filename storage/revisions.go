@@ -38,7 +38,7 @@ type RevisionRepository interface {
 	// how many it deleted. keep 0 deletes none.
 	Prune(ctx context.Context, subject content.RevisionSubject, keep int) (int, error)
 	// Deleted returns, for each entry of a collection whose newest
-	// revision is a deletion ([content.ActionDeleted]), that revision,
+	// revision is a deletion ([content.RevisionDeleted]), that revision,
 	// newest first.
 	Deleted(ctx context.Context, collection string) ([]*content.Revision, error)
 	// Subjects returns every subject that has revisions: entries sorted by

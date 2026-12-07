@@ -84,7 +84,7 @@ func entryRevision(collection, id string, action content.RevisionAction, title s
 
 func testRevisionAddAndFind(t *testing.T, r storage.RevisionRepository, ctx context.Context) {
 	before := time.Now().UTC().Truncate(time.Second)
-	rev := addRevision(t, r, ctx, entryRevision("blog", entryA, content.ActionCreated, "Hello"))
+	rev := addRevision(t, r, ctx, entryRevision("blog", entryA, content.RevisionCreated, "Hello"))
 	if !content.ValidID(rev.ID) {
 		t.Fatalf("Add assigned ID %q, want a ULID", rev.ID)
 	}
@@ -95,7 +95,7 @@ func testRevisionAddAndFind(t *testing.T, r storage.RevisionRepository, ctx cont
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
-	if got.ID != rev.ID || got.Subject != rev.Subject || got.Action != content.ActionCreated || !got.CreatedAt.Equal(rev.CreatedAt) {
+	if got.ID != rev.ID || got.Subject != rev.Subject || got.Action != content.RevisionCreated || !got.CreatedAt.Equal(rev.CreatedAt) {
 		t.Fatalf("Find = %+v, want %+v", got, rev)
 	}
 	if got.Data["title"] != "Hello" || got.Slug != "post" || got.Status != content.StatusDraft {
@@ -131,7 +131,7 @@ func testRevisionRoundTrip(t *testing.T, r storage.RevisionRepository, ctx conte
 	}
 	rev := addRevision(t, r, ctx, &content.Revision{
 		Subject:        content.EntrySubject("blog", entryA),
-		Action:         content.ActionPublished,
+		Action:         content.RevisionPublished,
 		ActorID:        "42",
 		ActorName:      "Ada Lovelace",
 		Message:        "Fixed the intro\nand the title",
@@ -158,12 +158,12 @@ func testRevisionRoundTrip(t *testing.T, r storage.RevisionRepository, ctx conte
 	if !got.EntryCreatedAt.Equal(time.Date(2024, 4, 30, 9, 0, 0, 0, time.UTC)) {
 		t.Errorf("EntryCreatedAt = %v", got.EntryCreatedAt)
 	}
-	if got.Action != content.ActionPublished {
+	if got.Action != content.RevisionPublished {
 		t.Errorf("Action = %q", got.Action)
 	}
 
 	// A global set's values, and an entry without a date or data.
-	g := addRevision(t, r, ctx, &content.Revision{Subject: content.GlobalSubject("site"), Action: content.ActionUpdated, Data: map[string]any{"site_name": "Mine"}})
+	g := addRevision(t, r, ctx, &content.Revision{Subject: content.GlobalSubject("site"), Action: content.RevisionUpdated, Data: map[string]any{"site_name": "Mine"}})
 	got, err = r.Find(ctx, g.ID)
 	if err != nil {
 		t.Fatalf("Find(global): %v", err)
@@ -171,7 +171,7 @@ func testRevisionRoundTrip(t *testing.T, r storage.RevisionRepository, ctx conte
 	if got.Subject != content.GlobalSubject("site") || got.Data["site_name"] != "Mine" || got.Slug != "" || !got.Date.IsZero() {
 		t.Errorf("global revision = %+v", got)
 	}
-	e := addRevision(t, r, ctx, &content.Revision{Subject: content.EntrySubject("blog", entryB), Action: content.ActionCreated, Slug: "bare", Status: content.StatusDraft})
+	e := addRevision(t, r, ctx, &content.Revision{Subject: content.EntrySubject("blog", entryB), Action: content.RevisionCreated, Slug: "bare", Status: content.StatusDraft})
 	got, err = r.Find(ctx, e.ID)
 	if err != nil {
 		t.Fatalf("Find(bare): %v", err)
@@ -184,14 +184,14 @@ func testRevisionRoundTrip(t *testing.T, r storage.RevisionRepository, ctx conte
 func testRevisionKeepsIDAndTime(t *testing.T, r storage.RevisionRepository, ctx context.Context) {
 	id := content.NewID()
 	at := time.Date(2023, 1, 2, 3, 4, 5, 600, time.UTC)
-	rev := entryRevision("blog", entryA, content.ActionUpdated, "First")
+	rev := entryRevision("blog", entryA, content.RevisionUpdated, "First")
 	rev.ID, rev.CreatedAt = id, at
 	addRevision(t, r, ctx, rev)
 	if rev.ID != id || !rev.CreatedAt.Equal(at.Truncate(time.Second)) {
 		t.Fatalf("Add changed the ID or time to %s %v", rev.ID, rev.CreatedAt)
 	}
 	// Revisions never change: adding the ID again keeps the first.
-	again := entryRevision("blog", entryA, content.ActionUpdated, "Second")
+	again := entryRevision("blog", entryA, content.RevisionUpdated, "Second")
 	again.ID = id
 	addRevision(t, r, ctx, again)
 	got, err := r.Find(ctx, id)
@@ -208,16 +208,16 @@ func testRevisionKeepsIDAndTime(t *testing.T, r storage.RevisionRepository, ctx 
 
 func testRevisionInvalid(t *testing.T, r storage.RevisionRepository, ctx context.Context) {
 	for name, rev := range map[string]*content.Revision{
-		"kind":       {Subject: content.RevisionSubject{Kind: "page", Handle: "blog"}, Action: content.ActionCreated},
-		"handle":     {Subject: content.EntrySubject("Blog Posts", entryA), Action: content.ActionCreated},
-		"entry id":   {Subject: content.EntrySubject("blog", "not-an-id"), Action: content.ActionCreated},
-		"global id":  {Subject: content.RevisionSubject{Kind: content.SubjectGlobal, Handle: "site", Entry: entryA}, Action: content.ActionCreated},
+		"kind":       {Subject: content.RevisionSubject{Kind: "page", Handle: "blog"}, Action: content.RevisionCreated},
+		"handle":     {Subject: content.EntrySubject("Blog Posts", entryA), Action: content.RevisionCreated},
+		"entry id":   {Subject: content.EntrySubject("blog", "not-an-id"), Action: content.RevisionCreated},
+		"global id":  {Subject: content.RevisionSubject{Kind: content.SubjectGlobal, Handle: "site", Entry: entryA}, Action: content.RevisionCreated},
 		"action":     {Subject: content.EntrySubject("blog", entryA), Action: "archived"},
-		"id":         {ID: "nope", Subject: content.EntrySubject("blog", entryA), Action: content.ActionCreated},
-		"data key":   {Subject: content.EntrySubject("blog", entryA), Action: content.ActionCreated, Data: map[string]any{"Bad Key": 1}},
-		"traversal":  {Subject: content.EntrySubject("..", entryA), Action: content.ActionCreated},
-		"status":     {Subject: content.EntrySubject("blog", entryA), Action: content.ActionCreated, Status: "archived"},
-		"no subject": {Action: content.ActionCreated},
+		"id":         {ID: "nope", Subject: content.EntrySubject("blog", entryA), Action: content.RevisionCreated},
+		"data key":   {Subject: content.EntrySubject("blog", entryA), Action: content.RevisionCreated, Data: map[string]any{"Bad Key": 1}},
+		"traversal":  {Subject: content.EntrySubject("..", entryA), Action: content.RevisionCreated},
+		"status":     {Subject: content.EntrySubject("blog", entryA), Action: content.RevisionCreated, Status: "archived"},
+		"no subject": {Action: content.RevisionCreated},
 	} {
 		if err := r.Add(ctx, rev); err == nil {
 			t.Errorf("Add with an invalid %s: no error", name)
@@ -256,7 +256,7 @@ func testRevisionOrdering(t *testing.T, r storage.RevisionRepository, ctx contex
 	s := content.EntrySubject("blog", entryA)
 	var ids []string
 	for i := range 7 {
-		ids = append(ids, addRevision(t, r, ctx, entryRevision("blog", entryA, content.ActionUpdated, fmt.Sprint("v", i))).ID)
+		ids = append(ids, addRevision(t, r, ctx, entryRevision("blog", entryA, content.RevisionUpdated, fmt.Sprint("v", i))).ID)
 	}
 	slices.Reverse(ids)
 	list := listRevisions(t, r, ctx, s, storage.RevisionPage{})
@@ -267,7 +267,7 @@ func testRevisionOrdering(t *testing.T, r storage.RevisionRepository, ctx contex
 		t.Fatalf("List's first and last = %v, %v", list[0].Data, list[6].Data)
 	}
 	// IDs added out of order (as a copy adds them) still list by ID.
-	early := entryRevision("blog", entryA, content.ActionCreated, "early")
+	early := entryRevision("blog", entryA, content.RevisionCreated, "early")
 	early.ID = "00000000000000000000000001"
 	addRevision(t, r, ctx, early)
 	list = listRevisions(t, r, ctx, s, storage.RevisionPage{})
@@ -280,7 +280,7 @@ func testRevisionPagination(t *testing.T, r storage.RevisionRepository, ctx cont
 	s := content.GlobalSubject("site")
 	var ids []string
 	for i := range 5 {
-		ids = append(ids, addRevision(t, r, ctx, &content.Revision{Subject: s, Action: content.ActionUpdated, Data: map[string]any{"n": int64(i)}}).ID)
+		ids = append(ids, addRevision(t, r, ctx, &content.Revision{Subject: s, Action: content.RevisionUpdated, Data: map[string]any{"n": int64(i)}}).ID)
 	}
 	slices.Reverse(ids)
 	for _, tc := range []struct {
@@ -314,7 +314,7 @@ func testRevisionSubjectsIsolated(t *testing.T, r storage.RevisionRepository, ct
 	}
 	for i, s := range subjects {
 		for range i + 1 {
-			addRevision(t, r, ctx, &content.Revision{Subject: s, Action: content.ActionUpdated, Slug: "x", Status: content.StatusDraft, Data: map[string]any{"subject": s.String()}})
+			addRevision(t, r, ctx, &content.Revision{Subject: s, Action: content.RevisionUpdated, Slug: "x", Status: content.StatusDraft, Data: map[string]any{"subject": s.String()}})
 		}
 	}
 	for i, s := range subjects {
@@ -345,8 +345,8 @@ func testRevisionPrune(t *testing.T, r storage.RevisionRepository, ctx context.C
 	other := content.EntrySubject("blog", entryB)
 	var ids []string
 	for i := range 10 {
-		ids = append(ids, addRevision(t, r, ctx, entryRevision("blog", entryA, content.ActionUpdated, fmt.Sprint(i))).ID)
-		addRevision(t, r, ctx, entryRevision("blog", entryB, content.ActionUpdated, fmt.Sprint(i)))
+		ids = append(ids, addRevision(t, r, ctx, entryRevision("blog", entryA, content.RevisionUpdated, fmt.Sprint(i))).ID)
+		addRevision(t, r, ctx, entryRevision("blog", entryB, content.RevisionUpdated, fmt.Sprint(i)))
 	}
 	slices.Reverse(ids)
 	if n, err := r.Prune(ctx, s, 0); err != nil || n != 0 {
@@ -377,16 +377,16 @@ func testRevisionDeleted(t *testing.T, r storage.RevisionRepository, ctx context
 	add := func(collection, id string, action content.RevisionAction) *content.Revision {
 		return addRevision(t, r, ctx, entryRevision(collection, id, action, string(action)))
 	}
-	add("blog", entryA, content.ActionCreated)
-	deletedA := add("blog", entryA, content.ActionDeleted)
-	add("blog", entryB, content.ActionCreated)
-	add("blog", entryB, content.ActionDeleted)
-	add("blog", entryB, content.ActionRestored)
-	add("blog", entryC, content.ActionDeleted)
-	add("blog", entryC, content.ActionCreated)
-	deletedC := add("blog", entryC, content.ActionDeleted)
-	add("pages", entryA, content.ActionDeleted)
-	addRevision(t, r, ctx, &content.Revision{Subject: content.GlobalSubject("blog"), Action: content.ActionUpdated})
+	add("blog", entryA, content.RevisionCreated)
+	deletedA := add("blog", entryA, content.RevisionDeleted)
+	add("blog", entryB, content.RevisionCreated)
+	add("blog", entryB, content.RevisionDeleted)
+	add("blog", entryB, content.RevisionRestored)
+	add("blog", entryC, content.RevisionDeleted)
+	add("blog", entryC, content.RevisionCreated)
+	deletedC := add("blog", entryC, content.RevisionDeleted)
+	add("pages", entryA, content.RevisionDeleted)
+	addRevision(t, r, ctx, &content.Revision{Subject: content.GlobalSubject("blog"), Action: content.RevisionUpdated})
 	got, err := r.Deleted(ctx, "blog")
 	if err != nil {
 		t.Fatalf("Deleted: %v", err)
@@ -407,7 +407,7 @@ func testRevisionDeleted(t *testing.T, r storage.RevisionRepository, ctx context
 
 func testRevisionReturnsCopies(t *testing.T, r storage.RevisionRepository, ctx context.Context) {
 	data := map[string]any{"title": "Hello", "tags": []string{"a"}}
-	rev := addRevision(t, r, ctx, &content.Revision{Subject: content.GlobalSubject("site"), Action: content.ActionUpdated, Data: data})
+	rev := addRevision(t, r, ctx, &content.Revision{Subject: content.GlobalSubject("site"), Action: content.RevisionUpdated, Data: data})
 	data["title"] = "Changed after Add"
 	got, _ := r.Find(ctx, rev.ID)
 	got.Data["title"] = "Changed after Find"
@@ -431,7 +431,7 @@ func testRevisionConcurrentAppends(t *testing.T, r storage.RevisionRepository, c
 		go func() {
 			defer wg.Done()
 			for i := range each {
-				rev := entryRevision("blog", entryA, content.ActionUpdated, fmt.Sprintf("w%d-%d", w, i))
+				rev := entryRevision("blog", entryA, content.RevisionUpdated, fmt.Sprintf("w%d-%d", w, i))
 				if err := r.Add(ctx, rev); err != nil {
 					errs <- err
 				}
@@ -462,7 +462,7 @@ func testRevisionConcurrentAppends(t *testing.T, r storage.RevisionRepository, c
 	go func() {
 		defer wg.Done()
 		for i := range 5 {
-			_ = r.Add(ctx, entryRevision("blog", entryA, content.ActionUpdated, fmt.Sprint("late", i)))
+			_ = r.Add(ctx, entryRevision("blog", entryA, content.RevisionUpdated, fmt.Sprint("late", i)))
 		}
 	}()
 	go func() {

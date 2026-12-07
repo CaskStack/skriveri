@@ -68,7 +68,7 @@ func TestRevisionFile(t *testing.T) {
 	rev := &content.Revision{
 		ID:             "01JEZ0000000000000000000R1",
 		Subject:        content.EntrySubject("blog", "01JEZ0000000000000000000E1"),
-		Action:         content.ActionUpdated,
+		Action:         content.RevisionUpdated,
 		CreatedAt:      time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC),
 		ActorID:        "7",
 		ActorName:      "Ada",
@@ -113,7 +113,7 @@ data:
 	if string(raw) != want {
 		t.Errorf("revision file:\n%s\nwant:\n%s", raw, want)
 	}
-	g := &content.Revision{Subject: content.GlobalSubject("site"), Action: content.ActionCreated}
+	g := &content.Revision{Subject: content.GlobalSubject("site"), Action: content.RevisionCreated}
 	if err := r.Add(t.Context(), g); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestRevisionCheck(t *testing.T) {
 	r := flatfile.NewRevisions(dir)
 	ctx := t.Context()
 	s := content.EntrySubject("blog", "01JEZ0000000000000000000E1")
-	good := &content.Revision{Subject: s, Action: content.ActionCreated, Slug: "a", Status: content.StatusDraft}
+	good := &content.Revision{Subject: s, Action: content.RevisionCreated, Slug: "a", Status: content.StatusDraft}
 	if err := r.Add(ctx, good); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestRevisionCheck(t *testing.T) {
 	if err != nil || len(problems) != 1 || !problems[0].Unwritable {
 		t.Fatalf("CheckRevisions under a file = %+v, %v; want it unwritable", problems, err)
 	}
-	if err := flatfile.NewRevisions(filepath.Join(file, "revisions")).Add(ctx, &content.Revision{Subject: s, Action: content.ActionCreated}); err == nil {
+	if err := flatfile.NewRevisions(filepath.Join(file, "revisions")).Add(ctx, &content.Revision{Subject: s, Action: content.RevisionCreated}); err == nil {
 		t.Fatal("Add under a file: no error")
 	}
 }

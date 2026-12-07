@@ -53,8 +53,8 @@ func TestTheDashboardListsCollectionsAndProblems(t *testing.T) {
 		AssertOK().
 		AssertInertia("Dashboard").
 		AssertProp("collections", []map[string]any{
-			{"handle": "blog", "title": "Blog", "dated": true, "route": "/blog/{slug}", "blueprint": "blog", "count": 2},
-			{"handle": "pages", "title": "Pages", "dated": false, "route": nil, "blueprint": "page", "count": 0},
+			{"handle": "blog", "title": "Blog", "dated": true, "route": "/blog/{slug}", "blueprint": "blog", "revisions": false, "count": 2},
+			{"handle": "pages", "title": "Pages", "dated": false, "route": nil, "blueprint": "page", "revisions": false, "count": 0},
 		}).
 		AssertProp("problems.0.path", s.dir+"/collections/pages/Bad Name.md").
 		AssertProp("nav.collections", []map[string]string{{"handle": "blog", "title": "Blog"}, {"handle": "pages", "title": "Pages"}}).

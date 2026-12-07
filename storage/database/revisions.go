@@ -353,7 +353,7 @@ func (r *Revisions) Deleted(ctx context.Context, collection string) ([]*content.
 		col("n", "subject") + " = " + col("r", "subject") + " and " + col("n", "handle") + " = " + col("r", "handle") + " and " +
 		col("n", "entry") + " = " + col("r", "entry") + ") order by " + col("r", "id") + " desc"
 
-	return r.selectRevisions(ctx, "the deleted entries of collection "+collection, query, content.SubjectEntry, collection, string(content.ActionDeleted))
+	return r.selectRevisions(ctx, "the deleted entries of collection "+collection, query, content.SubjectEntry, collection, string(content.RevisionDeleted))
 }
 
 // Subjects returns every subject that has revisions.

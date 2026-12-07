@@ -53,6 +53,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	api.Get("/collections/{collection}/entries/lookup", c.entriesLookup).Name("entries.lookup")
 	c.assetRoutes(panel)
 	c.globalRoutes(panel)
+	c.revisionRoutes(panel)
 }
 
 // gate lets through only the visitors who may use the control panel.

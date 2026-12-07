@@ -146,19 +146,35 @@ func (c *CMS) GlobalSchema(ctx context.Context, handle string) (map[string]any, 
 //
 // An actor in ctx needs edit on the set ("edit site globals", or "edit
 // globals"), checked before validation.
+//
+// When the set's revisions are on, a save that changes its values records
+// a revision, with the message [WithRevisionMessage] gives.
 func (c *CMS) SaveGlobal(ctx context.Context, handle string, data map[string]any) (*Global, error) {
+	g, _, err := c.saveGlobal(ctx, handle, data)
+
+	return g, err
+}
+
+// saveGlobal saves a set's values as SaveGlobal does, and returns the
+// revision it recorded, if any.
+func (c *CMS) saveGlobal(ctx context.Context, handle string, data map[string]any) (*Global, *content.Revision, error) {
 	if err := c.allowGlobals(ctx, content.ActionEdit, handle); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s, values, err := c.checkGlobal(ctx, handle, data, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	history := c.globalHistory(ctx, s, values.Handle)
 	if err := s.Globals().Save(ctx, values); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	g, err := c.Global(ctx, handle)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	return c.Global(ctx, handle)
+	return g, history.recordGlobal(ctx, g), nil
 }
 
 // UpdateGlobal changes some of a global set's values and keeps the rest,

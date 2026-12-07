@@ -25,6 +25,7 @@ func collectionJSON(col *content.Collection) map[string]any {
 		"dated":     col.Dated,
 		"route":     route,
 		"blueprint": col.BlueprintHandle(),
+		"revisions": col.Revisions,
 	}
 }
 

@@ -74,7 +74,7 @@ func TestPlainData(t *testing.T) {
 	if content.SameData(map[string]any{"a": []string{"x"}}, map[string]any{"a": []string{"y"}}) {
 		t.Fatal("SameData: different lists are the same")
 	}
-	a := content.RevisionOf(&content.Entry{ID: content.NewID(), Collection: "blog", Slug: "a", Data: map[string]any{"x": 1}}, content.ActionCreated)
+	a := content.RevisionOf(&content.Entry{ID: content.NewID(), Collection: "blog", Slug: "a", Data: map[string]any{"x": 1}}, content.RevisionCreated)
 	b := a.Clone()
 	if a.Status != content.StatusPublished || !content.SameSnapshot(a, b) {
 		t.Fatal("RevisionOf: an empty status is published, and a clone is the same snapshot")

@@ -51,24 +51,24 @@ type RevisionAction string
 
 // The actions a revision records.
 const (
-	// ActionCreated is the first save of an entry, or of a global set's
+	// RevisionCreated is the first save of an entry, or of a global set's
 	// values.
-	ActionCreated RevisionAction = "created"
-	// ActionUpdated is a change that kept the entry's status.
-	ActionUpdated RevisionAction = "updated"
-	// ActionPublished is a change that made a draft published.
-	ActionPublished RevisionAction = "published"
-	// ActionUnpublished is a change that made a published entry a draft.
-	ActionUnpublished RevisionAction = "unpublished"
-	// ActionRestored is a change that restored an earlier revision.
-	ActionRestored RevisionAction = "restored"
-	// ActionDeleted is an entry's deletion. Its snapshot is the entry as
+	RevisionCreated RevisionAction = "created"
+	// RevisionUpdated is a change that kept the entry's status.
+	RevisionUpdated RevisionAction = "updated"
+	// RevisionPublished is a change that made a draft published.
+	RevisionPublished RevisionAction = "published"
+	// RevisionUnpublished is a change that made a published entry a draft.
+	RevisionUnpublished RevisionAction = "unpublished"
+	// RevisionRestored is a change that restored an earlier revision.
+	RevisionRestored RevisionAction = "restored"
+	// RevisionDeleted is an entry's deletion. Its snapshot is the entry as
 	// it was last stored, so the entry can be restored.
-	ActionDeleted RevisionAction = "deleted"
+	RevisionDeleted RevisionAction = "deleted"
 )
 
 // RevisionActions lists the actions, in the order above.
-var RevisionActions = []RevisionAction{ActionCreated, ActionUpdated, ActionPublished, ActionUnpublished, ActionRestored, ActionDeleted}
+var RevisionActions = []RevisionAction{RevisionCreated, RevisionUpdated, RevisionPublished, RevisionUnpublished, RevisionRestored, RevisionDeleted}
 
 // Valid reports whether a is one of the known actions.
 func (a RevisionAction) Valid() bool {

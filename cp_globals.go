@@ -98,6 +98,8 @@ func globalEntryTargets(f content.Field) []string {
 // globalPayload is the JSON body of PUT /globals/{global}.
 type globalPayload struct {
 	Data map[string]any `json:"data"`
+	// Message says what changed and why, for the set's history.
+	Message string `json:"message"`
 }
 
 // globalsUpdate answers PUT /globals/{global}: it saves the set's values,
@@ -121,7 +123,7 @@ func (c *CMS) globalsUpdate(r *web.Request) *web.Response {
 	if err := dec.Decode(p); err != nil {
 		return web.Abortf(http.StatusBadRequest, `The request body must be a JSON object such as {"data": {"site_name": "My site"}}: %v`, err)
 	}
-	if _, err := c.SaveGlobal(r, g.Set.Handle, p.Data); err != nil {
+	if _, err := c.SaveGlobal(c.panelChange(r, p.Message), g.Set.Handle, p.Data); err != nil {
 		return c.globalSaveFailure(r, g, err)
 	}
 	inertia.Flash(r, "success", fmt.Sprintf("%s saved.", g.Title()))
@@ -180,5 +182,6 @@ func globalJSON(g *Global) map[string]any {
 		"title":      g.Title(),
 		"blueprint":  g.Blueprint.Handle,
 		"updated_at": timeOrNull(g.UpdatedAt),
+		"revisions":  g.Set.Revisions,
 	}
 }
