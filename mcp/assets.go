@@ -1,0 +1,200 @@
+package mcp
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/caskstack/skriveri/content"
+)
+
+// The asset tools' names.
+const (
+	ToolListAssets  = "list_assets"
+	ToolUploadAsset = "upload_asset"
+	ToolDeleteAsset = "delete_asset"
+)
+
+// MaxUploadBytes is the most bytes a file sent to upload_asset may have,
+// once decoded from base64: 5 MiB. The application's own limit
+// (SKRIVERI_ASSET_MAX_SIZE) applies too.
+const MaxUploadBytes = 5 << 20
+
+// AssetService is the part of the service layer the asset tools use. When
+// the Service given to [NewServer] implements it too, as
+// (*skriveri.CMS).MCPService does, the server has the tools list_assets,
+// upload_asset, and delete_asset. Each presents assets in the control
+// panel contract's shapes, and fails with a *content.AssetError (or
+// *content.AssetUploadError) the tools report with its code.
+type AssetService interface {
+	// ListAssetsJSON lists a folder below the assets root ("" for the
+	// root): {dir, folders: [{name, path}], assets: [Asset]}.
+	ListAssetsJSON(ctx context.Context, dir string) (map[string]any, error)
+	// UploadAssetJSON stores a file in a folder under a safe, free name and
+	// returns it as an Asset: {path, name, dir, url, size, mime, kind,
+	// modified_at, width?, height?}.
+	UploadAssetJSON(ctx context.Context, dir, name string, data []byte) (map[string]any, error)
+	// DeleteAssetJSON deletes an asset and returns {deleted: path,
+	// references: [{collection, id, slug, title, field}]}, the entries
+	// that still name it.
+	DeleteAssetJSON(ctx context.Context, path string) (map[string]any, error)
+}
+
+// registerAssets adds the asset tools when the service has them, leaving
+// out those that change assets when readOnly is set.
+func (t *tools) registerAssets(add func(*sdk.Tool, handler), readOnly bool) {
+	if _, ok := t.svc.(AssetService); !ok {
+		return
+	}
+	no, yes := false, true
+	add(&sdk.Tool{
+		Name:        ToolListAssets,
+		Title:       "List assets",
+		Description: "List a folder of assets (uploaded files such as images and PDFs): its folders and its files, each with path, name, dir, url (its public URL), size in bytes, mime, kind (image, video, audio, document, or other), modified_at, and for JPEG, PNG, and GIF images width and height. An entry's assets field holds asset paths, such as \"images/cover.jpg\", relative to the assets root.",
+		InputSchema: objectSchema(map[string]any{
+			"dir": prop("string", "The folder, relative to the assets root, such as \"images\" or \"images/2024\"; the root when omitted or \"\"."),
+		}),
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no},
+	}, t.listAssets)
+	if readOnly {
+		return
+	}
+	add(&sdk.Tool{
+		Name:        ToolUploadAsset,
+		Title:       "Upload an asset",
+		Description: fmt.Sprintf("Store a file in the assets and return it with its path and public URL; put the path in an entry's assets field to use it. Send the file's bytes base64-encoded in content: at most %d MiB once decoded, and no more than the site's own limit. name is the file's name with its extension, such as \"cover.jpg\"; it is made safe (lowercase, spaces to hyphens, other characters dropped), and a name that is taken gets -2, -3, and so on, so use the returned path. A name with a slash, or one that starts with a dot, is refused. Only the site's allowed types may be uploaded (by default images, PDFs, text, audio, video, ZIP, and Office files; never SVG, HTML, or scripts), and an image, PDF, audio, or video file must really be what its extension says. The folder is created when missing.", MaxUploadBytes>>20),
+		InputSchema: objectSchema(map[string]any{
+			"dir":     prop("string", "The folder to store it in, relative to the assets root, such as \"images\"; the root when omitted."),
+			"name":    prop("string", "The file's name with its extension, such as \"cover.jpg\"."),
+			"content": prop("string", fmt.Sprintf("The file's bytes, base64-encoded (standard alphabet, padding optional): at most %d MiB once decoded.", MaxUploadBytes>>20)),
+		}, "name", "content"),
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no},
+	}, t.uploadAsset)
+	add(&sdk.Tool{
+		Name:        ToolDeleteAsset,
+		Title:       "Delete an asset",
+		Description: "Delete an asset for good. Entries that name it keep the path, which then points at nothing: the result lists them in references, so you can update them with update_entry.",
+		InputSchema: objectSchema(map[string]any{
+			"path": prop("string", "The asset's path, relative to the assets root, such as \"images/cover.jpg\"."),
+		}, "path"),
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
+	}, t.deleteAsset)
+}
+
+func (t *tools) listAssets(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Dir string `json:"dir"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	out, err := t.svc.(AssetService).ListAssetsJSON(ctx, args.Dir)
+	if err != nil {
+		return nil, err
+	}
+	folders, _ := out["folders"].([]map[string]any)
+	assets, _ := out["assets"].([]map[string]any)
+	where := "the assets root"
+	if args.Dir != "" {
+		where = fmt.Sprintf("folder %q", args.Dir)
+	}
+
+	return success(fmt.Sprintf("%s holds %s and %s.", strings.ToUpper(where[:1])+where[1:], plural(len(folders), "folder", "folders"), plural(len(assets), "file", "files")), out), nil
+}
+
+func (t *tools) uploadAsset(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Dir     string `json:"dir"`
+		Name    string `json:"name"`
+		Content string `json:"content"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	if err := requireArg("name", args.Name, `"cover.jpg"`); err != nil {
+		return nil, err
+	}
+	encoded := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, args.Content)
+	if encoded == "" {
+		return nil, invalidArgs("content", "The argument \"content\" is required: the file's bytes, base64-encoded.")
+	}
+	if base64.RawStdEncoding.DecodedLen(len(strings.TrimRight(encoded, "="))) > MaxUploadBytes {
+		return nil, &toolError{
+			Code:    content.AssetTooLarge,
+			Message: fmt.Sprintf("The file is larger than the %d MiB upload_asset takes. A person can add a larger file with the skriveri:asset:add command or the control panel.", MaxUploadBytes>>20),
+			Details: map[string]any{"name": args.Name, "max_bytes": MaxUploadBytes},
+		}
+	}
+	data, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(encoded, "="))
+	if err != nil {
+		return nil, invalidArgs("content", "The argument \"content\" is not valid base64 (%v): encode the file's bytes with the standard base64 alphabet.", err)
+	}
+	asset, err := t.svc.(AssetService).UploadAssetJSON(ctx, args.Dir, args.Name, data)
+	if err != nil {
+		return nil, err
+	}
+
+	return success(fmt.Sprintf("Stored %s (%v bytes) at %s.", asset["path"], asset["size"], asset["url"]), map[string]any{"asset": asset}), nil
+}
+
+func (t *tools) deleteAsset(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Path string `json:"path"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	if err := requireArg("path", args.Path, `"images/cover.jpg"`); err != nil {
+		return nil, err
+	}
+	out, err := t.svc.(AssetService).DeleteAssetJSON(ctx, args.Path)
+	if err != nil {
+		return nil, err
+	}
+	summary := fmt.Sprintf("Deleted %s.", args.Path)
+	if refs, _ := out["references"].([]map[string]any); len(refs) > 0 {
+		summary += fmt.Sprintf(" %s still name it: update them to remove it.", plural(len(refs), "entry", "entries"))
+	}
+
+	return success(summary, out), nil
+}
+
+// assetFailure turns an asset error into a tool error, or returns nil when
+// err is not one.
+func assetFailure(err error) *toolError {
+	var upErr *content.AssetUploadError
+	var aerr *content.AssetError
+	switch {
+	case errors.As(err, &upErr) && len(upErr.Files) > 0:
+		aerr = upErr.Files[0]
+	case errors.As(err, &aerr):
+	default:
+		return nil
+	}
+	msg := strings.ToUpper(aerr.Message[:1]) + aerr.Message[1:] + "."
+	switch aerr.Code {
+	case content.AssetNotFound:
+		msg += " list_assets lists what there is."
+	case content.AssetsUnavailable:
+		msg += " A person must fix the site's settings; content_problems reports it too."
+	}
+	details := map[string]any{"field": orNull(aerr.Field), "path": orNull(aerr.Path)}
+	if len(aerr.Allowed) > 0 {
+		details["allowed"] = aerr.Allowed
+	}
+	if aerr.MaxBytes > 0 {
+		details["max_bytes"] = aerr.MaxBytes
+	}
+
+	return &toolError{Code: aerr.Code, Message: msg, Details: details}
+}

@@ -74,12 +74,18 @@ func TestMigrations(t *testing.T) {
 		if err != nil || !has {
 			t.Fatalf("HasTable = %v, %v; want the migration to create %s", has, err, database.Table)
 		}
-		has, err = schema.HasColumns(ctx, database.Table, "id", "collection", "slug", "status", "date", "data", "created_at", "updated_at")
+		has, err = schema.HasColumns(ctx, database.Table, "id", "collection", "site", "origin", "slug", "status", "date", "data", "created_at", "updated_at")
 		if err != nil || !has {
 			t.Errorf("HasColumns = %v, %v", has, err)
 		}
-		if has, err := schema.HasUnique(ctx, database.Table, "collection", "slug"); err != nil || !has {
-			t.Errorf("unique index on (collection, slug): %v, %v", has, err)
+		if has, err := schema.HasUnique(ctx, database.Table, "collection", "site", "slug"); err != nil || !has {
+			t.Errorf("unique index on (collection, site, slug): %v, %v", has, err)
+		}
+		if has, err := schema.HasUnique(ctx, database.Table, "collection", "slug"); err != nil || has {
+			t.Errorf("unique index on (collection, slug) is still there: %v, %v", has, err)
+		}
+		if has, err := schema.HasIndex(ctx, database.Table, "origin"); err != nil || !has {
+			t.Errorf("index on origin: %v, %v", has, err)
 		}
 		if has, err := schema.HasIndex(ctx, database.Table, "collection", "status", "date"); err != nil || !has {
 			t.Errorf("index on (collection, status, date): %v, %v", has, err)
@@ -89,10 +95,11 @@ func TestMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, c := range cols {
-			if c.Name == "date" && !c.Nullable {
-				t.Errorf("date is not nullable")
+			nullable := c.Name == "date" || c.Name == "search" || c.Name == "origin"
+			if nullable && !c.Nullable {
+				t.Errorf("%s is not nullable", c.Name)
 			}
-			if c.Name != "date" && c.Nullable {
+			if !nullable && c.Nullable {
 				t.Errorf("%s is nullable", c.Name)
 			}
 			if conn.Dialect() == db.Postgres && c.Name == "data" && c.Type != "jsonb" {
@@ -100,12 +107,22 @@ func TestMigrations(t *testing.T) {
 			}
 		}
 		if conn.Dialect() == db.Postgres {
-			collations, err := db.Select[string](ctx, "select column_name || '=' || coalesce(collation_name, '') from information_schema.columns where table_schema = current_schema() and table_name = ? and column_name in ('id', 'collection', 'slug', 'status') order by column_name", database.Table)
+			collations, err := db.Select[string](ctx, "select column_name || '=' || coalesce(collation_name, '') from information_schema.columns where table_schema = current_schema() and table_name = ? and column_name in ('id', 'collection', 'site', 'origin', 'slug', 'status') order by column_name", database.Table)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Join(collations, " "); got != "collection=C id=C slug=C status=C" {
+			if got := strings.Join(collations, " "); got != "collection=C id=C origin=C site=C slug=C status=C" {
 				t.Errorf("text column collations: %s, want C for each", got)
+			}
+		}
+		if d := conn.Dialect(); d == db.MySQL || d == db.MariaDB {
+			collations, err := db.Select[string](ctx, "select concat(column_name, '=', coalesce(collation_name, '')) from information_schema.columns where table_schema = database() and table_name = ? and column_name in ('id', 'collection', 'site', 'origin', 'slug', 'status') order by column_name", database.Table)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := map[db.Dialect]string{db.MySQL: "utf8mb4_0900_bin", db.MariaDB: "utf8mb4_nopad_bin"}[d]
+			if got, want := strings.Join(collations, " "), "collection="+c+" id="+c+" origin="+c+" site="+c+" slug="+c+" status="+c; got != want {
+				t.Errorf("text column collations: %s, want %s", got, want)
 			}
 		}
 
@@ -115,8 +132,9 @@ func TestMigrations(t *testing.T) {
 			t.Errorf("second Migrate ran %d migrations, %v; want 0", n, err)
 		}
 		// Laravel Go migrations have no down step; migrate:fresh drops the
-		// table and runs the migration again.
-		if _, err := db.Exec(ctx, "insert into "+database.Table+` ("id", "collection", "slug", "status", "data", "created_at", "updated_at") values (?, 'blog', 'x', 'published', '{}', ?, ?)`, content.NewID(), time.Now(), time.Now()); err != nil {
+		// table and runs the migrations again.
+		q := conn.Dialect().Quote
+		if _, err := db.Exec(ctx, "insert into "+database.Table+" ("+q("id")+", "+q("collection")+", "+q("slug")+", "+q("status")+", "+q("data")+", "+q("created_at")+", "+q("updated_at")+") values (?, 'blog', 'x', 'published', '{}', ?, ?)", content.NewID(), time.Now(), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if n, err := migrator.Fresh(ctx); err != nil || n != len(migrations.All) {

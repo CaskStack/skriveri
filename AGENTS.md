@@ -11,6 +11,7 @@ Skriveri is a CMS package for Laravel Go (`go.laravel.com`). Read `docs/architec
 - **Configuration is files; content is switchable.** Blueprints, collections, and settings are always YAML files.
 - **No global state.** Laravel Go builds one application per test; keep everything on the `*skriveri.CMS` value or in the context.
 - **`Register` must be repeatable.** Assign settings and lists in it; never append to what an earlier call left.
+- **The core stays neutral.** Roles, permissions, and several sites are Skriveri Pro's, an extension in its own module. The core names what a call does (an `Ability`) and asks the installed extensions; it never interprets roles, `roles.yaml`, or `sites.yaml`. A feature an extension needs goes in as a general hook, documented in `docs/extensions.md` and tested with a fake extension, not as Pro logic in the core.
 
 ## AI-ready by design
 
@@ -30,19 +31,29 @@ store.go             Opening and closing the content store; Problems.
 service.go           The service layer: the one Go API to content.
 present.go           Content in the control panel contract's JSON shapes.
 cp.go, cp_entries.go The control panel's routes, gate, and handlers.
+*_globals.go         Global sets: service, panel, site, commands, MCP.
+*revisions*.go       Revisions: service (revisions.go), panel, commands, export/import, MCP.
 cp_messages.go       The panel's validation messages, worded for people.
 commands.go          The skriveri:* console commands.
 commands_transfer.go skriveri:export and skriveri:import.
+taxonomies.go        The taxonomy service; cp_taxonomies.go, site_terms.go,
+                     commands_taxonomies.go, mcp_taxonomies.go use it.
+extension.go         The extension seam: Extension, Extend, the hook interfaces, Ability,
+                     Authorize, and the helpers extensions use. See docs/extensions.md.
+actor.go             Users and actors (WithActor, ActorFrom).
+commands_assets.go   skriveri:assets, skriveri:asset:add, skriveri:asset:delete.
+assets.go, cp_assets.go The assets service (on a storage disk) and the panel's asset routes.
 mcp.go               Wires the MCP server: the skriveri:mcp command and HTTP route.
 site*.go, markdown.go Public site handlers, view model, view functions, Markdown.
 mcp/                 The MCP server: tools, resources, errors.
-content/             Content types: Entry, Collection, Blueprint, field types, queries.
+content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules,
+                     actions and ForbiddenError.
 storage/             Repository interfaces, Compose, Copy; storage/storagetest holds the contract tests.
 storage/flatfile/    Flat-file driver.
 storage/database/    Database driver; migrations/ holds its migration.
 views/, dist/        Embedded views and the control panel's built bundle.
 resources/           The control panel's React source.
-docs/                Architecture, the control panel contract, rendering, agents.
+docs/                Architecture, extensions, the control panel contract, rendering, agents.
 ```
 
 ## Verifying
@@ -51,7 +62,7 @@ docs/                Architecture, the control panel contract, rendering, agents
 gofmt -l . && go vet ./... && go test -race ./...
 ```
 
-`gofmt -l` must print nothing. Set `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`) to run the database driver's tests on PostgreSQL as well as SQLite. Root-package tests that matter for both drivers run under `forEachDriver` in `database_test.go`.
+`gofmt -l` must print nothing. Set `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`), `SKRIVERI_TEST_MYSQL_URL` (such as `mysql://root@127.0.0.1:3306/skriveri_test`), and `SKRIVERI_TEST_MARIADB_URL` (such as `mariadb://root@127.0.0.1:3307/skriveri_test`) to run the database driver's tests on PostgreSQL, MySQL, and MariaDB as well as SQLite; the MySQL and MariaDB tests create and drop a database each, so the user needs that right. A query test that compares a driver with the evaluator belongs in `storage/storagetest/matrix.go`, so every driver runs it. Root-package tests that matter for both drivers run under `forEachDriver` in `database_test.go`.
 
 After changing anything in `resources/`, rebuild and commit `dist/`:
 

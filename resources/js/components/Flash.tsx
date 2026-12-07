@@ -7,6 +7,16 @@ type Message = { kind: 'success' | 'error'; text: string; id: number };
 
 let nextId = 1;
 
+const flashEvent = 'skriveri:flash';
+
+/**
+ * Shows a message in the same toast as a flashed one, for changes made
+ * with the JSON endpoints, whose responses carry no flash.
+ */
+export function showFlash(kind: 'success' | 'error', text: string): void {
+    window.dispatchEvent(new CustomEvent(flashEvent, { detail: { kind, text } }));
+}
+
 function pick(source: unknown): { success?: string; error?: string } {
     if (source && typeof source === 'object') {
         const { success, error } = source as Record<string, unknown>;
@@ -40,6 +50,16 @@ export function Flash() {
             setMessage({ kind: 'success', text: success, id: nextId++ });
         }
     }, [page.flash, page.props.flash]);
+
+    useEffect(() => {
+        const onFlash = (event: Event) => {
+            const { kind, text } = (event as CustomEvent<{ kind: 'success' | 'error'; text: string }>).detail;
+            setMessage({ kind, text, id: nextId++ });
+        };
+        window.addEventListener(flashEvent, onFlash);
+
+        return () => window.removeEventListener(flashEvent, onFlash);
+    }, []);
 
     useEffect(() => {
         if (!message || message.kind === 'error') {

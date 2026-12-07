@@ -1,10 +1,12 @@
 package skriveri
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -52,16 +54,29 @@ func (c *CMS) registerMCP(app *laravel.Registrar, cfg Config) error {
 	if cfg.MCPRateLimit < 0 {
 		return fmt.Errorf("skriveri: SKRIVERI_MCP_RATE_LIMIT is %d: use the requests a client may make per minute, or 0 for no limit", cfg.MCPRateLimit)
 	}
-	handler, err := mcp.NewHTTPHandler(c.MCPService(), mcp.HTTPOptions{
-		Options: c.mcpOptions(cfg, nil),
-		Token:   cfg.MCPToken,
-		Timeout: mcp.DefaultTimeout,
-	})
-	if err != nil {
+	// The server is built with the routes, once every package has
+	// registered, so that the extensions listed after Skriveri have their
+	// settings when they add tools. Its settings are checked now.
+	httpOptions := func() mcp.HTTPOptions {
+		return mcp.HTTPOptions{Options: c.mcpOptions(cfg, nil), Token: cfg.MCPToken, Timeout: mcp.DefaultTimeout}
+	}
+	if _, err := mcp.NewHTTPHandler(c.MCPService(), mcp.HTTPOptions{Options: mcp.Options{ReadOnly: cfg.MCPReadOnly, Version: Version}, Token: cfg.MCPToken, Timeout: mcp.DefaultTimeout}); err != nil {
 		return err
 	}
 	app.Bare(func(route *routing.Router, _ *config.Config) {
-		r := route.Handle(cfg.MCPPath, handler).
+		var withContext http.Handler
+		handler, err := mcp.NewHTTPHandler(c.MCPService(), httpOptions())
+		if err != nil {
+			withContext = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			})
+		} else {
+			// Every request runs in the MCP context the extensions make.
+			withContext = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				handler.ServeHTTP(w, r.WithContext(c.MCPContext(r.Context())))
+			})
+		}
+		r := route.Handle(cfg.MCPPath, withContext).
 			Name("skriveri.mcp").
 			// The handler limits its own body and run time: a standard
 			// handler reads the body itself and answers after the route's
@@ -76,9 +91,41 @@ func (c *CMS) registerMCP(app *laravel.Registrar, cfg Config) error {
 	return nil
 }
 
-// mcpOptions returns the MCP server's options for the settings.
+// mcpOptions returns the MCP server's options for the settings, with
+// what the MCPExtenders add.
 func (c *CMS) mcpOptions(cfg Config, logger *slog.Logger) mcp.Options {
-	return mcp.Options{ReadOnly: cfg.MCPReadOnly, Version: Version, Logger: logger}
+	return mcp.Options{ReadOnly: cfg.MCPReadOnly, Version: Version, Logger: logger, Extensions: c.MCPExtensions(context.Background())}
+}
+
+// MCPContext returns the context an MCP call runs in: ctx with the MCP
+// client as the author of the revisions it makes, and with what the
+// [MCPExtender] extensions add, such as a limit on what it may do. The
+// skriveri:mcp command and the HTTP route serve every call in it; a server
+// of your own built with [CMS.MCPService] should too.
+func (c *CMS) MCPContext(ctx context.Context) context.Context {
+	ctx = WithRevisionAuthor(ctx, mcpAuthor)
+	for _, h := range hooks[MCPExtender](c) {
+		ctx = h.MCPContext(ctx)
+	}
+
+	return ctx
+}
+
+// MCPExtensions returns what the [MCPExtender] extensions add to an MCP
+// server, for its [mcp.Options.Extensions].
+func (c *CMS) MCPExtensions(ctx context.Context) []mcp.Extension {
+	var out []mcp.Extension
+	for _, h := range hooks[MCPExtender](c) {
+		out = append(out, h.MCPExtension(ctx))
+	}
+
+	return out
+}
+
+// AllowProblems implements mcp.Authorizer: it returns nil when ctx may see
+// the content's problems.
+func (s mcpService) AllowProblems(ctx context.Context) error {
+	return s.Authorize(ctx, Ability{Action: "view", Kind: AbilityProblems})
 }
 
 // MCPService returns the service layer as an [mcp.Service], to build an
@@ -113,8 +160,8 @@ func (mcpService) EntrySummaryJSON(ctx context.Context, e *content.Entry) map[st
 	return entrySummaryJSON(e, clockNow(ctx))
 }
 
-func (mcpService) EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any {
-	return fullEntryJSON(e, bp, clockNow(ctx))
+func (s mcpService) EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any {
+	return s.fullEntryJSON(ctx, e, bp)
 }
 
 // mcpCommand serves the MCP server over standard input and output.
@@ -155,5 +202,39 @@ func (cmd *mcpCommand) Run(ctx context.Context, con *console.Console) error {
 	// the process's own, even with -q, and diagnostics go to standard
 	// error. The console's input is nil when standard input is a pipe, as
 	// it is under an MCP client, so the server reads the process's own.
-	return mcp.ServeStdio(ctx, cmd.cms.MCPService(), cmd.cms.mcpOptions(cfg, logger), os.Stdin, os.Stdout)
+	return mcp.ServeStdio(cmd.cms.MCPContext(ctx), cmd.cms.MCPService(), cmd.cms.mcpOptions(cfg, logger), os.Stdin, os.Stdout)
+}
+
+func (s mcpService) ListAssetsJSON(ctx context.Context, dir string) (map[string]any, error) {
+	listing, err := s.CMS.Assets(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return assetListingJSON(listing), nil
+}
+
+func (s mcpService) UploadAssetJSON(ctx context.Context, dir, name string, data []byte) (map[string]any, error) {
+	a, err := s.CMS.StoreAsset(ctx, dir, name, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+
+	return assetJSON(a), nil
+}
+
+func (s mcpService) DeleteAssetJSON(ctx context.Context, path string) (map[string]any, error) {
+	if err := s.CMS.DeleteAsset(ctx, path); err != nil {
+		return nil, err
+	}
+	refs, err := s.CMS.AssetReferences(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]map[string]any, len(refs))
+	for i, ref := range refs {
+		list[i] = map[string]any{"collection": ref.Collection, "id": ref.ID, "slug": ref.Slug, "title": ref.Title, "field": ref.Field}
+	}
+
+	return map[string]any{"deleted": path, "references": list}, nil
 }

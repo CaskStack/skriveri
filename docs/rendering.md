@@ -119,6 +119,7 @@ A `SiteEntry` has:
 | `.HTML "handle"` | A markdown field rendered to HTML; any other field escaped as text. |
 | `.Content` | `.HTML "content"`. |
 | `.Related "handle"` | The public entries an `entries` field links to, in order, skipping ones that are gone or not public. |
+| `.Terms "handle"` | The terms a `terms` field holds, in order, as `SiteTerm` values with `Slug`, `Title`, and `URL`; see [Taxonomies](#taxonomies). |
 
 The views below share a layout, as the framework's templates guide describes. A new application has no `layout` view, and a view that renders one that doesn't exist fails with `500` ("no such template \"layout\""), so create `resources/views/layout.html` first:
 
@@ -227,8 +228,132 @@ Any view can read content without a handler of its own:
 | `skriveriEntries "blog" 5` | The collection's public entries in its default order, at most 5 (leave the number out for all). |
 | `skriveriEntry "pages" "about"` | The public entry with that slug, or nothing, so `with` skips it. |
 | `skriveriMarkdown text` | Markdown rendered to HTML, with the same safety setting as fields. |
+| `skriveriAssetURL "images/logo.png"` | The public URL of an asset, by its path relative to the assets root. A path that isn't a safe relative path, or a disk without public URLs, fails the render. |
+| `skriveriTerms "tags"` | The taxonomy's terms that public entries use, by title, each with its `Count`. With a number (`skriveriTerms "tags" 10`), the most used that many, the most used first. |
+| `skriveriTerm "tags" "go"` | One term with its `Count`, or nothing, so `with` skips it, when it has no stored data and no public entry uses it. |
 
 An unknown collection fails the render, so a typo shows up in your tests.
+
+## Globals
+
+`skriveriGlobal` reads a global set's values (see [Global sets](../README.md#global-sets)), so a layout can show the site's name and footer on every page:
+
+```html
+{{- $site := skriveriGlobal "site" -}}
+<header>
+    {{with $site.Asset "logo"}}<img src="{{.URL}}" alt="">{{end}}
+    <a href="/">{{$site.Get "site_name"}}</a>
+    {{if $site.Has "tagline"}}<p>{{$site.Get "tagline"}}</p>{{end}}
+</header>
+...
+<footer>{{$site.HTML "footer"}}</footer>
+```
+
+It returns a `*skriveri.SiteGlobal`, whose methods match `SiteEntry`'s:
+
+| Field or method | Returns |
+| --- | --- |
+| `.Handle`, `.Title`, `.UpdatedAt`, `.Data` | The set's handle and title, when its values last changed (zero before the first save), and the values by field handle. |
+| `.Get "field"` | A field's value, or nothing. |
+| `.Has "field"` | Whether the field has a value. Empty values are never stored, so a value is never `""` or an empty list. |
+| `.HTML "field"` | A `markdown` field rendered to HTML, with the same safety setting and cache as an entry's (keyed by set, field, and update time); any other field's value escaped as text. |
+| `.Assets "field"`, `.Asset "field"` | An `assets` field's assets with their public URLs, as on an entry. |
+| `.Related "field"` | The public entries an `entries` field links to, in order, leaving out drafts, scheduled entries, and entries that no longer exist. |
+
+A set with no values yet renders as empty, so a layout works before anyone has saved one. An unknown set fails the render, so a typo shows up in your tests.
+
+It is cheap enough to call on every request: each render reads a set once, however often the template asks for it (the result is kept for the rest of that render), the flat-file driver serves it from its in-memory index, and the database driver reads one row. A change shows on the next render; there is no cache to clear.
+
+## Assets
+
+An `assets` field holds paths relative to the assets root (`SKRIVERI_ASSETS_PATH` on the `SKRIVERI_ASSETS_DISK` disk), such as `images/cover.jpg`. A `SiteEntry` turns them into links:
+
+```html
+{{with .Entry.Asset "cover"}}
+    {{if .IsImage}}<img class="cover" src="{{.URL}}" alt="">{{end}}
+{{end}}
+
+<ul>
+    {{range .Entry.Assets "downloads"}}
+        <li><a href="{{.URL}}">{{.Name}}</a> ({{.MIME}})</li>
+    {{end}}
+</ul>
+```
+
+| Method | Returns |
+| --- | --- |
+| `.Assets "field"` | The field's assets as `SiteAsset` values, in the field's order. |
+| `.Asset "field"` | The field's first asset, or nothing, so `with` skips it. |
+
+A `SiteAsset` has `Path`, `Name`, `URL`, `MIME`, `Kind` (`image`, `video`, `audio`, `document`, or `other`), and `IsImage`. They come from the path alone: rendering reads no files and makes no requests to the disk, so a page stays fast on S3, and an asset deleted since the entry was saved still gives a URL (which then answers `404`). A path that isn't a safe relative path, such as one with `..`, is skipped. Outside an entry, `{{skriveriAssetURL "images/logo.png"}}` gives an asset's URL.
+
+The public disk serves its files at `/storage/...` itself; see the README's [Assets](../README.md#assets) section.
+
+## Taxonomies
+
+A taxonomy, such as `content/taxonomies/tags.yaml`, groups terms; an entry's `terms` field holds term slugs:
+
+```yaml
+# content/taxonomies/tags.yaml
+title: Tags
+route: /tags/{slug}
+blueprint: tag        # optional: fields a term has besides its title
+```
+
+```yaml
+# content/blueprints/blog.yaml
+fields:
+  - handle: tags
+    type: terms
+    config:
+      taxonomy: tags
+```
+
+With `cms.Routes`, a taxonomy whose `route` has `{slug}` gets a term page rendering `<taxonomy>.show` (`resources/views/tags/show.html`), named `skriveri.site.taxonomies.<taxonomy>.show`, and, when the route is a fixed path followed by `/{slug}`, an index at that path (`/tags`) rendering `<taxonomy>.index`, named `skriveri.site.taxonomies.<taxonomy>.index`. Both answer `404` until you create the view. Mount them yourself for other names:
+
+```go
+route.Get("/tags", skriveri.TermIndex("tags", "tags.index"))
+route.Get("/tags/{slug}", skriveri.ShowTerm("tags", "tags.show", skriveri.PerPage(10)))
+```
+
+`ShowTerm` renders its view with a `TermData`: `.Term`, `.Taxonomy` (`Handle`, `Title`, `Route`), `.Entries` (a page of the public entries that use the term, from every collection whose blueprint has a terms field of the taxonomy, the newest first), `.Paginator`, and `.Extra`. A term no public entry uses answers `404`, unless it has stored data (a title or fields saved in the panel), when its page renders empty. `PerPage`, `WithQuery` (applied to the entries, so `q.Collection = "blog"` keeps one collection's), `WithData`, `IncludeFuture`, and `WithoutHead` apply; the page's title is the term's title, and its description the term's `description`, `excerpt`, or `summary` field.
+
+`TermIndex` renders a `TermIndexData`: `.Taxonomy`, `.Terms` (the terms public entries use, by title, each with its `Count`), and `.Extra`.
+
+```html
+{{/* resources/views/tags/show.html */}}
+{{template "layout" .}}
+{{define "content"}}
+    <h1>{{.Term.Title}}</h1>
+    {{.Term.Content}}
+    <ul>
+        {{range .Entries}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}
+    </ul>
+    {{template "pagination::links" .Paginator}}
+{{end}}
+```
+
+```html
+{{/* in blog/show.html */}}
+{{range .Entry.Terms "tags"}}<a href="{{.URL}}">{{.Title}}</a>{{end}}
+```
+
+| `SiteTerm` field or method | |
+| --- | --- |
+| `.Taxonomy`, `.Slug` | The taxonomy's handle and the term's slug. |
+| `.Title` | The term's title, or its slug made readable (`laravel-go` is "Laravel Go"). |
+| `.URL` | The term's page, from the taxonomy's route; empty without one. |
+| `.Count` | How many public entries use it. The term pages, `skriveriTerms`, and `skriveriTerm` count; `.Entry.Terms` leaves it 0. |
+| `.Data`, `.Get "handle"` | The values of the taxonomy blueprint's fields. |
+| `.HTML "handle"`, `.Content` | A field as HTML, as on an entry. |
+
+Only public entries count: published, and not dated in the future (with `IncludeFuture`, the future-dated too). Counting reads no entries: the database driver runs one grouped query per terms field.
+
+For an Inertia frontend, `ShowTermPage` and `TermIndexPage` send the props `term` (`slug`, `title`, `url`, `count`, `data`, `html`), `taxonomy` (`handle`, `title`, `route`), `entries` and `pagination` (as `IndexPage` sends them), or `taxonomy` and `terms`.
+
+## Extensions
+
+An extension can change where content is and what its pages carry (see [Extensions](extensions.md#the-public-site)): `cms.Routes` can register the routes once per site, an entry's `.URL` and `cms.EntryURL` can carry a prefix or host, and `Show` and `ShowPage` can add to a page's head or props. Without one, everything on this page is exactly as described. Skriveri Pro's several sites use this for per-site routes, `hreflang` links, and a language switcher; its docs describe the routes and view functions it adds.
 
 ## Inertia pages
 

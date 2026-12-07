@@ -8,6 +8,7 @@ import { registerFieldType } from './registry';
 import { SelectField } from './SelectField';
 import { SlugField } from './SlugField';
 import { TextareaField } from './TextareaField';
+import { TermsField } from './TermsField';
 import { TextField } from './TextField';
 import { ToggleField } from './ToggleField';
 
@@ -25,6 +26,7 @@ registerFieldType('integer', { component: IntegerField, empty: () => null });
 registerFieldType('slug', { component: SlugField, empty: () => '' });
 registerFieldType('entries', { component: EntriesField, empty: () => [] });
 registerFieldType('assets', { component: AssetsField, labelling: 'group', empty: () => [] });
+registerFieldType('terms', { component: TermsField, empty: () => [] });
 
 export { emptyValue, fieldType, registerFieldType } from './registry';
 export type { FieldComponent, FieldProps, FieldTypeDefinition } from './types';

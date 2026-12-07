@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the release of Skriveri an application has installed.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // The content drivers [Config.Driver] chooses between.
 const (
@@ -79,6 +79,21 @@ type Config struct {
 	//		}
 	//	})
 	Authorize func(r *web.Request) (bool, error)
+	// User describes the control panel's current user, for the panel to
+	// show and for revisions to record as the author of their changes. It
+	// runs for every panel request that Authorize lets through (in the
+	// local environment without Authorize, for guests too), and an error
+	// fails the request. Users are the application's: Skriveri never
+	// stores them.
+	//
+	// When User is nil, the panel shows the signed-in user's ID. For
+	// example:
+	//
+	//	cfg.User = func(r *web.Request) (skriveri.User, error) {
+	//		u := r.User[models.User]()
+	//		return skriveri.User{ID: fmt.Sprint(u.ID), Name: u.Name, Email: u.Email}, nil
+	//	}
+	User func(r *web.Request) (User, error)
 
 	// Driver chooses where entries are stored: [DriverFlatFile] (Markdown
 	// files under ContentPath) or [DriverDatabase] (the application's
@@ -111,12 +126,50 @@ type Config struct {
 	// FieldTypes are field types to register alongside the built-in ones.
 	// A type with the name of a built-in type replaces it.
 	FieldTypes []content.FieldType
+	// RevisionsPath is the directory where the flat-file driver keeps
+	// revisions, the history of the entries and global sets whose YAML
+	// says revisions: true. It is outside the content directory on
+	// purpose: revisions are history, which Git already keeps for content
+	// files. SKRIVERI_REVISIONS_PATH sets it, and it is
+	// storage/skriveri/revisions unless set; a relative path is resolved
+	// against the application's base path. The database driver keeps
+	// revisions in its skriveri_revisions table instead.
+	RevisionsPath string
+	// Revisions, when set, is the revision repository Skriveri uses
+	// instead of the one the driver chooses.
+	Revisions storage.RevisionRepository
 	// UnsafeMarkdownHTML lets raw HTML in Markdown fields through to the
 	// public site's pages. It is off unless SKRIVERI_MARKDOWN_UNSAFE_HTML
 	// turns it on, so content written by agents or untrusted editors cannot
 	// inject script; turn it on only when everyone who writes content is
 	// trusted.
 	UnsafeMarkdownHTML bool
+
+	// AssetsDisk names the storage disk (one of config.Filesystems.Disks)
+	// that holds uploaded assets, such as images and PDFs.
+	// SKRIVERI_ASSETS_DISK sets it, and it is "public" unless set: the
+	// framework's public disk, a directory (storage/app/public) whose files
+	// it serves at /storage. The disk must give public URLs, as a local
+	// disk with Public set and S3 disks do; skriveri:doctor reports one
+	// that doesn't.
+	AssetsDisk string
+	// AssetsPath is the directory on AssetsDisk that is the assets root.
+	// Asset paths, such as the "images/cover.jpg" an assets field stores,
+	// are relative to it. SKRIVERI_ASSETS_PATH sets it, and it is "assets"
+	// unless set; "" is the disk's root.
+	AssetsPath string
+	// AssetExtensions lists the extensions, lowercase and without the dot,
+	// of the files that may be uploaded. It is
+	// content.DefaultAssetExtensions unless set, which leaves out svg,
+	// html, js, and other active content on purpose: uploads are served
+	// from the site's own origin, where a script in such a file would run
+	// with the site's cookies. Images, PDFs, audio, and video must also
+	// look like what their extension says.
+	AssetExtensions []string
+	// AssetMaxSize is the most bytes one uploaded file may have.
+	// SKRIVERI_ASSET_MAX_SIZE sets it, and it is 16 MiB unless set. The
+	// upload route's request limit follows from it.
+	AssetMaxSize int64
 
 	// MCP turns on the MCP server's HTTP route, through which AI agents
 	// operate content (see docs/agents.md). SKRIVERI_MCP_ENABLED sets it,
@@ -160,8 +213,22 @@ type CMS struct {
 	// to the console commands are resolved against.
 	basePath string
 
+	// assetMu serialises the asset changes that choose a free name or
+	// check a folder, so two uploads in one process never pick one name.
+	assetMu sync.Mutex
+
 	// site is the public site's state; see site.go.
 	site *siteState
+
+	// warn, when set, receives the warnings that are otherwise logged;
+	// tests set it.
+	warn func(msg string)
+
+	// revs is the revision repository; see revisions.go.
+	revs revisionState
+
+	// extensions are the installed extensions; see extension.go.
+	extensions []Extension
 }
 
 // New returns the package. Each configure function changes the settings
@@ -191,8 +258,14 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		DatabaseConnection: env.String("SKRIVERI_DB_CONNECTION", ""),
 		ContentPath:        env.String("SKRIVERI_CONTENT_PATH", "content"),
 		Watch:              env.Bool("SKRIVERI_WATCH", true),
+		RevisionsPath:      env.String("SKRIVERI_REVISIONS_PATH", DefaultRevisionsPath),
 
 		UnsafeMarkdownHTML: env.Bool("SKRIVERI_MARKDOWN_UNSAFE_HTML", false),
+
+		AssetsDisk:      env.String("SKRIVERI_ASSETS_DISK", "public"),
+		AssetsPath:      env.String("SKRIVERI_ASSETS_PATH", "assets"),
+		AssetExtensions: slices.Clone(content.DefaultAssetExtensions),
+		AssetMaxSize:    int64(env.Int("SKRIVERI_ASSET_MAX_SIZE", defaultAssetMaxSize)),
 
 		MCP:          env.Bool("SKRIVERI_MCP_ENABLED", false),
 		MCPPath:      env.String("SKRIVERI_MCP_PATH", "/skriveri/mcp"),
@@ -213,13 +286,21 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	if err := resolveContentPath(&cfg, app.Config().App.BasePath); err != nil {
 		return err
 	}
+	resolveRevisionsPath(&cfg, app.Config().App.BasePath)
+	if err := checkAssets(&cfg); err != nil {
+		return err
+	}
 	types, err := fieldTypes(cfg.FieldTypes)
 	if err != nil {
+		return err
+	}
+	if err := c.checkExtensions(); err != nil {
 		return err
 	}
 	c.cfg = cfg
 	c.types = types
 	c.basePath = app.Config().App.BasePath
+	c.revs.reset()
 
 	app.Services(c)
 	app.Commands(c.commands()...)

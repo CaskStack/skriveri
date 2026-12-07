@@ -20,7 +20,9 @@ const MinTokenLength = 32
 const (
 	// DefaultMaxBodyBytes is the largest request body the HTTP handler
 	// reads unless HTTPOptions.MaxBodyBytes says otherwise.
-	DefaultMaxBodyBytes = 4 << 20
+	// It leaves room for upload_asset's largest file, MaxUploadBytes,
+	// encoded as base64.
+	DefaultMaxBodyBytes = 8 << 20
 	// DefaultTimeout is how long a request may take unless
 	// HTTPOptions.Timeout says otherwise: Laravel Go's default route
 	// timeout.

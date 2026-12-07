@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"path"
 	"reflect"
 	"sort"
 	"strconv"
@@ -45,8 +44,8 @@ type FieldTypes struct {
 }
 
 // NewFieldTypes returns a registry holding the built-in field types: text,
-// textarea, markdown, toggle, select, date, integer, slug, entries, and
-// assets.
+// textarea, markdown, toggle, select, date, integer, slug, entries,
+// assets, and terms.
 func NewFieldTypes() *FieldTypes {
 	r := &FieldTypes{types: map[string]FieldType{}}
 	for _, t := range []FieldType{
@@ -60,6 +59,7 @@ func NewFieldTypes() *FieldTypes {
 		slugType{},
 		entriesType{},
 		assetsType{},
+		termsType{},
 	} {
 		r.Register(t)
 	}
@@ -664,11 +664,6 @@ func (assetsType) Describe(f Field) string {
 	return `a list of distinct asset paths relative to the assets directory, such as ["images/cover.jpg"]`
 }
 
-func validAssetPath(p string) bool {
-	return p != "" && !strings.HasPrefix(p, "/") && !strings.Contains(p, `\`) &&
-		path.Clean(p) == p && p != "." && p != ".." && !strings.HasPrefix(p, "../")
-}
-
 func (t assetsType) Normalize(f Field, v any) (any, error) {
 	items, bad := toStringList(v)
 	if bad != 0 {
@@ -678,7 +673,7 @@ func (t assetsType) Normalize(f Field, v any) (any, error) {
 		return nil, Invalid("type", "item %d must be a string path; must be %s", bad, t.Describe(f))
 	}
 	for i, p := range items {
-		if !validAssetPath(p) {
+		if !ValidAssetPath(p) {
 			return nil, Invalid("path", `item %d (%q) is not a clean relative path: use forward slashes, no leading "/", no "." or ".." segments, such as "images/cover.jpg"`, i, p)
 		}
 	}

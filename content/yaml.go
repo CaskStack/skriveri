@@ -11,9 +11,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// decodeStrict decodes YAML into v, rejecting unknown keys. An empty
-// document is not an error.
-func decodeStrict(data []byte, v any) error {
+// DecodeStrict decodes YAML into v, rejecting unknown keys, as Skriveri
+// reads its configuration files. An empty document is not an error.
+func DecodeStrict(data []byte, v any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
@@ -22,8 +22,9 @@ func decodeStrict(data []byte, v any) error {
 	return nil
 }
 
-// encodeYAML encodes v with two-space indentation.
-func encodeYAML(v any) ([]byte, error) {
+// EncodeYAML encodes v with two-space indentation, as Skriveri writes its
+// configuration files.
+func EncodeYAML(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
@@ -41,7 +42,7 @@ func encodeYAML(v any) ([]byte, error) {
 // returns a *ConfigError.
 func ParseCollection(handle string, data []byte) (*Collection, error) {
 	c := &Collection{}
-	if err := decodeStrict(data, c); err != nil {
+	if err := DecodeStrict(data, c); err != nil {
 		return nil, &ConfigError{Kind: "collection", Handle: handle, Err: err}
 	}
 	c.Handle = handle
@@ -57,7 +58,7 @@ func (c *Collection) EncodeYAML() ([]byte, error) {
 	if err := c.Check(); err != nil {
 		return nil, err
 	}
-	return encodeYAML(c)
+	return EncodeYAML(c)
 }
 
 // ParseBlueprint parses a blueprint definition. The handle comes from the
@@ -66,7 +67,7 @@ func (c *Collection) EncodeYAML() ([]byte, error) {
 // [Blueprint.Check] with a registry for that. It returns a *ConfigError.
 func ParseBlueprint(handle string, data []byte) (*Blueprint, error) {
 	b := &Blueprint{}
-	if err := decodeStrict(data, b); err != nil {
+	if err := DecodeStrict(data, b); err != nil {
 		return nil, &ConfigError{Kind: "blueprint", Handle: handle, Err: err}
 	}
 	b.Handle = handle
@@ -83,7 +84,7 @@ func (b *Blueprint) EncodeYAML() ([]byte, error) {
 	if err := b.Check(nil); err != nil {
 		return nil, err
 	}
-	return encodeYAML(b)
+	return EncodeYAML(b)
 }
 
 // handleFromPath returns a file's name without its extension.

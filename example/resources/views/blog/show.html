@@ -13,9 +13,17 @@
         {{with .Get "excerpt"}}<p class="lead">{{.}}</p>{{end}}
     </header>
 
+    {{with .Asset "cover"}}{{if .IsImage}}<img class="cover" src="{{.URL}}" alt="">{{end}}{{end}}
+
     <div class="prose">
         {{.Content}}
     </div>
+
+    {{with .Terms "tags"}}
+    <ul class="term-list" aria-label="Tags">
+        {{range .}}<li><a class="term" href="{{.URL}}">{{.Title}}</a></li>{{end}}
+    </ul>
+    {{end}}
 
     {{with .Related "related"}}
     <aside class="related" aria-labelledby="related-heading">

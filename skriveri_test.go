@@ -32,11 +32,23 @@ func newAppWith(t testing.TB, configure func(cfg *skriveri.Config), with ...lara
 func newCMS(t testing.TB, dir string, configure func(cfg *skriveri.Config), with ...laraveltest.Option) (*laraveltest.Client, *skriveri.CMS) {
 	t.Helper()
 
+	return newCMSWith(t, dir, configure, nil, with...)
+}
+
+// newCMSWith is newCMS that calls prepare with the CMS before the
+// application registers it, such as to install extensions.
+func newCMSWith(t testing.TB, dir string, configure func(cfg *skriveri.Config), prepare func(*skriveri.CMS) []laravel.Package, with ...laraveltest.Option) (*laraveltest.Client, *skriveri.CMS) {
+	t.Helper()
+
 	var cms *skriveri.CMS
 	if configure == nil {
 		cms = skriveri.New()
 	} else {
 		cms = skriveri.New(configure)
+	}
+	pkgs := []laravel.Package{cms}
+	if prepare != nil {
+		pkgs = append(pkgs, prepare(cms)...)
 	}
 	t.Cleanup(func() {
 		if err := cms.Close(); err != nil {
@@ -49,7 +61,7 @@ func newCMS(t testing.TB, dir string, configure func(cfg *skriveri.Config), with
 	})}, with...)
 
 	return laraveltest.New(t, laravel.Options{
-		Packages: []laravel.Package{cms},
+		Packages: pkgs,
 	}, with...), cms
 }
 

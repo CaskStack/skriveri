@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { EntryOption, Field } from '../types';
+import type { EntriesFieldOptions, Field, TermsFieldOptions } from '../types';
 
 /** What the edit page passes to every field component. */
 export type FieldProps<V = unknown> = {
@@ -14,8 +14,10 @@ export type FieldProps<V = unknown> = {
     describedBy?: string;
     /** The whole entry's field values, for fields that derive from others. */
     values: Record<string, unknown>;
-    /** options.entries from the page, for relationship fields. */
-    entryOptions: Record<string, EntryOption[]>;
+    /** options.entries from the page: each relationship field's targets and selected entries. */
+    entryOptions: Record<string, EntriesFieldOptions>;
+    /** options.terms from the page: each terms field's taxonomy and the titles of its terms. */
+    termOptions?: Record<string, TermsFieldOptions>;
 };
 
 export type FieldComponent = ComponentType<FieldProps<any>>;

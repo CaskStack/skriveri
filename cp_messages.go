@@ -75,6 +75,9 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 		if f.Type == "assets" {
 			return fmt.Sprintf("Add %s or fewer.", count(n, "item", "items"))
 		}
+		if f.Type == content.TermsFieldType {
+			return fmt.Sprintf("Add %s or fewer.", count(n, "term", "terms"))
+		}
 		return fmt.Sprintf("Choose %s or fewer.", count(n, "item", "items"))
 	case "unique":
 		return "Each item can be chosen only once."
@@ -99,6 +102,8 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 		return "Use lowercase letters, digits, and single hyphens, such as my-first-post."
 	case "entry_id":
 		return "Choose entries from the list."
+	case "term":
+		return "Each term needs a letter or digit, such as Laravel Go."
 	case "path":
 		return "Use paths relative to the assets directory, with forward slashes, such as images/cover.jpg."
 	case "unknown":
@@ -121,6 +126,8 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 			return "Choose entries from the list."
 		case "assets":
 			return "Must be a list of asset paths."
+		case content.TermsFieldType:
+			return "Must be a list of terms."
 		}
 	}
 
@@ -170,4 +177,47 @@ func count(n int64, one, many string) string {
 	}
 
 	return fmt.Sprintf("%d %s", n, many)
+}
+
+// assetPanelMessage words an asset error for the people using the panel.
+// The service layer's message names settings and tools for agents and
+// scripts; the panel says briefly what to do.
+func assetPanelMessage(e *content.AssetError) string {
+	name := e.Name
+	if name == "" {
+		name = "This file"
+	}
+	switch e.Code {
+	case content.AssetTypeNotAllowed:
+		if e.Expected != "" {
+			return fmt.Sprintf("%s doesn't look like %s. Upload the original file.", name, e.Expected)
+		}
+		return fmt.Sprintf("%s is not a type you can upload. Allowed: %s.", name, strings.Join(e.Allowed, ", "))
+	case content.AssetTooLarge:
+		return fmt.Sprintf("%s is larger than %s, the most a file may be.", name, formatBytes(e.MaxBytes))
+	case content.AssetPathInvalid:
+		switch e.Field {
+		case "name":
+			if strings.Contains(e.Message, "not a valid file or folder name") {
+				return "Use a single folder name, without slashes or a leading dot, such as photos or 2024."
+			}
+			return "Use a folder name with letters or digits, such as photos or 2024."
+		case "file":
+			return fmt.Sprintf("%s isn't a valid file name. Rename it without slashes or a leading dot, such as photo.jpg.", name)
+		case "dir":
+			return "That folder isn't a valid asset folder."
+		}
+		return "That isn't a valid asset path."
+	case content.AssetNotFound:
+		if e.Field == "dir" || strings.Contains(e.Message, "no folder") {
+			return fmt.Sprintf("The folder %q doesn't exist.", e.Path)
+		}
+		return fmt.Sprintf("The asset %q doesn't exist.", e.Path)
+	case content.FolderNotEmpty:
+		return fmt.Sprintf("The folder %q isn't empty. Delete what's in it first.", e.Path)
+	case content.AssetsUnavailable:
+		return sentence(e.Message)
+	}
+
+	return sentence(e.Message)
 }

@@ -1,7 +1,8 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCan } from '../lib/can';
 import { cpUrl } from '../lib/paths';
-import type { SharedProps } from '../types';
+import type { SharedProps, SwitcherOption } from '../types';
 import { Flash } from './Flash';
 import { Icon } from './Icon';
 
@@ -90,17 +91,7 @@ export function Layout({ title, breadcrumbs = [], actions, meta, children }: Lay
                                 ))}
                             </ol>
                         </nav>
-                        {props.user && (
-                            <div className="flex items-center gap-2 text-sm text-muted" title={`Signed in as user ${props.user.id}`}>
-                                <span className="flex size-7 items-center justify-center rounded-full bg-sunken ring-1 ring-line">
-                                    <Icon name="user" className="size-3.5" />
-                                </span>
-                                <span className="hidden max-w-40 truncate sm:inline">
-                                    <span className="sr-only">Signed in as user </span>
-                                    {props.user.id}
-                                </span>
-                            </div>
-                        )}
+                        {props.user && <CurrentUser user={props.user} />}
                     </div>
                 </header>
 
@@ -117,6 +108,30 @@ export function Layout({ title, breadcrumbs = [], actions, meta, children }: Lay
             </div>
 
             <Flash />
+        </div>
+    );
+}
+
+/** Who is signed in: their name and email, or their ID when the application says no more. */
+function CurrentUser({ user }: { user: NonNullable<SharedProps['user']> }) {
+    const name = user.name?.trim() || user.email?.trim() || null;
+    const email = user.name?.trim() && user.email?.trim() ? user.email.trim() : null;
+    const label = name ?? `User ${user.id}`;
+    const initial = name ? name.charAt(0).toUpperCase() : null;
+
+    return (
+        <div className="flex min-w-0 items-center gap-2.5 text-sm" title={email ? `Signed in as ${label} (${email})` : `Signed in as ${label}`}>
+            <span
+                aria-hidden="true"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent ring-1 ring-line"
+            >
+                {initial ?? <Icon name="user" className="size-3.5" />}
+            </span>
+            <span className="hidden min-w-0 flex-col leading-tight sm:flex">
+                <span className="sr-only">Signed in as </span>
+                <span className="max-w-48 truncate font-medium text-ink">{label}</span>
+                {email && <span className="max-w-48 truncate text-xs text-muted">{email}</span>}
+            </span>
         </div>
     );
 }
@@ -142,6 +157,15 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     const iconClass = (active: boolean) => `size-4 ${active ? 'text-accent' : 'text-subtle group-hover:text-muted'}`;
 
     const collections = props.nav?.collections ?? [];
+    // Absent from a backend that predates taxonomies.
+    const taxonomies = props.nav?.taxonomies ?? [];
+    const globals = props.nav?.globals ?? [];
+    const can = useCan();
+    // Absent from a backend that predates assets, and hidden from a user who may not view them.
+    const assetsHref =
+        can.assets.view && typeof props.nav?.assets?.url === 'string' && props.nav.assets.url !== '' ? props.nav.assets.url : null;
+    const assetsPath = assetsHref ? new URL(assetsHref, window.location.href).pathname.replace(/\/+$/, '') : null;
+    const assetsActive = assetsPath !== null && (path === assetsPath || path.startsWith(`${assetsPath}/`));
 
     return (
         <aside
@@ -164,6 +188,8 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                 </button>
             </div>
 
+            <Switcher />
+
             <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-3">
                 <ul className="space-y-0.5">
                     <li>
@@ -172,6 +198,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                             Dashboard
                         </Link>
                     </li>
+                    {assetsHref && (
+                        <li>
+                            <Link href={assetsHref} className={item(assetsActive)} aria-current={assetsActive ? 'page' : undefined}>
+                                <Icon name="image" className={iconClass(assetsActive)} />
+                                Assets
+                            </Link>
+                        </li>
+                    )}
                 </ul>
 
                 <h2 className="mt-6 mb-1.5 px-2.5 text-xs font-medium tracking-wide text-subtle uppercase">Collections</h2>
@@ -194,12 +228,105 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                         })}
                     </ul>
                 )}
+
+                {taxonomies.length > 0 && (
+                    <>
+                        <h2 className="mt-6 mb-1.5 px-2.5 text-xs font-medium tracking-wide text-subtle uppercase">Taxonomies</h2>
+                        <ul className="space-y-0.5">
+                            {taxonomies.map((t) => {
+                                const href = cpUrl(base, 'taxonomies', t.handle);
+                                const active = path === href || path.startsWith(`${href}/`);
+
+                                return (
+                                    <li key={t.handle}>
+                                        <Link href={href} className={item(active)} aria-current={active ? 'page' : undefined}>
+                                            <Icon name="tag" className={iconClass(active)} />
+                                            <span className="truncate">{t.title}</span>
+                                        </Link>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </>
+                )}
+
+                {globals.length > 0 && (
+                    <>
+                        <h2 className="mt-6 mb-1.5 px-2.5 text-xs font-medium tracking-wide text-subtle uppercase">Globals</h2>
+                        <ul className="space-y-0.5">
+                            {globals.map((g) => {
+                                const href = cpUrl(base, 'globals', g.handle);
+                                const active = path === href;
+
+                                return (
+                                    <li key={g.handle}>
+                                        <Link href={href} className={item(active)} aria-current={active ? 'page' : undefined}>
+                                            <Icon name="globe" className={iconClass(active)} />
+                                            <span className="truncate">{g.title}</span>
+                                        </Link>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </>
+                )}
             </nav>
 
             <div className="border-t border-line px-5 py-3 text-xs text-subtle">
                 Skriveri <span className="tabular-nums">v{props.skriveri.version}</span>
             </div>
         </aside>
+    );
+}
+
+/**
+ * The context the panel works in, such as a site or a language, and a
+ * menu to switch to another, when an extension shares a switcher. Each
+ * option carries the URL that switching to it visits.
+ */
+function Switcher() {
+    const { props } = usePage<SharedProps>();
+    const switcher = props.switcher;
+    if (!switcher) {
+        return null;
+    }
+    const current = switcher.options.find((o) => o.value === switcher.current);
+    const label = (o: SwitcherOption) => (o.detail ? `${o.title} (${o.detail})` : o.title);
+
+    return (
+        <div className="border-y border-line bg-sunken/50 px-5 py-2.5">
+            {switcher.options.length > 1 ? (
+                <label className="flex items-center gap-2 text-sm">
+                    <Icon name="globe" className="size-4 shrink-0 text-subtle" />
+                    <span className="sr-only">{switcher.label}</span>
+                    <select
+                        className="sk-input h-8 min-w-0 flex-1 py-0 text-sm"
+                        value={switcher.current}
+                        onChange={(event) => {
+                            const option = switcher.options.find((o) => o.value === event.target.value);
+                            if (option) {
+                                router.get(option.url);
+                            }
+                        }}
+                        aria-label={switcher.label}
+                    >
+                        {switcher.options.map((o) => (
+                            <option key={o.value} value={o.value}>
+                                {label(o)}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            ) : current ? (
+                <p className="flex items-center gap-2 text-sm text-muted">
+                    <Icon name="globe" className="size-4 shrink-0 text-subtle" />
+                    <span className="truncate">
+                        <span className="sr-only">{switcher.label}: </span>
+                        {current.title} {current.detail && <span className="text-subtle">({current.detail})</span>}
+                    </span>
+                </p>
+            ) : null}
+        </div>
     );
 }
 

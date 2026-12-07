@@ -21,9 +21,14 @@ import (
 type EntryRepository interface {
 	// Find returns the entry with the given ID, or a *NotFoundError.
 	Find(ctx context.Context, id string) (*content.Entry, error)
-	// FindBySlug returns the entry with the given slug in a collection, or
-	// a *NotFoundError.
+	// FindBySlug returns the entry with the given slug in a collection, in
+	// the default site, or a *NotFoundError. It is FindBySlugInSite with
+	// an empty site.
 	FindBySlug(ctx context.Context, collection, slug string) (*content.Entry, error)
+	// FindBySlugInSite returns the entry with the given slug in a
+	// collection and site (empty for the default site), or a
+	// *NotFoundError.
+	FindBySlugInSite(ctx context.Context, collection, site, slug string) (*content.Entry, error)
 	// Query returns the entries the query selects, with the semantics of
 	// [content.EntryQuery.Apply]. An invalid query returns a
 	// *content.QueryError; an unknown collection a *NotFoundError.
@@ -43,8 +48,14 @@ type EntryRepository interface {
 	// stored in UTC truncated to the second. Save writes the assigned ID,
 	// status, dates, and timestamps back to e.
 	//
+	// The entry's Site is stored as it is: empty for the default site, so
+	// a store never needs to know the default site's handle. Its Origin
+	// is stored as it is too; that it names an entry is the caller's
+	// rule. An entry can move between sites only through the caller.
+	//
 	// The collection must exist (else a *NotFoundError). The slug must be
-	// unused by other entries of the collection (else a *SlugTakenError).
+	// unused by other entries of the collection in the same site (else a
+	// *SlugTakenError).
 	// The entry's attributes are checked with [content.Entry.Check] (a
 	// *content.ValidationError); its data is not validated against the
 	// blueprint: that is the caller's job, via [content.Blueprint.Validate].
@@ -52,6 +63,14 @@ type EntryRepository interface {
 	// Delete removes the entry with the given ID, or returns a
 	// *NotFoundError.
 	Delete(ctx context.Context, id string) error
+	// CountItems returns, for each distinct string among the items of
+	// field's list values in the entries q matches (ignoring its Orders,
+	// Limit, and Offset), how many of those entries hold it, with the
+	// semantics of [content.CountItems]: an entry counts once per string,
+	// and values that are not lists, and items that are not strings, are
+	// not counted. It is how a taxonomy's terms are counted without
+	// reading every entry. field is a data field's handle.
+	CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error)
 }
 
 // CollectionRepository reads and writes collection definitions.
@@ -95,6 +114,14 @@ type Store interface {
 	Collections() CollectionRepository
 	// Blueprints returns the blueprint repository.
 	Blueprints() BlueprintRepository
+	// Taxonomies returns the taxonomy repository.
+	Taxonomies() TaxonomyRepository
+	// Terms returns the term repository.
+	Terms() TermRepository
+	// GlobalSets returns the global set definition repository.
+	GlobalSets() GlobalSetRepository
+	// Globals returns the repository of global sets' values.
+	Globals() GlobalRepository
 	// Close releases the store's resources, such as file watchers.
 	Close() error
 }
@@ -110,15 +137,20 @@ var (
 	// ErrBlueprintInUse is returned when deleting a blueprint that a
 	// collection still uses.
 	ErrBlueprintInUse = errors.New("skriveri: blueprint is in use")
+	// ErrTaxonomyNotEmpty is returned when deleting a taxonomy that still
+	// has stored terms.
+	ErrTaxonomyNotEmpty = errors.New("skriveri: taxonomy is not empty")
 )
 
 // NotFoundError reports that an entry, collection, or blueprint does not
 // exist. It matches [ErrNotFound] with errors.Is.
 type NotFoundError struct {
-	// Kind is "entry", "collection", or "blueprint".
+	// Kind is "entry", "collection", "blueprint", "taxonomy", "term", or
+	// "global set".
 	Kind string
-	// Key identifies what was looked up: an ID, a handle, or
-	// "collection/slug".
+	// Key identifies what was looked up: an ID, a handle,
+	// "collection/slug" (or "collection/site/slug" in a site other than
+	// the default), or for a term "taxonomy/slug".
 	Key string
 }
 
@@ -130,11 +162,13 @@ func (e *NotFoundError) Error() string {
 // Is reports whether target is [ErrNotFound].
 func (e *NotFoundError) Is(target error) bool { return target == ErrNotFound }
 
-// SlugTakenError reports that another entry in the collection already uses
-// the slug. It matches [ErrSlugTaken] with errors.Is.
+// SlugTakenError reports that another entry in the collection and site
+// already uses the slug. It matches [ErrSlugTaken] with errors.Is.
 type SlugTakenError struct {
 	// Collection is the collection handle.
 	Collection string
+	// Site is the site's handle, or empty for the default site.
+	Site string
 	// Slug is the slug that is taken.
 	Slug string
 	// ID is the ID of the entry that has the slug.
@@ -143,7 +177,20 @@ type SlugTakenError struct {
 
 // Error implements error.
 func (e *SlugTakenError) Error() string {
+	if e.Site != "" {
+		return fmt.Sprintf("skriveri: slug %q is already used in collection %q in site %q by entry %s; choose another slug", e.Slug, e.Collection, e.Site, e.ID)
+	}
 	return fmt.Sprintf("skriveri: slug %q is already used in collection %q by entry %s; choose another slug", e.Slug, e.Collection, e.ID)
+}
+
+// SlugKey returns the key a *NotFoundError gives an entry looked up by
+// slug: "collection/slug", or "collection/site/slug" in a site other than
+// the default.
+func SlugKey(collection, site, slug string) string {
+	if site == "" {
+		return collection + "/" + slug
+	}
+	return collection + "/" + site + "/" + slug
 }
 
 // Is reports whether target is [ErrSlugTaken].

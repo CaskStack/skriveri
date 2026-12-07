@@ -1,11 +1,14 @@
 package skriveri
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,7 +26,7 @@ import (
 
 // commands returns the package's console commands, bound to c.
 func (c *CMS) commands() []laravel.Command {
-	return []laravel.Command{
+	return c.extendCommands(append([]laravel.Command{
 		&collectionsCommand{cms: c},
 		&entriesCommand{cms: c},
 		&entryCommand{cms: c},
@@ -32,7 +35,16 @@ func (c *CMS) commands() []laravel.Command {
 		&makeCollectionCommand{cms: c},
 		&exportCommand{cms: c},
 		&importCommand{cms: c},
-	}
+		&assetsCommand{cms: c},
+		&assetAddCommand{cms: c},
+		&assetDeleteCommand{cms: c},
+	}, append(append(c.taxonomyCommands(), c.globalCommands()...), c.revisionCommands()...)...))
+}
+
+// WriteJSON writes v to a command's standard output as indented JSON,
+// without escaping HTML, as every skriveri:* command's --json output is.
+func WriteJSON(con *console.Console, v any) error {
+	return writeJSON(con, v)
 }
 
 // writeJSON writes v to standard output as indented JSON.
@@ -71,6 +83,34 @@ type commandError struct {
 
 func (e *commandError) Error() string { return e.message }
 
+// CommandError is a problem a command reports to whoever runs it, which
+// [CMS.FinishCommand] prints as a message, or with --json as
+// {"error": {"code", "message", ...details}}, before exiting with Exit.
+// An extension's commands return one for a mistake that no error of the
+// service layer describes.
+type CommandError struct {
+	// Code is the error's code, such as "invalid_arguments".
+	Code string
+	// Message says what is wrong and how to fix it, starting
+	// "skriveri: ".
+	Message string
+	// Details are more keys of the JSON error object.
+	Details map[string]any
+	// Exit is the status the command exits with: 2 for a mistake in the
+	// command line, 1 (the default) otherwise.
+	Exit int
+}
+
+// Error returns the message.
+func (e *CommandError) Error() string { return e.Message }
+
+// UsageError returns the error of a mistake in a command line, such as an
+// invalid flag value: code invalid_arguments, naming the argument, and
+// exit status 2.
+func UsageError(argument, message string) *CommandError {
+	return &CommandError{Code: codeInvalidArguments, Message: message, Details: map[string]any{"argument": argument}, Exit: 2}
+}
+
 // usageError reports a mistake in the command line, such as an invalid
 // flag value. The command exits with status 2.
 // required returns a usage error naming argument when the command got no
@@ -97,14 +137,27 @@ func usageError(argument, format string, args ...any) *commandError {
 // when err is not one they can fix, such as a failed write.
 func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 	var ce *commandError
+	var exported *CommandError
 	var notFound *storage.NotFoundError
 	var verr *content.ValidationError
 	var cerr *content.ConfigError
+	if errors.As(err, &exported) {
+		return &commandError{code: exported.Code, message: exported.Message, details: exported.Details, exit: cmp.Or(exported.Exit, 1)}
+	}
+	if ae := assetCommandError(err); ae != nil {
+		return ae
+	}
+	if te := c.taxonomyCommandError(ctx, err); te != nil {
+		return te
+	}
+
 	switch {
 	case errors.As(err, &ce):
 		return ce
 	case errors.As(err, &notFound) && notFound.Kind == "collection":
 		return c.unknownCollection(ctx, notFound.Key)
+	case errors.As(err, &notFound) && notFound.Kind == content.KindGlobalSet:
+		return c.unknownGlobal(ctx, notFound.Key)
 	case errors.As(err, &notFound) && notFound.Kind == "entry":
 		return &commandError{
 			code:    codeEntryNotFound,
@@ -125,8 +178,25 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 			details: map[string]any{"kind": cerr.Kind, "handle": cerr.Handle, "problems": cerr.Problems},
 			exit:    1,
 		}
+	case asForbidden(err) != nil:
+		ferr := asForbidden(err)
+		return &commandError{code: content.CodeForbidden, message: err.Error(), details: map[string]any{"permission": ferr.Permission}, exit: 1}
 	case errors.Is(err, ErrExists):
 		return &commandError{code: codeExists, message: err.Error(), exit: 1}
+	}
+	var coded interface {
+		error
+		Code() string
+		Message() string
+	}
+	if errors.As(err, &coded) {
+		// Any other error that names its own code, such as an
+		// extension's: its message, prefixed as the commands' are.
+		ce := &commandError{code: coded.Code(), message: "skriveri: " + coded.Message(), exit: 1}
+		if d, ok := coded.(interface{ Details() map[string]any }); ok {
+			ce.details = d.Details()
+		}
+		return ce
 	}
 
 	return nil
@@ -163,6 +233,19 @@ func (c *CMS) unknownCollection(ctx context.Context, handle string) *commandErro
 // application error. Any other error is returned, so the application
 // reports it as usual; with --json its JSON error object is printed first.
 func (c *CMS) finish(ctx context.Context, con *console.Console, asJSON bool, err error) error {
+	return c.FinishCommand(ctx, con, asJSON, err)
+}
+
+// FinishCommand reports the error a command's work returned, as the
+// skriveri:* commands do. A problem the person running the command can
+// fix (an error of the service layer, a [*CommandError], or any error with
+// Code and Message methods) is printed, as text or, with asJSON, as a JSON
+// error object on standard output, and the command exits with status 1
+// (or 2 for a mistake in the command line) without reporting an
+// application error. Any other error is returned, so the application
+// reports it as usual; with asJSON its JSON error object is printed first.
+// An extension's commands end their Run with it.
+func (c *CMS) FinishCommand(ctx context.Context, con *console.Console, asJSON bool, err error) error {
 	var exit *console.ExitError
 	if err == nil || errors.As(err, &exit) {
 		// A command that chose its exit status has said what it had to.
@@ -397,7 +480,7 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 		return err
 	}
 	now := clockNow(ctx)
-	out := fullEntryJSON(e, bp, now)
+	out := cmd.cms.fullEntryJSON(ctx, e, bp)
 	if cmd.json {
 		return writeJSON(con, out)
 	}
@@ -406,7 +489,7 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 	if !e.Date.IsZero() {
 		date = formatDate(e.Date, true)
 	}
-	con.Table([]string{"Attribute", "Value"}, [][]string{
+	con.Table([]string{"Attribute", "Value"}, append([][]string{
 		{"id", e.ID},
 		{"collection", e.Collection},
 		{"slug", e.Slug},
@@ -414,7 +497,7 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 		{"date", date},
 		{"created_at", out["created_at"].(string)},
 		{"updated_at", out["updated_at"].(string)},
-	})
+	}, extraRows(cmd.cms.presentEntry(ctx, SurfaceConsole, e, map[string]any{}))...))
 
 	// Fields in blueprint order, then any others; long text after the table.
 	data := out["data"].(map[string]any)
@@ -451,6 +534,22 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 	}
 
 	return nil
+}
+
+// extraRows returns a row for each key of out, sorted: what the
+// presenters of extensions added on SurfaceConsole. A null value is "-".
+func extraRows(out map[string]any) [][]string {
+	keys := slices.Sorted(maps.Keys(out))
+	rows := make([][]string, len(keys))
+	for i, k := range keys {
+		v := "-"
+		if out[k] != nil {
+			v = valueText(out[k])
+		}
+		rows[i] = []string{k, v}
+	}
+
+	return rows
 }
 
 // valueText writes a data value on one line: strings as they are, other

@@ -8,6 +8,9 @@ title: Introducing Skriveri
 excerpt: Skriveri is a content management system for Laravel Go. Install one package and your application gets collections, blueprints, a control panel, and an MCP server for agents.
 featured: true
 category: product
+tags:
+  - laravel-go
+  - flat-files
 ---
 
 Most Go web applications eventually need a few pages that someone other than a developer can change: a blog, an about page, release notes. The usual answers are a hosted headless CMS, which adds another service and another bill, or a database table and an admin screen you write yourself.

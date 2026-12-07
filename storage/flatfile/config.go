@@ -73,7 +73,11 @@ func (r collectionRepo) Delete(ctx context.Context, handle string) error {
 	if _, ok := s.idx.collections[handle]; !ok {
 		return &storage.NotFoundError{Kind: "collection", Key: handle}
 	}
-	if n := len(s.idx.slugs[handle]); n > 0 {
+	n := 0
+	for _, slugs := range s.idx.slugs[handle] {
+		n += len(slugs)
+	}
+	if n > 0 {
 		return fmt.Errorf("skriveri: collection %q still has %d entries; delete them first: %w", handle, n, storage.ErrCollectionNotEmpty)
 	}
 	path, err := s.writableCollectionPath(handle)

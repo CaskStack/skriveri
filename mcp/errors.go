@@ -33,25 +33,22 @@ const (
 	CodeInvalidQuery = "invalid_query"
 	// CodeInvalidConfig: a collection or blueprint definition is invalid.
 	CodeInvalidConfig = "invalid_config"
+	// The asset tools fail with the asset codes of the content package:
+	// asset_not_found, asset_type_not_allowed, asset_too_large,
+	// asset_path_invalid, and assets_unavailable.
+
+	// CodeForbidden: the server may not make the call; permission names
+	// what it needs.
+	CodeForbidden = content.CodeForbidden
+
 	// CodeFailed: anything else, such as a store that cannot open.
 	CodeFailed = "failed"
 )
 
-// toolError is a failed tool call: a code, a message, and details an agent
-// can act on. It becomes a result with isError set, whose structured
-// content is {code, message, ...details} and whose text says the same.
-type toolError struct {
-	Code    string
-	Message string
-	Details map[string]any
-	// Lines are extra lines for the text rendering, such as one per
-	// failing field.
-	Lines []string
-}
+// Error returns the error's message.
+func (e *Error) Error() string { return e.Message }
 
-func (e *toolError) Error() string { return e.Message }
-
-func (e *toolError) result() *sdk.CallToolResult {
+func (e *Error) result() *sdk.CallToolResult {
 	structured := map[string]any{"code": e.Code, "message": e.Message}
 	for k, v := range e.Details {
 		structured[k] = v
@@ -108,6 +105,33 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	var taken *storage.SlugTakenError
 	var qerr *content.QueryError
 	var cerr *content.ConfigError
+	var ferr *content.ForbiddenError
+	if errors.As(err, &ferr) {
+		details := map[string]any{"permission": ferr.Permission, "action": ferr.Action, "collection": orNull(ferr.Collection)}
+		if ferr.Taxonomy != "" {
+			details["taxonomy"] = ferr.Taxonomy
+		}
+		if ferr.Site != "" {
+			details["site"] = ferr.Site
+		}
+		return &toolError{
+			Code:    CodeForbidden,
+			Message: fmt.Sprintf("This server may not do that: you need the %q permission. Don't retry; tell the person you are working for, who can change what this server may do.", ferr.Permission),
+			Details: details,
+		}
+	}
+	if ae := assetFailure(err); ae != nil {
+		return ae
+	}
+	if te := t.taxonomyFailure(ctx, err); te != nil {
+		return te
+	}
+	if te := termValidation(err); te != nil {
+		return te
+	}
+	if ge := t.globalFailure(ctx, err); ge != nil {
+		return ge
+	}
 	switch {
 	case errors.As(err, &te):
 		return te
@@ -169,6 +193,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 			Message: cerr.Error() + ". A person must fix the definition file; call content_problems for details.",
 			Details: map[string]any{"kind": cerr.Kind, "handle": cerr.Handle, "problems": cerr.Problems},
 		}
+	}
+	if ce := codedFailure(err); ce != nil {
+		return ce
 	}
 
 	return &toolError{Code: CodeFailed, Message: err.Error()}

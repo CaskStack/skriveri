@@ -40,19 +40,25 @@ var ops = []string{
 	string(content.Lte), string(content.Gt), string(content.Gte), string(content.Contains),
 }
 
-// tools holds the service the tool handlers call.
+// tools holds the service the tool handlers call, and the server's
+// extensions.
 type tools struct {
-	svc Service
+	svc  Service
+	exts []Extension
 }
 
-// handler is a tool's logic: it decodes its raw arguments and returns a
-// result, or an error that becomes a tool error.
-type handler func(ctx context.Context, args json.RawMessage) (*sdk.CallToolResult, error)
+// handler is a tool's logic.
+type handler = Handler
 
 // register adds the tools to server, leaving out those that change
 // content when readOnly is set.
 func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add := func(tool *sdk.Tool, h handler) {
+		for _, x := range t.exts {
+			if x.Wrap != nil {
+				h = x.Wrap(tool, h)
+			}
+		}
 		server.AddTool(tool, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			var args json.RawMessage
 			if req != nil && req.Params != nil {
@@ -158,6 +164,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 					"type":        "object",
 					"description": "The entry's field values by field handle, as get_collection's schema describes them.",
 				},
+				"message": messageProp("entry"),
 			}, "collection", "data"),
 			Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no},
 		}, t.createEntry)
@@ -178,6 +185,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 					"type":        "object",
 					"description": "Field values to change by handle, merged over the entry's data; null removes a field.",
 				},
+				"message": messageProp("entry"),
 			}, "id"),
 			Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
 		}, t.updateEntry)
@@ -185,18 +193,32 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		add(&sdk.Tool{
 			Name:        ToolDeleteEntry,
 			Title:       "Delete an entry",
-			Description: "Delete an entry for good. Content in Git can be restored from history; otherwise it is gone. Prefer update_entry with status \"draft\" to unpublish an entry.",
+			Description: "Delete an entry. When its collection has revisions on, it can be restored with restore_revision (list_revisions lists a deleted entry's history by its ID); otherwise it is gone, unless the content is in Git. Prefer update_entry with status \"draft\" to unpublish an entry.",
 			InputSchema: objectSchema(map[string]any{
-				"id": prop("string", "The entry's ID, a 26-character ULID."),
+				"id":      prop("string", "The entry's ID, a 26-character ULID."),
+				"message": messageProp("entry"),
 			}, "id"),
 			Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 		}, t.deleteEntry)
 	}
 
+	t.registerAssets(add, readOnly)
+	t.registerTaxonomies(add, readOnly)
+	t.registerGlobals(add, readOnly)
+	t.registerRevisions(add, readOnly)
+	for _, x := range t.exts {
+		for _, tool := range x.Tools {
+			if tool.Writes && readOnly {
+				continue
+			}
+			add(tool.Tool, tool.Handler)
+		}
+	}
+
 	add(&sdk.Tool{
 		Name:        ToolContentProblems,
 		Title:       "List content problems",
-		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), entries with values that break their blueprint, collections whose blueprint is missing, and, when entries are stored in a database, a database Skriveri cannot use. Each has a path (relative to the application's directory), a message saying how to fix it, and a kind: \"unreadable\" when the file was skipped, so its entry is not on the site, \"invalid\" when it was read and is still shown on the site, or \"missing\" when the content directory was not found, so there is no content at all (the server is probably running from the wrong directory). Empty when all is well.",
+		Description: "List what is wrong with the content: files Skriveri could not read (such as an entry with invalid front matter), entries with values that break their blueprint, collections whose blueprint is missing, when entries are stored in a database, a database Skriveri cannot use, and an assets disk that can't be used or has no public URLs. Each has a path (relative to the application's directory), a message saying how to fix it, and a kind: \"unreadable\" when the file was skipped, so its entry is not on the site, \"invalid\" when it was read and is still shown on the site, or \"missing\" when the content directory was not found, so there is no content at all (the server is probably running from the wrong directory). Empty when all is well.",
 		InputSchema: objectSchema(nil),
 		Annotations: readOnlyHints,
 	}, t.contentProblems)
@@ -572,6 +594,7 @@ func (t *tools) createEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 		Status     *string        `json:"status"`
 		Date       *string        `json:"date"`
 		Data       map[string]any `json:"data"`
+		Message    string         `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -607,7 +630,7 @@ func (t *tools) createEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if len(problems) > 0 || e.Slug == "" {
 		return nil, t.invalidEntry(ctx, e, problems, derived, title)
 	}
-	saved, err := t.svc.SaveEntry(ctx, e)
+	saved, err := t.svc.SaveEntry(t.withMessage(ctx, args.Message), e)
 	if err != nil {
 		return nil, err
 	}
@@ -681,11 +704,12 @@ func parseDate(s string) (time.Time, *content.FieldError) {
 
 func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		ID     string          `json:"id"`
-		Slug   *string         `json:"slug"`
-		Status *string         `json:"status"`
-		Date   json.RawMessage `json:"date"`
-		Data   map[string]any  `json:"data"`
+		ID      string          `json:"id"`
+		Slug    *string         `json:"slug"`
+		Status  *string         `json:"status"`
+		Date    json.RawMessage `json:"date"`
+		Data    map[string]any  `json:"data"`
+		Message string          `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -734,7 +758,7 @@ func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if len(problems) > 0 {
 		return nil, t.invalidEntry(ctx, e, problems, false, "")
 	}
-	saved, err := t.svc.SaveEntry(ctx, e)
+	saved, err := t.svc.SaveEntry(t.withMessage(ctx, args.Message), e)
 	if err != nil {
 		return nil, err
 	}
@@ -750,7 +774,8 @@ func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 
 func (t *tools) deleteEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		ID string `json:"id"`
+		ID      string `json:"id"`
+		Message string `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -762,7 +787,7 @@ func (t *tools) deleteEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if err != nil {
 		return nil, err
 	}
-	if err := t.svc.DeleteEntry(ctx, e.ID); err != nil {
+	if err := t.svc.DeleteEntry(t.withMessage(ctx, args.Message), e.ID); err != nil {
 		return nil, err
 	}
 	summary := t.svc.EntrySummaryJSON(ctx, e)
@@ -777,6 +802,11 @@ func (t *tools) deleteEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 func (t *tools) contentProblems(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	if err := decode(raw, &struct{}{}); err != nil {
 		return nil, err
+	}
+	if a, ok := t.svc.(Authorizer); ok {
+		if err := a.AllowProblems(ctx); err != nil {
+			return nil, err
+		}
 	}
 	problems := t.svc.Problems(ctx)
 	if problems == nil {

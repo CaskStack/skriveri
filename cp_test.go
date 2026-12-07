@@ -53,8 +53,8 @@ func TestTheDashboardListsCollectionsAndProblems(t *testing.T) {
 		AssertOK().
 		AssertInertia("Dashboard").
 		AssertProp("collections", []map[string]any{
-			{"handle": "blog", "title": "Blog", "dated": true, "route": "/blog/{slug}", "blueprint": "blog", "count": 2},
-			{"handle": "pages", "title": "Pages", "dated": false, "route": nil, "blueprint": "page", "count": 0},
+			{"handle": "blog", "title": "Blog", "dated": true, "route": "/blog/{slug}", "blueprint": "blog", "revisions": false, "count": 2},
+			{"handle": "pages", "title": "Pages", "dated": false, "route": nil, "blueprint": "page", "revisions": false, "count": 0},
 		}).
 		AssertProp("problems.0.path", s.dir+"/collections/pages/Bad Name.md").
 		AssertProp("nav.collections", []map[string]string{{"handle": "blog", "title": "Blog"}, {"handle": "pages", "title": "Pages"}}).
@@ -117,7 +117,8 @@ func TestTheIndexPagesSearchesAndFilters(t *testing.T) {
 func TestTheCreatePageDescribesTheBlueprint(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
-	hello := s.post(t, "hello", "Hello", "")
+	// An entry exists, but the page no longer lists entries to pick from.
+	s.post(t, "hello", "Hello", "")
 
 	res := s.Get("/cp/collections/blog/create").
 		AssertOK().
@@ -135,7 +136,12 @@ func TestTheCreatePageDescribesTheBlueprint(t *testing.T) {
 		AssertProp("blueprint.fields.5.config.multiple", true).
 		AssertProp("blueprint.fields.7.config.time", true).
 		AssertProp("blueprint.fields.10.config.collection", "blog").
-		AssertProp("options.entries.related", []map[string]string{{"id": hello.ID, "title": "Hello"}})
+		// A new entry links to nothing yet: the field gets its target, and
+		// searches for the rest.
+		AssertProp("options.entries.related", map[string]any{
+			"collections": []map[string]any{{"handle": "blog", "title": "Blog", "access": "ok"}},
+			"selected":    map[string]any{},
+		})
 	_ = res
 }
 
@@ -160,7 +166,10 @@ func TestSelectOptionsBecomeValueLabelObjects(t *testing.T) {
 		AssertProp("blueprint.title", "Notes").
 		AssertProp("blueprint.fields.0.config.options", []map[string]string{{"value": "happy", "label": "happy"}, {"value": "sad", "label": "Rather sad"}}).
 		AssertProp("blueprint.fields.1.config", map[string]any{"collection": "notes"}).
-		AssertProp("options.entries.links", []any{})
+		AssertProp("options.entries.links", map[string]any{
+			"collections": []map[string]any{{"handle": "notes", "title": "Notes", "access": "ok"}},
+			"selected":    map[string]any{},
+		})
 }
 
 // The whole editing cycle, as the panel's client drives it.

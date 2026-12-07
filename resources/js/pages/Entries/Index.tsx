@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { Pagination } from '../../components/Pagination';
 import { StatusBadge } from '../../components/StatusBadge';
+import { useCan } from '../../lib/can';
 import { formatDateTime, formatEntryDate, formatRelative } from '../../lib/dates';
 import { cpUrl } from '../../lib/paths';
 import type { EntriesIndexProps, Filters } from '../../types';
@@ -20,6 +21,7 @@ export default function EntriesIndex() {
     const base = skriveri.path;
     const href = cpUrl(base, 'collections', collection.handle);
     const createHref = cpUrl(base, 'collections', collection.handle, 'create');
+    const canCreate = useCan().collection(collection.handle).create;
 
     const [search, setSearch] = useState(filters.search ?? '');
     const status = filters.status ?? '';
@@ -59,10 +61,20 @@ export default function EntriesIndex() {
             title={collection.title}
             breadcrumbs={[{ label: 'Dashboard', href: cpUrl(base) }, { label: collection.title }]}
             actions={
-                <Link href={createHref} className="sk-btn sk-btn-primary">
-                    <Icon name="plus" />
-                    New entry
-                </Link>
+                <>
+                    {collection.revisions && (
+                        <Link href={cpUrl(base, 'collections', collection.handle, 'entries', 'deleted')} className="sk-btn sk-btn-secondary">
+                            <Icon name="trash" />
+                            Deleted<span className="max-sm:sr-only"> entries</span>
+                        </Link>
+                    )}
+                    {canCreate && (
+                        <Link href={createHref} className="sk-btn sk-btn-primary">
+                            <Icon name="plus" />
+                            New entry
+                        </Link>
+                    )}
+                </>
             }
         >
             <div className="sk-card overflow-hidden">
@@ -127,11 +139,17 @@ export default function EntriesIndex() {
                         </EmptyState>
                     ) : (
                         <EmptyState icon="file" title={`No entries in ${collection.title} yet`}>
-                            <p>Entries you create appear here.</p>
-                            <Link href={createHref} className="sk-btn sk-btn-primary mt-4">
-                                <Icon name="plus" />
-                                Create the first entry
-                            </Link>
+                            {canCreate ? (
+                                <>
+                                    <p>Entries you create appear here.</p>
+                                    <Link href={createHref} className="sk-btn sk-btn-primary mt-4">
+                                        <Icon name="plus" />
+                                        Create the first entry
+                                    </Link>
+                                </>
+                            ) : (
+                                <p>Entries appear here once someone creates them.</p>
+                            )}
                         </EmptyState>
                     )
                 ) : (

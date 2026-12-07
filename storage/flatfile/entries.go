@@ -33,15 +33,19 @@ func (r entryRepo) Find(ctx context.Context, id string) (*content.Entry, error) 
 }
 
 func (r entryRepo) FindBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
+	return r.FindBySlugInSite(ctx, collection, "", slug)
+}
+
+func (r entryRepo) FindBySlugInSite(ctx context.Context, collection, site, slug string) (*content.Entry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	r.s.mu.RLock()
 	defer r.s.mu.RUnlock()
-	if id, ok := r.s.idx.slugs[collection][slug]; ok {
+	if id, ok := r.s.idx.slugOwner(collection, site, slug); ok {
 		return r.s.idx.entries[id].entry.Clone(), nil
 	}
-	return nil, &storage.NotFoundError{Kind: "entry", Key: collection + "/" + slug}
+	return nil, &storage.NotFoundError{Kind: "entry", Key: storage.SlugKey(collection, site, slug)}
 }
 
 // matching returns the index's entries that match q, sorted but not
@@ -55,9 +59,14 @@ func (r entryRepo) matching(q content.EntryQuery) ([]*content.Entry, error) {
 		return nil, &storage.NotFoundError{Kind: "collection", Key: q.Collection}
 	}
 	var out []*content.Entry
-	for _, id := range idx.slugs[q.Collection] {
-		if e := idx.entries[id].entry; q.Match(e) {
-			out = append(out, e)
+	for site, slugs := range idx.slugs[q.Collection] {
+		if q.Site != content.AllSites && site != q.Site {
+			continue
+		}
+		for _, id := range slugs {
+			if e := idx.entries[id].entry; q.Match(e) {
+				out = append(out, e)
+			}
 		}
 	}
 	return out, nil
@@ -90,6 +99,19 @@ func (r entryRepo) Count(ctx context.Context, q content.EntryQuery) (int, error)
 	defer r.s.mu.RUnlock()
 	found, err := r.matching(q)
 	return len(found), err
+}
+
+func (r entryRepo) CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	found, err := r.matching(q)
+	if err != nil {
+		return nil, err
+	}
+	return content.CountItems(found, field), nil
 }
 
 func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
@@ -129,10 +151,10 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	} else {
 		existing = idx.entries[ent.ID]
 	}
-	if id, taken := idx.slugs[ent.Collection][ent.Slug]; taken && id != ent.ID {
-		return &storage.SlugTakenError{Collection: ent.Collection, Slug: ent.Slug, ID: id}
+	if id, taken := idx.slugOwner(ent.Collection, ent.Site, ent.Slug); taken && id != ent.ID {
+		return &storage.SlugTakenError{Collection: ent.Collection, Site: ent.Site, Slug: ent.Slug, ID: id}
 	}
-	path, err := s.writableEntryPath(ent.Collection, ent.Slug)
+	path, err := s.writableEntryPath(ent.Collection, ent.Site, ent.Slug)
 	if err != nil {
 		return err
 	}
@@ -172,7 +194,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	}
 	// Parse what will be written, so the index holds exactly what a reload
 	// would read.
-	p, err := parse(raw, ent.Collection, ent.Slug, bp, s.types)
+	p, err := parse(raw, ent.Collection, ent.Site, ent.Slug, bp, s.types)
 	if err != nil {
 		return fmt.Errorf("skriveri: entry %q in collection %q could not be read back after rendering: %w", ent.Slug, ent.Collection, err)
 	}
