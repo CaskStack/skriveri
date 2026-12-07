@@ -30,6 +30,21 @@ type GlobalSet struct {
 	// empty, the set's own handle is used, as for a collection; see
 	// [GlobalSet.BlueprintHandle].
 	Blueprint string `yaml:"blueprint,omitempty"`
+	// Revisions turns on the history of the set's values: every change is
+	// recorded as a revision, which can be compared and restored. Off
+	// unless set.
+	Revisions bool `yaml:"revisions,omitempty"`
+	// RevisionsKeep is how many revisions are kept; older ones are pruned
+	// when a new one is recorded. Nil means [DefaultRevisionsKeep], and 0
+	// keeps every revision.
+	RevisionsKeep *int `yaml:"revisions_keep,omitempty"`
+}
+
+// KeepRevisions returns how many revisions of the set's values are kept:
+// the RevisionsKeep setting, [DefaultRevisionsKeep] when it is not set, or
+// 0 for all of them.
+func (g *GlobalSet) KeepRevisions() int {
+	return keepRevisions(g.RevisionsKeep)
 }
 
 // BlueprintHandle returns the handle of the set's blueprint: the Blueprint
@@ -48,6 +63,7 @@ func (g *GlobalSet) Clone() *GlobalSet {
 		return nil
 	}
 	c := *g
+	c.RevisionsKeep = cloneInt(g.RevisionsKeep)
 
 	return &c
 }
@@ -61,6 +77,9 @@ func (g *GlobalSet) Check() error {
 	}
 	if g.Blueprint != "" && !ValidHandle(g.Blueprint) {
 		cerr.Problems = append(cerr.Problems, fmt.Sprintf("blueprint %q is not a valid handle: %s", g.Blueprint, HandleRule))
+	}
+	if g.RevisionsKeep != nil && *g.RevisionsKeep < 0 {
+		cerr.Problems = append(cerr.Problems, fmt.Sprintf("revisions_keep is %d: use how many revisions to keep, such as 50, or 0 to keep them all", *g.RevisionsKeep))
 	}
 	if len(cerr.Problems) > 0 {
 		return cerr
@@ -86,12 +105,12 @@ func ParseGlobalSet(handle string, data []byte) (*GlobalSet, error) {
 }
 
 // EncodeYAML returns the set's YAML definition, with its keys in a fixed
-// order (title, blueprint).
+// order (title, blueprint, revisions, revisions_keep).
 func (g *GlobalSet) EncodeYAML() ([]byte, error) {
 	if err := g.Check(); err != nil {
 		return nil, err
 	}
-	if g.Title == "" && g.Blueprint == "" {
+	if g.Title == "" && g.Blueprint == "" && !g.Revisions && g.RevisionsKeep == nil {
 		return []byte("{}\n"), nil
 	}
 

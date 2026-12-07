@@ -24,6 +24,7 @@ var All = []db.Migration{
 	{Name: "2026_12_06_000000_create_skriveri_entries_table", Run: createSkriveriEntriesTable},
 	{Name: "2026_12_07_000000_add_search_to_skriveri_entries_table", Run: addSearchToSkriveriEntriesTable},
 	{Name: "2026_12_08_000100_create_skriveri_globals_table", Run: createSkriveriGlobalsTable},
+	{Name: "2026_12_09_000200_create_skriveri_revisions_table", Run: createSkriveriRevisionsTable},
 }
 
 // createSkriveriEntriesTable creates the skriveri_entries table. Its text
