@@ -69,6 +69,7 @@ func revisionCommandError(err error) error {
 // revisionsCommand lists the revisions of an entry or a global set.
 type revisionsCommand struct {
 	cms    *CMS
+	site   string
 	json   bool
 	global string
 	page   int
@@ -81,6 +82,7 @@ func (*revisionsCommand) Description() string {
 }
 
 func (cmd *revisionsCommand) Flags(flags *flag.FlagSet) {
+	siteFlag(flags, &cmd.site, "list the history of a global set's values in it, or find an entry by slug in it")
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {revisions: [{id, subject, action, created_at, actor, message, title, slug, status}], pagination: {page, per_page, total}}`)
 	flags.StringVar(&cmd.global, "global", "", "List the revisions of this global set, such as site, instead of an entry's")
 	flags.IntVar(&cmd.page, "page", 1, "The page to show, from 1")
@@ -95,7 +97,7 @@ func (*revisionsCommand) Arguments() []laravel.Argument {
 }
 
 func (cmd *revisionsCommand) Run(ctx context.Context, con *console.Console) error {
-	return cmd.cms.finish(ctx, con, cmd.json, revisionCommandError(cmd.run(ctx, con)))
+	return cmd.cms.finish(ctx, con, cmd.json, revisionCommandError(cmd.cms.runInSite(ctx, cmd.site, func(ctx context.Context) error { return cmd.run(ctx, con) })))
 }
 
 func (cmd *revisionsCommand) run(ctx context.Context, con *console.Console) error {
@@ -115,7 +117,7 @@ func (cmd *revisionsCommand) run(ctx context.Context, con *console.Console) erro
 		if err != nil {
 			return err
 		}
-		subject, setTitle = content.GlobalSubject(g.Set.Handle), g.Title()
+		subject, setTitle = content.GlobalSiteSubject(g.Set.Handle, g.Site), g.Title()
 	} else {
 		const example = "skriveri:revisions blog hello-world, or skriveri:revisions --global=site"
 		if err := required(con, "collection", example); err != nil {

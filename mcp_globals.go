@@ -30,7 +30,7 @@ func (s mcpService) GlobalJSON(ctx context.Context, handle string) (map[string]a
 		return nil, err
 	}
 
-	return fullGlobalJSON(g), nil
+	return s.siteGlobalJSON(ctx, g), nil
 }
 
 // GlobalBlueprintJSON returns a global set's blueprint.
@@ -50,5 +50,5 @@ func (s mcpService) UpdateGlobalJSON(ctx context.Context, handle string, changes
 		return nil, err
 	}
 
-	return fullGlobalJSON(g), nil
+	return s.siteGlobalJSON(ctx, g), nil
 }

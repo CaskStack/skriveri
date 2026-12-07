@@ -109,7 +109,7 @@ func (c *CMS) globalRevisions(r *web.Request) *web.Response {
 		return revisionJSONFailure(err)
 	}
 
-	return c.revisionsPage(r, content.GlobalSubject(g.Set.Handle), g.Title())
+	return c.revisionsPage(r, content.GlobalSiteSubject(g.Set.Handle, g.Site), g.Title())
 }
 
 // revisionsPage answers with a page of a subject's revisions.

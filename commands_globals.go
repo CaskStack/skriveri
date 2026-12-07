@@ -67,6 +67,7 @@ func fullGlobalJSON(g *Global) map[string]any {
 // globalsCommand lists the global sets.
 type globalsCommand struct {
 	cms  *CMS
+	site string
 	json bool
 }
 
@@ -76,11 +77,12 @@ func (*globalsCommand) Description() string {
 }
 
 func (cmd *globalsCommand) Flags(flags *flag.FlagSet) {
+	siteFlag(flags, &cmd.site, "show its values")
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {handle, title, blueprint, updated_at}; updated_at is null for a set never saved`)
 }
 
 func (cmd *globalsCommand) Run(ctx context.Context, con *console.Console) error {
-	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.cms.runInSite(ctx, cmd.site, func(ctx context.Context) error { return cmd.run(ctx, con) }))
 }
 
 func (cmd *globalsCommand) run(ctx context.Context, con *console.Console) error {
@@ -117,6 +119,7 @@ func (cmd *globalsCommand) run(ctx context.Context, con *console.Console) error 
 // globalCommand shows a global set's values.
 type globalCommand struct {
 	cms  *CMS
+	site string
 	json bool
 }
 
@@ -126,6 +129,7 @@ func (*globalCommand) Description() string {
 }
 
 func (cmd *globalCommand) Flags(flags *flag.FlagSet) {
+	siteFlag(flags, &cmd.site, "show its values, the default site's filling in the rest")
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {handle, title, blueprint, updated_at, data}; date fields in data are YYYY-MM-DD or RFC 3339`)
 }
 
@@ -134,7 +138,7 @@ func (*globalCommand) Arguments() []laravel.Argument {
 }
 
 func (cmd *globalCommand) Run(ctx context.Context, con *console.Console) error {
-	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.cms.runInSite(ctx, cmd.site, func(ctx context.Context) error { return cmd.run(ctx, con) }))
 }
 
 func (cmd *globalCommand) run(ctx context.Context, con *console.Console) error {
@@ -145,7 +149,7 @@ func (cmd *globalCommand) run(ctx context.Context, con *console.Console) error {
 	if err != nil {
 		return err
 	}
-	out := fullGlobalJSON(g)
+	out := cmd.cms.siteGlobalJSON(ctx, g)
 	if cmd.json {
 		return writeJSON(con, out)
 	}
@@ -208,6 +212,7 @@ func printGlobal(con *console.Console, g *Global, data map[string]any) {
 // globalSetCommand sets one field of a global set.
 type globalSetCommand struct {
 	cms     *CMS
+	site    string
 	json    bool
 	message string
 }
@@ -218,6 +223,7 @@ func (*globalSetCommand) Description() string {
 }
 
 func (cmd *globalSetCommand) Flags(flags *flag.FlagSet) {
+	siteFlag(flags, &cmd.site, "set its own value; null makes the field inherit the default site's again")
 	flags.BoolVar(&cmd.json, "json", false, `Print the set as skriveri:global --json does, after the change`)
 	flags.StringVar(&cmd.message, "message", "", `Say what changed and why, for the set's history when its revisions are on`)
 }
@@ -231,7 +237,7 @@ func (*globalSetCommand) Arguments() []laravel.Argument {
 }
 
 func (cmd *globalSetCommand) Run(ctx context.Context, con *console.Console) error {
-	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.cms.runInSite(ctx, cmd.site, func(ctx context.Context) error { return cmd.run(ctx, con) }))
 }
 
 func (cmd *globalSetCommand) run(ctx context.Context, con *console.Console) error {
@@ -261,7 +267,7 @@ func (cmd *globalSetCommand) run(ctx context.Context, con *console.Console) erro
 	if err != nil {
 		return err
 	}
-	out := fullGlobalJSON(g)
+	out := cmd.cms.siteGlobalJSON(ctx, g)
 	if cmd.json {
 		return writeJSON(con, out)
 	}

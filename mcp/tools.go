@@ -53,6 +53,7 @@ type handler func(ctx context.Context, args json.RawMessage) (*sdk.CallToolResul
 // content when readOnly is set.
 func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add := func(tool *sdk.Tool, h handler) {
+		h = t.withSite(tool.Name, tool, h)
 		server.AddTool(tool, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			var args json.RawMessage
 			if req != nil && req.Params != nil {
@@ -135,7 +136,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolGetEntry,
 		Title:       "Get an entry",
-		Description: "Read one entry in full: id, collection, slug, status, scheduled (published but dated in the future, so not yet on the site), date, created_at, updated_at, and data, its field values by handle. Pass id, or collection and slug.",
+		Description: "Read one entry in full: id, collection, slug, status, scheduled (published but dated in the future, so not yet on the site), date, created_at, updated_at, data, its field values by handle, site, the handle of the site it is in, and origin, the ID of the entry it translates (null for an original). With several sites, localizations lists its versions, one per site: {site, locale, id, slug, status, original, url}. Pass id, or collection and slug.",
 		InputSchema: objectSchema(map[string]any{
 			"id":         prop("string", "The entry's ID, a 26-character ULID such as \"01HZY3N7Q8V9W0X1Y2Z3A4B5C6\"."),
 			"collection": prop("string", "The collection's handle, with slug, instead of id."),
@@ -200,6 +201,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	t.registerTaxonomies(add, readOnly)
 	t.registerGlobals(add, readOnly)
 	t.registerRevisions(add, readOnly)
+	t.registerSites(add, readOnly)
 
 	add(&sdk.Tool{
 		Name:        ToolContentProblems,
@@ -557,6 +559,13 @@ func (t *tools) getEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToo
 	out, err := t.entryJSON(ctx, e)
 	if err != nil {
 		return nil, err
+	}
+	locs, err := t.localizations(ctx, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	if locs != nil {
+		out["localizations"] = locs
 	}
 
 	return success(fmt.Sprintf("Entry %s (%s/%s, %s).", e.ID, e.Collection, e.Slug, out["status"]), map[string]any{"entry": out}), nil

@@ -22,7 +22,7 @@ func (s mcpService) RevisionsJSON(ctx context.Context, collection, entry, global
 		if err != nil {
 			return nil, err
 		}
-		subject, setTitle = content.GlobalSubject(g.Set.Handle), g.Title()
+		subject, setTitle = content.GlobalSiteSubject(g.Set.Handle, g.Site), g.Title()
 	} else {
 		id, err := s.entryRef(ctx, collection, entry)
 		if err != nil {

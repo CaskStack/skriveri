@@ -241,12 +241,22 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 	if err != nil {
 		return err
 	}
+	sites, err := cmd.cms.exportSites(dir)
+	if err != nil {
+		return err
+	}
 	if cmd.json {
 		out := map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "taxonomies": counts.Taxonomies, "terms": counts.Terms, "globals": counts.Globals, "entries": n}
 		if revDir != "" {
 			out["revisions"], out["revisions_path"] = revs, revDir
 		}
+		if sites != "" {
+			out["sites_path"] = sites
+		}
 		return writeJSON(con, out)
+	}
+	if sites != "" {
+		con.Infof("Exported the sites to %s.", sites)
 	}
 	con.Successf("Exported %d entries, %d collections, %d blueprints, and the values of %d global sets to %s.", n, counts.Collections, counts.Blueprints, counts.Globals, dir)
 	if counts.Taxonomies > 0 {

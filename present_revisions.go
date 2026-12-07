@@ -21,6 +21,11 @@ func revisionJSON(rev *content.Revision, title string) map[string]any {
 		subject["entry"] = rev.Subject.Entry
 	} else {
 		subject["global"] = rev.Subject.Handle
+		// A site's own values have their own history; the default site's
+		// subject has no site, as before sites.
+		if rev.Subject.Site != "" {
+			subject["site"] = rev.Subject.Site
+		}
 	}
 	var actor any
 	if rev.ActorID != "" || rev.ActorName != "" {

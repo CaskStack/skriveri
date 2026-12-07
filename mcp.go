@@ -115,6 +115,16 @@ func (mcpService) BlueprintJSON(bp *content.Blueprint, col *content.Collection) 
 	return blueprintJSON(bp, col)
 }
 
+// SitesJSON implements mcp.SiteService.
+func (s mcpService) SitesJSON(ctx context.Context) map[string]any {
+	return s.sitesJSON(ctx)
+}
+
+// LocalizationsJSON implements mcp.SiteService.
+func (s mcpService) LocalizationsJSON(ctx context.Context, id string) ([]map[string]any, error) {
+	return s.localizationsJSON(ctx, id)
+}
+
 func (mcpService) EntrySummaryJSON(ctx context.Context, e *content.Entry) map[string]any {
 	return entrySummaryJSON(e, clockNow(ctx))
 }

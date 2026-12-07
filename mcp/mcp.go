@@ -115,8 +115,8 @@ type Problem struct {
 type Options struct {
 	// ReadOnly leaves out the tools that change content (create_entry,
 	// update_entry, delete_entry, upload_asset, delete_asset,
-	// update_global, and restore_revision), so an agent can read but not
-	// write.
+	// update_global, restore_revision, and with several sites
+	// localize_entry), so an agent can read but not write.
 	ReadOnly bool
 	// Version is the version the server reports to clients.
 	Version string
@@ -137,7 +137,7 @@ func NewServer(svc Service, opts Options) *sdk.Server {
 		Title:   "Skriveri CMS",
 		Version: opts.Version,
 	}, &sdk.ServerOptions{
-		Instructions: instructions(opts.ReadOnly),
+		Instructions: instructions(opts.ReadOnly) + siteInstructions(svc, opts.ReadOnly),
 		Logger:       opts.Logger,
 	})
 	t := &tools{svc: svc}

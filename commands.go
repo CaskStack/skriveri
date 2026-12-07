@@ -38,7 +38,7 @@ func (c *CMS) commands() []laravel.Command {
 		&rolesCommand{cms: c},
 		&permissionsCommand{cms: c},
 		&makeRoleCommand{cms: c},
-	}, append(append(c.taxonomyCommands(), c.globalCommands()...), c.revisionCommands()...)...)
+	}, append(append(append(c.taxonomyCommands(), c.globalCommands()...), c.revisionCommands()...), c.siteCommands()...)...)
 }
 
 // writeJSON writes v to standard output as indented JSON.
@@ -111,6 +111,9 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 	}
 	if te := c.taxonomyCommandError(ctx, err); te != nil {
 		return te
+	}
+	if se := siteCommandError(err); se != nil {
+		return se
 	}
 	switch {
 	case errors.As(err, &ce):
@@ -290,6 +293,7 @@ func yesNo(b bool) string {
 // entriesCommand lists a collection's entries.
 type entriesCommand struct {
 	cms    *CMS
+	site   string
 	json   bool
 	status string
 	limit  int
@@ -301,6 +305,7 @@ func (*entriesCommand) Description() string {
 }
 
 func (cmd *entriesCommand) Flags(flags *flag.FlagSet) {
+	siteFlag(flags, &cmd.site, "list its entries")
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {id, slug, title, status, scheduled, date, updated_at}; dates are RFC 3339 or null`)
 	flags.StringVar(&cmd.status, "status", "", "Only list entries with this `status`: draft or published")
 	flags.IntVar(&cmd.limit, "limit", 0, "List at most this many `entries` (0 lists all)")
@@ -311,7 +316,7 @@ func (*entriesCommand) Arguments() []laravel.Argument {
 }
 
 func (cmd *entriesCommand) Run(ctx context.Context, con *console.Console) error {
-	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.cms.runInSite(ctx, cmd.site, func(ctx context.Context) error { return cmd.run(ctx, con) }))
 }
 
 func (cmd *entriesCommand) run(ctx context.Context, con *console.Console) error {
@@ -369,6 +374,7 @@ func (cmd *entriesCommand) run(ctx context.Context, con *console.Console) error 
 // entryCommand shows one entry.
 type entryCommand struct {
 	cms  *CMS
+	site string
 	json bool
 }
 
@@ -378,6 +384,7 @@ func (*entryCommand) Description() string {
 }
 
 func (cmd *entryCommand) Flags(flags *flag.FlagSet) {
+	siteFlag(flags, &cmd.site, "find an entry by slug in it")
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {id, collection, slug, status, scheduled, date, created_at, updated_at, data}; date fields in data are YYYY-MM-DD or RFC 3339`)
 }
 
@@ -389,7 +396,7 @@ func (*entryCommand) Arguments() []laravel.Argument {
 }
 
 func (cmd *entryCommand) Run(ctx context.Context, con *console.Console) error {
-	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.cms.runInSite(ctx, cmd.site, func(ctx context.Context) error { return cmd.run(ctx, con) }))
 }
 
 func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
@@ -423,7 +430,7 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 	if !e.Date.IsZero() {
 		date = formatDate(e.Date, true)
 	}
-	con.Table([]string{"Attribute", "Value"}, [][]string{
+	con.Table([]string{"Attribute", "Value"}, append([][]string{
 		{"id", e.ID},
 		{"collection", e.Collection},
 		{"slug", e.Slug},
@@ -431,7 +438,7 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 		{"date", date},
 		{"created_at", out["created_at"].(string)},
 		{"updated_at", out["updated_at"].(string)},
-	})
+	}, cmd.cms.siteRows(ctx, e)...))
 
 	// Fields in blueprint order, then any others; long text after the table.
 	data := out["data"].(map[string]any)
