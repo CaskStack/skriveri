@@ -3,7 +3,9 @@ package skriveri_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+	"time"
 
 	"go.laravel.com/laraveltest"
 
@@ -64,4 +66,46 @@ func TestExportAndImportCarryRevisionsWhenAsked(t *testing.T) {
 	}
 
 	db.Command("skriveri:import " + export + " --with-revisions --revisions-path=" + filepath.Join(t.TempDir(), "none")).AssertExitCode(2)
+}
+
+// One export carries taxonomies, terms, global values, and, with the flag,
+// the revisions a term rename recorded; the import brings them all back.
+func TestExportAndImportCarryTermsGlobalsAndRevisionsTogether(t *testing.T) {
+	t.Parallel()
+	files := taxonomyRevisionSite(t)
+	ctx := files.ctx()
+	e := files.tagged(t, "blog", "first", content.StatusPublished, time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC), "workflow")
+	if _, err := files.cms.SaveGlobal(ctx, "home", map[string]any{"headline": "Hi", "featured_tags": []any{"workflow"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files.cms.RenameTerm(ctx, "tags", "workflow", "git-workflow", false); err != nil {
+		t.Fatal(err)
+	}
+	export := filepath.Join(t.TempDir(), "export")
+	out := decode[map[string]any](t, files.Command("skriveri:export "+export+" --with-revisions --json").AssertSuccessful())
+	// The entry's created and renamed; home's created and renamed.
+	if out["taxonomies"] != float64(1) || out["entries"] != float64(1) || out["revisions"] != float64(4) {
+		t.Fatalf("export = %v", out)
+	}
+
+	client, cms := newCMS(t, t.TempDir(), nil, append(onDatabase(), laraveltest.Env(map[string]string{"SKRIVERI_REVISIONS_PATH": filepath.Join(t.TempDir(), "unused")}))...)
+	db := &site{Client: client, cms: cms}
+	in := decode[map[string]any](t, db.Command("skriveri:import "+export+" --with-revisions --json").AssertSuccessful())
+	if in["revisions"] != float64(4) || in["taxonomies"] != float64(1) {
+		t.Fatalf("import = %v", in)
+	}
+	got, err := db.cms.Entry(db.ctx(), e.ID)
+	if err != nil || !reflect.DeepEqual(got.Data["topics"], []string{"git-workflow"}) {
+		t.Fatalf("imported entry = %+v, %v", got, err)
+	}
+	if g, err := db.cms.Global(db.ctx(), "home"); err != nil || !reflect.DeepEqual(g.Data["featured_tags"], []string{"git-workflow"}) {
+		t.Fatalf("imported home = %+v, %v", g, err)
+	}
+	list := db.revisions(t, content.EntrySubject("blog", e.ID))
+	if len(list) != 2 || list[0].Message != `Term "workflow" renamed to "git-workflow"` {
+		t.Fatalf("imported revisions = %+v", list)
+	}
+	if problems := db.cms.Problems(db.ctx()); len(problems) != 0 {
+		t.Errorf("problems after the import = %v", problems)
+	}
 }
