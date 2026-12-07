@@ -145,7 +145,8 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	}
 	cols, err := s.Collections().All(ctx)
 	if err != nil {
-		return append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
+		out = append(out, c.problem(c.cfg.ContentPath, ProblemUnreadable, err.Error()))
+		return append(out, c.assetProblems(ctx)...)
 	}
 	configPath := ""
 	if c.cfg.Store == nil {
@@ -165,7 +166,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 		}
 	}
 
-	return out
+	return append(out, c.assetProblems(ctx)...)
 }
 
 // problem returns a Problem, with its path relative to the application's

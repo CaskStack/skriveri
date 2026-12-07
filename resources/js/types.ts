@@ -7,7 +7,11 @@ export type Status = 'draft' | 'published';
 export type SharedProps = {
     skriveri: { version: string; path: string };
     user?: { id: string };
-    nav: { collections: { handle: string; title: string }[] };
+    nav: {
+        collections: { handle: string; title: string }[];
+        /** Absent when the backend predates assets. */
+        assets?: { url: string };
+    };
     flash?: { success?: string; error?: string };
     errors: Record<string, string>;
 };
@@ -108,3 +112,61 @@ export type EntryPayload = {
     date: string | null;
     data: Record<string, unknown>;
 };
+
+export type AssetKind = 'image' | 'video' | 'audio' | 'document' | 'other';
+
+/** A file on the assets disk. Its path is what an assets field stores. */
+export type Asset = {
+    /** "images/cover.jpg", relative to the assets root. */
+    path: string;
+    name: string;
+    /** The folder's path; "" for the root. */
+    dir: string;
+    url: string;
+    size: number;
+    mime: string;
+    kind: AssetKind;
+    modified_at: string;
+    width?: number;
+    height?: number;
+};
+
+export type AssetFolder = { name: string; path: string };
+
+/** The first crumb is { name: "Assets", dir: "" }. */
+export type AssetCrumb = { name: string; dir: string };
+
+export type UploadRules = {
+    /** The most bytes one file may have. */
+    max_bytes: number;
+    /** The most files one upload request may carry. The panel sends one file per request. */
+    max_files?: number;
+    /** Lowercase, without the dot. */
+    extensions: string[];
+};
+
+/** One folder of the assets disk: the Assets page's props and browse's response. */
+export type AssetListing = {
+    dir: string;
+    breadcrumbs: AssetCrumb[];
+    folders: AssetFolder[];
+    assets: Asset[];
+    upload: UploadRules;
+    /** False when the disk has no public URLs or can't be used. */
+    available: boolean;
+    /** Why, worded for people, when available is false. */
+    problem?: string;
+};
+
+export type AssetReference = {
+    collection: string;
+    collection_title: string;
+    id: string;
+    slug: string;
+    title: string;
+    /** The assets field's handle. */
+    field: string;
+    edit_url: string;
+};
+
+export type AssetsIndexProps = SharedProps & AssetListing;

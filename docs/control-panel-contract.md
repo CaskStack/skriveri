@@ -9,7 +9,7 @@ All paths are relative to the panel's path (`/cp` by default), which every page 
 ```ts
 skriveri: { version: string; path: string }
 user?: { id: string }                       // absent for a guest in local development
-nav: { collections: { handle: string; title: string }[] }
+nav: { collections: { handle: string; title: string }[]; assets: { url: string } }  // assets.url: the Assets page's path, such as "/cp/assets"
 errors: Record<string, string>              // Inertia validation errors
 ```
 
@@ -91,3 +91,146 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 A failed save redirects back with Inertia validation errors keyed `slug`, `status`, `date`, or `data.<field handle>`. Each message is written for a person, from the failed rule and the field's config (such as "Must be 80 characters or fewer." or "Choose one of: Draft, Review."). The MCP server, the console commands, and the Go API keep the precise messages, which say what a valid value looks like.
 
 A save that changes nothing leaves the entry as it is: its file stays byte-identical and `updated_at` doesn't move. The panel sends `null` for an optional field the entry has no value for and the editor left untouched, so an untouched toggle isn't saved as `false`. A successful save flashes a `success` message.
+
+## Assets
+
+Assets are files on a Laravel Go storage disk (`SKRIVERI_ASSETS_DISK`, `public` unless set), under a directory of it (`SKRIVERI_ASSETS_PATH`, `assets` unless set) that is the assets root. An asset's **path** is relative to that root, with forward slashes, exactly what an `assets` field stores (`images/cover.jpg`). The entry edit page is unchanged on the wire: an `assets` field's value is still `string[]` of paths; its UI is a picker that uses `browse`, `lookup`, and the upload endpoint.
+
+### Shapes
+
+```ts
+type AssetKind = 'image' | 'video' | 'audio' | 'document' | 'other'
+type Asset = {
+  path: string         // "images/cover.jpg", relative to the assets root
+  name: string         // "cover.jpg"
+  dir: string          // "images" ("" for the root)
+  url: string          // public URL, from the disk (absolute, such as "http://localhost:8080/storage/assets/images/cover.jpg")
+  size: number         // bytes
+  mime: string         // "image/jpeg"
+  kind: AssetKind
+  modified_at: string  // RFC 3339, UTC
+  width?: number       // JPEG, PNG, and GIF images only (Go's standard decoders); absent otherwise
+  height?: number
+}
+type AssetFolder = { name: string; path: string }
+type Crumb = { name: string; dir: string }          // the first is always { name: "Assets", dir: "" }
+type UploadRules = {
+  max_bytes: number    // the most one file may have (SKRIVERI_ASSET_MAX_SIZE, 16 MiB unless set)
+  max_files: number    // the most files one upload request may carry: 10
+  extensions: string[] // lowercase, without the dot, such as ["jpg", "jpeg", "png", ...]
+}
+type AssetListing = {
+  dir: string
+  breadcrumbs: Crumb[]
+  folders: AssetFolder[] // sorted by name
+  assets: Asset[]        // sorted by name
+  upload: UploadRules
+  available: boolean     // false when the disk has no public URLs or can't be used
+  problem?: string       // why, worded for people, only when available is false
+}
+type AssetReference = {
+  collection: string; collection_title: string
+  id: string; slug: string; title: string
+  field: string          // the assets field's handle
+  edit_url: string       // the entry's edit page, a path such as "/cp/collections/blog/01HZY..."
+}
+```
+
+`max_files` is an addition to the design: the framework counts and limits the files in a request, and the upload route's limit is `max_files × max_bytes` plus 1 MiB for the form itself. Files and folders whose names start with a dot are never listed.
+
+When `available` is false, `folders` and `assets` are empty and `problem` says what to fix (such as "The assets disk \"public\" has no public URLs, so uploaded files couldn't be shown on the site. Set SKRIVERI_ASSETS_DISK to a public disk."). The page and `browse` still answer `200`; the endpoints that change or look up assets answer `503 assets_unavailable`.
+
+### Routes
+
+All under the panel's path, behind the same gate as the rest of the panel. Route names are `skriveri.assets.*`.
+
+| Method and path | Name | Purpose | Response |
+| --- | --- | --- | --- |
+| `GET /assets?dir=` | `skriveri.assets.index` | Inertia page `Assets/Index` | props: `AssetListing` (its keys are the page's props) |
+| `GET /assets/browse?dir=` | `skriveri.assets.browse` | The same listing as JSON, for the picker | `AssetListing` |
+| `GET /assets/lookup?path=a&path=b` | `skriveri.assets.lookup` | Details for selected paths | `{ assets: Record<string, Asset \| null> }`, `null` when there is no such file (or the path is not a valid asset path); at most 100 paths |
+| `POST /assets` multipart: `dir`, `files[]` | `skriveri.assets.store` | Upload one or more files into `dir` | `201 { assets: Asset[] }`, in the order sent; nothing is stored unless every file passes |
+| `POST /assets/folders` JSON `{ dir, name }` | `skriveri.assets.folders.store` | Create a folder in `dir` | `201 { folder: AssetFolder }` |
+| `GET /assets/references?path=` | `skriveri.assets.references` | Entries whose assets fields use an asset | `{ references: AssetReference[] }`, sorted by collection then title; works whether or not the file exists |
+| `DELETE /assets?path=` | `skriveri.assets.destroy` | Delete an asset | `200 { deleted: string }` (the path) |
+| `DELETE /assets/folders?path=` | `skriveri.assets.folders.destroy` | Delete an empty folder | `200 { deleted: string }` (the path) |
+
+- An unknown or invalid `dir` on the page or `browse` is a `404` (`asset_not_found` / `asset_path_invalid` as JSON on `browse`; the page answers the panel's ordinary 404). `dir` missing or `""` is the assets root, which lists as empty until the first upload creates it.
+- Uploading into a `dir` that does not exist creates it (an invalid `dir` is refused).
+- File names are kept but made safe: lowercased; spaces become hyphens; anything but ASCII letters, digits, `-`, `_`, and `.` is dropped (accents are dropped from their letters: `Café Menu.PDF` becomes `cafe-menu.pdf`); leading dots are removed; a name with nothing left before the extension becomes `file.<ext>`. A name that is taken gets `-2`, `-3`, … before the extension; nothing is ever overwritten. Folder names follow the same rules (a folder name with nothing left is refused, and a taken folder name gets `-2` too, so the response's `folder.name` may differ from the name sent).
+- Allowed types are `upload.extensions`. Images, PDFs, audio, and video must also look like what their extension says: an HTML file named `photo.png` is refused.
+- After a change the Assets page reloads its props (an Inertia reload of `/assets?dir=…`).
+
+### Calling the JSON endpoints: CSRF and headers
+
+The panel's routes are in the application's `web` group, so every `POST` and `DELETE` passes the framework's `ValidateCSRFToken` middleware. It lets a request through when the browser's `Sec-Fetch-Site` header is `same-origin` (modern browsers over HTTPS), and otherwise requires the session's CSRF token. `fetch` doesn't send the token by itself, so **send it on every `POST` and `DELETE`**:
+
+- The panel's root view renders `<meta name="csrf-token" content="…">`. Read it **when sending each request** (not once at load), and send it as the `X-CSRF-TOKEN` header.
+- (Equivalent alternative, as axios does: the framework also sets an `XSRF-TOKEN` cookie on every response, readable from JavaScript; send `decodeURIComponent` of its value as `X-XSRF-TOKEN`.)
+
+Also send `Accept: application/json`. The JSON endpoints are registered as JSON routes, so even the framework's own refusals there come back as JSON (`{ "message": string }`, without `code`), but the header keeps that true for any client.
+
+```ts
+const csrf = () => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? ''
+
+// Upload: let the browser set the multipart Content-Type (don't set it yourself).
+const form = new FormData()
+form.append('dir', dir)
+for (const file of files) form.append('files[]', file)
+await fetch(`${path}/assets`, { method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf() }, body: form })
+
+// Create a folder
+await fetch(`${path}/assets/folders`, {
+  method: 'POST',
+  headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf() },
+  body: JSON.stringify({ dir, name }),
+})
+
+// Delete
+await fetch(`${path}/assets?path=${encodeURIComponent(p)}`, { method: 'DELETE', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf() } })
+```
+
+`path` is the shared prop `skriveri.path`. A `419` means the token didn't match (the session expired, or the user signed in or out in another tab): reload the page.
+
+### Errors
+
+Errors on the JSON endpoints:
+
+```ts
+type AssetError = { message: string; code: string; errors?: Record<string, string[]> }
+```
+
+| Status | `code` | When | `errors` keys |
+| --- | --- | --- | --- |
+| 422 | `asset_path_invalid` | A `dir`, `path`, or folder `name` that is not a safe relative path (absolute, `..`, `.` segments, backslashes, a segment starting with a dot), or a `path` missing | `dir`, `path`, `name` |
+| 422 | `asset_type_not_allowed` | A file whose extension is not allowed, or whose content doesn't match it | `files.<i>` |
+| 422 | `invalid_arguments` | An upload with no files | `files` |
+| 404 | `asset_not_found` | No such asset, or folder (delete; `browse` with an unknown `dir`) | — |
+| 409 | `folder_not_empty` | Deleting a folder that still holds files or folders | — |
+| 413 | `asset_too_large` | A file over `max_bytes` | `files.<i>` |
+| 503 | `assets_unavailable` | The disk has no public URLs or can't be used | — |
+
+An upload reports every failing file at once, keyed by its index in `files[]`, and stores nothing. The status is `413` when any file is too large, and `422` otherwise; `code` is the first failing file's. For example:
+
+```json
+{
+  "message": "2 of 3 files can't be uploaded, so nothing was uploaded.",
+  "code": "asset_type_not_allowed",
+  "errors": {
+    "files.0": ["evil.png doesn't look like a PNG image. Upload the original file."],
+    "files.2": ["notes.exe is not a type you can upload. Allowed: jpg, jpeg, png, gif, webp, avif, pdf, txt, csv, md, mp3, wav, ogg, m4a, mp4, webm, mov, zip, doc, docx, xls, xlsx, ppt, pptx."]
+  }
+}
+```
+
+```json
+{ "message": "The folder \"images\" isn't empty. Delete or move what's in it first.", "code": "folder_not_empty" }
+```
+
+Requests the framework refuses before Skriveri's handler runs come back as `{ "message": string }` with no `code`: `413` when the whole request is over the upload route's limit (more than `max_files × max_bytes`, or more files than `max_files`), `419` for a CSRF mismatch, and the gate's `401`/`403` (see Sign-in in architecture.md). Treat a `413` without a code as "too large", and check `max_bytes` and `max_files` before sending to avoid it.
+
+### Shared prop
+
+```ts
+nav: { collections: { handle: string; title: string }[]; assets: { url: string } }   // assets.url is the Assets page's path, such as "/cp/assets"
+```

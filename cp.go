@@ -41,6 +41,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	panel.Get("/collections/{collection}/{entry}", c.entriesEdit).Name("entries.edit")
 	panel.Put("/collections/{collection}/{entry}", c.entriesUpdate).Name("entries.update")
 	panel.Delete("/collections/{collection}/{entry}", c.entriesDestroy).Name("entries.destroy")
+	c.assetRoutes(panel)
 }
 
 // gate lets through only the visitors who may use the control panel.
@@ -116,7 +117,7 @@ func (g gate) leaveInertia(r *web.Request, res *web.Response) *web.Response {
 // share returns the props every control panel page receives. The user
 // prop holds the signed-in user's ID; it is absent for a guest, who sees
 // the panel only in the local environment. nav lists the collections, and
-// is empty when they cannot be read, such as when the content store cannot
+// links the Assets page; its collections are empty when they cannot be read, such as when the content store cannot
 // open, so the panel still renders and the dashboard can explain the
 // problem. Flash messages are not props: handlers flash them with
 // inertia.Flash.
@@ -132,7 +133,10 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 			"version": Version,
 			"path":    c.cfg.ControlPanelPath,
 		},
-		"nav": map[string]any{"collections": nav},
+		"nav": map[string]any{
+			"collections": nav,
+			"assets":      map[string]any{"url": c.cfg.ControlPanelPath + "/assets"},
+		},
 	}
 	if id := auth.ID(r); id != "" {
 		props["user"] = map[string]any{"id": id}

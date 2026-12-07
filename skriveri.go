@@ -118,6 +118,32 @@ type Config struct {
 	// trusted.
 	UnsafeMarkdownHTML bool
 
+	// AssetsDisk names the storage disk (one of config.Filesystems.Disks)
+	// that holds uploaded assets, such as images and PDFs.
+	// SKRIVERI_ASSETS_DISK sets it, and it is "public" unless set: the
+	// framework's public disk, a directory (storage/app/public) whose files
+	// it serves at /storage. The disk must give public URLs, as a local
+	// disk with Public set and S3 disks do; skriveri:doctor reports one
+	// that doesn't.
+	AssetsDisk string
+	// AssetsPath is the directory on AssetsDisk that is the assets root.
+	// Asset paths, such as the "images/cover.jpg" an assets field stores,
+	// are relative to it. SKRIVERI_ASSETS_PATH sets it, and it is "assets"
+	// unless set; "" is the disk's root.
+	AssetsPath string
+	// AssetExtensions lists the extensions, lowercase and without the dot,
+	// of the files that may be uploaded. It is
+	// content.DefaultAssetExtensions unless set, which leaves out svg,
+	// html, js, and other active content on purpose: uploads are served
+	// from the site's own origin, where a script in such a file would run
+	// with the site's cookies. Images, PDFs, audio, and video must also
+	// look like what their extension says.
+	AssetExtensions []string
+	// AssetMaxSize is the most bytes one uploaded file may have.
+	// SKRIVERI_ASSET_MAX_SIZE sets it, and it is 16 MiB unless set. The
+	// upload route's request limit follows from it.
+	AssetMaxSize int64
+
 	// MCP turns on the MCP server's HTTP route, through which AI agents
 	// operate content (see docs/agents.md). SKRIVERI_MCP_ENABLED sets it,
 	// and it is off unless set. The skriveri:mcp command serves the same
@@ -160,6 +186,10 @@ type CMS struct {
 	// to the console commands are resolved against.
 	basePath string
 
+	// assetMu serialises the asset changes that choose a free name or
+	// check a folder, so two uploads in one process never pick one name.
+	assetMu sync.Mutex
+
 	// site is the public site's state; see site.go.
 	site *siteState
 }
@@ -194,6 +224,11 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 
 		UnsafeMarkdownHTML: env.Bool("SKRIVERI_MARKDOWN_UNSAFE_HTML", false),
 
+		AssetsDisk:      env.String("SKRIVERI_ASSETS_DISK", "public"),
+		AssetsPath:      env.String("SKRIVERI_ASSETS_PATH", "assets"),
+		AssetExtensions: slices.Clone(content.DefaultAssetExtensions),
+		AssetMaxSize:    int64(env.Int("SKRIVERI_ASSET_MAX_SIZE", defaultAssetMaxSize)),
+
 		MCP:          env.Bool("SKRIVERI_MCP_ENABLED", false),
 		MCPPath:      env.String("SKRIVERI_MCP_PATH", "/skriveri/mcp"),
 		MCPToken:     env.String("SKRIVERI_MCP_TOKEN", ""),
@@ -211,6 +246,9 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		return err
 	}
 	if err := resolveContentPath(&cfg, app.Config().App.BasePath); err != nil {
+		return err
+	}
+	if err := checkAssets(&cfg); err != nil {
 		return err
 	}
 	types, err := fieldTypes(cfg.FieldTypes)

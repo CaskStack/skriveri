@@ -1,6 +1,7 @@
 package skriveri
 
 import (
+	"net/url"
 	"reflect"
 	"time"
 
@@ -190,4 +191,65 @@ func formatDate(t time.Time, withTime bool) string {
 	}
 
 	return t.Format(time.RFC3339)
+}
+
+// assetJSON returns an Asset. width and height are present only when
+// known.
+func assetJSON(a *Asset) map[string]any {
+	out := map[string]any{
+		"path":        a.Path,
+		"name":        a.Name,
+		"dir":         a.Dir,
+		"url":         a.URL,
+		"size":        a.Size,
+		"mime":        a.MIME,
+		"kind":        a.Kind,
+		"modified_at": a.ModifiedAt.UTC().Format(time.RFC3339),
+	}
+	if a.Width > 0 && a.Height > 0 {
+		out["width"] = a.Width
+		out["height"] = a.Height
+	}
+
+	return out
+}
+
+// assetFolderJSON returns an AssetFolder.
+func assetFolderJSON(f AssetFolder) map[string]any {
+	return map[string]any{"name": f.Name, "path": f.Path}
+}
+
+// assetsJSON returns a list of Assets.
+func assetsJSON(list []*Asset) []map[string]any {
+	out := make([]map[string]any, len(list))
+	for i, a := range list {
+		out[i] = assetJSON(a)
+	}
+
+	return out
+}
+
+// assetListingJSON returns the folders and assets of an AssetListing,
+// without the panel's breadcrumbs, upload rules, and availability.
+func assetListingJSON(l *AssetListing) map[string]any {
+	folders := make([]map[string]any, len(l.Folders))
+	for i, f := range l.Folders {
+		folders[i] = assetFolderJSON(f)
+	}
+
+	return map[string]any{"dir": l.Dir, "folders": folders, "assets": assetsJSON(l.Assets)}
+}
+
+// assetReferenceJSON returns an AssetReference. cpPath is the control
+// panel's path, which the entry's edit URL starts with.
+func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {
+	return map[string]any{
+		"collection":       ref.Collection,
+		"collection_title": ref.CollectionTitle,
+		"id":               ref.ID,
+		"slug":             ref.Slug,
+		"title":            ref.Title,
+		"field":            ref.Field,
+		"edit_url":         cpPath + "/collections/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID),
+	}
 }

@@ -142,6 +142,10 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     const iconClass = (active: boolean) => `size-4 ${active ? 'text-accent' : 'text-subtle group-hover:text-muted'}`;
 
     const collections = props.nav?.collections ?? [];
+    // Absent from a backend that predates assets.
+    const assetsHref = typeof props.nav?.assets?.url === 'string' && props.nav.assets.url !== '' ? props.nav.assets.url : null;
+    const assetsPath = assetsHref ? new URL(assetsHref, window.location.href).pathname.replace(/\/+$/, '') : null;
+    const assetsActive = assetsPath !== null && (path === assetsPath || path.startsWith(`${assetsPath}/`));
 
     return (
         <aside
@@ -172,6 +176,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                             Dashboard
                         </Link>
                     </li>
+                    {assetsHref && (
+                        <li>
+                            <Link href={assetsHref} className={item(assetsActive)} aria-current={assetsActive ? 'page' : undefined}>
+                                <Icon name="image" className={iconClass(assetsActive)} />
+                                Assets
+                            </Link>
+                        </li>
+                    )}
                 </ul>
 
                 <h2 className="mt-6 mb-1.5 px-2.5 text-xs font-medium tracking-wide text-subtle uppercase">Collections</h2>
