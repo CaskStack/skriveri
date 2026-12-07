@@ -171,38 +171,18 @@ func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, erro
 // "title" data field) or slug contains text, ignoring case, and how many
 // entries match in all. An empty text matches every entry.
 //
-// The query language only has a case-sensitive contains, so a search reads
-// every entry q matches and filters them in memory. That is fine for
-// collections of thousands of entries; a later version can push it down to
-// the store.
+// The search is part of the query ([content.EntryQuery.WithSearch]), so the
+// store filters, counts, and pages it: a search reads only the page it
+// returns.
 func (c *CMS) SearchEntries(ctx context.Context, q content.EntryQuery, text string) ([]*content.Entry, int, error) {
-	text = strings.ToLower(strings.TrimSpace(text))
-	if text == "" {
-		total, err := c.CountEntries(ctx, q)
-		if err != nil {
-			return nil, 0, err
-		}
-		entries, err := c.Entries(ctx, q)
-
-		return entries, total, err
-	}
-	all, err := c.Entries(ctx, q.WithLimit(0).WithOffset(0))
+	q = q.WithSearch(text)
+	total, err := c.CountEntries(ctx, q)
 	if err != nil {
 		return nil, 0, err
 	}
-	var found []*content.Entry
-	for _, e := range all {
-		if strings.Contains(strings.ToLower(entryTitle(e)), text) || strings.Contains(e.Slug, text) {
-			found = append(found, e)
-		}
-	}
-	total := len(found)
-	found = found[min(q.Offset, total):]
-	if q.Limit > 0 && len(found) > q.Limit {
-		found = found[:q.Limit]
-	}
+	entries, err := c.Entries(ctx, q)
 
-	return found, total, nil
+	return entries, total, err
 }
 
 // Entry returns the entry with the given ID, or an error matching

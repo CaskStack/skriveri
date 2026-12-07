@@ -89,10 +89,11 @@ func TestMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, c := range cols {
-			if c.Name == "date" && !c.Nullable {
-				t.Errorf("date is not nullable")
+			nullable := c.Name == "date" || c.Name == "search"
+			if nullable && !c.Nullable {
+				t.Errorf("%s is not nullable", c.Name)
 			}
-			if c.Name != "date" && c.Nullable {
+			if !nullable && c.Nullable {
 				t.Errorf("%s is nullable", c.Name)
 			}
 			if conn.Dialect() == db.Postgres && c.Name == "data" && c.Type != "jsonb" {
@@ -108,6 +109,16 @@ func TestMigrations(t *testing.T) {
 				t.Errorf("text column collations: %s, want C for each", got)
 			}
 		}
+		if d := conn.Dialect(); d == db.MySQL || d == db.MariaDB {
+			collations, err := db.Select[string](ctx, "select concat(column_name, '=', coalesce(collation_name, '')) from information_schema.columns where table_schema = database() and table_name = ? and column_name in ('id', 'collection', 'slug', 'status') order by column_name", database.Table)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := map[db.Dialect]string{db.MySQL: "utf8mb4_0900_bin", db.MariaDB: "utf8mb4_nopad_bin"}[d]
+			if got, want := strings.Join(collations, " "), "collection="+c+" id="+c+" slug="+c+" status="+c; got != want {
+				t.Errorf("text column collations: %s, want %s", got, want)
+			}
+		}
 
 		// Migrations run once: a second migrate finds nothing to do.
 		migrator := db.Migrator{DB: conn, Migrations: migrations.All}
@@ -115,8 +126,9 @@ func TestMigrations(t *testing.T) {
 			t.Errorf("second Migrate ran %d migrations, %v; want 0", n, err)
 		}
 		// Laravel Go migrations have no down step; migrate:fresh drops the
-		// table and runs the migration again.
-		if _, err := db.Exec(ctx, "insert into "+database.Table+` ("id", "collection", "slug", "status", "data", "created_at", "updated_at") values (?, 'blog', 'x', 'published', '{}', ?, ?)`, content.NewID(), time.Now(), time.Now()); err != nil {
+		// table and runs the migrations again.
+		q := conn.Dialect().Quote
+		if _, err := db.Exec(ctx, "insert into "+database.Table+" ("+q("id")+", "+q("collection")+", "+q("slug")+", "+q("status")+", "+q("data")+", "+q("created_at")+", "+q("updated_at")+") values (?, 'blog', 'x', 'published', '{}', ?, ?)", content.NewID(), time.Now(), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if n, err := migrator.Fresh(ctx); err != nil || n != len(migrations.All) {

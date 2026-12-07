@@ -25,7 +25,8 @@ func TestQueryMatchesEvaluator(t *testing.T) {
 			tick = tick.Add(time.Second)
 			return tick
 		}
-		store := newStore(t, ctx, database.WithClock(clock))
+		var lastInSQL bool
+		store := newStore(t, ctx, database.WithClock(clock), database.WithPlanObserver(func(inSQL bool) { lastInSQL = inSQL }))
 		day := func(d int, h int) time.Time { return time.Date(2024, 2, d, h, 0, 0, 0, time.UTC) }
 		slugs := []string{"a", "a-b", "a-c", "ab", "b1", "b10", "b2", "z", "2024-02-20", "x-9", "zz-top", "m"}
 		for i, slug := range slugs {
@@ -53,7 +54,7 @@ func TestQueryMatchesEvaluator(t *testing.T) {
 		someID := all[4].ID
 
 		values := []any{
-			"", "a", "a-b", "ab", "b", "b10", "m", "z", "zz", "2024-02-20", "draft", "published", "nope",
+			"", "a", "A", "a ", "a-b", "ab", "b", "b10", "m", "z", "zz", "2024-02-20", "draft", "published", "Draft", "nope",
 			content.StatusDraft, json.Number("5"), json.Number("abc"), 5, 2.5, true,
 			someID, strings.ToLower(someID), someID[:10],
 			day(20, 0), day(20, 10), day(19, 10).Add(500 * time.Millisecond), day(21, 0).Add(-time.Nanosecond),
@@ -72,7 +73,7 @@ func TestQueryMatchesEvaluator(t *testing.T) {
 			{{Field: "status"}, {Field: "created_at", Dir: content.Desc}},
 			{{Field: "updated_at", Dir: content.Desc}},
 			{{Field: "slug", Dir: content.Desc}},
-			{{Field: "views"}, {Field: "date"}}, // A data field: in memory.
+			{{Field: "views"}, {Field: "date"}},
 		}
 		pages := [][2]int{{0, 0}, {3, 0}, {2, 5}, {0, 4}, {1, 100}}
 
@@ -82,14 +83,14 @@ func TestQueryMatchesEvaluator(t *testing.T) {
 			if q.Validate() != nil {
 				return
 			}
-			if database.RunsInSQL(q) {
-				inSQL++
-			} else {
-				inMemory++
-			}
 			got, err := store.Entries().Query(ctx, q)
 			if err != nil {
 				t.Fatalf("%s: %v", describe(q), err)
+			}
+			if lastInSQL {
+				inSQL++
+			} else {
+				inMemory++
 			}
 			want := q.Apply(all)
 			if ids(got) != ids(want) {
@@ -117,7 +118,8 @@ func TestQueryMatchesEvaluator(t *testing.T) {
 					check(q)
 					check(q.Where("date", content.Gte, "2024-02-20").Where("slug", content.Ne, "m"))
 					check(q.Where(fields[i%len(fields)], content.In, []any{"a", day(20, 10), someID}))
-					check(q.Where("title", content.Contains, "A")) // A data field: in memory.
+					check(q.Where("title", content.Contains, "A"))
+					check(q.Where("date", content.Eq, day(20, 10))) // A time: in memory for id and slug.
 				}
 			}
 		}

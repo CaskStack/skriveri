@@ -2,6 +2,7 @@ package database_test
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/laraveltest"
@@ -24,6 +26,16 @@ import (
 // postgresURL names the PostgreSQL database the PostgreSQL tests use. Each
 // test works in a schema of its own in it, which it drops when it ends.
 const postgresURL = "SKRIVERI_TEST_POSTGRES_URL"
+
+// mysqlURL and mariadbURL name a MySQL and a MariaDB server, as
+// mysql://root@127.0.0.1:3306/skriveri_test and
+// mariadb://root@127.0.0.1:3307/skriveri_test. Each test works in a
+// database of its own on the server, which it drops when it ends, so the
+// user must be allowed to create databases.
+const (
+	mysqlURL   = "SKRIVERI_TEST_MYSQL_URL"
+	mariadbURL = "SKRIVERI_TEST_MARIADB_URL"
+)
 
 // newConfig opens a flat-file store for configuration only.
 func newConfig(t testing.TB, dir string) *flatfile.Store {
@@ -88,6 +100,39 @@ func openPostgres(t testing.TB, cfg db.Config) (context.Context, *db.DB) {
 	return openMigrated(t, cfg, postgres.Driver)
 }
 
+// openMySQL opens a new database on the MySQL or MariaDB server that the
+// environment variable env names, migrated, and returns a context bound to
+// it. It skips the test when the variable is not set.
+func openMySQL(t testing.TB, env string, cfg db.Config) (context.Context, *db.DB) {
+	t.Helper()
+	raw := os.Getenv(env)
+	if raw == "" {
+		t.Skipf("set %s to a database URL, such as mysql://root@127.0.0.1:3306/skriveri_test (mariadb:// for MariaDB), to run these tests on it", env)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("%s: %v", env, err)
+	}
+	admin, err := db.Open(db.Config{URL: raw}, mysql.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Close() })
+	name := "skriveri_test_" + strings.ToLower(content.NewID())
+	actx := admin.Context(context.Background())
+	if _, err := db.Exec(actx, "create database "+name+" character set utf8mb4"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.Exec(actx, "drop database "+name); err != nil {
+			t.Errorf("dropping database %s: %v", name, err)
+		}
+	})
+	u.Path = "/" + name
+	cfg.URL = u.String()
+	return openMigrated(t, cfg, mysql.Driver)
+}
+
 func openMigrated(t testing.TB, cfg db.Config, driver db.Driver) (context.Context, *db.DB) {
 	t.Helper()
 	conn, err := db.Open(cfg, driver)
@@ -148,17 +193,34 @@ func TestContractPostgres(t *testing.T) {
 	})
 }
 
-// dialects runs a test on SQLite and, when configured, PostgreSQL, with a
-// context bound to a new, migrated database.
+// TestContractMySQL runs the contract suite on MySQL when
+// SKRIVERI_TEST_MYSQL_URL is set.
+func TestContractMySQL(t *testing.T) {
+	if os.Getenv(mysqlURL) == "" {
+		t.Skipf("set %s to a MySQL database URL, such as mysql://root@127.0.0.1:3306/skriveri_test, to run the contract suite on MySQL", mysqlURL)
+	}
+	storagetest.RunWith(t, func(t *testing.T) (storage.Store, context.Context) {
+		_, conn := openMySQL(t, mysqlURL, db.Config{})
+		return database.NewStore(newConfig(t, t.TempDir())), bind(t, conn)
+	})
+}
+
+// TestContractMariaDB runs the contract suite on MariaDB when
+// SKRIVERI_TEST_MARIADB_URL is set.
+func TestContractMariaDB(t *testing.T) {
+	if os.Getenv(mariadbURL) == "" {
+		t.Skipf("set %s to a MariaDB database URL, such as mariadb://root@127.0.0.1:3306/skriveri_test, to run the contract suite on MariaDB", mariadbURL)
+	}
+	storagetest.RunWith(t, func(t *testing.T) (storage.Store, context.Context) {
+		_, conn := openMySQL(t, mariadbURL, db.Config{})
+		return database.NewStore(newConfig(t, t.TempDir())), bind(t, conn)
+	})
+}
+
+// dialects runs a test on SQLite and, when configured, PostgreSQL, MySQL,
+// and MariaDB, with a context bound to a new, migrated database.
 func dialects(t *testing.T, test func(t *testing.T, ctx context.Context, conn *db.DB)) {
-	t.Run("sqlite", func(t *testing.T) {
-		_, conn := openSQLite(t, db.Config{})
-		test(t, bind(t, conn), conn)
-	})
-	t.Run("postgres", func(t *testing.T) {
-		_, conn := openPostgres(t, db.Config{})
-		test(t, bind(t, conn), conn)
-	})
+	dialectsWith(t, func() db.Config { return db.Config{} }, test)
 }
 
 // dialectsWith is dialects with a database configuration, such as a query
@@ -170,6 +232,14 @@ func dialectsWith(t *testing.T, cfg func() db.Config, test func(t *testing.T, ct
 	})
 	t.Run("postgres", func(t *testing.T) {
 		_, conn := openPostgres(t, cfg())
+		test(t, bind(t, conn), conn)
+	})
+	t.Run("mysql", func(t *testing.T) {
+		_, conn := openMySQL(t, mysqlURL, cfg())
+		test(t, bind(t, conn), conn)
+	})
+	t.Run("mariadb", func(t *testing.T) {
+		_, conn := openMySQL(t, mariadbURL, cfg())
 		test(t, bind(t, conn), conn)
 	})
 }

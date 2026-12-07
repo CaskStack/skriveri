@@ -97,6 +97,8 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("QueryPagination", h(testQueryPagination))
 	t.Run("QueryCollectionScope", h(testQueryCollectionScope))
 	t.Run("QueryInvalid", h(testQueryInvalid))
+	t.Run("QueryMatrix", h(testQueryMatrix))
+	t.Run("Search", h(testSearch))
 	t.Run("ConcurrentCreates", h(testConcurrentCreates))
 	t.Run("ConcurrentSameSlug", h(testConcurrentSameSlug))
 	t.Run("ConcurrentUpdates", h(testConcurrentUpdates))
