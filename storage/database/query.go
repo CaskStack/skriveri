@@ -2,38 +2,83 @@ package database
 
 import (
 	"encoding/json"
+	"maps"
+	"math"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.laravel.com/db"
 
 	"github.com/caskstack/skriveri/content"
 )
 
-// plan is how a query runs: a SQL where clause that selects a superset of
-// the matching rows, and whether SQL alone answers the query exactly, so
-// that ordering, limit, offset, and counting can run in SQL too.
+// plan is how a query runs.
 //
-// A condition goes into SQL only when its SQL form selects exactly the rows
-// [content.EntryQuery.Match] selects for it, given what Save guarantees
-// about stored rows: id, slug, and status are never empty; created_at and
-// updated_at are never null; and every stored time is UTC and a whole
-// second. Any other condition (one on a data field, or a corner case of an
-// attribute's, such as comparing a slug with a time) stays out of SQL, the
-// rows are loaded, and the query is answered in memory by
-// [content.EntryQuery.Match], Sort, and Paginate.
+// Every part of a query (the collection, status, each condition, the search,
+// and each order) is translated to SQL that selects and orders exactly the
+// rows [content.EntryQuery.Match] and Compare would, given what Save
+// guarantees about stored rows: id, slug, and status are never empty;
+// created_at and updated_at are never null; every stored time is UTC and a
+// whole second; and the search column holds the lowercased strings of the
+// data column.
+//
+// Data fields add a condition of their own. A value in the data column is
+// decoded generically and then normalised through the collection's
+// blueprint, so the kind of value the evaluator sees depends on the field
+// type: a date field's "2024-05-01T00:00:00Z" is a time, a text field's the
+// same text a string. The SQL handles the stored forms Skriveri writes, its
+// canonical forms (see canonical), and the plan records, for each data field
+// it uses, the SQL predicate that a row's value is canonical. Before such a
+// query runs in SQL, one cheap query checks that no row of the collection
+// the query covers has a value that is not; values written through
+// SaveEntry always are, but a row written another way, or one written
+// before its blueprint changed a field's type, may not be. When one is
+// found, that query runs in memory.
+//
+// A part that cannot be translated exactly makes the whole query run in
+// memory: the rows that the collection, status, and the translated
+// attribute conditions select are loaded, decoded, and filtered, sorted,
+// and paginated by the content package's own evaluator. That happens for a
+// data field of an application's own field type, a value of a kind that SQL
+// cannot compare as Go does (a time compared with a text field, a number
+// beyond ±2^53, a non-integral number in a field, or a list ordered by a
+// list field), and the corner cases listed in condition.
 type plan struct {
-	where []string
-	args  []any
-	// exact is true when the where clause matches exactly the query's
-	// conditions and every order is on a built-in attribute.
+	// base selects every row the query can match: the collection, status,
+	// and attribute conditions. It is exact, so it is also what the
+	// in-memory path loads.
+	base clauses
+	// data holds the conditions on data fields and the search.
+	data clauses
+	// order is the order by clause, when exact.
+	order string
+	// canonical holds, for each data field the query uses, the SQL that
+	// is true when a row's value of it is in a form the SQL handles.
+	canonical []string
+	// exact is true when the query runs entirely in SQL, provided every
+	// row the base selects satisfies canonical.
 	exact bool
 }
 
-func (p *plan) add(clause string, args ...any) {
-	p.where = append(p.where, clause)
-	p.args = append(p.args, args...)
+type clauses struct {
+	where []string
+	args  []any
+}
+
+func (c *clauses) add(clause string, args ...any) {
+	c.where = append(c.where, clause)
+	c.args = append(c.args, args...)
+}
+
+func (c clauses) sql() string {
+	if len(c.where) == 0 {
+		return always
+	}
+	return "(" + strings.Join(c.where, ") and (") + ")"
 }
 
 // Clauses that match every row and none.
@@ -42,52 +87,265 @@ const (
 	never  = "1 = 0"
 )
 
-// newPlan plans q, which must be valid.
-func newPlan(dialect db.Dialect, q content.EntryQuery) *plan {
-	p := &plan{exact: true}
-	p.add(`"collection" = ?`, q.Collection)
+// fieldClass says how the evaluator sees a data field's stored values.
+type fieldClass int
+
+const (
+	// classGeneric: as decoded, which is the case for a field the
+	// blueprint does not define and for the built-in field types whose
+	// normalisation keeps the kind and value of what Skriveri stores
+	// (text, textarea, toggle, select, integer, slug, entries, assets).
+	classGeneric fieldClass = iota
+	// classMarkdown: a string is normalised (line endings, trailing
+	// newlines); canonical when that changes nothing.
+	classMarkdown
+	// classDate and classDateTime: a string in a date form is a time;
+	// canonical when it is "2006-01-02T15:04:05Z" (at midnight for
+	// classDate, since a date field without a time refuses other times
+	// and keeps them as strings).
+	classDate
+	classDateTime
+	// classCustom: an application's own field type, whose normalisation
+	// SQL cannot know. Queries on such a field run in memory.
+	classCustom
+)
+
+// needs are the canonical forms a generic field's values must have for a
+// condition or order to run in SQL.
+type needs uint8
+
+const (
+	// needIntegers: a number is integral, within ±2^53, so SQL compares
+	// it with any query number exactly as Go does.
+	needIntegers needs = 1 << iota
+	// needStringLists: every item of a list is a string.
+	needStringLists
+	// needNoLists: no value is a list; SQL cannot order lists.
+	needNoLists
+)
+
+// planner builds a plan.
+type planner struct {
+	d     sqlDialect
+	bp    *content.Blueprint
+	types *content.FieldTypes
+	// builtins are the built-in field types, to tell them from an
+	// application's own.
+	builtins *content.FieldTypes
+	p        *plan
+	used     map[string]needs
+	order    []string
+}
+
+// newPlan plans q, which must be valid. bp is the collection's blueprint,
+// or nil.
+func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, builtins *content.FieldTypes) *plan {
+	pl := &planner{d: d, bp: bp, types: types, builtins: builtins, p: &plan{exact: true}, used: map[string]needs{}}
+	p := pl.p
+	p.base.add(d.q("collection")+" = ?", q.Collection)
 	if q.Status != "" {
-		p.add(`"status" = ?`, string(q.Status))
+		p.base.add(d.q("status")+" = ?", string(q.Status))
 	}
 	for _, c := range q.Conditions {
-		clause, args, ok := condition(dialect, c)
+		if content.IsAttribute(c.Field) {
+			clause, args, ok := attributeCondition(d, c)
+			if !ok {
+				p.exact = false
+				continue
+			}
+			p.base.add(clause, args...)
+			continue
+		}
+		class := pl.class(c.Field)
+		if class == classCustom {
+			p.exact = false
+			continue
+		}
+		f := d.field("data", c.Field)
+		var clause string
+		var args []any
+		var n needs
+		var ok bool
+		if class == classGeneric || class == classMarkdown {
+			clause, args, n, ok = genericCondition(f, c)
+		} else {
+			clause, args, ok = timeFieldCondition(f, c)
+		}
 		if !ok {
 			p.exact = false
 			continue
 		}
-		p.add(clause, args...)
+		pl.use(c.Field, n)
+		p.data.add(clause, args...)
+	}
+	if text := q.SearchText(); text != "" {
+		pl.search(q.Searched(), text)
 	}
 	for _, o := range q.Orders {
-		if !content.IsAttribute(o.Field) {
-			p.exact = false
+		pl.orderBy(o)
+	}
+	if !p.exact {
+		return p
+	}
+	p.order = strings.Join(append(pl.order, d.q("id")+" asc"), ", ")
+	for _, field := range slices.Sorted(maps.Keys(pl.used)) {
+		if c := pl.canonical(field, pl.used[field]); c != always {
+			p.canonical = append(p.canonical, c)
 		}
 	}
 	return p
 }
 
-// orderBy returns the order by clause for q's orders, which must all be
-// built-in attributes. Missing dates sort last in either direction, and
-// ties are broken by ID, as [content.EntryQuery.Compare] orders them.
-// Strings compare byte-wise: SQLite's default collation does, and the
-// migration gives PostgreSQL's text columns the "C" collation.
-func orderBy(q content.EntryQuery) string {
-	var parts []string
-	for _, o := range q.Orders {
-		dir := "asc"
-		if o.Dir == content.Desc {
-			dir = "desc"
-		}
-		col := quote(o.Field)
-		if o.Field == content.AttrDate {
-			parts = append(parts, "("+col+" is null) asc")
-		}
-		parts = append(parts, col+" "+dir)
+// class returns how the evaluator sees the values of a data field.
+func (pl *planner) class(field string) fieldClass {
+	if pl.bp == nil {
+		return classGeneric
 	}
-	parts = append(parts, `"id" asc`)
-	return strings.Join(parts, ", ")
+	for _, f := range pl.bp.Fields {
+		if f.Handle != field {
+			continue
+		}
+		ft, ok := pl.types.Get(f.Type)
+		if !ok {
+			return classGeneric // Not normalised: decoded as it is.
+		}
+		if builtin, ok := pl.builtins.Get(f.Type); !ok || ft != builtin {
+			return classCustom
+		}
+		switch f.Type {
+		case "markdown":
+			return classMarkdown
+		case "date":
+			if withTime, _ := f.Config["time"].(bool); withTime {
+				return classDateTime
+			}
+			return classDate
+		}
+		return classGeneric
+	}
+	return classGeneric
 }
 
-func quote(column string) string { return `"` + column + `"` }
+// use records that the query uses a data field, with what its values need.
+func (pl *planner) use(field string, n needs) {
+	pl.used[field] |= n
+}
+
+// canonical returns the SQL that a row's value of a field is in a form the
+// plan's SQL handles. It is never null.
+func (pl *planner) canonical(field string, n needs) string {
+	d := pl.d
+	f := d.field("data", field)
+	var parts []string
+	switch class := pl.class(field); class {
+	case classDate, classDateTime:
+		valid := d.canonicalTime(f.str())
+		if class == classDate {
+			valid = "(" + valid + " and substr(" + f.str() + ", 12, 8) = '00:00:00')"
+		}
+		parts = append(parts, f.is(jsonNull)+" or ("+f.is(jsonString)+" and "+valid+")")
+	case classMarkdown, classGeneric:
+		if class == classMarkdown {
+			parts = append(parts, "not "+f.is(jsonString)+" or "+d.canonicalMarkdown(f.str()))
+		}
+		if n&needIntegers != 0 {
+			num := f.num()
+			parts = append(parts, "not "+f.is(jsonNumber)+" or ("+num+" between -9007199254740992 and 9007199254740992 and "+num+" = round("+num+"))")
+		}
+		switch {
+		case n&needNoLists != 0:
+			parts = append(parts, "not "+f.is(jsonArray))
+		case n&needStringLists != 0:
+			parts = append(parts, "not "+f.is(jsonArray)+" or "+f.allStrings())
+		}
+	}
+	if len(parts) == 0 {
+		return always
+	}
+	for i, part := range parts {
+		parts[i] = "coalesce(" + part + ", " + never + ")"
+	}
+	return strings.Join(parts, " and ")
+}
+
+// search adds the search for text, lowercased, in fields. Attributes are
+// ASCII (IDs, slugs, and statuses), so SQL's lower folds them as Go does;
+// data fields are matched in the search column, which holds their strings
+// lowercased by Go when the entry was saved.
+func (pl *planner) search(fields []string, text string) {
+	d, p := pl.d, pl.p
+	if !validText(text) {
+		p.exact = false
+		return
+	}
+	var terms []string
+	var args []any
+	for _, field := range fields {
+		switch field {
+		case content.AttrID, content.AttrSlug, content.AttrStatus:
+			terms = append(terms, d.contains("lower("+d.q(field)+")"))
+			args = append(args, text)
+			continue
+		case content.AttrDate, content.AttrCreatedAt, content.AttrUpdatedAt:
+			continue // Times, never strings.
+		}
+		switch pl.class(field) {
+		case classCustom:
+			p.exact = false
+			return
+		case classDate, classDateTime:
+			pl.use(field, 0) // Canonical values are times, never strings.
+			continue
+		}
+		pl.use(field, 0)
+		terms = append(terms, d.contains(d.field("search", field).str()))
+		args = append(args, text)
+	}
+	if len(terms) == 0 {
+		p.data.add(never)
+		return
+	}
+	p.data.add(strings.Join(terms, " or "), args...)
+}
+
+// orderBy adds an order. Values sort as [content.EntryQuery.Compare] sorts
+// them: missing last in either direction, then by kind (booleans, numbers,
+// strings, times, lists, others), then by value.
+func (pl *planner) orderBy(o content.Order) {
+	d := pl.d
+	dir := " asc"
+	if o.Dir == content.Desc {
+		dir = " desc"
+	}
+	if content.IsAttribute(o.Field) {
+		col := d.q(o.Field)
+		if o.Field == content.AttrDate {
+			pl.order = append(pl.order, "("+col+" is null) asc")
+		}
+		pl.order = append(pl.order, col+dir)
+		return
+	}
+	f := d.field("data", o.Field)
+	missing := "(" + f.is(jsonNull) + ") asc"
+	switch pl.class(o.Field) {
+	case classCustom:
+		pl.p.exact = false
+	case classDate, classDateTime:
+		// Every canonical value is a time, written so that its text
+		// sorts in time order.
+		pl.use(o.Field, 0)
+		pl.order = append(pl.order, missing, f.binStr()+dir)
+	default:
+		pl.use(o.Field, needIntegers|needNoLists)
+		rank := "case when " + f.is(jsonBool) + " then 1 when " + f.is(jsonNumber) + " then 2 when " + f.is(jsonString) + " then 3 else 6 end"
+		pl.order = append(pl.order, missing, rank+dir,
+			"case when "+f.is(jsonBool)+" then "+f.boolText()+" end"+dir, // "false" < "true"
+			f.num()+dir,
+			"case when "+f.is(jsonString)+" then "+f.binStr()+" end"+dir)
+	}
+}
+
+// --- values ---
 
 // kind is the kind of a query value, as [content.EntryQuery] compares
 // values: see its documentation.
@@ -142,24 +400,343 @@ func items(v any) []any {
 	return out
 }
 
-// condition translates one condition on a built-in attribute to SQL. ok is
-// false when it cannot be translated exactly.
-func condition(dialect db.Dialect, c content.Condition) (clause string, args []any, ok bool) {
+// stringValue returns a string-kind value's string: a string, or a
+// json.Number that is not a number.
+func stringValue(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return x.String()
+	}
+	return ""
+}
+
+// validText reports whether a string can be bound as text on every
+// database: valid UTF-8 without NUL characters, which PostgreSQL refuses.
+func validText(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+}
+
+// maxExact is 2^53: every integer up to it in size is a float64, so within
+// it Go's comparisons of integers with floats are exact, as SQL's are.
+const maxExact = 1 << 53
+
+// numberArg returns a number-kind query value as a bound parameter for the
+// dialect, or false when SQL cannot compare it as Go does: a number beyond
+// ±2^53, infinity, or NaN.
+func numberArg(d sqlDialect, v any) (any, bool) {
+	var i int64
+	var f float64
+	isInt := false
+	switch x := v.(type) {
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			i, isInt = n, true
+		} else if n, err := x.Float64(); err == nil {
+			f = n
+		} else {
+			return nil, false
+		}
+	default:
+		rv := reflect.ValueOf(v)
+		switch rv.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			i, isInt = rv.Int(), true
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			if rv.Uint() > maxExact {
+				return nil, false
+			}
+			i, isInt = int64(rv.Uint()), true
+		case reflect.Float32, reflect.Float64:
+			f = rv.Float()
+		default:
+			return nil, false
+		}
+	}
+	if isInt {
+		if i > maxExact || i < -maxExact {
+			return nil, false
+		}
+		if d.postgres() {
+			return strconv.FormatInt(i, 10), true
+		}
+		return i, true
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || f > maxExact || f < -maxExact {
+		return nil, false
+	}
+	if d.postgres() {
+		// The shortest decimal that is f. Stored numbers are integers
+		// within ±2^53 (see needIntegers), and no such integer lies
+		// between f and its shortest decimal, so numeric comparisons
+		// give the same answers as Go's float64 ones.
+		return strconv.FormatFloat(f, 'f', -1, 64), true
+	}
+	return f, true
+}
+
+// --- data field conditions ---
+
+// genericCondition translates a condition on a data field whose values the
+// evaluator sees as decoded (classGeneric, and classMarkdown, whose
+// canonical strings are their normalised form). ok is false when it cannot
+// be translated exactly; n says what the field's values must be for the
+// SQL to be exact.
+func genericCondition(f jsonField, c content.Condition) (clause string, args []any, n needs, ok bool) {
+	switch c.Op {
+	case content.Eq:
+		return genericEq(f, c.Value)
+	case content.Ne:
+		clause, args, n, ok = genericEq(f, c.Value)
+		if clause == never {
+			return always, nil, n, ok
+		}
+		return "not coalesce(" + clause + ", " + never + ")", args, n, ok
+	case content.In:
+		return genericIn(f, items(c.Value))
+	case content.Lt, content.Lte, content.Gt, content.Gte:
+		switch kindOf(c.Value) {
+		case kindString:
+			s := stringValue(c.Value)
+			if !validText(s) {
+				return "", nil, 0, false
+			}
+			return "(" + f.is(jsonString) + " and " + f.binStr() + " " + sqlOp(c.Op) + " " + f.d.binParam() + ")", []any{s}, 0, true
+		case kindNumber:
+			arg, ok := numberArg(f.d, c.Value)
+			if !ok {
+				return "", nil, 0, false
+			}
+			return "(" + f.num() + " " + sqlOp(c.Op) + " " + f.d.numParam() + ")", []any{arg}, needIntegers, true
+		}
+		// A time: the evaluator parses a stored string to compare it.
+		return "", nil, 0, false
+	case content.Contains:
+		switch kindOf(c.Value) {
+		case kindString:
+			s := stringValue(c.Value)
+			if !validText(s) {
+				return "", nil, 0, false
+			}
+			item := f.anyItem(func(text string) string { return text + " = " + f.d.binParam() })
+			return "(" + f.is(jsonString) + " and " + f.d.contains(f.str()) + ") or (" + f.is(jsonArray) + " and " + item + ")", []any{s, s}, 0, true
+		case kindNumber, kindBool, kindList:
+			// Only a list item could equal it, and list items are
+			// strings.
+			return never, nil, needStringLists, true
+		}
+		// A time, which a string item is parsed to compare with, or
+		// another kind, which an item that is an object could equal.
+		return "", nil, 0, false
+	}
+	return "", nil, 0, false
+}
+
+// genericEq translates eq on a generic data field.
+func genericEq(f jsonField, v any) (string, []any, needs, bool) {
+	d := f.d
+	switch kindOf(v) {
+	case kindString:
+		s := stringValue(v)
+		if !validText(s) {
+			return "", nil, 0, false
+		}
+		return "(" + f.is(jsonString) + " and " + f.binStr() + " = " + d.binParam() + ")", []any{s}, 0, true
+	case kindNumber:
+		arg, ok := numberArg(d, v)
+		if !ok {
+			return "", nil, 0, false
+		}
+		return "(" + f.num() + " = " + d.numParam() + ")", []any{arg}, needIntegers, true
+	case kindBool:
+		return "(" + f.is(jsonBool) + " and " + f.boolText() + " = '" + strconv.FormatBool(v.(bool)) + "')", nil, 0, true
+	case kindList:
+		list := items(v)
+		parts := []string{f.is(jsonArray), f.length() + " = " + strconv.Itoa(len(list))}
+		var args []any
+		for i, item := range list {
+			switch kindOf(item) {
+			case kindString:
+				s := stringValue(item)
+				if !validText(s) {
+					return "", nil, 0, false
+				}
+				isString, text := f.item(i)
+				parts = append(parts, isString, text+" = "+d.binParam())
+				args = append(args, s)
+			case kindTime, kindOther:
+				return "", nil, 0, false
+			default:
+				// A number, boolean, or list item equals no string.
+				return never, nil, needStringLists, true
+			}
+		}
+		return "(" + strings.Join(parts, " and ") + ")", args, 0, true
+	}
+	// A time, which a stored string is parsed to compare with, or another
+	// kind, which an object could equal.
+	return "", nil, 0, false
+}
+
+// genericIn translates in on a generic data field: the value, or for a
+// list any of its items, equals one of the items.
+func genericIn(f jsonField, list []any) (string, []any, needs, bool) {
+	d := f.d
+	var strs, nums []any
+	bools := map[bool]bool{}
+	var n needs
+	for _, item := range list {
+		switch kindOf(item) {
+		case kindString:
+			s := stringValue(item)
+			if !validText(s) {
+				return "", nil, 0, false
+			}
+			strs = append(strs, s)
+		case kindNumber:
+			arg, ok := numberArg(d, item)
+			if !ok {
+				return "", nil, 0, false
+			}
+			nums = append(nums, arg)
+			n |= needIntegers | needStringLists
+		case kindBool:
+			bools[item.(bool)] = true
+			n |= needStringLists
+		case kindList:
+			// Equals no scalar, and no string item of a list.
+			n |= needStringLists
+		default:
+			return "", nil, 0, false
+		}
+	}
+	var parts []string
+	var args []any
+	if len(strs) > 0 {
+		in := " in (" + d.binParams(len(strs)) + ")"
+		parts = append(parts,
+			"("+f.is(jsonString)+" and "+f.binStr()+in+")",
+			"("+f.is(jsonArray)+" and "+f.anyItem(func(text string) string { return text + in })+")")
+		args = append(args, strs...)
+		args = append(args, strs...)
+	}
+	if len(nums) > 0 {
+		parts = append(parts, "("+f.num()+" in ("+repeat(d.numParam(), len(nums))+"))")
+		args = append(args, nums...)
+	}
+	if len(bools) > 0 {
+		var names []string
+		for _, b := range []bool{false, true} {
+			if bools[b] {
+				names = append(names, "'"+strconv.FormatBool(b)+"'")
+			}
+		}
+		parts = append(parts, "("+f.is(jsonBool)+" and "+f.boolText()+" in ("+strings.Join(names, ", ")+"))")
+	}
+	if len(parts) == 0 {
+		return never, nil, n, true
+	}
+	return strings.Join(parts, " or "), args, n, true
+}
+
+// timeFieldCondition translates a condition on a date field, whose
+// canonical values are times written as "2006-01-02T15:04:05Z", in UTC and
+// whole seconds, which sort in time order as text.
+func timeFieldCondition(f jsonField, c content.Condition) (string, []any, bool) {
+	d := f.d
+	equals := func(v any) (string, bool) {
+		t, ok := timeValue(v)
+		if !ok || !t.Equal(t.Truncate(time.Second)) {
+			return "", false
+		}
+		return canonicalText(t)
+	}
+	switch c.Op {
+	case content.Eq, content.Ne:
+		s, ok := equals(c.Value)
+		clause := never
+		var args []any
+		if ok {
+			clause = "(" + f.is(jsonString) + " and " + f.binStr() + " = " + d.binParam() + ")"
+			args = []any{s}
+		}
+		if c.Op == content.Ne {
+			if clause == never {
+				return always, nil, true
+			}
+			clause = "not coalesce(" + clause + ", " + never + ")"
+		}
+		return clause, args, true
+	case content.In:
+		var args []any
+		for _, item := range items(c.Value) {
+			if s, ok := equals(item); ok {
+				args = append(args, s)
+			}
+		}
+		if len(args) == 0 {
+			return never, nil, true
+		}
+		return "(" + f.is(jsonString) + " and " + f.binStr() + " in (" + d.binParams(len(args)) + "))", args, true
+	case content.Lt, content.Lte, content.Gt, content.Gte:
+		t, ok := timeValue(c.Value)
+		if !ok {
+			return never, nil, true // Not a time: not ordered with one.
+		}
+		floor := t.UTC().Truncate(time.Second)
+		ceil := floor
+		if !floor.Equal(t) {
+			ceil = floor.Add(time.Second)
+		}
+		bound := floor
+		if c.Op == content.Lt || c.Op == content.Gte {
+			bound = ceil
+		}
+		s, ok := canonicalText(bound)
+		if !ok {
+			return "", nil, false
+		}
+		return "(" + f.is(jsonString) + " and " + f.binStr() + " " + sqlOp(c.Op) + " " + d.binParam() + ")", []any{s}, true
+	case content.Contains:
+		return never, nil, true
+	}
+	return "", nil, false
+}
+
+// canonicalText returns a whole-second time as the driver writes it, or
+// false for a year that does not have four digits.
+func canonicalText(t time.Time) (string, bool) {
+	t = t.UTC()
+	if t.Year() < 0 || t.Year() > 9999 {
+		return "", false
+	}
+	return t.Format("2006-01-02T15:04:05Z"), true
+}
+
+// --- attribute conditions ---
+
+// attributeCondition translates one condition on a built-in attribute to
+// SQL. ok is false when it cannot be translated exactly.
+func attributeCondition(d sqlDialect, c content.Condition) (clause string, args []any, ok bool) {
 	switch c.Field {
 	case content.AttrID, content.AttrSlug, content.AttrStatus:
-		return stringCondition(dialect, quote(c.Field), c)
+		return stringCondition(d, d.q(c.Field), c)
 	case content.AttrDate:
-		return timeCondition(quote(c.Field), true, c)
+		return timeCondition(d.q(c.Field), true, c)
 	case content.AttrCreatedAt, content.AttrUpdatedAt:
-		return timeCondition(quote(c.Field), false, c)
+		return timeCondition(d.q(c.Field), false, c)
 	}
 	return "", nil, false
 }
 
 // stringCondition translates a condition on a string column that is never
-// empty. A string compared with a time is parsed as a time, so a time value
-// is left to memory; any other kind never equals or orders with a string.
-func stringCondition(dialect db.Dialect, col string, c content.Condition) (string, []any, bool) {
+// empty. The columns compare byte-wise: SQLite's default collation does,
+// and the migration gives the columns the "C" collation on PostgreSQL and a
+// binary one without padding on MySQL and MariaDB. A string compared with
+// a time is parsed as a time, so a time value is left to memory; any other
+// kind never equals or orders with a string.
+func stringCondition(d sqlDialect, col string, c content.Condition) (string, []any, bool) {
 	k := kindOf(c.Value)
 	if k == kindTime {
 		return "", nil, false
@@ -172,17 +749,25 @@ func stringCondition(dialect db.Dialect, col string, c content.Condition) (strin
 			}
 			return always, nil, true
 		}
+		s := stringValue(c.Value)
+		if !validText(s) {
+			return "", nil, false
+		}
 		op := " = ?"
 		if c.Op == content.Ne {
 			op = " <> ?"
 		}
-		return col + op, []any{stringValue(c.Value)}, true
+		return col + op, []any{s}, true
 	case content.In:
 		var vals []string
 		for _, item := range items(c.Value) {
 			switch kindOf(item) {
 			case kindString:
-				vals = append(vals, stringValue(item))
+				s := stringValue(item)
+				if !validText(s) {
+					return "", nil, false
+				}
+				vals = append(vals, s)
 			case kindTime:
 				return "", nil, false
 			}
@@ -195,33 +780,25 @@ func stringCondition(dialect db.Dialect, col string, c content.Condition) (strin
 		if k != kindString {
 			return never, nil, true
 		}
-		return col + " " + sqlOp(c.Op) + " ?", []any{stringValue(c.Value)}, true
-	case content.Contains:
 		s := stringValue(c.Value)
+		if !validText(s) {
+			return "", nil, false
+		}
+		return col + " " + sqlOp(c.Op) + " ?", []any{s}, true
+	case content.Contains:
 		if k != kindString {
 			return never, nil, true
 		}
+		s := stringValue(c.Value)
 		if s == "" {
 			return always, nil, true
 		}
-		if dialect == db.Postgres {
-			return "strpos(" + col + ", ?) > 0", []any{s}, true
+		if !validText(s) {
+			return "", nil, false
 		}
-		return "instr(" + col + ", ?) > 0", []any{s}, true
+		return d.contains(col), []any{s}, true
 	}
 	return "", nil, false
-}
-
-// stringValue returns a string-kind value's string: a string, or a
-// json.Number that is not a number.
-func stringValue(v any) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	case json.Number:
-		return x.String()
-	}
-	return ""
 }
 
 func sqlOp(op content.Op) string {
