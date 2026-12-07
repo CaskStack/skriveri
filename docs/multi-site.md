@@ -99,24 +99,32 @@ cms.SiteRoutes(route, func(route *routing.Router, site *content.Site) {
 
 A request on a site's routes works in that site. `Show`, `Index`, `skriveriEntries`, `skriveriGlobal`, and the term pages all read that site's content, with no change to the views. A post that has no published Norwegian version answers 404 under `/no`.
 
-The layout uses the site's locale and offers the other sites:
+The layout uses the site's locale and offers the other sites' home pages. An entry's view overrides that with the entry's own versions:
 
 ```html
+<!-- layout.html -->
 <!DOCTYPE html>
 <html lang="{{skriveriLang}}">
 <head>{{head}}</head>
 <body>
   <nav aria-label="Language">
-    {{if .Entry}}
-      {{range .Entry.Localizations}}<a href="{{.URL}}" hreflang="{{.Locale}}"{{if .Current}} aria-current="true"{{end}}>{{.Title}}</a>{{end}}
-    {{else}}
-      {{range skriveriSites}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Title}}</a>{{end}}
-    {{end}}
+    {{block "languages" .}}{{range skriveriSites}}<a href="{{.URL}}" hreflang="{{.Locale}}"{{if .Current}} aria-current="true"{{end}}>{{.Title}}</a>{{end}}{{end}}
   </nav>
   {{block "content" .}}{{end}}
 </body>
 </html>
 ```
+
+```html
+<!-- blog/show.html -->
+{{template "layout" .}}
+{{define "languages"}}{{range .Entry.Localizations}}<a href="{{.URL}}" hreflang="{{.Locale}}"{{if .Current}} aria-current="true"{{end}}>{{.Title}}</a>{{end}}{{end}}
+{{define "content"}}…{{end}}
+```
+
+Keep `.Entry` out of the layout itself: an index or term page's data has no `Entry` field, and the template fails on it.
+
+A site's own links need its prefix: `{{skriveriSite.Prefix}}/blog` is `/blog` in a site at `/` and `/no/blog` in one at `/no`.
 
 - `.Entry.Localizations` lists the post's versions that the public site shows: published, not dated in the future, and in a routed site. It is empty when no other site has a version, so the switcher disappears.
 - `skriveriSites` lists every site's home page.
