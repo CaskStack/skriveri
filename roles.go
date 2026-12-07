@@ -497,8 +497,10 @@ func (c *CMS) roleProblems(ctx context.Context, collections []string) []Problem 
 }
 
 // mcpActor returns the actor of MCP requests: none, unless
-// [Config.MCPRole] names a role.
+// [Config.MCPRole] names a role. Their changes are recorded in revisions as
+// made by "MCP".
 func (c *CMS) mcpActor(ctx context.Context) context.Context {
+	ctx = WithRevisionAuthor(ctx, mcpAuthor)
 	if c.cfg.MCPRole == "" {
 		return ctx
 	}

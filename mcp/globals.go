@@ -86,6 +86,7 @@ func (t *tools) registerGlobals(add func(*sdk.Tool, handler), readOnly bool) {
 				"type":        "object",
 				"description": "The values to change, by field handle, such as {\"site_name\": \"My site\"}; null clears a field.",
 			},
+			"message": messageProp("global set"),
 		}, "handle", "data"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, IdempotentHint: true, OpenWorldHint: &no},
 	}, t.updateGlobal)
@@ -138,8 +139,9 @@ func (t *tools) getGlobal(ctx context.Context, raw json.RawMessage) (*sdk.CallTo
 
 func (t *tools) updateGlobal(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		Handle string         `json:"handle"`
-		Data   map[string]any `json:"data"`
+		Handle  string         `json:"handle"`
+		Data    map[string]any `json:"data"`
+		Message string         `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -150,7 +152,7 @@ func (t *tools) updateGlobal(ctx context.Context, raw json.RawMessage) (*sdk.Cal
 	if len(args.Data) == 0 {
 		return nil, invalidArgs("data", "Nothing to change: pass data with at least one field, such as {\"site_name\": \"My site\"}; null clears a field.")
 	}
-	g, err := t.svc.(GlobalService).UpdateGlobalJSON(ctx, args.Handle, args.Data)
+	g, err := t.svc.(GlobalService).UpdateGlobalJSON(t.withMessage(ctx, args.Message), args.Handle, args.Data)
 	if err != nil {
 		return nil, err
 	}

@@ -319,8 +319,8 @@ func testMCPOverStdio(t *testing.T, s *site, env []string) {
 	if err != nil {
 		t.Fatalf("listing tools: %v\n%s", err, stderr.String())
 	}
-	if len(tools.Tools) != 8 {
-		t.Errorf("--read-only served %d tools, want 8 (list_assets, list_globals, and get_global are read-only)", len(tools.Tools))
+	if len(tools.Tools) != 10 {
+		t.Errorf("--read-only served %d tools, want 10 (list_assets, list_globals, get_global, list_revisions, and get_revision are read-only)", len(tools.Tools))
 	}
 	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "list_entries", Arguments: map[string]any{"collection": "blog"}})
 	if err != nil || res.IsError {

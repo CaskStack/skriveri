@@ -158,6 +158,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 					"type":        "object",
 					"description": "The entry's field values by field handle, as get_collection's schema describes them.",
 				},
+				"message": messageProp("entry"),
 			}, "collection", "data"),
 			Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no},
 		}, t.createEntry)
@@ -178,6 +179,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 					"type":        "object",
 					"description": "Field values to change by handle, merged over the entry's data; null removes a field.",
 				},
+				"message": messageProp("entry"),
 			}, "id"),
 			Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
 		}, t.updateEntry)
@@ -185,9 +187,10 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		add(&sdk.Tool{
 			Name:        ToolDeleteEntry,
 			Title:       "Delete an entry",
-			Description: "Delete an entry for good. Content in Git can be restored from history; otherwise it is gone. Prefer update_entry with status \"draft\" to unpublish an entry.",
+			Description: "Delete an entry. When its collection has revisions on, it can be restored with restore_revision (list_revisions lists a deleted entry's history by its ID); otherwise it is gone, unless the content is in Git. Prefer update_entry with status \"draft\" to unpublish an entry.",
 			InputSchema: objectSchema(map[string]any{
-				"id": prop("string", "The entry's ID, a 26-character ULID."),
+				"id":      prop("string", "The entry's ID, a 26-character ULID."),
+				"message": messageProp("entry"),
 			}, "id"),
 			Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 		}, t.deleteEntry)
@@ -195,6 +198,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 
 	t.registerAssets(add, readOnly)
 	t.registerGlobals(add, readOnly)
+	t.registerRevisions(add, readOnly)
 
 	add(&sdk.Tool{
 		Name:        ToolContentProblems,
@@ -575,6 +579,7 @@ func (t *tools) createEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 		Status     *string        `json:"status"`
 		Date       *string        `json:"date"`
 		Data       map[string]any `json:"data"`
+		Message    string         `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -610,7 +615,7 @@ func (t *tools) createEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if len(problems) > 0 || e.Slug == "" {
 		return nil, t.invalidEntry(ctx, e, problems, derived, title)
 	}
-	saved, err := t.svc.SaveEntry(ctx, e)
+	saved, err := t.svc.SaveEntry(t.withMessage(ctx, args.Message), e)
 	if err != nil {
 		return nil, err
 	}
@@ -684,11 +689,12 @@ func parseDate(s string) (time.Time, *content.FieldError) {
 
 func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		ID     string          `json:"id"`
-		Slug   *string         `json:"slug"`
-		Status *string         `json:"status"`
-		Date   json.RawMessage `json:"date"`
-		Data   map[string]any  `json:"data"`
+		ID      string          `json:"id"`
+		Slug    *string         `json:"slug"`
+		Status  *string         `json:"status"`
+		Date    json.RawMessage `json:"date"`
+		Data    map[string]any  `json:"data"`
+		Message string          `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -737,7 +743,7 @@ func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if len(problems) > 0 {
 		return nil, t.invalidEntry(ctx, e, problems, false, "")
 	}
-	saved, err := t.svc.SaveEntry(ctx, e)
+	saved, err := t.svc.SaveEntry(t.withMessage(ctx, args.Message), e)
 	if err != nil {
 		return nil, err
 	}
@@ -753,7 +759,8 @@ func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 
 func (t *tools) deleteEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		ID string `json:"id"`
+		ID      string `json:"id"`
+		Message string `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -765,7 +772,7 @@ func (t *tools) deleteEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if err != nil {
 		return nil, err
 	}
-	if err := t.svc.DeleteEntry(ctx, e.ID); err != nil {
+	if err := t.svc.DeleteEntry(t.withMessage(ctx, args.Message), e.ID); err != nil {
 		return nil, err
 	}
 	summary := t.svc.EntrySummaryJSON(ctx, e)

@@ -198,7 +198,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	a := connect(t, mcp.Options{Version: "test"})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "get_collection", "get_entry", "get_global", "list_assets", "list_collections", "list_entries", "list_globals", "update_entry", "update_global", "upload_asset"}
+	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "get_collection", "get_entry", "get_global", "get_revision", "list_assets", "list_collections", "list_entries", "list_globals", "list_revisions", "restore_revision", "update_entry", "update_global", "upload_asset"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -218,7 +218,7 @@ func TestReadOnlyLeavesOutTheWriteTools(t *testing.T) {
 	a := connect(t, mcp.Options{ReadOnly: true})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "get_collection", "get_entry", "get_global", "list_assets", "list_collections", "list_entries", "list_globals"}
+	want := []string{"content_problems", "get_collection", "get_entry", "get_global", "get_revision", "list_assets", "list_collections", "list_entries", "list_globals", "list_revisions"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
