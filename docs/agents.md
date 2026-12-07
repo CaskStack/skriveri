@@ -173,11 +173,16 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `upload_asset` | `name` (with its extension, such as `cover.jpg`), `content` (the file's bytes, base64, at most 5 MiB decoded), and optionally `dir` | `{asset}`, as `list_assets` shows one |
 | `delete_asset` | `path` | `{deleted, references: [{collection, id, slug, title, field}]}`: the entries that still name it |
+| `list_globals` | none | `{globals: [{handle, title, blueprint, updated_at}]}`; `updated_at` is `null` before a set's values are first saved |
+| `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
+| `update_global` | `handle`, `data` (at least one field) | `{global}` as `get_global` returns it |
 | `content_problems` | none | `{problems: [{path, message, kind}], count}` |
 
 `where` conditions all must match. `field` is a built-in attribute (`id`, `slug`, `status`, `date`, `created_at`, `updated_at`) or a data field's handle, and `op` is one of `eq`, `ne`, `in` (value is a list), `lt`, `lte`, `gt`, `gte` (strings, numbers, and dates), or `contains` (a substring of a string field, or an item of a list field). `order_by` replaces the collection's default order, which is its `sort` setting, or newest first for a dated collection.
 
 An entry's `assets` field holds asset paths relative to the assets root, such as `images/cover.jpg`. To give an entry an image, an agent uploads it with `upload_asset` and puts the returned `path` (which may differ from the name sent: names are made safe, and a taken name gets `-2`) in the field with `create_entry` or `update_entry`. `upload_asset` follows the site's rules: only the allowed types (never SVG, HTML, or scripts by default), content that matches its extension, no more than the site's own size limit as well as the tool's 5 MiB, and a `name` that is one file name, with no slash and no leading dot. It never overwrites a file, and it can't read files from the server's disk: the bytes come in the call. People add larger files with `skriveri:asset:add` or the control panel. `get_entry` and `list_entries` return an assets field's paths as before; `list_assets` gives their URLs.
+
+Global sets hold site-wide values, such as the site's name or footer (see [Global sets](../README.md#global-sets)). `update_global` changes only the fields it is given, and a field set to `null` is cleared; the whole set is then validated with its blueprint, and if anything is wrong nothing changes and `validation_failed` lists every problem, with `global` naming the set (and no `collection` or `entry`). A read-only server has no `update_global`, and `SKRIVERI_MCP_ROLE` limits the tools to the sets its role may view (`view site globals`, or `view globals`) and edit (`edit site globals`, or `edit globals`).
 
 `update_entry` changes only what it is given. Data keys it receives replace those fields' values, a key set to `null` removes that field, and keys it doesn't receive keep their values. The whole entry is then validated again, as a save from the control panel is.
 
@@ -205,6 +210,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `validation_failed` | The entry is invalid. Every problem is listed at once: the entry's own attributes (`slug`, `status`, `date`) and its data alike. | `collection`, `entry` (its ID or slug, or `null` when it has neither yet), `blueprint`, and `errors: [{field, rule, message, params?}]`, where `message` says what a valid value looks like and `params` holds the rule's limits, such as `{"max": 200}` for `max_length`. |
 | `collection_not_found` | No collection has that handle. | `collection`, and `collections`, the handles that exist. |
 | `entry_not_found` | No entry has that ID, or that slug in the collection. | `key` |
+| `global_not_found` | No global set has that handle. | `global`, and `globals`, the handles that exist. |
 | `slug_taken` | Another entry in the collection has the slug. | `collection`, `slug`, and `id`, the entry that has it. |
 | `invalid_arguments` | The arguments don't fit the tool: one is missing, unknown, or of the wrong type, or an operator is unknown. | `argument`, and `valid_ops` for an unknown operator. |
 | `invalid_query` | The store rejected a `list_entries` filter, such as a field name that can't exist. | `collection` |

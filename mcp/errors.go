@@ -128,6 +128,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	if ae := assetFailure(err); ae != nil {
 		return ae
 	}
+	if ge := t.globalFailure(ctx, err); ge != nil {
+		return ge
+	}
 	switch {
 	case errors.As(err, &te):
 		return te

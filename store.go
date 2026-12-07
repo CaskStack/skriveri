@@ -178,6 +178,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 				fmt.Sprintf("skriveri: collection %q uses blueprint %q, which does not exist: create it, or set the collection's blueprint to an existing one", col.Handle, h)))
 		}
 	}
+	out = append(out, c.globalProblems(ctx, s, configPath)...)
 	if c.usesDatabase() && len(cols) > 0 {
 		// One count shows whether the database is reachable and migrated.
 		if _, err := s.Entries().Count(ctx, content.NewQuery(cols[0].Handle)); err != nil {

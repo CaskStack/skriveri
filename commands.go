@@ -23,7 +23,7 @@ import (
 
 // commands returns the package's console commands, bound to c.
 func (c *CMS) commands() []laravel.Command {
-	return []laravel.Command{
+	return append([]laravel.Command{
 		&collectionsCommand{cms: c},
 		&entriesCommand{cms: c},
 		&entryCommand{cms: c},
@@ -38,7 +38,7 @@ func (c *CMS) commands() []laravel.Command {
 		&rolesCommand{cms: c},
 		&permissionsCommand{cms: c},
 		&makeRoleCommand{cms: c},
-	}
+	}, c.globalCommands()...)
 }
 
 // writeJSON writes v to standard output as indented JSON.
@@ -114,6 +114,8 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 		return ce
 	case errors.As(err, &notFound) && notFound.Kind == "collection":
 		return c.unknownCollection(ctx, notFound.Key)
+	case errors.As(err, &notFound) && notFound.Kind == content.KindGlobalSet:
+		return c.unknownGlobal(ctx, notFound.Key)
 	case errors.As(err, &notFound) && notFound.Kind == "entry":
 		return &commandError{
 			code:    codeEntryNotFound,

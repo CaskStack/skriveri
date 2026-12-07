@@ -129,6 +129,16 @@ func permissionDescription(s string) string {
 			return "Publish and unpublish " + which + ", and change published ones, with create or edit; implies view"
 		}
 	}
+	if p.IsGlobals() {
+		which := "every global set's values"
+		if p.Global != "" {
+			which = "the " + p.Global + " global set's values"
+		}
+		if p.GlobalAction == content.ActionEdit {
+			return "Change " + which + "; implies view"
+		}
+		return "Read " + which
+	}
 	switch p.Name {
 	case content.PermSuper:
 		return "Everything"

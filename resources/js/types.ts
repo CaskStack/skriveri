@@ -6,6 +6,9 @@ export type Status = 'draft' | 'published';
 /** What the user may do with one collection's entries. */
 export type CollectionAbilities = { view: boolean; create: boolean; edit: boolean; delete: boolean; publish: boolean };
 
+/** What the user may do with one global set's values. */
+export type GlobalAbilities = { view: boolean; edit: boolean };
+
 /** What the user may do with assets. */
 export type AssetAbilities = { view: boolean; upload: boolean; delete: boolean; folders: boolean };
 
@@ -16,6 +19,8 @@ export type AssetAbilities = { view: boolean; upload: boolean; delete: boolean; 
  */
 export type Abilities = {
     collections: Record<string, CollectionAbilities>;
+    /** The global sets the user may view. Absent when the backend predates globals. */
+    globals?: Record<string, GlobalAbilities>;
     assets: AssetAbilities;
     problems: boolean;
 };
@@ -28,6 +33,8 @@ export type SharedProps = {
     can?: Abilities;
     nav: {
         collections: { handle: string; title: string }[];
+        /** The global sets the user may view. Absent when the backend predates globals. */
+        globals?: { handle: string; title: string }[];
         /** Absent when the backend predates assets. */
         assets?: { url: string };
     };
@@ -226,3 +233,23 @@ export type ForbiddenProps = SharedProps & {
     /** The permission that is missing, such as "edit blog entries". */
     permission: string;
 };
+
+/** A global set: site-wide values edited in one place. */
+export type GlobalSet = {
+    handle: string;
+    title: string;
+    blueprint: string;
+    /** When the values last changed; null before they are first saved. */
+    updated_at: string | null;
+};
+
+export type GlobalsEditProps = SharedProps & {
+    global: GlobalSet;
+    blueprint: Blueprint;
+    /** The values by field handle; empty before they are first saved. */
+    values: Record<string, unknown>;
+    options: { entries?: Record<string, EntriesFieldOptions> };
+};
+
+/** The JSON body of PUT /globals/{global}: every value of the set. */
+export type GlobalPayload = { data: Record<string, unknown> };

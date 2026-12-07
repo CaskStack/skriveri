@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/caskstack/skriveri/content"
-	"github.com/caskstack/skriveri/storage"
 )
 
 // errNotRegistered is returned by the public site's helpers when the CMS
@@ -129,26 +128,7 @@ func (e *SiteEntry) Content() (template.HTML, error) {
 // the field's order, leaving out entries that no longer exist and those the
 // public site doesn't show.
 func (e *SiteEntry) Related(handle string) ([]*SiteEntry, error) {
-	var out []*SiteEntry
-	for _, id := range stringList(e.entry.Data[handle]) {
-		found, err := e.p.cms.Entry(e.p.ctx, id)
-		if errors.Is(err, storage.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !public(found, e.p.now, e.p.includeFuture) {
-			continue
-		}
-		se, err := e.p.entry(found)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, se)
-	}
-
-	return out, nil
+	return e.p.related(stringList(e.entry.Data[handle]))
 }
 
 // stringList returns the strings in a list value, such as an entries

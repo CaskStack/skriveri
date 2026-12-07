@@ -102,6 +102,14 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("ConcurrentCreates", h(testConcurrentCreates))
 	t.Run("ConcurrentSameSlug", h(testConcurrentSameSlug))
 	t.Run("ConcurrentUpdates", h(testConcurrentUpdates))
+	t.Run("GlobalSets", h(testGlobalSets))
+	t.Run("GlobalsMissingValues", h(testGlobalsMissingValues))
+	t.Run("GlobalsRoundTrip", h(testGlobalsRoundTrip))
+	t.Run("GlobalsReplace", h(testGlobalsReplace))
+	t.Run("GlobalsUnchangedSave", h(testGlobalsUnchangedSave))
+	t.Run("GlobalsInvalid", h(testGlobalsInvalid))
+	t.Run("GlobalsReturnsCopies", h(testGlobalsReturnsCopies))
+	t.Run("GlobalsConcurrentSaves", h(testGlobalsConcurrentSaves))
 }
 
 type suite struct {

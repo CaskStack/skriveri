@@ -6,6 +6,8 @@
 //	blueprints/<handle>.yaml           blueprint definitions
 //	collections/<handle>.yaml          collection definitions
 //	collections/<handle>/<slug>.md     one entry per file
+//	globals/<handle>.yaml              global set definitions
+//	globals/<handle>/values.yaml       a global set's values
 //
 // An entry file is Markdown with YAML front matter. The front matter keys
 // come in a fixed order: id, status, date (when set), created_at,
@@ -26,9 +28,15 @@
 // from it, and keeps it fresh by watching the directory tree. Files that
 // cannot be read are skipped and reported by [Store.Problems].
 //
-// Opened with [WithoutEntries], the store holds only blueprints and
-// collections, for use beside another entry driver through
-// [storage.Compose]; entry files are then neither read nor watched.
+// A global set's values file is a YAML mapping of field handles to values:
+// fields in blueprint order, then any other keys sorted. A markdown value
+// is a block string. The file holds values only: the values' UpdatedAt is
+// the file's modification time.
+//
+// Opened with [WithoutEntries], the store holds only blueprints,
+// collections, and global set definitions, for use beside another entry
+// driver through [storage.Compose]; entry files and global values files are
+// then neither read nor watched.
 package flatfile
 
 import (
@@ -64,10 +72,12 @@ func WithoutWatching() Option {
 	return func(s *Store) { s.watching = false }
 }
 
-// WithoutEntries opens the store for configuration only: blueprints and
-// collections. Entry files are neither read nor watched, the entry
-// repository is always empty, and saving or deleting an entry through it
-// returns an error. Use it when another driver, such as the database driver,
+// WithoutEntries opens the store for configuration only: blueprints,
+// collections, and global set definitions. Entry files and global values
+// files are neither read nor watched, the entry repository is always
+// empty, every global set reads as having no values, and saving or
+// deleting an entry, or saving global values, through it returns an
+// error. Use it when another driver, such as the database driver,
 // stores the entries, and join the two with [storage.Compose].
 func WithoutEntries() Option {
 	return func(s *Store) { s.noEntries = true }
@@ -165,6 +175,8 @@ type index struct {
 	collections map[string]*content.Collection
 	blueprints  map[string]*content.Blueprint
 	problems    map[string][]problem // by path
+	globalSets  map[string]*content.GlobalSet
+	globals     map[string]*globalRecord // by handle
 }
 
 // problem is one problem with a file.
@@ -180,6 +192,8 @@ func newIndex() *index {
 		collections: map[string]*content.Collection{},
 		blueprints:  map[string]*content.Blueprint{},
 		problems:    map[string][]problem{},
+		globalSets:  map[string]*content.GlobalSet{},
+		globals:     map[string]*globalRecord{},
 	}
 }
 
@@ -271,6 +285,12 @@ func (s *Store) Collections() storage.CollectionRepository { return collectionRe
 
 // Blueprints returns the blueprint repository.
 func (s *Store) Blueprints() storage.BlueprintRepository { return blueprintRepo{s} }
+
+// GlobalSets returns the global set definition repository.
+func (s *Store) GlobalSets() storage.GlobalSetRepository { return globalSetRepo{s} }
+
+// Globals returns the repository of global sets' values.
+func (s *Store) Globals() storage.GlobalRepository { return globalRepo{s} }
 
 // Problems returns the files that could not be fully read at the last
 // reload or write, sorted by path. A file whose problem stopped it loading
@@ -472,6 +492,9 @@ func (s *Store) scan() (*index, error) {
 		idx.collections[h] = c
 	}
 
+	if err := s.scanGlobals(idx); err != nil {
+		return nil, err
+	}
 	if s.noEntries {
 		return idx, nil
 	}

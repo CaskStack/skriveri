@@ -257,7 +257,11 @@ func (c *CMS) SaveRole(ctx context.Context, role *content.Role) error {
 		}
 	}
 	check := &content.Role{Handle: role.Handle, Permissions: role.Permissions}
-	if problems := check.Check(handles); len(problems) > 0 {
+	sets, err := c.globalHandles(ctx)
+	if err != nil {
+		return err
+	}
+	if problems := append(check.Check(handles), check.CheckGlobals(sets)...); len(problems) > 0 {
 		for i, p := range problems {
 			problems[i] = strings.TrimPrefix(p, "skriveri: ")
 		}
@@ -285,7 +289,12 @@ func (c *CMS) Permissions(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 
-	return content.ValidPermissions(handles), nil
+	sets, err := c.globalHandles(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(content.ValidPermissions(handles), content.ValidGlobalPermissions(sets)...), nil
 }
 
 // collectionHandles returns the handles of every collection, whatever the

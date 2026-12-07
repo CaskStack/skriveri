@@ -52,6 +52,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	api.Get("/collections/{collection}/entries/search", c.entriesSearch).Name("entries.search")
 	api.Get("/collections/{collection}/entries/lookup", c.entriesLookup).Name("entries.lookup")
 	c.assetRoutes(panel)
+	c.globalRoutes(panel)
 }
 
 // gate lets through only the visitors who may use the control panel.
@@ -143,8 +144,8 @@ func (g gate) leaveInertia(r *web.Request, res *web.Response) *web.Response {
 // share returns the props every control panel page receives. The user
 // prop holds the signed-in user's ID, and with Config.User their name and
 // email; it is absent for a guest, who sees the panel only in the local
-// environment. nav lists the collections the user may view, and links the
-// Assets page; its collections are empty when they cannot be read, such
+// environment. nav lists the collections and global sets the user may
+// view, and links the Assets page; its collections are empty when they cannot be read, such
 // as when the content store cannot open, so the panel still renders and
 // the dashboard can explain the problem. With Config.User, can says what
 // the user may do, so the panel hides what they may not. Flash messages
@@ -164,6 +165,7 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 		},
 		"nav": map[string]any{
 			"collections": nav,
+			"globals":     c.globalsNav(r),
 			"assets":      map[string]any{"url": c.cfg.ControlPanelPath + "/assets"},
 		},
 	}
@@ -185,7 +187,7 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 }
 
 // canProps returns the shared prop can: what the actor in ctx may do with
-// each collection it may view, with assets, and whether it may see the
+// each collection and global set it may view, with assets, and whether it may see the
 // content's problems. An actor whose roles can't be read may do nothing.
 func (c *CMS) canProps(ctx context.Context, cols []*content.Collection) map[string]any {
 	set, err := c.permissionsOf(ctx)
@@ -213,6 +215,7 @@ func (c *CMS) canProps(ctx context.Context, cols []*content.Collection) map[stri
 			"folders": set.CanAssets(content.PermManageAssetFolders),
 		},
 		"problems": set.CanViewProblems(),
+		"globals":  c.globalsCan(ctx, set),
 	}
 }
 
