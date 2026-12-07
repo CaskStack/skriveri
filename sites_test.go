@@ -663,3 +663,32 @@ func TestTermsAreSharedBySites(t *testing.T) {
 		t.Errorf("RenameTerm changed %d, %v; want both sites' entries", changed, err)
 	}
 }
+
+// Assets are shared: a file used only by a translation is in use, and the
+// panel's link to it opens the translation in its own site.
+func TestAssetsAreSharedBySites(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := multiSite(t, append([]laraveltest.Option{laraveltest.FakeDisk("public")}, driver...)...)
+		en := s.save(t, &content.Entry{Collection: "blog", Slug: "a", Data: map[string]any{"title": "A", "images": []any{"images/a.png"}}})
+		no := s.save(t, &content.Entry{Collection: "blog", Site: "no", Origin: en.ID, Slug: "a", Data: map[string]any{"title": "Ei", "images": []any{"images/a.png", "images/no.png"}}})
+
+		refs, err := s.cms.AssetReferences(s.ctx(), "images/a.png")
+		if err != nil || len(refs) != 2 || refs[0].ID != en.ID || refs[1].ID != no.ID || refs[0].Site != "" || refs[1].Site != "no" {
+			t.Fatalf("references of a.png = %+v, %v; want both sites' entries", refs, err)
+		}
+		refs, err = s.cms.AssetReferences(s.ctx(), "images/no.png")
+		if err != nil || len(refs) != 1 || refs[0].ID != no.ID {
+			t.Fatalf("references of no.png = %+v, %v; want the translation", refs, err)
+		}
+		// Working in the default site doesn't hide the translation's use.
+		refs, err = s.cms.AssetReferences(s.in(t, s.ctx(), "en"), "images/no.png")
+		if err != nil || len(refs) != 1 {
+			t.Fatalf("references of no.png in en = %+v, %v", refs, err)
+		}
+		edit := "/cp/collections/blog/" + no.ID
+		asJSON(s.Client).Get("/cp/assets/references?path=images/no.png").AssertOK().
+			AssertJSONPath("references.0.id", no.ID).AssertJSONPath("references.0.edit_url", edit)
+		s.Client.WithoutRedirects().Get(edit).AssertRedirect(edit + "?site=no")
+	})
+}
