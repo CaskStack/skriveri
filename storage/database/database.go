@@ -3,7 +3,8 @@
 // database layer (package go.laravel.com/db), in one table,
 // skriveri_entries, which the migrations in storage/database/migrations
 // create when the application runs migrate, and the values of global sets
-// in another, skriveri_globals (see [Globals]). Collections, blueprints,
+// in another, skriveri_globals (see [Globals]), and revisions in a third,
+// skriveri_revisions (see [Revisions]). Collections, blueprints,
 // and global set definitions are configuration, which always stays in
 // YAML files: open a flat-file store
 // with flatfile.WithoutEntries for them and join the two with [NewStore]

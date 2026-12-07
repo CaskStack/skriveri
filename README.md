@@ -92,6 +92,7 @@ Run these from your application's directory: Skriveri finds its content in `cont
 | `SKRIVERI_CONTENT_PATH` | `content` | The directory that holds collections and blueprints, and with the flat-file driver the entries too. A relative path is resolved against your application's base path (the directory with `go.mod` while you develop, or `APP_BASE_PATH`). |
 | `SKRIVERI_WATCH` | `true` | Watches the content directory, so files changed outside the application (a `git pull`, an editor, an agent) show up without a restart. Turn it off in tests. |
 | `SKRIVERI_MARKDOWN_UNSAFE_HTML` | `false` | Lets raw HTML in Markdown fields through to your public pages. Turn it on only when everyone who writes content is trusted. |
+| `SKRIVERI_REVISIONS_PATH` | `storage/skriveri/revisions` | With the flat-file driver, the directory that keeps revisions (the history of entries and global sets that have them on), outside the content directory. See [Revisions](#revisions). |
 | `SKRIVERI_ASSETS_DISK` | `public` | The storage disk (one of `config.Filesystems.Disks`) that holds uploaded assets. It must give public URLs. See [Assets](#assets). |
 | `SKRIVERI_ASSETS_PATH` | `assets` | The directory on that disk that is the assets root; asset paths such as `images/cover.jpg` are relative to it. |
 | `SKRIVERI_ASSET_MAX_SIZE` | `16777216` (16 MiB) | The most bytes one uploaded file may have. The upload route's request limit follows from it. |
@@ -110,7 +111,7 @@ skriveri.New(func(cfg *skriveri.Config) {
 })
 ```
 
-Six settings exist only in code:
+Seven settings exist only in code:
 
 - `Authorize` decides who may use the control panel (see below).
 - `User` describes the signed-in user to Skriveri: who they are and their roles (see [Roles and permissions](#roles-and-permissions)).
@@ -118,6 +119,7 @@ Six settings exist only in code:
 - `Store` supplies a content store of your own (any `storage.Store`) instead of the one `SKRIVERI_DRIVER` chooses. Skriveri uses it as given and never closes it.
 - `FieldTypes` adds field types (`content.FieldType` values) to the built-in ones. A type with a built-in type's name replaces it.
 - `AssetExtensions` lists the file extensions that may be uploaded (default `content.DefaultAssetExtensions`; see [Assets](#assets)).
+- `Revisions` supplies a revision store of your own (any `storage.RevisionRepository`) instead of the one the driver chooses.
 
 Skriveri checks its settings when your application starts: an unknown driver, a database connection your application doesn't define, an empty content path, a content path that is a file, an invalid field type, an empty assets disk, an invalid assets path or maximum size, an MCP route without a long enough token, or an `SKRIVERI_MCP_ROLE` that isn't a role in `roles.yaml` stops the application with an error that says what to set. It opens the content directory, and the database, the first time something reads content, not at startup.
 
@@ -311,7 +313,24 @@ Edit them under **Globals** in the control panel, with `skriveri:global:set site
 <footer>{{(skriveriGlobal "site").HTML "footer"}}</footer>
 ```
 
-See [docs/rendering.md](docs/rendering.md#globals). In Go, `cms.Global(ctx, "site")` returns the values, and `cms.SaveGlobal` and `cms.UpdateGlobal` validate and store them. Global values are the same in every environment, keep no history yet, and are not translated.
+See [docs/rendering.md](docs/rendering.md#globals). In Go, `cms.Global(ctx, "site")` returns the values, and `cms.SaveGlobal` and `cms.UpdateGlobal` validate and store them. Global values are the same in every environment, keep a history when the set has `revisions: true` (see [Revisions](#revisions)), and are not translated.
+
+## Revisions
+
+Turn on history for a collection or a global set in its file:
+
+```yaml
+# content/collections/blog.yaml
+title: Blog
+revisions: true
+revisions_keep: 50   # the newest 50 of each entry; 0 keeps all
+```
+
+Every change then records a revision: a snapshot of the entry (or the set's values) with what happened (`created`, `updated`, `published`, `unpublished`, `restored`, or `deleted`), who did it (the panel user, `MCP`, or `console`), when, and an optional message saying why. A save that changes nothing records nothing.
+
+In the control panel, the edit page gets a **What changed?** field and a **History** panel. Open a revision to see, field by field, how it differs from the current version or the one before it (long text line by line), and restore it. A collection's **Deleted entries** page brings deleted entries back with their ID. A restore is saved like any edit: it is validated with the current blueprint, needs the same permissions, leaves out fields the blueprint no longer has (and says so), and is itself recorded, so it can be undone. From the console: `skriveri:revisions blog hello-world`, `skriveri:revision {id} --diff`, `skriveri:revision:restore {id}`, and `skriveri:revisions:prune`; agents have `list_revisions`, `get_revision`, and `restore_revision`.
+
+**Where they are kept.** With the database driver, in the `skriveri_revisions` table (`migrate` creates it). With flat files, as one YAML file per revision under `storage/skriveri/revisions` (`SKRIVERI_REVISIONS_PATH`), outside the content directory: your content files stay the plain, reviewable files you commit, and Git remains their history. Keep that directory out of Git and on persistent disk, as you do `storage/`. `skriveri:export --with-revisions` and `skriveri:import --with-revisions` move revisions between drivers; without the flag they stay where they are. If a revision can't be recorded (a full disk, say), the change is still saved, and `skriveri:doctor` reports the gap.
 
 ## Storage drivers
 
@@ -369,8 +388,8 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
 | `skriveri:doctor` | Lists content problems, a missing content directory among them. Exits with status 1 when there are any. | `[{path, message, kind}]` |
 | `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`, `--route` (its entries' URL pattern, such as `/blog/{slug}`; none unless given). Never overwrites. | `{collection, blueprint}` |
-| `skriveri:export {path}` | Writes every collection, blueprint, global set, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. | `{path, collections, blueprints, globals, entries}`; `globals` counts the sets with values |
-| `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, global sets, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. | `{path, dry_run, collections, blueprints, globals, entries: {total, created, updated, unchanged}, conflicts, skipped}` |
+| `skriveri:export {path}` | Writes every collection, blueprint, global set, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. `--with-revisions` writes the revisions too, to `{path}/revisions` or `--revisions-path`. | `{path, collections, blueprints, globals, entries}`; `globals` counts the sets with values; with `--with-revisions`, `revisions` and `revisions_path` |
+| `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, global sets, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. `--with-revisions` copies the revisions too, from `{path}/revisions` or `--revisions-path`. | `{path, dry_run, collections, blueprints, globals, entries: {total, created, updated, unchanged}, conflicts, skipped}`, and `revisions` with `--with-revisions` |
 | `skriveri:assets [dir]` | Lists a folder of assets, the assets root unless given. | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `skriveri:asset:add {file}` | Adds a local file to the assets under a safe name that never overwrites. `--to=dir` (created when missing), `--name=` (the file's own name unless given). | The stored asset: `{path, name, dir, url, ...}` |
 | `skriveri:asset:delete {path}` | Deletes an asset, and lists the entries that still name it. | `{deleted, references: [{collection, id, slug, title, field}]}` |
@@ -379,7 +398,11 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:make:role {handle}` | Creates or updates a role. `--title`, `--permission` (repeat it; given, they replace the role's permissions). Refuses a permission that doesn't exist. | `{handle, title, permissions}` |
 | `skriveri:globals` | Lists the global sets. | `[{handle, title, blueprint, updated_at}]` |
 | `skriveri:global {handle}` | Shows a global set's values. | `{handle, title, blueprint, updated_at, data}` |
-| `skriveri:global:set {handle} {field} {value}` | Sets one value, validated with the set's blueprint. The value is read as YAML or JSON (`true`, `42`, `[a, b]`), except that a text field takes it as text; `null` or `""` clears the field. | The set, as `skriveri:global` prints it |
+| `skriveri:global:set {handle} {field} {value}` | Sets one value, validated with the set's blueprint. The value is read as YAML or JSON (`true`, `42`, `[a, b]`), except that a text field takes it as text; `null` or `""` clears the field. `--message` is kept in the set's history. | The set, as `skriveri:global` prints it |
+| `skriveri:revisions {collection} {entry}` or `skriveri:revisions --global={handle}` | Lists an entry's revisions (by ID or slug; a deleted entry's ID works), or a global set's, newest first. `--page`, `--limit` (20 unless given, at most 100). | `{revisions: [{id, subject, action, created_at, actor, message, title, slug?, status?}], pagination: {page, per_page, total}}` |
+| `skriveri:revision {id}` | Shows a revision's snapshot; `--diff` shows how it differs from the current version, or `--against=previous` or another revision's ID. | `{revision: {..., snapshot}}`, and `diff: {against, older, newer, changes}` with `--diff` |
+| `skriveri:revision:restore {id}` | Restores a revision, validated with the current blueprint; a deleted entry is created again. `--message`. | `{restored, recorded, dropped, recreated}` |
+| `skriveri:revisions:prune` | Deletes revisions past each collection's or set's `revisions_keep`, or past `--keep=N`. | `{pruned}` |
 | `skriveri:make:global {handle}` | Creates a global set and a starter blueprint with `title` and `content` fields. `--title`. Never overwrites. | `{global, blueprint}` |
 | `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |
 
@@ -391,7 +414,7 @@ Skriveri doesn't take over your routes. You declare the pages that show content 
 
 ## Agents
 
-Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, list, upload, and delete assets, and read and update global sets, held to the same validation as people. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
+Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, list, upload, and delete assets, read and update global sets, and read and restore revisions, held to the same validation as people. Each change an agent makes can carry a message for the history. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
 
 ## Using content from Go
 

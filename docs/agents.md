@@ -167,15 +167,18 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `get_collection` | `collection` | `{collection: {handle, title, dated, route, blueprint, count, default_order}, blueprint: {handle, title, fields: [{handle, type, display, instructions, required, config}]}, schema}`. `schema` is the JSON Schema (draft 2020-12) an entry's `data` must satisfy. |
 | `list_entries` | `collection`, and optionally `status` (`draft` or `published`), `search` (title or slug, ignoring case), `where: [{field, op, value}]`, `order_by: [{field, dir}]`, `limit` (1 to 100, 25 unless set), `offset` | `{collection, entries: [{id, slug, title, status, scheduled, date, updated_at}], total, limit, offset, has_more}` |
 | `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, data}}` |
-| `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date` | `{entry}` as `get_entry` returns it |
-| `update_entry` | `id`, and at least one of `slug`, `status`, `date` (`null` removes it), `data` | `{entry}` |
-| `delete_entry` | `id` | `{deleted: {id, collection, slug, title}}` |
+| `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date`, `message` | `{entry}` as `get_entry` returns it |
+| `update_entry` | `id`, and at least one of `slug`, `status`, `date` (`null` removes it), `data`; optionally `message` | `{entry}` |
+| `delete_entry` | `id`, and optionally `message` | `{deleted: {id, collection, slug, title}}` |
 | `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `upload_asset` | `name` (with its extension, such as `cover.jpg`), `content` (the file's bytes, base64, at most 5 MiB decoded), and optionally `dir` | `{asset}`, as `list_assets` shows one |
 | `delete_asset` | `path` | `{deleted, references: [{collection, id, slug, title, field}]}`: the entries that still name it |
 | `list_globals` | none | `{globals: [{handle, title, blueprint, updated_at}]}`; `updated_at` is `null` before a set's values are first saved |
 | `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
-| `update_global` | `handle`, `data` (at least one field) | `{global}` as `get_global` returns it |
+| `update_global` | `handle`, `data` (at least one field), and optionally `message` | `{global}` as `get_global` returns it |
+| `list_revisions` | `collection` and `entry` (its ID or slug; a deleted entry's ID works), or `global`; optionally `limit` (1 to 100, 20 unless set) and `offset` | `{revisions: [{id, subject, action, created_at, actor, message, title, slug?, status?}], total, limit, offset, has_more}`, newest first |
+| `get_revision` | `id`, and optionally `against` (`current`, the default; `previous`; or another revision's ID) | `{revision: {..., snapshot: {data, slug?, status?, date?}}, diff: {revision, against, older, newer, changes: [{field, change, old, new, label, type, lines?}]}}` |
+| `restore_revision` | `id`, and optionally `message` | `{restored, recorded, dropped, recreated, entry \| global}`: the revision restored, the `restored` revision recorded (`null` when nothing changed), the fields left out because the blueprint no longer has them, whether a deleted entry was created again, and the entry or set as stored |
 | `content_problems` | none | `{problems: [{path, message, kind}], count}` |
 
 `where` conditions all must match. `field` is a built-in attribute (`id`, `slug`, `status`, `date`, `created_at`, `updated_at`) or a data field's handle, and `op` is one of `eq`, `ne`, `in` (value is a list), `lt`, `lte`, `gt`, `gte` (strings, numbers, and dates), or `contains` (a substring of a string field, or an item of a list field). `order_by` replaces the collection's default order, which is its `sort` setting, or newest first for a dated collection.
@@ -183,6 +186,8 @@ The server tells the agent how to work when it connects: call `list_collections`
 An entry's `assets` field holds asset paths relative to the assets root, such as `images/cover.jpg`. To give an entry an image, an agent uploads it with `upload_asset` and puts the returned `path` (which may differ from the name sent: names are made safe, and a taken name gets `-2`) in the field with `create_entry` or `update_entry`. `upload_asset` follows the site's rules: only the allowed types (never SVG, HTML, or scripts by default), content that matches its extension, no more than the site's own size limit as well as the tool's 5 MiB, and a `name` that is one file name, with no slash and no leading dot. It never overwrites a file, and it can't read files from the server's disk: the bytes come in the call. People add larger files with `skriveri:asset:add` or the control panel. `get_entry` and `list_entries` return an assets field's paths as before; `list_assets` gives their URLs.
 
 Global sets hold site-wide values, such as the site's name or footer (see [Global sets](../README.md#global-sets)). `update_global` changes only the fields it is given, and a field set to `null` is cleared; the whole set is then validated with its blueprint, and if anything is wrong nothing changes and `validation_failed` lists every problem, with `global` naming the set (and no `collection` or `entry`). A read-only server has no `update_global`, and `SKRIVERI_MCP_ROLE` limits the tools to the sets its role may view (`view site globals`, or `view globals`) and edit (`edit site globals`, or `edit globals`).
+
+Collections and global sets with `revisions: true` keep a history (see [Revisions](../README.md#revisions)). Every change records a revision with the action (`created`, `updated`, `published`, `unpublished`, `restored`, or `deleted`), the author (`MCP` for changes through this server), and the `message` the tool was given. The server's instructions ask agents to pass `message` on every change, saying what they changed and why, such as "Fixed the launch date in the summary, as asked"; people read it in the panel's History panel. `get_revision` shows what restoring would bring back. `restore_revision` saves the snapshot as `update_entry` or `update_global` would: it is validated with the current blueprint (`validation_failed` if it no longer fits), needs the role's `edit` permission (and `publish` for a published entry, `create` for a deleted one), and is itself recorded, so it can be undone. A deleted entry comes back with its ID, unless another entry has its slug now (`slug_taken`, naming that entry). A read-only server has `list_revisions` and `get_revision` but no `restore_revision`.
 
 `update_entry` changes only what it is given. Data keys it receives replace those fields' values, a key set to `null` removes that field, and keys it doesn't receive keep their values. The whole entry is then validated again, as a save from the control panel is.
 
@@ -211,6 +216,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `collection_not_found` | No collection has that handle. | `collection`, and `collections`, the handles that exist. |
 | `entry_not_found` | No entry has that ID, or that slug in the collection. | `key` |
 | `global_not_found` | No global set has that handle. | `global`, and `globals`, the handles that exist. |
+| `revision_not_found` | No revision has that ID; it may have been pruned. | `revision` |
 | `slug_taken` | Another entry in the collection has the slug. | `collection`, `slug`, and `id`, the entry that has it. |
 | `invalid_arguments` | The arguments don't fit the tool: one is missing, unknown, or of the wrong type, or an operator is unknown. | `argument`, and `valid_ops` for an unknown operator. |
 | `invalid_query` | The store rejected a `list_entries` filter, such as a field name that can't exist. | `collection` |
@@ -252,11 +258,11 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 
 - **Off by default.** The HTTP route answers only when `SKRIVERI_MCP_ENABLED` is on, and then only to requests with the token. The stdio command runs only where someone can already run your application's commands.
 - **A long secret.** The token must be at least 32 characters, travels as a bearer token, and is compared in constant time. Rotate it by changing `SKRIVERI_MCP_TOKEN` and restarting.
-- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `delete_entry`, `upload_asset`, and `delete_asset` altogether (`list_assets` stays): the agent never sees them.
+- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `delete_entry`, `upload_asset`, `delete_asset`, `update_global`, and `restore_revision` altogether (`list_assets` stays): the agent never sees them.
 - **No server files.** `upload_asset` takes the file's bytes in the call; no tool reads a path on the server's disk, and asset paths can't climb out of the assets root or reach hidden files.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.
-- **Undo with Git.** With flat-file content in Git, every change an agent makes is a reviewable diff, and a deleted entry is in the history. With the database driver, back the database up, or snapshot it as files with `skriveri:export`.
+- **Undo with revisions or Git.** With `revisions: true` on a collection or global set, every change an agent makes is recorded with its message and can be restored from the panel, the console (`skriveri:revision:restore`), or the agent itself, deleted entries included. With flat-file content in Git, every change is also a reviewable diff. With the database driver, back the database up, or snapshot it as files with `skriveri:export --with-revisions`.
 
 - **A role when you want it.** `SKRIVERI_MCP_ROLE` limits every tool to a role's permissions, such as drafts in one collection only.
 

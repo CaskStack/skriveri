@@ -40,7 +40,7 @@ Flash messages are not props. Handlers flash them with `inertia.Flash(r, "succes
 ## Shapes
 
 ```ts
-type Collection = { handle: string; title: string; dated: boolean; route: string | null; blueprint: string }
+type Collection = { handle: string; title: string; dated: boolean; route: string | null; blueprint: string; revisions: boolean }
 
 type Field = {
   handle: string
@@ -155,10 +155,10 @@ Errors are `{ message, code, errors? }`, as on the asset endpoints:
 `POST` and `PUT` send JSON:
 
 ```ts
-{ slug: string; status: 'draft' | 'published'; date: string | null; data: Record<string, unknown> }
+{ slug: string; status: 'draft' | 'published'; date: string | null; data: Record<string, unknown>; message?: string }
 ```
 
-`date` is an RFC 3339 string or `null`.
+`date` is an RFC 3339 string or `null`. `message` (optional) says what changed and why; when the collection has revisions on, it is kept with the change's revision (see [Revisions](#revisions)). A `DELETE` may send `{message}` too.
 
 A failed save redirects back with Inertia validation errors keyed `slug`, `status`, `date`, or `data.<field handle>`. Each message is written for a person, from the failed rule and the field's config (such as "Must be 80 characters or fewer." or "Choose one of: Draft, Review."). The MCP server, the console commands, and the Go API keep the precise messages, which say what a valid value looks like.
 
@@ -176,6 +176,7 @@ type GlobalSet = {
   title: string;            // the definition's title, or the handle made readable
   blueprint: string;        // the blueprint's handle
   updated_at: string | null; // RFC 3339; null before the values are first saved
+  revisions: boolean;       // whether changes are recorded as revisions
 };
 ```
 
@@ -184,13 +185,88 @@ type GlobalSet = {
 | Method | Path | Page or response | Props or body |
 |---|---|---|---|
 | GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>}` |
-| PUT | `/globals/{global}` | redirect back, with a `success` flash | `{data: Record<string, unknown>}`: every value; a value left out or empty has no value afterwards |
+| PUT | `/globals/{global}` | redirect back, with a `success` flash | `{data: Record<string, unknown>, message?: string}`: every value; a value left out or empty has no value afterwards. `message` is kept with the revision when the set has revisions on |
 
 Route names are `skriveri.globals.edit` and `skriveri.globals.update`. An unknown set answers `404`; a set the user may not view answers the `Forbidden` page (`view <set> globals`), and a save they may not make answers it with `edit <set> globals`. A failed save goes back with errors keyed `data.<field>`, worded for people as an entry's are, and a JSON client gets a `422`. Empty values mean "no value", as on entries. An `entries` field of a global set must name its `collection` in its config: a set has no collection of its own to fall back on, so one without links to a collection that doesn't exist (`access: "missing"`).
 
 ### Shared prop
 
 With `Config.User`, `can.globals` maps each set the user may view to `{view: boolean, edit: boolean}`; the page is read-only without `edit`. Without `Config.User`, everyone may do everything.
+
+## Revisions
+
+When a collection or a global set has `revisions: true`, every change to an entry or the set's values is recorded as a revision: a snapshot with who made the change, when, and why. `Collection.revisions` and `GlobalSet.revisions` say whether they are on; the edit pages then show a "What changed?" field (sent as the save's `message`) and a History panel, and the collection's index links to its deleted entries. The console's `--json` output and the MCP tools use the same shapes.
+
+### Shapes
+
+```ts
+type RevisionAction = 'created' | 'updated' | 'published' | 'unpublished' | 'restored' | 'deleted'
+
+type Revision = {
+  id: string                       // a ULID; newer revisions have greater IDs
+  subject: { kind: 'entry'; collection: string; entry: string } | { kind: 'global'; global: string }
+  action: RevisionAction
+  created_at: string               // RFC 3339, UTC, to the second
+  actor: { id: string; name: string } | null   // the panel user, "MCP", or "console"; null when unknown
+  message: string | null
+  title: string                    // the snapshot's title field or slug; a global set's title
+  slug?: string                    // entries only
+  status?: 'draft' | 'published'   // entries only
+}
+
+type RevisionDetail = Revision & {
+  snapshot: { data: Record<string, unknown>; slug?: string; status?: 'draft' | 'published'; date?: string | null }
+}
+
+type DiffLine = { op: 'equal' | 'delete' | 'insert'; text: string }
+
+type FieldChange = {
+  field: string                    // "slug", "status", "date", or a data field's handle
+  change: 'added' | 'removed' | 'changed'
+  old: unknown                     // plain values: dates as RFC 3339 (YYYY-MM-DD for a date field without time)
+  new: unknown
+  label: string                    // the field's display name
+  type: string | null              // the field type; "attribute" for slug, status, and date; null for a field the blueprint no longer has
+  lines?: DiffLine[]               // for markdown and textarea fields, and any text of more than one line
+}
+
+type DiffVersion = { id: string | null; current: boolean; created_at: string | null; action?: RevisionAction } | null
+
+type RevisionDiff = {
+  revision: Revision
+  against: string                  // "current", "previous", or a revision ID
+  older: DiffVersion               // null for the first revision against "previous"
+  newer: DiffVersion               // null for a deleted entry against "current"; id null for the current version
+  changes: FieldChange[]           // slug, status, date, then data fields in blueprint order, then others by handle
+}
+```
+
+`snapshot.data` is presented as `Entry.data` is. A deleted entry's revisions keep their subject, so its history is still at its URL.
+
+### Routes
+
+All under the panel's path, behind the same gate. The JSON routes are registered in a `Router.JSON()` group and answer errors as `{ message, code, errors? }`.
+
+| Method and path | Name | Page or response |
+| --- | --- | --- |
+| `GET /collections/{collection}/{entry}/revisions?page=` | `skriveri.entries.revisions` | `{ revisions: Revision[]; pagination: { page; per_page; total } }`, 20 a page, newest first; `{entry}` may be a deleted entry's ID |
+| `GET /globals/{global}/revisions?page=` | `skriveri.globals.revisions` | the same, for a global set |
+| `GET /revisions/{revision}?against=` | `skriveri.revisions.show` | `{ revision: RevisionDetail; diff: RevisionDiff; can_restore: boolean; edit_url: string }`; `against` is `current` (the default), `previous`, or another revision's ID of the same subject |
+| `POST /revisions/{revision}/restore` | `skriveri.revisions.restore` | body `{ message?: string }`; `{ restored: Revision; recorded: Revision \| null; dropped: string[]; recreated: boolean; message: string; redirect: string }`, and a `success` flash for the page the browser visits next (`redirect`, the entry's or set's edit page) |
+| `GET /collections/{collection}/entries/deleted` | `skriveri.entries.deleted` | the `Entries/Deleted` page: `collection`, `entries: (Revision & { date: string \| null })[]` (each deleted entry's deletion, newest first), `can_restore: boolean` (`create <collection> entries`), `now` |
+
+- Viewing needs `view` on the collection or set. Restoring needs what the equivalent edit needs: `edit`, and `publish` when the entry is published before or after (as a save), `create` for a deleted entry, or `edit <set> globals`. `can_restore` says whether the user may restore the revision as it stands; the restore checks again.
+- A restore saves the snapshot as a save would, validated with the current blueprint. Values of fields the blueprint no longer has are left out and listed in `dropped`. It records a revision with the action `restored` and the message given, or one naming the revision. `recorded` is `null` when the version is the same as the current one, so nothing changed.
+- A deleted entry comes back with its ID, slug, status, and creation time (`recreated: true`).
+
+| Status | `code` | When | Extra |
+| --- | --- | --- | --- |
+| 403 | `forbidden` | Missing permission; `permission` names it | — |
+| 404 | `revision_not_found` | No such revision (it may have been pruned) | — |
+| 404 | `collection_not_found`, `global_not_found`, `entry_not_found` | No such collection, set, or entry | — |
+| 409 | `slug_taken` | Restoring a deleted entry whose slug another entry has now | `entry: { id, title, edit_url }`, the entry that has it |
+| 422 | `validation_failed` | The snapshot no longer fits the blueprint; `message` lists each field, worded for people | `errors` keyed `data.<field>` or `slug` |
+| 422 | `invalid_arguments` | A bad `page`, or `against` a revision of another subject | `errors.page` |
 
 ## Assets
 

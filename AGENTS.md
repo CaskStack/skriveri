@@ -31,6 +31,7 @@ service.go           The service layer: the one Go API to content.
 present.go           Content in the control panel contract's JSON shapes.
 cp.go, cp_entries.go The control panel's routes, gate, and handlers.
 *_globals.go         Global sets: service, panel, site, commands, MCP.
+*revisions*.go       Revisions: service (revisions.go), panel, commands, export/import, MCP.
 cp_messages.go       The panel's validation messages, worded for people.
 commands.go          The skriveri:* console commands.
 commands_transfer.go skriveri:export and skriveri:import.
