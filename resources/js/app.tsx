@@ -8,7 +8,7 @@ import './fields';
 const pages = import.meta.glob<{ default: ComponentType }>('./pages/**/*.tsx', { eager: true });
 
 createInertiaApp({
-    // The id matches RootID in the panel's inertia.Middleware (cp.go).
+    // The id matches RootID in the panel's inertia.Middleware (panel.go).
     id: 'skriveri',
     resolve: (name) => {
         const page = pages[`./pages/${name}.tsx`];

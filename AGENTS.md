@@ -25,34 +25,39 @@ Skriveri is built to be operated by agents as well as people. Every feature must
 
 ## Layout
 
+The root package `skriveri` is one package, named feature first: a feature's files sort together.
+
 ```
 skriveri.go          The package: Config, New, Register, From; driver selection.
 store.go             Opening and closing the content store; Problems.
-service.go           The service layer: the one Go API to content.
-present.go           Content in the control panel contract's JSON shapes.
-cp.go, cp_entries.go The control panel's routes, gate, and handlers.
-*_globals.go         Global sets: service, panel, site, commands, MCP.
-*revisions*.go       Revisions: service (revisions.go), panel, commands, export/import, MCP.
-cp_messages.go       The panel's validation messages, worded for people.
-commands.go          The skriveri:* console commands.
-commands_transfer.go skriveri:export and skriveri:import.
-taxonomies.go        The taxonomy service; cp_taxonomies.go, site_terms.go,
-                     commands_taxonomies.go, mcp_taxonomies.go use it.
 extension.go         The extension seam: Extension, Extend, the hook interfaces, Ability,
                      Authorize, and the helpers extensions use. See docs/extensions.md.
 actor.go             Users and actors (WithActor, ActorFrom).
-commands_assets.go   skriveri:assets, skriveri:asset:add, skriveri:asset:delete.
-assets.go, cp_assets.go The assets service (on a storage disk) and the panel's asset routes.
-mcp.go               Wires the MCP server: the skriveri:mcp command and HTTP route.
-site*.go, markdown.go Public site handlers, view model, view functions, Markdown.
+present.go           Content in the control panel contract's JSON shapes.
+panel.go             The control panel's routes, gate, shared props, and dashboard.
+panel_messages.go    The panel's validation messages, worded for people.
+commands.go          Registers the skriveri:* commands; their shared helpers; skriveri:doctor.
+mcp.go               Wires the MCP server: the skriveri:mcp command, HTTP route, mcpService.
+site.go              Public site handlers (Show, Index, ...), CMS.Routes, view functions, Markdown.
+site_published.go    Which entries the public site shows (Published).
+
+entries*.go          Collections and entries: the service layer (entries.go), _panel, _commands, _site.
+assets*.go           Assets on a storage disk: service, _panel, _commands, _mcp.
+taxonomies*.go       Taxonomies and terms: service, _panel, _commands, _mcp, _site, and
+                     _problems, _globals, _revisions (where terms reach into those).
+globals*.go          Global sets: service, _panel, _commands, _mcp, _site.
+revisions*.go        Revisions: service, _panel, _commands, _mcp, _present.
+transfer*.go         skriveri:export and skriveri:import; transfer_revisions.go: --with-revisions.
+
+internal/markdown/   Markdown rendering for the public site, with its cache.
 mcp/                 The MCP server: tools, resources, errors.
 content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules,
-                     actions and ForbiddenError.
+                     actions and ForbiddenError, the revision diff.
 storage/             Repository interfaces, Compose, Copy; storage/storagetest holds the contract tests.
 storage/flatfile/    Flat-file driver.
 storage/database/    Database driver; migrations/ holds its migration.
 views/, dist/        Embedded views and the control panel's built bundle.
-resources/           The control panel's React source.
+resources/           The control panel's React source and its Node tooling (package.json, Vite).
 docs/                Architecture, extensions, the control panel contract, rendering, agents.
 ```
 
@@ -64,10 +69,10 @@ gofmt -l . && go vet ./... && go test -race ./...
 
 `gofmt -l` must print nothing. Set `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`), `SKRIVERI_TEST_MYSQL_URL` (such as `mysql://root@127.0.0.1:3306/skriveri_test`), and `SKRIVERI_TEST_MARIADB_URL` (such as `mariadb://root@127.0.0.1:3307/skriveri_test`) to run the database driver's tests on PostgreSQL, MySQL, and MariaDB as well as SQLite; the MySQL and MariaDB tests create and drop a database each, so the user needs that right. A query test that compares a driver with the evaluator belongs in `storage/storagetest/matrix.go`, so every driver runs it. Root-package tests that matter for both drivers run under `forEachDriver` in `database_test.go`.
 
-After changing anything in `resources/`, rebuild and commit `dist/`:
+After changing anything in `resources/`, rebuild and commit `dist/`. The Node tooling lives in `resources/` and builds to the repository's `dist/`:
 
 ```bash
-npm run build
+cd resources && npm ci && npm run build
 ```
 
 ## Conventions
@@ -75,3 +80,4 @@ npm run build
 - Follow the style of the framework's own packages: doc comments on every exported name, errors prefixed `skriveri:`, tests in `_test` packages using `laraveltest`.
 - Name routes `skriveri.*`, commands `skriveri:*`, environment variables `SKRIVERI_*`.
 - Keep dependencies few. Ask before adding one that isn't already in `go.mod`.
+- A new feature's files go in the root package, named feature first: `<feature>.go` for its service layer, then `<feature>_panel.go`, `<feature>_commands.go`, `<feature>_mcp.go`, `<feature>_site.go`, and `<feature>_present.go` as it needs them, with tests beside their source (`<feature>_panel_test.go`). Code that needs neither `*CMS` nor the root's unexported types, and has a narrow API, may go in a package under `internal/`; see the decision in `docs/architecture.md`.

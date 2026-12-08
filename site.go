@@ -24,6 +24,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/internal/markdown"
 	"github.com/caskstack/skriveri/storage"
 )
 
@@ -589,10 +590,22 @@ func cutLast(path string) (before, after string, ok bool) {
 	return path[:i], path[i+1:], true
 }
 
+// Markdown renders Markdown to HTML as the public site's views show it:
+// GitHub Flavored Markdown, with raw HTML left out unless
+// [Config.UnsafeMarkdownHTML] is on. It is what views call as
+// skriveriMarkdown.
+func (c *CMS) Markdown(src string) (template.HTML, error) {
+	if c.site == nil {
+		return "", errNotRegistered
+	}
+
+	return c.site.markdown.RenderCached("", src)
+}
+
 // registerSite sets up the public site's helpers for one application: the
 // Markdown renderer and its cache, and the view functions.
 func (c *CMS) registerSite(app *laravel.Registrar) {
-	c.site = &siteState{markdown: newMarkdown(c.cfg.UnsafeMarkdownHTML)}
+	c.site = &siteState{markdown: markdown.New(c.cfg.UnsafeMarkdownHTML)}
 	app.ViewFuncs(c.viewFuncs)
 	app.ViewFuncs(c.globalViewFuncs)
 }
