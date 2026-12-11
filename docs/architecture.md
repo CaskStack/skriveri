@@ -313,7 +313,7 @@ Storage knows sites whether or not an extension uses them; without one, every si
 13. Revisions: history with restore for entries and global sets, in both drivers; the panel's History panel, diffs, and Deleted entries page; the revisions commands and MCP tools; and `--with-revisions` for export and import.
 14. Sites in storage: sites on entries, global values, and revisions in both drivers, with origins. (Several sites moved to Skriveri Pro in 0.2.0.)
 15. The extension seam (0.2.0): `Extension` and its hooks for the service layer, the panel, the console, MCP, and the public site, with the panel's generic props; roles and several sites moved to Skriveri Pro on top of it.
-16. Forms: form files with 26 field types, conditions, and access rules; the public submit route and the `skriveri::form` partial; submissions in both drivers with spam, retention, export, and fake submissions; email and webhook connections as queued jobs, and uploads; the panel's builder and submissions pages; the forms commands and MCP tools; extension hooks for checks, listeners, connectors, and settings; and the starter kit's contact form.
+16. Forms: form files with 26 field types, conditions, and access rules; the public submit route and the `skriveri::form` partial; submissions in both drivers with spam, retention, export, and fake submissions; email and webhook connections as queued jobs, and uploads; the panel's builder and submissions pages; the forms commands and MCP tools; and extension hooks for checks, listeners, connectors, and settings.
 
 ## What's next
 
@@ -321,7 +321,7 @@ Storage knows sites whether or not an extension uses them; without one, every si
 2. Asset metadata (alt text), rename and move, and thumbnails.
 3. Hierarchical and per-collection taxonomies.
 4. Revisions: comparing two chosen revisions in the panel, working copies of published entries, and scheduled publishing.
-5. Forms: multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`.
+5. Forms: a contact form in the starter kit, once a release with forms is published (the kit requires a published version); multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`.
 
 ## Tracking Laravel Go
 

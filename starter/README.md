@@ -3,7 +3,6 @@
 A ready-to-run [Laravel Go](https://laravel.com/go) application with [Skriveri](https://github.com/caskstack/skriveri), a CMS, installed. It's a blog and pages website with a theme, example content, a control panel you sign in to, and an MCP server for AI agents.
 
 - Posts at `/blog/{slug}`, a paginated blog index, pages at `/{slug}`, a home page, an Atom feed at `/feed.xml`, and `/sitemap.xml`.
-- A contact form at `/contact`: its fields, and where messages go, are in `content/forms/contact.yaml`. Messages are kept and emailed.
 - Content in Markdown files under `content/`, checked against blueprints, editable in the control panel, from the console, or by an agent.
 - A control panel at `/cp` that only signed-in users can open, in every environment.
 - Server-rendered Go templates and one CSS file. No JavaScript build, no external fonts or scripts. Light and dark themes follow the visitor's system.
@@ -71,7 +70,6 @@ gofmt -l . && go vet ./... && go test -race ./...
 | The look | `public/css/site.css`: colours and fonts are custom properties at the top |
 | The templates | `resources/views/`: `layout.html`, `home.html`, `blog/`, `pages/`, `auth/login.html`, `errors/` |
 | The home page's text | `resources/views/home.html` |
-| The contact form | `content/forms/contact.yaml` (its fields, success message, and the `to:` address), or the control panel's Forms page. The page is `resources/views/contact.html` and its route is in `routes/web.go`. |
 | The menu | Pages with "Show in the menu" switched on appear in it, ordered by "Menu position" |
 | Routes | `routes/web.go`, and the `route:` of each collection |
 | Description and social tags | `Head` in `bootstrap/app.go`, and `site/site.go` for posts and pages |
@@ -83,18 +81,6 @@ After editing content files by hand, check them:
 ```bash
 laravel skriveri:doctor
 ```
-
-## The contact form
-
-`content/forms/contact.yaml` is the form at `/contact`: a name, an email, an optional subject, and a message. The page draws it with `{{template "skriveri::form" (skriveriForm "contact")}}`, and Skriveri's own route takes the post (`/skriveri/forms/contact`), so there is no handler to write. Each message is kept as a file under `storage/skriveri/submissions` (outside `content/`, and ignored by Git), shown in the control panel's Forms page, and emailed.
-
-Before it can reach you:
-
-1. **Set the recipient.** The email connection's `to:` in `content/forms/contact.yaml` is `hello@example.com`, a placeholder: a form file names its recipients, and doesn't read `.env`. Change it, here or in the control panel (Forms, Contact, Connect).
-2. **Set up mail.** `MAIL_MAILER` is `log` in `.env.example`, which writes messages to the log instead of sending them. Set a real mailer (see the framework's mail guide) and `MAIL_FROM_ADDRESS`, the sender.
-3. **Run the queue.** Each email is a queued job. With `QUEUE_CONNECTION=database`, run `laravel queue:work` beside `laravel serve`, or set `QUEUE_CONNECTION=sync` to send inside the request while you try it out. Messages are kept either way.
-
-The form has a honeypot and a limit of 10 submissions a minute for each visitor. Add a field, change the success message, or close the form on a date in the file or the panel; `laravel skriveri:forms`, `skriveri:submissions contact`, and `skriveri:submissions:export contact` work from the console. To style it, edit the `.skriveri-form` rules in `public/css/site.css`, or copy the form's views from Skriveri's module into `resources/views/vendor/skriveri/` and change them. Skriveri's [forms guide](https://github.com/caskstack/skriveri/blob/main/docs/forms.md) has the rest.
 
 ## Storing entries in the database
 
@@ -147,8 +133,7 @@ Production checklist:
 - [ ] Tables created: `./app migrate --force`.
 - [ ] A user created: `./app user:create you@example.com`. Without one, nobody can open the control panel.
 - [ ] HTTPS in front of the application, usually from a reverse proxy or load balancer; if one sits in front, list it in `m.Proxies` in `bootstrap/app.go` so the application builds `https://` URLs.
-- [ ] `storage/` (the SQLite database and, with flat files, the contact form's submissions in `storage/skriveri/submissions`) and, with flat files, `content/` backed up. Control panel edits change the files on the server, so decide whether content is edited in production or in Git and deployed.
-- [ ] The contact form's `to:` address set, a real `MAIL_MAILER` and `MAIL_FROM_ADDRESS` in `.env`, and `./app queue:work` running under the process manager (or `QUEUE_CONNECTION=sync`).
+- [ ] `storage/` (the SQLite database) and, with flat files, `content/` backed up. Control panel edits change the files on the server, so decide whether content is edited in production or in Git and deployed.
 - [ ] Health checks pointed at `/up`.
 - [ ] The `Sitemap:` line in `public/robots.txt` set to your domain.
 

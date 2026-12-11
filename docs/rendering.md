@@ -396,7 +396,7 @@ resources/views/vendor/skriveri/form/fields/select.html   one field type
 
 To draw a field type of your own (see [Extensions](extensions.md#forms)), the view is `resources/views/skriveri/form/fields/<type>.html`; a render that finds none fails and names that file.
 
-The built-in markup uses `skriveri-form` classes (`skriveri-form__field`, `__label`, `__input`, `__error`, `__submit`, and the like) and no stylesheet: the starter kit's `public/css/site.css` has one to start from. To write the markup by hand, range over `.Sections` (each has `.Fields`) or `.Fields` in a template of your own, with the data below.
+The built-in markup uses `skriveri-form` classes (`skriveri-form__field`, `__label`, `__input`, `__error`, `__submit`, and the like) and no stylesheet, so style them in your own. To write the markup by hand, range over `.Sections` (each has `.Fields`) or `.Fields` in a template of your own, with the data below.
 
 | `SiteForm` | |
 | --- | --- |
