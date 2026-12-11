@@ -24,6 +24,11 @@ var errNotRegistered = errors.New("skriveri: the CMS has not been registered: li
 // afresh, so it belongs to one application.
 type siteState struct {
 	markdown *markdown.Renderer
+
+	mu sync.Mutex
+	// missingViews are the block views the site looked for and did not
+	// find, by file, with what to tell about them.
+	missingViews map[string]string
 }
 
 // SiteCollection is a collection as the public site's views see it.
@@ -101,23 +106,58 @@ func (e *SiteEntry) Get(handle string) any {
 // on); any other field's value is escaped as text. A field without a value
 // is empty. Rendered Markdown is cached in memory by entry, field, and
 // update time, so a page does not render the same Markdown on every
-// request.
+// request. A group, grid, or replicator field has no HTML of its own; see
+// [SiteValues.HTML].
 func (e *SiteEntry) HTML(handle string) (template.HTML, error) {
-	v, ok := e.entry.Data[handle]
-	if !ok || v == nil {
-		return "", nil
-	}
-	f, _ := e.bp.Field(handle)
-	if f.Type != "markdown" {
-		return template.HTML(template.HTMLEscapeString(fmt.Sprint(v))), nil
-	}
-	src, ok := v.(string)
-	if !ok {
-		return "", fmt.Errorf("skriveri: field %q of entry %s in collection %q holds %T, not Markdown text", handle, e.ID, e.Collection, v)
-	}
-	key := e.ID + "\x00" + handle + "\x00" + e.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	return e.values().HTML(handle)
+}
 
-	return e.p.cms.site.markdown.RenderCached(key, src)
+// Has reports whether a field has a value.
+func (e *SiteEntry) Has(handle string) bool {
+	return e.values().Has(handle)
+}
+
+// Group returns the values of a group field, or nil when it has none; see
+// [SiteValues.Group].
+func (e *SiteEntry) Group(handle string) (*SiteValues, error) {
+	return e.values().Group(handle)
+}
+
+// Rows returns the rows of a grid field; see [SiteValues.Rows].
+func (e *SiteEntry) Rows(handle string) ([]*SiteValues, error) {
+	return e.values().Rows(handle)
+}
+
+// Blocks returns the enabled sets of a replicator field; see
+// [SiteValues.Blocks].
+func (e *SiteEntry) Blocks(handle string) ([]*SiteValues, error) {
+	return e.values().Blocks(handle)
+}
+
+// values returns the entry's fields as SiteValues, which hold the methods
+// the entry shares with the groups, rows, and blocks inside it.
+func (e *SiteEntry) values() *SiteValues {
+	var fields []content.Field
+	if e.bp != nil {
+		fields = e.bp.Fields
+	}
+	data := e.Data
+	if e.entry != nil {
+		data = e.entry.Data
+	}
+	o := &siteOwner{
+		self:      e,
+		label:     fmt.Sprintf("entry %s in collection %q", e.ID, e.Collection),
+		blueprint: fmt.Sprintf("collection %q", e.Collection),
+		cacheKey:  e.ID,
+		updated:   e.UpdatedAt,
+	}
+	if e.p != nil {
+		o.cms, o.ctx = e.p.cms, e.p.ctx
+		o.presenter = func() (*presenter, error) { return e.p, nil }
+	}
+
+	return o.root(fields, data)
 }
 
 // Content returns the entry's "content" field as HTML; see [SiteEntry.HTML].
@@ -129,7 +169,7 @@ func (e *SiteEntry) Content() (template.HTML, error) {
 // the field's order, leaving out entries that no longer exist and those the
 // public site doesn't show.
 func (e *SiteEntry) Related(handle string) ([]*SiteEntry, error) {
-	return e.p.related(stringList(e.entry.Data[handle]))
+	return e.values().Related(handle)
 }
 
 // stringList returns the strings in a list value, such as an entries
@@ -349,19 +389,17 @@ func paramValue(e *content.Entry, name string) (string, bool) {
 //	 "html": {markdown field handle: rendered HTML}}
 //
 // data holds every field's value as the control panel reads it (dates as
-// YYYY-MM-DD or RFC 3339). html holds every markdown field of the
-// blueprint, "" when the entry has no value.
+// YYYY-MM-DD or RFC 3339), a compound field's values nested the same way,
+// but without the sets of a replicator that are switched off ("enabled:
+// false"), which never reach a public page. html holds every top-level
+// markdown field of the blueprint, "" when the entry has no value, and
+// each nested markdown field that has one, by its path in data, such as
+// "blocks.0.body" for the first block that is sent.
 func (e *SiteEntry) props() (map[string]any, error) {
-	html := map[string]any{}
-	for _, f := range e.bp.Fields {
-		if f.Type != "markdown" {
-			continue
-		}
-		out, err := e.HTML(f.Handle)
-		if err != nil {
-			return nil, err
-		}
-		html[f.Handle] = string(out)
+	v := e.values()
+	data, html, err := v.own.props(v.fields, v.Data)
+	if err != nil {
+		return nil, err
 	}
 	var link any
 	if e.URL != "" {
@@ -377,7 +415,7 @@ func (e *SiteEntry) props() (map[string]any, error) {
 		"status":     string(e.Status),
 		"date":       timeOrNull(e.Date),
 		"updated_at": timeOrNull(e.UpdatedAt),
-		"data":       dataJSON(e.Data, e.bp),
+		"data":       data,
 		"html":       html,
 	}), nil
 }
@@ -416,32 +454,11 @@ type SiteAsset struct {
 // to a hidden file) is left out. It fails when the assets disk can't give
 // public URLs.
 func (e *SiteEntry) Assets(handle string) ([]SiteAsset, error) {
-	paths := stringList(e.entry.Data[handle])
-	if len(paths) == 0 {
-		return nil, nil
-	}
-	out := make([]SiteAsset, 0, len(paths))
-	for _, p := range paths {
-		if content.CheckAssetPath(p, "path", false) != nil {
-			continue
-		}
-		a, err := e.p.cms.siteAsset(e.p.ctx, p)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-
-	return out, nil
+	return e.values().Assets(handle)
 }
 
 // Asset returns the first asset an assets field names, or nil, so
 // {{with}} skips a field without one; see [SiteEntry.Assets].
 func (e *SiteEntry) Asset(handle string) (*SiteAsset, error) {
-	list, err := e.Assets(handle)
-	if err != nil || len(list) == 0 {
-		return nil, err
-	}
-
-	return &list[0], nil
+	return e.values().Asset(handle)
 }

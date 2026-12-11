@@ -608,6 +608,7 @@ func (c *CMS) registerSite(app *laravel.Registrar) {
 	c.site = &siteState{markdown: markdown.New(c.cfg.UnsafeMarkdownHTML)}
 	app.ViewFuncs(c.viewFuncs)
 	app.ViewFuncs(c.globalViewFuncs)
+	app.ViewFuncs(c.blockViewFuncs)
 }
 
 // viewFuncs returns the functions every view may call to read content:

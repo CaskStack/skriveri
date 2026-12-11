@@ -10,6 +10,7 @@ import (
 	"hash/fnv"
 	"html/template"
 	"sync"
+	"sync/atomic"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
@@ -23,9 +24,14 @@ const CacheSize = 1024
 // Renderer renders Markdown to HTML and caches what it renders. It is safe
 // for concurrent use.
 type Renderer struct {
-	md    goldmark.Markdown
-	cache *cache
+	md      goldmark.Markdown
+	cache   *cache
+	renders atomic.Int64
 }
+
+// Renders returns how many times the renderer has converted Markdown, as
+// opposed to answering from its cache.
+func (m *Renderer) Renders() int64 { return m.renders.Load() }
 
 // New returns a renderer. Unless unsafe is true, raw HTML in the Markdown
 // is left out of the output and links with dangerous schemes such as
@@ -43,6 +49,7 @@ func New(unsafe bool) *Renderer {
 
 // Render converts src to HTML.
 func (m *Renderer) Render(src string) (template.HTML, error) {
+	m.renders.Add(1)
 	var buf bytes.Buffer
 	if err := m.md.Convert([]byte(src), &buf); err != nil {
 		return "", fmt.Errorf("skriveri: cannot render Markdown: %w", err)
