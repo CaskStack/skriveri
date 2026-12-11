@@ -22,7 +22,7 @@ func (c *CMS) keptSetsJSON(fields []content.Field, data map[string]any) []map[st
 			"field": u.DefinitionPath,
 			"type":  u.Type,
 			"message": fmt.Sprintf("Kept as it is and not shown on the site: its type %q is no longer in the blueprint. "+
-				"Remove it, or ask a developer to add the set %q back.", u.Type, u.Type),
+				"Remove it, or ask a developer to add the block type %q back.", u.Type, u.Type),
 		})
 	}
 
