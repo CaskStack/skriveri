@@ -209,7 +209,7 @@ func (c *CMS) revisionsRestore(r *web.Request) *web.Response {
 	}
 	res, err := c.RestoreRevision(c.panelChange(r, p.Message), r.PathValue("revision"))
 	if err != nil {
-		return c.restoreFailure(r, err)
+		return c.restoreFailure(r, r.PathValue("revision"), err)
 	}
 	title := c.revisionSubjectTitle(r, res.Revision)
 	var recorded any
@@ -253,7 +253,7 @@ func nonNil(list []string) []string {
 // slug_taken for a deleted entry whose slug another entry has, or 422
 // validation_failed when the version no longer passes the blueprint, with
 // messages worded for people keyed as a save's are.
-func (c *CMS) restoreFailure(r *web.Request, err error) *web.Response {
+func (c *CMS) restoreFailure(r *web.Request, id string, err error) *web.Response {
 	var conflict *RestoreConflictError
 	var verr *content.ValidationError
 	switch {
@@ -279,6 +279,10 @@ func (c *CMS) restoreFailure(r *web.Request, err error) *web.Response {
 		if bp == nil {
 			bp = &content.Blueprint{}
 		}
+		scope := errorScope{types: c.FieldTypes(), bp: bp}
+		if rev, err := c.Revision(r, id); err == nil {
+			scope.data = rev.Data
+		}
 		fields := map[string][]string{}
 		var lines []string
 		for _, fe := range verr.Errors {
@@ -286,11 +290,14 @@ func (c *CMS) restoreFailure(r *web.Request, err error) *web.Response {
 			if verr.Global != "" || !content.IsReserved(key) {
 				key = "data." + key
 			}
-			msg := panelMessage(fe, bp)
+			msg := scope.message(fe)
 			if len(fields[key]) == 0 {
 				fields[key] = []string{msg}
 				label := fe.Field
-				if f, ok := bp.Field(fe.Field); ok && f.Display != "" {
+				if strings.Contains(fe.Field, content.PathSeparator) {
+					label = scope.label(fe.Field)
+					fields[errorLabelPrefix+key] = []string{label}
+				} else if f, ok := bp.Field(fe.Field); ok && f.Display != "" {
 					label = f.Display
 				}
 				lines = append(lines, titleize(label)+": "+msg)

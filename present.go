@@ -1,7 +1,9 @@
 package skriveri
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"net/url"
 	"reflect"
 	"time"
@@ -36,18 +38,7 @@ func collectionJSON(col *content.Collection) map[string]any {
 func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any {
 	fields := make([]map[string]any, len(bp.Fields))
 	for i, f := range bp.Fields {
-		display := f.Display
-		if display == "" {
-			display = titleize(f.Handle)
-		}
-		fields[i] = map[string]any{
-			"handle":       f.Handle,
-			"type":         f.Type,
-			"display":      display,
-			"instructions": f.Instructions,
-			"required":     f.Required,
-			"config":       fieldConfig(f, col),
-		}
+		fields[i] = fieldJSON(f, col)
 	}
 	title := bp.Title
 	if title == "" && col != nil {
@@ -57,6 +48,52 @@ func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]an
 	}
 
 	return map[string]any{"handle": bp.Handle, "title": title, "fields": fields}
+}
+
+// fieldJSON returns a Field. A group's and a grid's field also has its
+// child fields under "fields", and a replicator its sets under "sets",
+// each child presented as a top-level field is, at every depth.
+func fieldJSON(f content.Field, col *content.Collection) map[string]any {
+	out := map[string]any{
+		"handle":       f.Handle,
+		"type":         f.Type,
+		"display":      fieldDisplay(f),
+		"instructions": f.Instructions,
+		"required":     f.Required,
+		"config":       fieldConfig(f, col),
+	}
+	switch f.Type {
+	case content.GroupFieldType, content.GridFieldType:
+		out["fields"] = fieldsJSON(f.Fields, col)
+	case content.ReplicatorFieldType:
+		sets := make([]map[string]any, len(f.Sets))
+		for i, s := range f.Sets {
+			sets[i] = map[string]any{
+				"handle":       s.Handle,
+				"display":      cmp.Or(s.Display, titleize(s.Handle)),
+				"instructions": s.Instructions,
+				"fields":       fieldsJSON(s.Fields, col),
+			}
+		}
+		out["sets"] = sets
+	}
+
+	return out
+}
+
+func fieldsJSON(fields []content.Field, col *content.Collection) []map[string]any {
+	out := make([]map[string]any, len(fields))
+	for i, f := range fields {
+		out[i] = fieldJSON(f, col)
+	}
+
+	return out
+}
+
+// fieldDisplay returns a field's label: its display, or its handle made
+// readable.
+func fieldDisplay(f content.Field) string {
+	return cmp.Or(f.Display, titleize(f.Handle))
 }
 
 // fieldConfig returns a field's config as stored, except that a select
@@ -205,25 +242,44 @@ func timeOrNull(t time.Time) any {
 }
 
 // dataJSON returns an entry's data for JSON. Normalised values encode as
-// they are, except times: a date field without config "time" becomes
-// YYYY-MM-DD, any other time RFC 3339 in UTC. Both forms parse back to the
-// same value, so a value survives a round trip through the control panel.
+// they are, except times, at every depth: a date field without config
+// "time" becomes YYYY-MM-DD, any other time RFC 3339 in UTC. Both forms
+// parse back to the same value, so a value survives a round trip through
+// the control panel. It does not modify data.
 func dataJSON(data map[string]any, bp *content.Blueprint) map[string]any {
-	out := make(map[string]any, len(data))
-	for k, v := range data {
-		t, ok := v.(time.Time)
+	out := content.WalkValues(nil, bp.Fields, data, func(n content.ValueNode) (any, bool) {
+		t, ok := n.Value.(time.Time)
 		if !ok {
-			out[k] = v
-			continue
+			return nil, false
 		}
 		withTime := true
-		if f, ok := bp.Field(k); ok && f.Type == "date" {
-			withTime, _ = f.Config["time"].(bool)
+		if n.Field.Type == "date" {
+			withTime, _ = n.Field.Config["time"].(bool)
 		}
-		out[k] = formatDate(t, withTime)
+		return formatDate(t, withTime), true
+	})
+	if out == nil || sameMap(out, data) {
+		// Never hand out the caller's own map.
+		out = maps.Clone(data)
+		if out == nil {
+			out = map[string]any{}
+		}
+	}
+	// A key the blueprint doesn't define: a top-level time is still a time.
+	for k, v := range data {
+		if t, ok := v.(time.Time); ok {
+			if _, defined := bp.Field(k); !defined {
+				out[k] = formatDate(t, true)
+			}
+		}
 	}
 
 	return out
+}
+
+// sameMap reports whether a and b are the same map value.
+func sameMap(a, b map[string]any) bool {
+	return reflect.ValueOf(a).UnsafePointer() == reflect.ValueOf(b).UnsafePointer()
 }
 
 // formatDate writes t as YYYY-MM-DD when withTime is false and t is
@@ -297,4 +353,44 @@ func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {
 		"field_display":    ref.FieldDisplay,
 		"edit_url":         cpPath + "/collections/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID),
 	}
+}
+
+// fieldSummary returns a short description of a compound field's value for
+// a place with room for one line, such as a list column or a collapsed
+// history entry: "3 rows", "2 sets", "4 fields". A value of any other
+// type, or one of the wrong shape, is described by its kind and never
+// shown whole.
+func fieldSummary(f content.Field, v any) string {
+	switch f.Type {
+	case content.GroupFieldType:
+		obj, _ := v.(map[string]any)
+		n := 0
+		for _, child := range obj {
+			if !content.IsEmpty(child) {
+				n++
+			}
+		}
+		return count(int64(n), "field", "fields")
+	case content.GridFieldType:
+		return count(int64(listSize(v)), "row", "rows")
+	case content.ReplicatorFieldType:
+		return count(int64(listSize(v)), "set", "sets")
+	}
+	if f.Nests() {
+		return count(int64(listSize(v)), "item", "items")
+	}
+
+	return ""
+}
+
+// listSize returns the length of a list value, or 0.
+func listSize(v any) int {
+	switch list := v.(type) {
+	case []any:
+		return len(list)
+	case []map[string]any:
+		return len(list)
+	}
+
+	return 0
 }
