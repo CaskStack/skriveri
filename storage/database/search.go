@@ -1,0 +1,220 @@
+package database
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"go.laravel.com/db"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage/database/internal/searchindex"
+)
+
+// searchIndexVersion changes when what the search column holds for a
+// compound field changes, so that rows indexed before are read in memory
+// until they are indexed again (see fingerprint).
+const searchIndexVersion = "1"
+
+// fingerprint identifies a compound field's definition as far as the
+// strings a search finds in its value depend on it: the field's type, and
+// the definition path, type, and config of every field and set inside it,
+// with searchIndexVersion. The search column keeps it beside the field's
+// strings. A query reads the strings in SQL only when every row it covers
+// has the current definition's fingerprint; a row saved before the
+// definition changed, or before the column held nested strings, makes it
+// run in memory, so a search never misses what the evaluator would find.
+// Labels and instructions are left out, so changing them changes nothing.
+func fingerprint(f content.Field) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "v%s\x00%s\x00", searchIndexVersion, f.Type)
+	_ = content.WalkFields([]content.Field{f}, func(n content.FieldNode) error {
+		config, _ := json.Marshal(n.Field.Config)
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00", n.Path, n.Field.Type, config)
+		for _, s := range n.Field.Sets {
+			fmt.Fprintf(h, "%s\x00set\x00", content.JoinPath(n.Path, s.Handle))
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// nestedSearch returns, for each compound field bp defines, what the
+// search column holds for it: the strings content.SearchTexts finds in its
+// value as an entry with data, the data column's JSON, reads back, so the
+// column agrees with the evaluator on that entry. A compound value that
+// its type refuses and is read as a string is text, as at the top level.
+func (r *Entries) nestedSearch(bp *content.Blueprint, data string) (map[string]searchindex.Nested, error) {
+	if bp == nil {
+		return nil, nil
+	}
+	var read map[string]any
+	var out map[string]searchindex.Nested
+	for _, f := range bp.Fields {
+		if _, ok := r.types.Compound(f.Type); !ok {
+			continue
+		}
+		if read == nil {
+			var err error
+			if read, err = decodeData(data); err != nil {
+				return nil, err
+			}
+			normalise(read, bp, r.types)
+			out = map[string]searchindex.Nested{}
+		}
+		n := searchindex.Nested{Fingerprint: fingerprint(f)}
+		switch v := read[f.Handle].(type) {
+		case nil:
+		case string:
+			if v != "" {
+				n.Shown = []string{v}
+			}
+		default:
+			n.Shown, n.Hidden = content.SearchTexts(r.types, f, v)
+		}
+		out[f.Handle] = n
+	}
+	return out, nil
+}
+
+// searchIndex returns the search column's value for an entry of
+// collection whose data column holds data.
+func (r *Entries) searchIndex(ctx context.Context, dec *decoder, collection, data string) (string, error) {
+	bp, err := dec.blueprint(ctx, collection)
+	if err != nil {
+		return "", err
+	}
+	nested, err := r.nestedSearch(bp, data)
+	if err != nil {
+		return "", err
+	}
+	return searchindex.Build(data, nested)
+}
+
+// Reindex rebuilds the search column of every entry in collection, or of
+// every entry when collection is empty, from its data and its collection's
+// current blueprint, and returns how many rows it changed.
+//
+// Save keeps the column up to date, so Reindex is never needed for
+// correct results. It makes searches inside compound fields run in SQL
+// again for entries saved before the column held their strings (before
+// this version of Skriveri) or before their blueprint last changed a
+// compound field: until then such a search loads the rows of the
+// collection and runs in memory. It reads and writes 200 rows at a time
+// in ID order, each row in its own statement, so it can run while the
+// site is up; an entry saved meanwhile is indexed by its save.
+func (r *Entries) Reindex(ctx context.Context, collection string) (int, error) {
+	ctx, d, err := r.conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if collection != "" {
+		if _, err := r.collections.Find(ctx, collection); err != nil {
+			return 0, err
+		}
+	}
+	type indexed struct {
+		ID         string  `db:"id"`
+		Collection string  `db:"collection"`
+		Data       string  `db:"data"`
+		Search     *string `db:"search"`
+	}
+	table, id := d.q(Table), d.q("id")
+	sel := "select " + id + ", " + d.q("collection") + ", " + d.q("data") + ", " + d.q("search") + " from " + table + " where " + id + " > ?"
+	if collection != "" {
+		sel += " and " + d.q("collection") + " = ?"
+	}
+	sel += " order by " + id + " limit 200"
+	dec := r.decoder()
+	changed, after := 0, ""
+	for {
+		if err := ctx.Err(); err != nil {
+			return changed, err
+		}
+		args := []any{after}
+		if collection != "" {
+			args = append(args, collection)
+		}
+		rows, err := db.Select[indexed](reading(ctx), sel, args...)
+		if err != nil {
+			return changed, fmt.Errorf("skriveri: cannot reindex entries: %w", err)
+		}
+		if len(rows) == 0 {
+			return changed, nil
+		}
+		for _, rw := range rows {
+			index, err := r.searchIndex(ctx, dec, rw.Collection, rw.Data)
+			if err != nil {
+				return changed, fmt.Errorf("skriveri: cannot reindex entry %s in collection %q: %w", rw.ID, rw.Collection, err)
+			}
+			if rw.Search != nil && sameJSON(*rw.Search, index) {
+				continue
+			}
+			res, err := db.Exec(ctx, "update "+table+" set "+d.q("search")+" = ? where "+id+" = ? and "+d.sameData(), index, rw.ID, rw.Data)
+			if err != nil {
+				return changed, fmt.Errorf("skriveri: cannot reindex entry %s in collection %q: %w", rw.ID, rw.Collection, err)
+			}
+			if n, err := res.RowsAffected(); err == nil && n > 0 {
+				changed++
+			}
+		}
+		after = rows[len(rows)-1].ID
+	}
+}
+
+// sameJSON reports whether two JSON texts hold the same value: the
+// database may give back a JSON column with other spacing or key order
+// than it was written with.
+func sameJSON(a, b string) bool {
+	if a == b {
+		return true
+	}
+	var x, y any
+	if json.Unmarshal([]byte(a), &x) != nil || json.Unmarshal([]byte(b), &y) != nil {
+		return false
+	}
+	ja, _ := json.Marshal(x)
+	jb, _ := json.Marshal(y)
+	return string(ja) == string(jb)
+}
+
+// searchSeparated reports whether text holds the separator the search
+// column joins a compound field's strings with.
+func searchSeparated(text string) bool {
+	return strings.Contains(text, searchindex.Separator)
+}
+
+// sameData is true when the data column holds the same JSON as a bound
+// string read from it, so a write guarded by it does nothing when the
+// entry was saved since it was read.
+func (d sqlDialect) sameData() string {
+	data := d.q("data")
+	switch {
+	case d.postgres():
+		return data + " = cast(? as jsonb)"
+	case d.Dialect == db.MySQL:
+		return data + " = cast(? as json)"
+	case d.Dialect == db.MariaDB:
+		return "cast(" + data + " as binary) = cast(? as binary)"
+	}
+	return data + " = ?"
+}
+
+// refreshSearch writes the search column of the entry with the given ID
+// when it differs from search, without touching anything else. data is
+// the data column as read: if the entry is saved meanwhile, it writes
+// nothing, since that save wrote the column.
+func (r *Entries) refreshSearch(ctx context.Context, d sqlDialect, id, data, search string) error {
+	type stored struct {
+		Search *string `db:"search"`
+	}
+	rows, err := db.Select[stored](reading(ctx), "select "+d.q("search")+" from "+d.q(Table)+" where "+d.q("id")+" = ?", id)
+	if err != nil || len(rows) == 0 || (rows[0].Search != nil && sameJSON(*rows[0].Search, search)) {
+		return err
+	}
+	_, err = db.Exec(ctx, "update "+d.q(Table)+" set "+d.q("search")+" = ? where "+d.q("id")+" = ? and "+d.sameData(), search, id, data)
+	return err
+}

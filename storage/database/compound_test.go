@@ -101,13 +101,30 @@ func TestCompoundEncoding(t *testing.T) {
 		if n := w.count() - before; n != 0 {
 			t.Errorf("saving unchanged compound values ran %d writes, want 0", n)
 		}
-		// Search sees top-level strings only.
+		// The search column holds the top-level strings, and each
+		// compound field's strings at every depth, lowercased and joined,
+		// those in hidden sets apart, with the fingerprint of the field's
+		// definition: nested dates, numbers, toggles, and lists are not
+		// text, nor is a set's type.
 		search, err := db.SelectOne[string](ctx, "select search from "+database.Table+" where id = ?", e.ID)
 		var index map[string]any
 		if err == nil {
 			err = json.Unmarshal([]byte(search), &index)
 		}
-		if err != nil || !reflect.DeepEqual(index, map[string]any{"title": "the show"}) {
+		for _, f := range []string{"address", "cast", "blocks", "hours", "seo"} {
+			if fp, _ := index[f+":fp"].(string); len(fp) != 16 {
+				t.Errorf("search column: %s has no fingerprint: %q", f, fp)
+			}
+			delete(index, f+":fp")
+		}
+		want := map[string]any{
+			"title":         "the show",
+			"address":       "123 main street\x1foslo",
+			"cast":          "mark hamill\x1fluke skywalker\x1fyes\x1f123",
+			"blocks":        "let's talk about the show.\x1fthe night manager\x1f2024-05-01\x1fexpert\x1fopening\x1fnull\x1flater\x1fhall",
+			"blocks:hidden": "newsletter",
+		}
+		if err != nil || !reflect.DeepEqual(index, want) {
 			t.Errorf("search column: %s, %v", search, err)
 		}
 	})
@@ -149,7 +166,9 @@ func TestCompoundQueriesRunInMemory(t *testing.T) {
 			if inSQL != wantSQL {
 				t.Errorf("%s: ran in SQL = %v, want %v", describe(q), inSQL, wantSQL)
 			}
-			if want := q.Apply(all); ids(got) != ids(want) {
+			bp := storagetest.CompoundBlueprint()
+			types := content.NewFieldTypes()
+			if want := q.ApplyWith(all, types, bp); ids(got) != ids(want) {
 				t.Errorf("%s:\ngot  %s\nwant %s", describe(q), slugList(got), slugList(want))
 			}
 			n, err := store.Entries().Count(ctx, q)
@@ -157,7 +176,7 @@ func TestCompoundQueriesRunInMemory(t *testing.T) {
 				t.Errorf("%s: Count ran in SQL = %v, want %v", describe(q), inSQL, wantSQL)
 			}
 			q.Limit, q.Offset = 0, 0
-			if want := len(q.Apply(all)); err != nil || n != want {
+			if want := len(q.ApplyWith(all, types, bp)); err != nil || n != want {
 				t.Errorf("%s: Count = %d, %v; want %d", describe(q), n, err, want)
 			}
 		}
@@ -170,8 +189,10 @@ func TestCompoundQueriesRunInMemory(t *testing.T) {
 			q.Where("seo", content.Gt, 1),
 			q.OrderBy("address", content.Asc),
 			q.OrderBy("title", content.Asc).OrderBy("blocks", content.Desc).WithLimit(1),
-			q.WithSearch("hand", "title", "address"),
 			q.Where("title", content.Ne, "Beta").Where("cast", content.Eq, []any{}),
+			// A search whose text holds the separator of the search
+			// column's nested strings.
+			q.WithSearch("mark hamill\x1fluke", "cast"),
 		} {
 			check(q, false)
 		}
@@ -181,6 +202,13 @@ func TestCompoundQueriesRunInMemory(t *testing.T) {
 			q.WithSearch("alpha"),
 			q.OrderBy(content.AttrSlug, content.Desc).WithLimit(2).WithOffset(1),
 			q.Where("missing", content.Ne, 3),
+			// A search inside compound fields reads the search column.
+			q.WithSearch("hand", "title", "address"),
+			q.WithSearch("bergen", "address"),
+			q.WithSearch("skywalker", "cast").OrderBy("title", content.Desc),
+			q.WithSearch("newsletter", "blocks"),
+			q.WithSearch("newsletter", "blocks").WithSearchHidden(true),
+			q.WithSearch("night-manager", "blocks"),
 		} {
 			check(q, true)
 		}

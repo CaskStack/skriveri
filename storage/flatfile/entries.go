@@ -55,16 +55,22 @@ func (r entryRepo) matching(q content.EntryQuery) ([]*content.Entry, error) {
 		return nil, err
 	}
 	idx := r.s.idx
-	if _, ok := idx.collections[q.Collection]; !ok {
+	c, ok := idx.collections[q.Collection]
+	if !ok {
 		return nil, &storage.NotFoundError{Kind: "collection", Key: q.Collection}
 	}
+	// The blueprint lets a search look inside compound fields. Their
+	// values are walked entry by entry, as the evaluator does: a search
+	// over a compound field costs time in proportion to the size of the
+	// collection's compound values.
+	bp := idx.blueprintFor(c)
 	var out []*content.Entry
 	for site, slugs := range idx.slugs[q.Collection] {
 		if q.Site != content.AllSites && site != q.Site {
 			continue
 		}
 		for _, id := range slugs {
-			if e := idx.entries[id].entry; q.Match(e) {
+			if e := idx.entries[id].entry; q.MatchWith(e, r.s.types, bp) {
 				out = append(out, e)
 			}
 		}

@@ -34,8 +34,9 @@
 //	status      draft or published
 //	date        the entry's date; null when it has none
 //	data        the entry's field values as a JSON object (jsonb on PostgreSQL)
-//	search      every top-level string in data, lowercased, as a JSON object;
-//	            Skriveri keeps it up to date for searching
+//	search      every top-level string in data, lowercased, as a JSON object,
+//	            and each compound field's strings at every depth (see
+//	            [Entries.Reindex]); Skriveri keeps it up to date for searching
 //	created_at, updated_at
 //
 // The default site is stored as an empty string rather than by its handle, so that the
@@ -97,9 +98,15 @@
 //   - use a field of a type the application registered (only the built-in
 //     types' stored forms are known);
 //   - use a compound field (group, grid, or replicator, or an
-//     application's own compound type): its values are objects and lists
-//     of objects, which are not queryable, so a condition or order on one
-//     is answered by the evaluator's rules;
+//     application's own compound type) in a condition or order: its values
+//     are objects and lists of objects, which are not queryable, so it is
+//     answered by the evaluator's rules;
+//   - search a compound field whose strings in the search column were
+//     gathered with another definition of it than the blueprint's now (a
+//     row saved before this version or before the blueprint changed the
+//     field; see [Entries.Reindex]), that holds a field of an
+//     application's own type, or with a text holding U+001F, which joins
+//     the field's strings in the column;
 //   - compare a field with a value of another kind than it holds (a time
 //     with a text field, a number beyond ±2^53, text with a NUL or invalid
 //     UTF-8);
@@ -122,7 +129,6 @@ import (
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
-	"github.com/caskstack/skriveri/storage/database/internal/searchindex"
 )
 
 // Table is the name of the table that holds the entries.
@@ -388,6 +394,8 @@ type prepared struct {
 	d   sqlDialect
 	p   *plan
 	dec *decoder
+	// bp is the collection's blueprint, or nil, for the evaluator.
+	bp *content.Blueprint
 }
 
 // prepareQuery validates q, checks its collection exists, and plans it.
@@ -421,7 +429,7 @@ func (r *Entries) prepareQuery(ctx context.Context, q content.EntryQuery, read .
 	if r.planned != nil {
 		r.planned(p.exact)
 	}
-	return &prepared{ctx: ctx, d: d, p: p, dec: dec}, nil
+	return &prepared{ctx: ctx, d: d, p: p, dec: dec, bp: bp}, nil
 }
 
 // Query returns the entries the query selects, with the semantics of
@@ -451,7 +459,7 @@ func (r *Entries) Query(ctx context.Context, q content.EntryQuery) ([]*content.E
 	if p.exact {
 		return entries, nil
 	}
-	return q.Apply(entries), nil
+	return q.ApplyWith(entries, r.types, pq.bp), nil
 }
 
 // Count returns how many entries the query matches, ignoring its Limit and
@@ -477,7 +485,7 @@ func (r *Entries) Count(ctx context.Context, q content.EntryQuery) (int, error) 
 		}
 		n := 0
 		for _, e := range entries {
-			if q.Match(e) {
+			if q.MatchWith(e, r.types, pq.bp) {
 				n++
 			}
 		}
@@ -521,7 +529,7 @@ func (r *Entries) CountItems(ctx context.Context, q content.EntryQuery, field st
 		}
 		matched := entries[:0]
 		for _, e := range entries {
-			if q.Match(e) {
+			if q.MatchWith(e, r.types, pq.bp) {
 				matched = append(matched, e)
 			}
 		}
@@ -577,9 +585,9 @@ func (r *Entries) Save(ctx context.Context, e *content.Entry) error {
 	if err != nil {
 		return fmt.Errorf("skriveri: the data of entry %q in collection %q cannot be stored as JSON: %w", ent.Slug, ent.Collection, err)
 	}
-	search, err := searchindex.Build(data)
+	search, err := r.searchIndex(ctx, r.decoder(), ent.Collection, data)
 	if err != nil {
-		return fmt.Errorf("skriveri: the data of entry %q in collection %q cannot be stored as JSON: %w", ent.Slug, ent.Collection, err)
+		return fmt.Errorf("skriveri: cannot index entry %q in collection %q for search: %w", ent.Slug, ent.Collection, err)
 	}
 	now := r.clock(ctx)
 	if ent.ID == "" {
@@ -626,7 +634,10 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 		ent.CreatedAt = old.CreatedAt.UTC()
 		if unchanged(old, ent, data) {
 			ent.UpdatedAt = old.UpdatedAt.UTC()
-			return nil
+			// The entry is the same, but its search column may be from
+			// before its blueprint changed or before the column held
+			// compound fields' strings: saving it brings it up to date.
+			return r.refreshSearch(ctx, d, ent.ID, old.Data, search)
 		}
 		ent.UpdatedAt = now
 		set := []string{"collection", "site", "origin", "slug", "status", "date", "data", "search", "updated_at"}

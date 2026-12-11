@@ -156,6 +156,7 @@ func matrixSearches() []string {
 	return []string{
 		"", "  ", "a", "A", "alpha", " ALPHA ", "%", "_", `\`, "'", `"`, "50%", "off_", "%_", `k\s`, `"quoted"`, "'single'",
 		"æ", "Æ", "ærlig", "ÆRLIG", "STRASSE", "straße", "STRAßE", "i̇stanbul", "İSTANBUL", "🎉", "a b", "body", "x", "-", "2024",
+		"oslo", "bergen", "a\x1fb", "text", "quote",
 	}
 }
 
@@ -210,16 +211,32 @@ func (s *suite) checkQuery(t *testing.T, all []*content.Entry, q content.EntryQu
 		t.Errorf("%s: Query: %v", describeQuery(q), err)
 		return
 	}
-	want := q.Apply(all)
+	bp := s.blueprintOf(t, q.Collection)
+	want := q.ApplyWith(all, s.types, bp)
 	if ids(got) != ids(want) {
 		t.Errorf("%s:\ngot  %v\nwant %v", describeQuery(q), slugs(got), slugs(want))
 	}
 	n, err := s.entries().Count(s.ctx, q)
 	unpaged := q
 	unpaged.Limit, unpaged.Offset = 0, 0
-	if w := len(unpaged.Apply(all)); err != nil || n != w {
+	if w := len(unpaged.ApplyWith(all, s.types, bp)); err != nil || n != w {
 		t.Errorf("%s: Count = %d, %v; want %d", describeQuery(q), n, err, w)
 	}
+}
+
+// blueprintOf returns the blueprint of a collection, which the evaluator
+// needs to search inside compound fields, or nil when there is none.
+func (s *suite) blueprintOf(t *testing.T, collection string) *content.Blueprint {
+	t.Helper()
+	c, err := s.store.Collections().Find(s.ctx, collection)
+	if err != nil {
+		return nil
+	}
+	bp, err := s.store.Blueprints().Find(s.ctx, c.BlueprintHandle())
+	if err != nil {
+		return nil
+	}
+	return bp
 }
 
 func ids(entries []*content.Entry) string {
@@ -239,6 +256,9 @@ func describeQuery(q content.EntryQuery) string {
 	out := fmt.Sprintf("%s where [%s] status %q order %v limit %d offset %d", q.Collection, strings.Join(parts, "; "), q.Status, q.Orders, q.Limit, q.Offset)
 	if q.Search != "" {
 		out += fmt.Sprintf(" search %q in %v", q.Search, q.SearchFields)
+		if q.SearchHidden {
+			out += " with hidden sets"
+		}
 	}
 	return out
 }
@@ -288,7 +308,7 @@ func testQueryMatrix(t *testing.T, s *suite) {
 // and combines with conditions, orders, and pages.
 func testSearch(t *testing.T, s *suite) {
 	s.saveMatrix(t)
-	fieldSets := [][]string{nil, {"title"}, {"slug"}, {"title", "notes", "body"}, {"kind"}, {"handle", "extra"}, {"tags"}, {"day", "at"}, {"id"}, {"status"}, {"created_at"}, {"count"}, {"missing"}}
+	fieldSets := [][]string{nil, {"title"}, {"slug"}, {"title", "notes", "body"}, {"kind"}, {"handle", "extra"}, {"tags"}, {"day", "at"}, {"id"}, {"status"}, {"created_at"}, {"count"}, {"missing"}, {"place"}, {"lines"}, {"parts"}, {"title", "place", "lines", "parts"}}
 	for _, c := range []string{"matrix", "odd"} {
 		t.Run(c, func(t *testing.T) {
 			all, err := s.entries().Query(s.ctx, content.NewQuery(c))
@@ -297,7 +317,9 @@ func testSearch(t *testing.T, s *suite) {
 			}
 			for _, fields := range fieldSets {
 				for _, text := range matrixSearches() {
-					s.checkQuery(t, all, content.NewQuery(c).WithSearch(text, fields...))
+					q := content.NewQuery(c).WithSearch(text, fields...)
+					s.checkQuery(t, all, q)
+					s.checkQuery(t, all, q.WithSearchHidden(true))
 				}
 			}
 			for _, text := range []string{"a", "æ", "%"} {

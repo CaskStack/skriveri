@@ -2,6 +2,7 @@ package database
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"math"
 	"reflect"
@@ -14,6 +15,7 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage/database/internal/searchindex"
 )
 
 // plan is how a query runs.
@@ -145,6 +147,10 @@ type planner struct {
 	p        *plan
 	used     map[string]needs
 	order    []string
+	// indexed holds, for each compound field the search reads from the
+	// search column, the SQL that a row's strings for it were indexed
+	// with the field's current definition.
+	indexed []string
 }
 
 // newPlan plans q, which must be valid. bp is the collection's blueprint,
@@ -202,7 +208,7 @@ func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, b
 		p.data.add(clause, args...)
 	}
 	if text := q.SearchText(); text != "" {
-		pl.search(q.Searched(), text)
+		pl.search(q, text)
 	}
 	for _, o := range q.Orders {
 		pl.orderBy(o)
@@ -216,6 +222,7 @@ func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, b
 			p.canonical = append(p.canonical, c)
 		}
 	}
+	p.canonical = append(p.canonical, pl.indexed...)
 	return p
 }
 
@@ -257,6 +264,52 @@ func (pl *planner) class(field string) fieldClass {
 	}
 	return classGeneric
 }
+
+// def returns the blueprint's definition of a top-level field, which
+// class has found.
+func (pl *planner) def(field string) content.Field {
+	for _, f := range pl.bp.Fields {
+		if f.Handle == field {
+			return f
+		}
+	}
+	return content.Field{}
+}
+
+// builtinTree reports whether f and every field inside it are of built-in
+// types or of no registered type, whose stored values the search column
+// was built from as the evaluator reads them. A field of an application's
+// own type may normalise differently once its code changes, which the
+// column's fingerprint cannot see, so a search over it runs in memory, as
+// one over a top-level field of such a type does.
+func (pl *planner) builtinTree(f content.Field) bool {
+	err := content.WalkFields([]content.Field{f}, func(n content.FieldNode) error {
+		ft, ok := pl.types.Get(n.Field.Type)
+		if !ok {
+			return nil
+		}
+		if builtin, ok := pl.builtins.Get(n.Field.Type); !ok || !sameType(ft, builtin) {
+			return errCustomType
+		}
+		return nil
+	})
+	return err == nil
+}
+
+// sameType reports whether a registered field type is the built-in one. A
+// built-in compound type holds the registry it is in, so it is the same
+// when it is of the same Go type, name, and shape.
+func sameType(ft, builtin content.FieldType) bool {
+	if ft == builtin {
+		return true
+	}
+	ct, ok := ft.(content.CompoundType)
+	bt, isCompound := builtin.(content.CompoundType)
+	return ok && isCompound && reflect.TypeOf(ct) == reflect.TypeOf(bt) && ct.Name() == bt.Name() && ct.Shape() == bt.Shape()
+}
+
+// errCustomType stops builtinTree's walk.
+var errCustomType = errors.New("skriveri: a field of an application's own type")
 
 // use records that the query uses a data field, with what its values need.
 func (pl *planner) use(field string, n needs) {
@@ -307,8 +360,9 @@ func (pl *planner) canonical(field string, n needs) string {
 // ASCII (IDs, slugs, and statuses), so SQL's lower folds them as Go does;
 // data fields are matched in the search column, which holds their strings
 // lowercased by Go when the entry was saved.
-func (pl *planner) search(fields []string, text string) {
+func (pl *planner) search(q content.EntryQuery, text string) {
 	d, p := pl.d, pl.p
+	fields := q.Searched()
 	if !validText(text) {
 		p.exact = false
 		return
@@ -325,9 +379,28 @@ func (pl *planner) search(fields []string, text string) {
 			continue // Times, never strings.
 		}
 		switch pl.class(field) {
-		case classCustom, classCompound:
+		case classCustom:
 			p.exact = false
 			return
+		case classCompound:
+			def := pl.def(field)
+			if !pl.builtinTree(def) || searchSeparated(text) {
+				p.exact = false
+				return
+			}
+			// The strings at every depth, as content.SearchTexts finds
+			// them, are in the search column under the field's key, and
+			// those inside hidden sets under another, provided the row
+			// was indexed with the field's current definition.
+			key := d.field("search", field+searchindex.FingerprintSuffix).str()
+			pl.indexed = append(pl.indexed, "coalesce("+key+" = '"+fingerprint(def)+"', "+never+")")
+			terms = append(terms, d.contains(d.field("search", field).str()))
+			args = append(args, text)
+			if q.SearchHidden {
+				terms = append(terms, d.contains(d.field("search", field+searchindex.HiddenSuffix).str()))
+				args = append(args, text)
+			}
+			continue
 		case classDate, classDateTime:
 			pl.use(field, 0) // Canonical values are times, never strings.
 			continue
