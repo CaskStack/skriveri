@@ -69,6 +69,7 @@ forms*.go            Forms: the service layer (forms.go, forms_submit.go, forms_
                      _field (the `form` content field: panel options, Problems, .Form).
 
 internal/markdown/   Markdown rendering for the public site, with its cache.
+internal/sharedcache/ The context mark a live preview sets so shared caches are neither read nor written.
 mcp/                 The MCP server: tools (patch.go: patch_entry and patch_global; preview.go:
                      preview_entry and end_preview), resources, errors.
 content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules,
