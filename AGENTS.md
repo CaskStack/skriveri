@@ -85,8 +85,10 @@ gofmt -l . && go vet ./... && go test -race ./...
 After changing anything in `resources/`, rebuild and commit `dist/`. The Node tooling lives in `resources/` and builds to the repository's `dist/`:
 
 ```bash
-cd resources && npm ci && npm run build
+cd resources && npm ci && npm run check && npm test && npm run build
 ```
+
+`npm test` runs the control panel's tests once (Vitest, jsdom, and Testing Library; the tests sit beside their source as `*.test.ts(x)`, with shared helpers in `resources/js/test/`). They never reach `dist/`: `git status` must show no change under `dist/` after a build that changes no source. A test needs no network, and uses fake timers wherever a debounce is involved.
 
 ## Conventions
 
