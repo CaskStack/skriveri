@@ -2,6 +2,7 @@ package content
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -55,6 +56,14 @@ type FieldChange struct {
 	// empty, not nil, when only the order changed. They are nil for other
 	// values.
 	Added, Removed []string
+	// Children are, when a compound value changed in place, the changes
+	// inside it, each with its value path as Field ("address.city",
+	// "blocks.2", "blocks.2.caption"): a group's (or any object's)
+	// fields; a list's rows by position, as added, removed, or changed;
+	// and a changed row's own fields when it is a grid's row or a
+	// replicator set whose type did not change. They are nil for other
+	// values and for added and removed values.
+	Children []FieldChange
 }
 
 // DiffData compares two versions of a data map, older first, and returns
@@ -63,12 +72,61 @@ type FieldChange struct {
 // which fields hold long text, such as Markdown, whose change is also
 // compared line by line; any string value with more than one line is
 // compared line by line too.
+//
+// Without definitions, a changed value's [FieldChange.Children] are
+// found from the values themselves: two objects are compared key by key
+// (sorted), and two lists of objects row by row, a row's keys compared
+// when both rows have the same "type" or neither has one. [DiffFields]
+// uses a blueprint's fields instead, and is the one to use when they are
+// known.
 func DiffData(older, newer map[string]any, order []string, longText func(field string) bool) []FieldChange {
-	a, b := PlainData(older), PlainData(newer)
-	keys := slices.Clone(order)
+	d := differ{}
+	if longText != nil {
+		d.long = func(f *Field, defPath string) bool { return f == nil && PathParent(defPath) == "" && longText(defPath) }
+	}
+	fields := make([]Field, len(order))
+	for i, h := range order {
+		fields[i] = Field{Handle: h}
+	}
+
+	return d.top(PlainData(older), PlainData(newer), fields, false)
+}
+
+// DiffFields compares two versions of a data map, older first, as
+// [DiffData] does, but with the fields that define the data: the
+// top-level fields come in their order, then keys they do not define
+// sorted, and each changed compound value's [FieldChange.Children]
+// follow its definition at every depth (a group's fields in order; a
+// grid's rows, and a replicator's sets, by position, with a changed
+// row's fields in order when its set type is unchanged). longText is
+// asked of each field whose string values changed, with its definition
+// and definition path (such as "blocks.text.body"), and says whether to
+// compare them line by line; any string with more than one line is
+// compared line by line anyway.
+func DiffFields(older, newer map[string]any, fields []Field, longText func(f Field, definitionPath string) bool) []FieldChange {
+	d := differ{}
+	if longText != nil {
+		d.long = func(f *Field, defPath string) bool { return f != nil && longText(*f, defPath) }
+	}
+
+	return d.top(PlainData(older), PlainData(newer), fields, true)
+}
+
+// differ compares plain values, nested ones by definition when it has one.
+type differ struct {
+	long func(f *Field, defPath string) bool
+}
+
+// top compares two plain data maps; defined says whether fields define
+// the data (DiffFields) or only order it (DiffData).
+func (d differ) top(a, b map[string]any, fields []Field, defined bool) []FieldChange {
+	keys := make([]string, 0, len(fields))
 	seen := map[string]bool{}
-	for _, k := range keys {
-		seen[k] = true
+	for _, f := range fields {
+		if !seen[f.Handle] {
+			seen[f.Handle] = true
+			keys = append(keys, f.Handle)
+		}
 	}
 	var rest []string
 	for _, m := range []map[string]any{a, b} {
@@ -83,21 +141,139 @@ func DiffData(older, newer map[string]any, order []string, longText func(field s
 	keys = append(keys, rest...)
 	var out []FieldChange
 	for _, k := range keys {
-		old, hadOld := a[k]
-		cur, hasNew := b[k]
-		if old == nil {
-			hadOld = false
+		var def *Field
+		if defined {
+			for i := range fields {
+				if fields[i].Handle == k {
+					def = &fields[i]
+					break
+				}
+			}
 		}
-		if cur == nil {
-			hasNew = false
-		}
-		long := longText != nil && longText(k)
-		if ch, ok := DiffValue(k, old, hadOld, cur, hasNew, long); ok {
+		if ch, ok := d.value(def, k, k, a, b); ok {
 			out = append(out, ch)
 		}
 	}
 
 	return out
+}
+
+// value compares the values under key in two plain maps.
+func (d differ) value(def *Field, defPath, path string, a, b map[string]any) (FieldChange, bool) {
+	key := PathBase(path)
+	old, hadOld := a[key]
+	cur, hasNew := b[key]
+	if old == nil {
+		hadOld = false
+	}
+	if cur == nil {
+		hasNew = false
+	}
+	long := d.long != nil && d.long(def, defPath)
+	ch, ok := DiffValue(path, old, hadOld, cur, hasNew, long)
+	if ok && ch.Change == ChangeChanged {
+		ch.Children = d.children(def, defPath, path, old, cur)
+	}
+
+	return ch, ok
+}
+
+// children compares the insides of two changed values, when both are
+// objects or both are lists of objects.
+func (d differ) children(def *Field, defPath, path string, old, cur any) []FieldChange {
+	if def != nil && !def.Nests() {
+		return nil
+	}
+	oa, oldObj := old.(map[string]any)
+	na, newObj := cur.(map[string]any)
+	if oldObj && newObj {
+		var fields []Field
+		if def != nil {
+			fields = def.Fields
+		}
+		return d.object(fields, defPath, path, oa, na)
+	}
+	ol, nl := listLen(old), listLen(cur)
+	if ol < 0 || nl < 0 || !allObjects(old) || !allObjects(cur) {
+		return nil
+	}
+	oldRows, newRows := asList(old), asList(cur)
+	var out []FieldChange
+	for i := 0; i < max(ol, nl); i++ {
+		p := JoinPath(path, strconv.Itoa(i))
+		switch {
+		case i >= ol:
+			out = append(out, FieldChange{Field: p, Change: ChangeAdded, New: newRows[i]})
+		case i >= nl:
+			out = append(out, FieldChange{Field: p, Change: ChangeRemoved, Old: oldRows[i]})
+		case !sameValue(oldRows[i], newRows[i]):
+			ch := FieldChange{Field: p, Change: ChangeChanged, Old: oldRows[i], New: newRows[i]}
+			or, nr := oldRows[i].(map[string]any), newRows[i].(map[string]any)
+			ot, _ := or[SetTypeKey].(string)
+			nt, _ := nr[SetTypeKey].(string)
+			switch {
+			case def != nil && len(def.Sets) > 0:
+				if set, ok := setIn(def.Sets, nt); ok && ot == nt {
+					ch.Children = d.object(set.Fields, JoinPath(defPath, set.Handle), p, or, nr)
+				}
+			case def != nil:
+				ch.Children = d.object(def.Fields, defPath, p, or, nr)
+			case ot == nt:
+				ch.Children = d.object(nil, JoinPath(defPath, nt), p, or, nr)
+			}
+			out = append(out, ch)
+		}
+	}
+
+	return out
+}
+
+// object compares two objects' keys: the fields' handles in order, then
+// any other keys sorted, which no definition describes.
+func (d differ) object(fields []Field, defPath, path string, a, b map[string]any) []FieldChange {
+	var out []FieldChange
+	seen := make(map[string]bool, len(fields))
+	for i := range fields {
+		h := fields[i].Handle
+		seen[h] = true
+		if ch, ok := d.value(&fields[i], JoinPath(defPath, h), JoinPath(path, h), a, b); ok {
+			out = append(out, ch)
+		}
+	}
+	var rest []string
+	for _, m := range []map[string]any{a, b} {
+		for k := range m {
+			if !seen[k] {
+				seen[k] = true
+				rest = append(rest, k)
+			}
+		}
+	}
+	slices.Sort(rest)
+	for _, k := range rest {
+		if ch, ok := d.value(nil, JoinPath(defPath, k), JoinPath(path, k), a, b); ok {
+			out = append(out, ch)
+		}
+	}
+
+	return out
+}
+
+// allObjects reports whether every item of a list is a map[string]any.
+func allObjects(v any) bool {
+	switch list := v.(type) {
+	case []string:
+		return len(list) == 0
+	case []any:
+		for _, item := range list {
+			if _, ok := item.(map[string]any); !ok {
+				return false
+			}
+		}
+		return true
+	}
+
+	return false
 }
 
 // DiffValue compares one field's plain values in two versions, older

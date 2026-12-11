@@ -795,16 +795,11 @@ func diffVersions(older, newer *content.Revision, entry bool, bp *content.Bluepr
 	if newer != nil {
 		b = newer.Data
 	}
-	order := make([]string, len(bp.Fields))
-	for i, f := range bp.Fields {
-		order[i] = f.Handle
-	}
-	long := func(handle string) bool {
-		f, ok := bp.Field(handle)
-		return ok && (f.Type == "markdown" || f.Type == "textarea")
+	long := func(f content.Field, _ string) bool {
+		return f.Type == "markdown" || f.Type == "textarea"
 	}
 
-	return append(changes, content.DiffData(a, b, order, long)...)
+	return append(changes, content.DiffFields(a, b, bp.Fields, long)...)
 }
 
 // PruneRevisions deletes the revisions of every entry and global set past

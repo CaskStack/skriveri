@@ -1,0 +1,301 @@
+package content
+
+import (
+	"errors"
+	"maps"
+	"strconv"
+)
+
+// Walking field definitions and stored values at every depth. Everything
+// that looks inside compound values (references, options, rendering,
+// diffs) uses these walkers rather than its own recursion.
+
+// SkipChildren, returned by a [WalkFields] callback, skips the children of
+// the field it was called for and carries on with the next field.
+var SkipChildren = errors.New("skriveri: skip this field's children")
+
+// FieldNode is one field definition a [WalkFields] walk visits.
+type FieldNode struct {
+	// Field is the field's definition.
+	Field Field
+	// Path is the field's definition path, such as "blocks.image.caption"
+	// (see [DefinitionPath]).
+	Path string
+	// Set is the handle of the replicator set the field is directly in,
+	// or "" when it is not in a set.
+	Set string
+	// Parents are the compound fields the field is inside, outermost
+	// first; empty for a top-level field. The walk reuses no slice, so a
+	// callback may keep it.
+	Parents []Field
+}
+
+// WalkFields calls fn for each field definition in fields at every depth,
+// in definition order, a compound field before its children (a group's or
+// grid's fields, then each of a replicator's sets' fields in turn). It
+// follows [Field.Fields] and [Field.Sets] as written, whatever the type.
+// If fn returns [SkipChildren], the field's children are skipped; any
+// other error stops the walk and is returned.
+func WalkFields(fields []Field, fn func(FieldNode) error) error {
+	return walkFields(fields, "", "", nil, fn)
+}
+
+func walkFields(fields []Field, parent, set string, parents []Field, fn func(FieldNode) error) error {
+	for _, f := range fields {
+		path := JoinPath(parent, f.Handle)
+		err := fn(FieldNode{Field: f, Path: path, Set: set, Parents: parents})
+		if errors.Is(err, SkipChildren) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !f.Nests() {
+			continue
+		}
+		inner := append(parents[:len(parents):len(parents)], f)
+		if err := walkFields(f.Fields, path, "", inner, fn); err != nil {
+			return err
+		}
+		for _, s := range f.Sets {
+			if err := walkFields(s.Fields, JoinPath(path, s.Handle), s.Handle, inner, fn); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// NestsType reports whether fields has a field of the named type inside a
+// compound field, at any depth. The service layer uses it to choose
+// between a query on a top-level field and a scan of the values (see
+// [FindValues]).
+func NestsType(fields []Field, typeName string) bool {
+	found := errors.New("found")
+	err := WalkFields(fields, func(n FieldNode) error {
+		if len(n.Parents) > 0 && n.Field.Type == typeName {
+			return found
+		}
+		return nil
+	})
+
+	return err == found
+}
+
+// ValueNode is one stored value a [WalkValues] walk visits.
+type ValueNode struct {
+	// Field is the definition of the field the value is for.
+	Field Field
+	// DefinitionPath is the field's definition path, such as
+	// "blocks.image.caption".
+	DefinitionPath string
+	// Path is the value's path, such as "blocks.2.caption".
+	Path string
+	// Value is the stored value, never nil.
+	Value any
+	// Compound is true when the field is a compound field: the walk
+	// visits it before its children (if its value has the shape its type
+	// expects).
+	Compound bool
+	// Set is the handle of the replicator set the value is directly in,
+	// or "" when it is not in a set.
+	Set string
+	// Parents are the compound fields the value is inside, outermost
+	// first. The walk reuses no slice, so a callback may keep it.
+	Parents []Field
+}
+
+// ValueVisitor is called for each value a [WalkValues] walk visits. It
+// returns replace true to put replacement in the value's place, or to
+// remove the value when replacement is nil. A compound value that is
+// replaced is not walked into.
+type ValueVisitor func(n ValueNode) (replacement any, replace bool)
+
+// WalkValues calls fn for every non-nil value in data that fields define,
+// at every depth: each field's value in definition order, a compound
+// value before its children, a list's items in order. types gives each
+// field's shape (see [CompoundType]); without it (nil, or a type it does
+// not have), a field with "sets" is walked as a replicator and one with
+// "fields" as a grid when its value is a list and as a group otherwise.
+//
+// It never modifies data. It returns data itself when fn replaced
+// nothing, and otherwise a copy holding the replacements, which shares
+// every map and list that holds no replacement with data. Values must be
+// in a shape [NormalizeCompound] accepts to be walked into: a value of
+// the wrong kind is visited but not walked into, and rows that are not
+// objects, sets of a type the field does not have, and keys the fields
+// do not define are skipped. It never panics on stored data.
+func WalkValues(types *FieldTypes, fields []Field, data map[string]any, fn ValueVisitor) map[string]any {
+	w := valueWalker{types: types, fn: fn}
+	out, _ := w.object(fields, data, "", "", "", nil)
+
+	return out
+}
+
+type valueWalker struct {
+	types *FieldTypes
+	fn    ValueVisitor
+}
+
+func (w valueWalker) object(fields []Field, obj map[string]any, defPath, path, set string, parents []Field) (map[string]any, bool) {
+	out, changed := obj, false
+	for _, f := range fields {
+		v, ok := obj[f.Handle]
+		if !ok || v == nil {
+			continue
+		}
+		dp, p := JoinPath(defPath, f.Handle), JoinPath(path, f.Handle)
+		shape, compound := shapeOf(w.types, f, v)
+		nv, replace := w.fn(ValueNode{Field: f, DefinitionPath: dp, Path: p, Value: v, Compound: compound, Set: set, Parents: parents})
+		if !replace && compound {
+			nv, replace = w.compound(shape, f, v, dp, p, append(parents[:len(parents):len(parents)], f))
+		}
+		if !replace {
+			continue
+		}
+		if !changed {
+			out, changed = maps.Clone(obj), true
+		}
+		if nv == nil {
+			delete(out, f.Handle)
+		} else {
+			out[f.Handle] = nv
+		}
+	}
+
+	return out, changed
+}
+
+// compound walks a compound value's children and returns the value with
+// their replacements, and whether there were any.
+func (w valueWalker) compound(shape CompoundShape, f Field, v any, defPath, path string, parents []Field) (any, bool) {
+	if shape == ShapeGroup {
+		obj, ok := asObject(v)
+		if !ok {
+			return nil, false
+		}
+		return w.object(f.Fields, obj, defPath, path, "", parents)
+	}
+	row := func(i int, item any) (map[string]any, bool) {
+		obj, ok := asObject(item)
+		if !ok {
+			return nil, false
+		}
+		p := JoinPath(path, strconv.Itoa(i))
+		if shape == ShapeGrid {
+			return w.object(f.Fields, obj, defPath, p, "", parents)
+		}
+		t, _ := obj[SetTypeKey].(string)
+		s, ok := setIn(f.Sets, t)
+		if !ok {
+			return nil, false
+		}
+		return w.object(s.Fields, obj, JoinPath(defPath, s.Handle), p, s.Handle, parents)
+	}
+	switch list := v.(type) {
+	case []map[string]any:
+		var out []map[string]any
+		for i, item := range list {
+			if nr, ok := row(i, item); ok {
+				if out == nil {
+					out = append([]map[string]any(nil), list...)
+				}
+				out[i] = nr
+			}
+		}
+		return out, out != nil
+	case []string:
+		return nil, false
+	}
+	items := asList(v)
+	var out []any
+	for i, item := range items {
+		if nr, ok := row(i, item); ok {
+			if out == nil {
+				out = append([]any(nil), items...)
+			}
+			out[i] = nr
+		}
+	}
+
+	return out, out != nil
+}
+
+// FindValues returns every non-nil value in data whose field match
+// accepts, at every depth, in the order [WalkValues] visits them: for
+// example every terms value of one taxonomy, every assets value, or every
+// form value, each with its paths. A compound value is matched as any
+// other.
+func FindValues(types *FieldTypes, fields []Field, data map[string]any, match func(Field) bool) []ValueNode {
+	var out []ValueNode
+	WalkValues(types, fields, data, func(n ValueNode) (any, bool) {
+		if match(n.Field) {
+			out = append(out, n)
+		}
+		return nil, false
+	})
+
+	return out
+}
+
+// ValueAt returns the value at a value path in data, such as
+// "blocks.2.caption", and whether there is one that is not nil. It needs
+// no blueprint: a segment indexes a map by key and a list by position.
+func ValueAt(data map[string]any, path string) (any, bool) {
+	segs := SplitPath(path)
+	if len(segs) == 0 {
+		return nil, false
+	}
+	v, ok := data[segs[0]]
+	if !ok || v == nil {
+		return nil, false
+	}
+
+	return valueBelow(v, segs[1:])
+}
+
+// valueBelow follows segments down from v.
+func valueBelow(v any, segs []string) (any, bool) {
+	for _, s := range segs {
+		if obj, ok := v.(map[string]any); ok {
+			v = obj[s]
+		} else if idx, ok := PathIndex(s); ok && listLen(v) > idx {
+			switch list := v.(type) {
+			case []any:
+				v = list[idx]
+			case []map[string]any:
+				v = list[idx]
+			case []string:
+				v = list[idx]
+			default:
+				v = asList(v)[idx]
+			}
+		} else if obj, ok := asObject(v); ok {
+			v = obj[s]
+		} else {
+			return nil, false
+		}
+		if v == nil {
+			return nil, false
+		}
+	}
+
+	return v, true
+}
+
+// ValueAt returns the value at a value path (see [ValueAt]), and whether
+// it is present. Its first segment may also be a built-in attribute, as
+// for [Entry.Value].
+func (e *Entry) ValueAt(path string) (any, bool) {
+	segs := SplitPath(path)
+	if len(segs) == 0 {
+		return nil, false
+	}
+	v, ok := e.Value(segs[0])
+	if !ok {
+		return nil, false
+	}
+
+	return valueBelow(v, segs[1:])
+}

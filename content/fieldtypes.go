@@ -17,7 +17,9 @@ import (
 // FieldType validates, normalises, and describes one kind of field value.
 //
 // Normalised values use a small set of Go types so every storage driver can
-// round-trip them: string, bool, int64, time.Time, and []string.
+// round-trip them: string, bool, int64, time.Time, and []string, and, for
+// compound types (see [CompoundType]), map[string]any and []any of
+// map[string]any holding values of those types.
 type FieldType interface {
 	// Name is the type's name as used in blueprints, such as "text".
 	Name() string
@@ -46,7 +48,10 @@ type FieldTypes struct {
 
 // NewFieldTypes returns a registry holding the built-in field types: text,
 // textarea, email, markdown, toggle, select, date, integer, slug, entries,
-// assets, terms, and form.
+// assets, terms, and form, and the compound types group, grid, and
+// replicator. The compound types normalise their children with the
+// registry they were made for, so a type registered later is used inside
+// them too.
 func NewFieldTypes() *FieldTypes {
 	r := &FieldTypes{types: map[string]FieldType{}}
 	for _, t := range []FieldType{
@@ -63,6 +68,9 @@ func NewFieldTypes() *FieldTypes {
 		assetsType{},
 		termsType{},
 		formType{},
+		compoundType{name: GroupFieldType, shape: ShapeGroup, types: r},
+		compoundType{name: GridFieldType, shape: ShapeGrid, types: r},
+		compoundType{name: ReplicatorFieldType, shape: ShapeReplicator, types: r},
 	} {
 		r.Register(t)
 	}

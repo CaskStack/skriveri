@@ -186,3 +186,81 @@ func WriteFileAtomic(path string, data []byte) error {
 	ok = true
 	return nil
 }
+
+// fieldYAML is a field as a blueprint file writes it: Field's own keys,
+// then its child fields and sets. Field keeps them out of its own YAML so
+// that a form field, which inlines Field, keeps its own "fields".
+type fieldYAML struct {
+	Field  `yaml:",inline"`
+	Fields []fieldYAML `yaml:"fields,omitempty"`
+	Sets   []setYAML   `yaml:"sets,omitempty"`
+}
+
+// setYAML is a replicator set as a blueprint file writes it.
+type setYAML struct {
+	Handle       string      `yaml:"handle"`
+	Display      string      `yaml:"display,omitempty"`
+	Instructions string      `yaml:"instructions,omitempty"`
+	Fields       []fieldYAML `yaml:"fields,omitempty"`
+}
+
+// blueprintYAML is a blueprint as its file writes it.
+type blueprintYAML struct {
+	Title  string      `yaml:"title,omitempty"`
+	Fields []fieldYAML `yaml:"fields,omitempty"`
+}
+
+func toFieldsYAML(fields []Field) []fieldYAML {
+	if len(fields) == 0 {
+		return nil
+	}
+	out := make([]fieldYAML, len(fields))
+	for i, f := range fields {
+		y := fieldYAML{Field: f, Fields: toFieldsYAML(f.Fields)}
+		y.Field.Fields, y.Field.Sets = nil, nil
+		for _, s := range f.Sets {
+			y.Sets = append(y.Sets, setYAML{Handle: s.Handle, Display: s.Display, Instructions: s.Instructions, Fields: toFieldsYAML(s.Fields)})
+		}
+		out[i] = y
+	}
+
+	return out
+}
+
+func fromFieldsYAML(fields []fieldYAML) []Field {
+	if len(fields) == 0 {
+		return nil
+	}
+	out := make([]Field, len(fields))
+	for i, y := range fields {
+		f := y.Field
+		f.Fields = fromFieldsYAML(y.Fields)
+		f.Sets = nil
+		for _, s := range y.Sets {
+			f.Sets = append(f.Sets, FieldSet{Handle: s.Handle, Display: s.Display, Instructions: s.Instructions, Fields: fromFieldsYAML(s.Fields)})
+		}
+		out[i] = f
+	}
+
+	return out
+}
+
+// MarshalYAML writes the blueprint's title and fields, with each field's
+// child fields under "fields" and a replicator's sets under "sets", at
+// every depth, in a fixed key order.
+func (b Blueprint) MarshalYAML() (any, error) {
+	return blueprintYAML{Title: b.Title, Fields: toFieldsYAML(b.Fields)}, nil
+}
+
+// UnmarshalYAML reads a blueprint written by MarshalYAML. Under
+// [DecodeStrict], unknown keys are refused at every depth.
+func (b *Blueprint) UnmarshalYAML(unmarshal func(any) error) error {
+	var y blueprintYAML
+	if err := unmarshal(&y); err != nil {
+		return err
+	}
+	b.Title = y.Title
+	b.Fields = fromFieldsYAML(y.Fields)
+
+	return nil
+}
