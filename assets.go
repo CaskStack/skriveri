@@ -132,10 +132,10 @@ type AssetReference struct {
 	Site string
 }
 
-// fieldDisplay names the field a value is for as a person reads it: its
+// nodeDisplay names the field a value is for as a person reads it: its
 // display name, or its handle, behind the display names of the compound
 // fields it is in ("Blocks / Photo").
-func fieldDisplay(n content.ValueNode) string {
+func nodeDisplay(n content.ValueNode) string {
 	var parts []string
 	for _, f := range n.Parents {
 		parts = append(parts, cmp.Or(f.Display, f.Handle))
@@ -827,7 +827,7 @@ func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, 
 					Slug:            e.Slug,
 					Title:           entryTitle(e),
 					Field:           n.DefinitionPath,
-					FieldDisplay:    fieldDisplay(n),
+					FieldDisplay:    nodeDisplay(n),
 					Site:            e.Site,
 				})
 			}
