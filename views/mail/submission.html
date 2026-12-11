@@ -1,0 +1,27 @@
+{{/*
+  The default email of the email connector. It receives .Form, .Submission,
+  .Fields, .Sections (each with .Title and .Fields), .Body (the connection's
+  rendered body, or empty), .Connection, and .Config. Every field has
+  .Handle, .Label, .Type, .Value, and .Display.
+*/}}
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>New submission: {{if .Form.Title}}{{.Form.Title}}{{else}}{{.Form.Handle}}{{end}}</h1>
+{{if .Body}}
+{{.Body}}
+{{else}}
+{{range .Sections}}
+{{if .Title}}<h2>{{.Title}}</h2>{{end}}
+{{template "mail::table" (render "fields" .)}}
+{{end}}
+{{end}}
+{{end}}
+
+{{define "fields"}}
+<table>
+{{range .Fields}}<tr><th align="left" valign="top">{{.Label}}</th><td style="white-space: pre-wrap;">{{.Display}}</td></tr>
+{{end}}</table>
+{{end}}
+
+{{define "subcopy"}}Submission {{.Submission.ID}}{{end}}

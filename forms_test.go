@@ -336,7 +336,7 @@ func TestSavingAFormChecksItAndItsConnections(t *testing.T) {
 	base := "fields:\n  - {handle: name, type: text}\n"
 
 	got := bad(base + "connections:\n  mail:\n    - {id: a}\n")
-	if !strings.Contains(got, `there is no connector "mail"`) || !strings.Contains(got, "use one of fake, strict") {
+	if !strings.Contains(got, `there is no connector "mail"`) || !strings.Contains(got, "use one of email, fake, strict, webhook") {
 		t.Errorf("an unknown connector:\n%s", got)
 	}
 	got = bad(base + "connections:\n  strict:\n    - {id: a, retries: lots}\n")

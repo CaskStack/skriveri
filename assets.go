@@ -416,11 +416,22 @@ func (c *CMS) StoreAsset(ctx context.Context, dir, name string, r io.Reader) (*A
 // returned at once as a *content.AssetUploadError, each with its index.
 // An invalid dir is a *content.AssetError.
 func (c *CMS) StoreAssets(ctx context.Context, dir string, uploads []AssetUpload) ([]*Asset, error) {
+	if len(uploads) > 0 {
+		if err := c.allowAssets(ctx, "upload"); err != nil {
+			return nil, err
+		}
+	}
+
+	return c.storeAssets(ctx, dir, uploads, true)
+}
+
+// storeAssets is [CMS.StoreAssets] after its first authorization check.
+// With authorize false it also leaves out the check for creating the
+// folder, for the files visitors upload to a form, which the form's
+// configuration chose the folder of.
+func (c *CMS) storeAssets(ctx context.Context, dir string, uploads []AssetUpload, authorize bool) ([]*Asset, error) {
 	if len(uploads) == 0 {
 		return nil, errors.New("skriveri: there are no files to upload")
-	}
-	if err := c.allowAssets(ctx, "upload"); err != nil {
-		return nil, err
 	}
 	if err := content.CheckAssetPath(dir, "dir", true); err != nil {
 		return nil, err
@@ -429,7 +440,7 @@ func (c *CMS) StoreAssets(ctx context.Context, dir string, uploads []AssetUpload
 	if err != nil {
 		return nil, err
 	}
-	if dir != "" && !c.Can(ctx, Ability{Action: "manage", Kind: AbilityAssetFolders}) {
+	if authorize && dir != "" && !c.Can(ctx, Ability{Action: "manage", Kind: AbilityAssetFolders}) {
 		// Uploading into a folder that is not there creates it.
 		ok, err := disk.DirectoryExists(ctx, c.diskPath(dir))
 		if err != nil {

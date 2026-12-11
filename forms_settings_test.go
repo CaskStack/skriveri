@@ -113,8 +113,8 @@ func TestRegisterIsRepeatableWithForms(t *testing.T) {
 	if n := len(cms.Config().FormConnectors); n != 1 {
 		t.Errorf("Config.FormConnectors has %d connectors after three registrations", n)
 	}
-	if n := len(cms.FormConnectors()); n != 1 {
-		t.Errorf("connectors = %d, want 1", n)
+	if n := len(cms.FormConnectors()); n != 3 {
+		t.Errorf("connectors = %d, want email, webhook, and one of its own", n)
 	}
 	ctx := clients[2].Context()
 	if err := cms.SaveForm(ctx, parseForm(t, "contact", contactYAML), true); err != nil {

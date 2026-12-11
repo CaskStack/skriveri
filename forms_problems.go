@@ -64,6 +64,7 @@ func (c *CMS) formProblems(ctx context.Context, s storage.Store) []Problem {
 		}
 	}
 	out = append(out, c.submissionProblems(ctx, len(forms) > 0)...)
+	out = append(out, c.uploadsProblems(ctx, forms)...)
 	c.forms.mu.Lock()
 	out = append(out, c.forms.failures...)
 	c.forms.mu.Unlock()

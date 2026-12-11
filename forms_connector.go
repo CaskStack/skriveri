@@ -61,6 +61,9 @@ type FormDelivery struct {
 	Files []SubmissionFile
 	// Attempt is the number of this attempt, starting at 1.
 	Attempt int
+	// ConnectionID is the id of the connection that receives the
+	// submission, to name it in messages.
+	ConnectionID string
 }
 
 // SubmissionField is one field of a submission, as a connector shows it.
@@ -138,7 +141,7 @@ type dispatchFunc func(ctx context.Context, form *content.Form, connector, conne
 //
 // This is where the email and webhook connectors are added.
 func builtinFormConnectors(settingsTypes *content.FieldTypes) []FormConnector {
-	return nil
+	return builtinConnectors(settingsTypes)
 }
 
 // installFormBuiltins sets how a connection is dispatched and where files
@@ -151,8 +154,8 @@ func builtinFormConnectors(settingsTypes *content.FieldTypes) []FormConnector {
 func (c *CMS) installFormBuiltins() {
 	c.forms.mu.Lock()
 	defer c.forms.mu.Unlock()
-	c.forms.dispatch = c.deliverNow
-	c.forms.uploads = unavailableUploads{}
+	c.forms.dispatch = c.queueDelivery
+	c.forms.uploads = &diskUploads{c: c}
 }
 
 // FormConnectors returns the connectors forms may use: the built-in ones,
@@ -397,6 +400,8 @@ func (c *CMS) PrepareDelivery(form *content.Form, handle, id string, s *content.
 		Settings:   settings,
 		Fields:     c.submissionFields(form, s),
 		Attempt:    attempt,
+
+		ConnectionID: id,
 	}, nil
 }
 

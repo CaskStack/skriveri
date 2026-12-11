@@ -266,7 +266,7 @@ func checkForms(cfg *Config, base string) error {
 // old submissions.
 func (c *CMS) registerForms(app *laravel.Registrar) {
 	c.installFormBuiltins()
-	app.Jobs(pruneSubmissionsJob{})
+	app.Jobs(pruneSubmissionsJob{}, formDeliveryJob{})
 	app.Schedule(func(_ context.Context, s *schedule.Schedule) {
 		// 03:17 keeps clear of the hours when sites are busy and of the
 		// minute everything else is scheduled at.

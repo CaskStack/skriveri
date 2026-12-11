@@ -242,8 +242,8 @@ func TestAnExtensionAddsFormConnectors(t *testing.T) {
 		if _, ok := s.cms.FormConnector("slack"); !ok {
 			t.Fatal("the extension's connector is not registered")
 		}
-		if got := len(s.cms.FormConnectors()); got != 2 {
-			t.Errorf("connectors = %d, want fake and slack", got)
+		if got := len(s.cms.FormConnectors()); got != 4 {
+			t.Errorf("connectors = %d, want email, webhook, fake and slack", got)
 		}
 		s.saveForm(t, "ping", `title: Ping
 sections:

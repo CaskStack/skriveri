@@ -184,11 +184,11 @@ func TestAnUploadThatCannotBeKeptFailsTheSubmissionAndKeepsNothing(t *testing.T)
 	}
 }
 
-func TestWithoutAnUploadsFeatureFilesAreRefusedSayingSo(t *testing.T) {
-	s := newFormSite(t, nil, formOptions{noContact: true})
+func TestWithoutAnUploadsDiskFilesAreRefusedSayingSo(t *testing.T) {
+	s := newFormSite(t, nil, formOptions{noContact: true, env: map[string]string{"SKRIVERI_FORMS_UPLOADS_DISK": "nowhere"}})
 	s.saveForm(t, "apply", uploadYAML)
 	_, err := apply(s, skriveri.FormInput{Data: map[string]any{"name": "Ada"}, Files: map[string][]skriveri.FormFile{"cv": {formFile("cv.txt", "hi")}}})
-	if !errors.Is(err, skriveri.ErrUploadsUnavailable) || !strings.Contains(err.Error(), "not available yet") {
+	if !errors.Is(err, skriveri.ErrUploadsUnavailable) || !strings.Contains(err.Error(), "SKRIVERI_FORMS_UPLOADS_DISK") {
 		t.Fatalf("err = %v", err)
 	}
 	// A submission without files is taken as always.
