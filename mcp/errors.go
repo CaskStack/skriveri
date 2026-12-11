@@ -111,6 +111,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 		if ferr.Taxonomy != "" {
 			details["taxonomy"] = ferr.Taxonomy
 		}
+		if ferr.Form != "" {
+			details["form"] = ferr.Form
+		}
 		if ferr.Site != "" {
 			details["site"] = ferr.Site
 		}
@@ -131,6 +134,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	}
 	if ge := t.globalFailure(ctx, err); ge != nil {
 		return ge
+	}
+	if fe := t.formFailure(ctx, err); fe != nil {
+		return fe
 	}
 	switch {
 	case errors.As(err, &te):
