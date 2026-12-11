@@ -1,0 +1,15 @@
+<fieldset class="skriveri-form__field skriveri-form__field--scale skriveri-form__field--{{.Width}}{{if .Error}} skriveri-form__field--invalid{{end}}" {{.Attrs}} data-skriveri-field="{{.Handle}}" data-skriveri-type="{{.Type}}"{{if .Condition}} data-skriveri-if="{{.Condition}}"{{end}}>
+{{template "skriveri::form.parts.legend" .}}
+{{template "skriveri::form.parts.help" .}}
+<div class="skriveri-form__options skriveri-form__scale">
+{{- if .MinLabel}}
+<span class="skriveri-form__scale-label">{{.MinLabel}}</span>
+{{- end}}
+{{- range .Options}}
+<span class="skriveri-form__option"><input type="radio" id="{{.ID}}" name="{{$.Name}}" value="{{.Value}}"{{if $.Required}} required{{end}}{{if .Selected}} checked{{end}}> <label for="{{.ID}}">{{.Label}}</label></span>
+{{- end}}
+{{- if .MaxLabel}}
+<span class="skriveri-form__scale-label">{{.MaxLabel}}</span>
+{{- end}}
+</div>
+</fieldset>

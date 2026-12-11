@@ -1,0 +1,5 @@
+<div class="skriveri-form__field skriveri-form__field--currency skriveri-form__field--{{.Width}}{{if .Error}} skriveri-form__field--invalid{{end}}" data-skriveri-field="{{.Handle}}" data-skriveri-type="{{.Type}}"{{if .Condition}} data-skriveri-if="{{.Condition}}"{{end}}>
+{{template "skriveri::form.parts.label" .}}
+{{template "skriveri::form.parts.help" .}}
+<span class="skriveri-form__input-group"><input class="skriveri-form__input" type="number" {{.Attrs}} value="{{.Text}}"> <span class="skriveri-form__unit">{{.Unit}}</span></span>
+</div>

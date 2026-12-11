@@ -411,6 +411,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	}
 	app.Views(namespace, viewFiles)
 	c.registerSite(app)
+	c.registerFormsSite(app)
 
 	assetFiles, err := fs.Sub(dist, "dist")
 	if err != nil {
