@@ -12,6 +12,7 @@
 //	globals/<handle>.yaml              global set definitions
 //	globals/<handle>/values.yaml       a global set's values, in the default site
 //	globals/<handle>/<site>.yaml       its values in another site
+//	forms/<handle>.yaml                form definitions
 //
 // An entry file is Markdown with YAML front matter. The front matter keys
 // come in a fixed order: id, origin (when set), status, date (when set),
@@ -51,8 +52,13 @@
 // is a block string. The file holds values only: the values' UpdatedAt is
 // the file's modification time.
 //
+// A form definition is a YAML file in the order [content.Form.EncodeYAML]
+// writes. Forms are configuration, so a store opened [WithoutEntries]
+// holds them too. A form's submissions are runtime data and are not kept
+// here: see [NewSubmissions].
+//
 // Opened with [WithoutEntries], the store holds only blueprints,
-// collections, taxonomies, and global set definitions, for use beside
+// collections, taxonomies, global set definitions, and form definitions, for use beside
 // another content driver through [storage.Compose]; entry files, term
 // files, and global values files are then neither read nor watched.
 package flatfile
@@ -91,7 +97,7 @@ func WithoutWatching() Option {
 }
 
 // WithoutEntries opens the store for configuration only: blueprints,
-// collections, taxonomies, and global set definitions. Entry files, term
+// collections, taxonomies, global set, and form definitions. Entry files, term
 // files, and global values files are neither read nor watched, the entry
 // and term repositories are always empty, every global set reads as having
 // no values, and saving or deleting an entry or term, or saving global
@@ -153,9 +159,11 @@ func (p Problem) String() string {
 // Store is a flat-file content store. It implements [storage.Store]. All
 // methods are safe for concurrent use.
 type Store struct {
-	root     string
-	types    *content.FieldTypes
-	watching bool
+	root  string
+	types *content.FieldTypes
+	// formTypes is nil unless WithFormFieldTypes sets it.
+	formTypes *content.FormFieldTypes
+	watching  bool
 	// noEntries is set by WithoutEntries.
 	noEntries bool
 	debounce  time.Duration
@@ -198,6 +206,7 @@ type index struct {
 	problems    map[string][]problem              // by path
 	globalSets  map[string]*content.GlobalSet
 	globals     map[string]*globalRecord // by globalKey(handle, site)
+	forms       map[string]*content.Form
 }
 
 // problem is one problem with a file.
@@ -217,6 +226,7 @@ func newIndex() *index {
 		problems:    map[string][]problem{},
 		globalSets:  map[string]*content.GlobalSet{},
 		globals:     map[string]*globalRecord{},
+		forms:       map[string]*content.Form{},
 	}
 }
 
@@ -333,6 +343,9 @@ func (s *Store) GlobalSets() storage.GlobalSetRepository { return globalSetRepo{
 
 // Globals returns the repository of global sets' values.
 func (s *Store) Globals() storage.GlobalRepository { return globalRepo{s} }
+
+// Forms returns the form definition repository.
+func (s *Store) Forms() storage.FormRepository { return formRepo{s} }
 
 // Problems returns the files that could not be fully read at the last
 // reload or write, sorted by path. A file whose problem stopped it loading
@@ -549,6 +562,10 @@ func (s *Store) scan() (*index, error) {
 	}
 
 	if err := s.scanGlobals(idx); err != nil {
+		return nil, err
+	}
+
+	if err := s.scanForms(idx); err != nil {
 		return nil, err
 	}
 

@@ -117,6 +117,7 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("SiteCountItems", h(testSiteCountItems))
 	t.Run("SiteQueryMatrix", h(testSiteQueryMatrix))
 	t.Run("SiteGlobals", h(testSiteGlobals))
+	runForms(t, newStore)
 }
 
 type suite struct {

@@ -1,6 +1,7 @@
 // Package migrations holds the migrations of Skriveri's database storage
-// driver: the skriveri_entries, skriveri_terms, skriveri_globals, and
-// skriveri_revisions tables, and the site columns multi-site adds. An
+// driver: the skriveri_entries, skriveri_terms, skriveri_globals,
+// skriveri_revisions, and skriveri_submissions tables, and the site columns
+// multi-site adds. An
 // application that stores content in its database registers them in a
 // package's Register method, or in its own list:
 //
@@ -29,6 +30,7 @@ var All = []db.Migration{
 	{Name: "2026_12_08_000100_create_skriveri_globals_table", Run: createSkriveriGlobalsTable},
 	{Name: "2026_12_09_000200_create_skriveri_revisions_table", Run: createSkriveriRevisionsTable},
 	{Name: "2026_12_10_000000_add_sites_to_skriveri_tables", Run: addSitesToSkriveriTables},
+	{Name: "2026_12_11_000000_create_skriveri_submissions_table", Run: createSkriveriSubmissionsTable},
 }
 
 // createSkriveriEntriesTable creates the skriveri_entries table. Its text

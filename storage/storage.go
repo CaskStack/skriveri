@@ -122,6 +122,8 @@ type Store interface {
 	GlobalSets() GlobalSetRepository
 	// Globals returns the repository of global sets' values.
 	Globals() GlobalRepository
+	// Forms returns the form definition repository.
+	Forms() FormRepository
 	// Close releases the store's resources, such as file watchers.
 	Close() error
 }
