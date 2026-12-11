@@ -455,6 +455,55 @@ func (u *diskUploads) expire(ctx context.Context, form string, cutoff time.Time)
 	return deleted, nil
 }
 
+// expireOrphans deletes the files of the submissions made before cutoff, as
+// their IDs say, of every form that has a directory on the disk and is not
+// in live, and then the form's directory when nothing is left in it. The
+// handle of a directory that is not one is left alone.
+func (u *diskUploads) expireOrphans(ctx context.Context, live []string, cutoff time.Time) (int, error) {
+	base := u.c.cfg.FormsUploadsPath
+	disk, err := u.disk(ctx)
+	if err != nil {
+		return 0, err
+	}
+	exists, err := disk.DirectoryExists(ctx, base)
+	if err != nil || !exists {
+		return 0, err
+	}
+	var orphans []string
+	for d, err := range disk.Directories(ctx, base) {
+		if err != nil {
+			return 0, err
+		}
+		handle := path.Base(d)
+		if content.ValidHandle(handle) && !slices.Contains(live, handle) {
+			orphans = append(orphans, handle)
+		}
+	}
+	deleted := 0
+	for _, handle := range orphans {
+		n, err := u.expire(ctx, handle, cutoff)
+		deleted += n
+		if err != nil {
+			return deleted, err
+		}
+		left := false
+		for _, err := range disk.Directories(ctx, path.Join(base, handle)) {
+			if err != nil {
+				return deleted, err
+			}
+			left = true
+			break
+		}
+		if !left {
+			if err := disk.DeleteDirectory(ctx, path.Join(base, handle)); err != nil {
+				return deleted, err
+			}
+		}
+	}
+
+	return deleted, nil
+}
+
 // uploadsProblems reports, for [CMS.Problems], an uploads disk that cannot
 // be used while forms take files: one that does not exist, or has public
 // URLs. It reports nothing when no form has an upload field, or ctx carries

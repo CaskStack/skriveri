@@ -67,9 +67,11 @@ type FormService interface {
 	// {method, path, enabled}}].
 	FormsJSON(ctx context.Context) ([]map[string]any, error)
 	// FormJSON returns a form: {handle, title, stores, definition, schema,
-	// submissions: {submitted, spam, latest_at}, submit}. The definition is
-	// the JSON form of the form's YAML file, and schema the JSON Schema of
-	// a submission's data. An unknown form is an error matching
+	// submissions: {submitted, spam, latest_at}, submit,
+	// definition_complete}. The definition is the JSON form of the form's
+	// YAML file, and schema the JSON Schema of a submission's data. When
+	// the actor may not configure the form, the definition leaves out
+	// connections and config, and definition_complete is false. An unknown form is an error matching
 	// storage.ErrNotFound.
 	FormJSON(ctx context.Context, handle string) (map[string]any, error)
 	// FormFieldTypesJSON lists the form field types: [{name, input,
@@ -124,7 +126,7 @@ func (t *tools) registerForms(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolGetForm,
 		Title:       "Get a form",
-		Description: "Describe one form: its definition (the JSON form of its YAML file: title, sections or fields, access, connections, and so on; pass it back to save_form to change it), schema (the JSON Schema of one submission's data), how many submissions it has (submitted and spam), and submit, the route that takes submissions (method and path, and whether the route is enabled).",
+		Description: "Describe one form: its definition (the JSON form of its YAML file: title, sections or fields, access, connections, and so on; pass it back to save_form to change it), definition_complete (false when you may view the form's submissions but not configure the form: the definition then leaves out connections and config, which can hold private addresses and secrets, so do not pass it to save_form, it would replace the whole form without them), schema (the JSON Schema of one submission's data), how many submissions it has (submitted and spam), and submit, the route that takes submissions (method and path, and whether the route is enabled).",
 		InputSchema: objectSchema(map[string]any{
 			"form": prop("string", "The form's handle, such as \"contact\"; list_forms lists them."),
 		}, "form"),

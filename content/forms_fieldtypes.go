@@ -364,9 +364,42 @@ func firstFormValue(raw []string) (string, bool) {
 	return raw[0], true
 }
 
+// stripFormControls removes the characters that do nothing for a reader and
+// can do harm to a terminal or to the order text is shown in: the C0 control
+// characters except line feed and tab, DEL, the C1 control characters
+// (U+0080 to U+009F), and the bidirectional override and isolate characters
+// (U+202A to U+202E and U+2066 to U+2069). The joiners (U+200D, U+200C),
+// which some scripts and emoji need, stay.
+func stripFormControls(s string) string {
+	clean := func(r rune) bool {
+		switch {
+		case r == '\n' || r == '\t':
+			return true
+		case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
+			return false
+		case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+			return false
+		}
+
+		return true
+	}
+	if !strings.ContainsFunc(s, func(r rune) bool { return !clean(r) }) {
+		return s
+	}
+
+	return strings.Map(func(r rune) rune {
+		if clean(r) {
+			return r
+		}
+
+		return -1
+	}, s)
+}
+
 // cleanFormText prepares text a visitor typed: it refuses invalid UTF-8 and
 // NUL characters (which no store takes), turns line breaks into "\n" (a
-// browser posts "\r\n"), and trims the space around it. A single-line field
+// browser posts "\r\n"), removes control and bidirectional override
+// characters (see stripFormControls), and trims the space around it. A single-line field
 // then refuses a line break inside.
 func cleanFormText(v any, multiline bool, describe string) (string, *FieldError) {
 	s, ok := v.(string)
@@ -378,6 +411,7 @@ func cleanFormText(v any, multiline bool, describe string) (string, *FieldError)
 	}
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
+	s = stripFormControls(s)
 	s = strings.TrimSpace(s)
 	if !multiline && strings.Contains(s, "\n") {
 		return "", Invalid("single_line", "must be %s, without line breaks", describe)
@@ -569,6 +603,20 @@ func (t formTextType) Fake(f Field, r *rand.Rand) any {
 type formEmailType struct{ emailType }
 
 func (formEmailType) Input() bool { return true }
+
+// Normalize cleans the text as every single-line form field does, then
+// checks it as the email type does.
+func (t formEmailType) Normalize(f Field, v any) (any, error) {
+	if s, ok := v.(string); ok {
+		clean, err := cleanFormText(s, false, t.Describe(f))
+		if err != nil {
+			return nil, err
+		}
+		v = clean
+	}
+
+	return t.emailType.Normalize(f, v)
+}
 
 func (formEmailType) CheckConfig(f Field) error { return checkFormConfig(f, true) }
 

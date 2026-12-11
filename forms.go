@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,6 +66,9 @@ type formState struct {
 	mu       sync.Mutex
 	repo     storage.SubmissionRepository
 	failures []Problem
+	// limits caches the submission counts access limits are checked
+	// against; see forms_limit.go. It is safe for concurrent use.
+	limits limitCounts
 
 	// The rest is built by Register and read afterwards.
 
@@ -100,6 +104,7 @@ func (s *formState) reset(next *formState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.repo, s.failures = nil, nil
+	s.limits.reset()
 	s.types, s.schemaTypes, s.settingsTypes = next.types, next.schemaTypes, next.settingsTypes
 	s.connectors, s.exporters = next.connectors, next.exporters
 	s.dispatch, s.uploads, s.exportPage = nil, nil, 0
@@ -293,18 +298,20 @@ func (c *CMS) SubmissionStore() (storage.SubmissionRepository, error) {
 	if c.forms.repo != nil {
 		return c.forms.repo, nil
 	}
+	var repo storage.SubmissionRepository
 	switch {
 	case c.cfg.Submissions != nil:
-		c.forms.repo = c.cfg.Submissions
+		repo = c.cfg.Submissions
 	case c.usesDatabase():
 		var opts []database.Option
 		if c.cfg.DatabaseConnection != "" {
 			opts = append(opts, database.WithConnection(c.cfg.DatabaseConnection))
 		}
-		c.forms.repo = database.NewSubmissions(opts...)
+		repo = database.NewSubmissions(opts...)
 	default:
-		c.forms.repo = flatfile.NewSubmissions(c.cfg.SubmissionsPath)
+		repo = flatfile.NewSubmissions(c.cfg.SubmissionsPath)
 	}
+	c.forms.repo = limitCountingRepo{SubmissionRepository: repo, limits: &c.forms.limits}
 
 	return c.forms.repo, nil
 }
@@ -560,9 +567,11 @@ func (c *CMS) DeleteForm(ctx context.Context, handle string, withSubmissions boo
 		if _, err := repo.DeleteWhere(ctx, q); err != nil {
 			return err
 		}
-		if err := c.forms.uploads.discardForm(ctx, handle); err != nil {
-			c.formFailed(ctx, handle, fmt.Sprintf("the files uploaded to form %q could not be deleted: %v", handle, err))
-		}
+	}
+	// A form that keeps no submissions still has temporary files, for its
+	// connections, so they go with the form whether or not it has any.
+	if err := c.forms.uploads.discardForm(ctx, handle); err != nil {
+		c.formFailed(ctx, handle, fmt.Sprintf("the files uploaded to form %q could not be deleted: %v", handle, err))
 	}
 	s, err := c.Store()
 	if err != nil {
@@ -689,16 +698,52 @@ func quoteKeys(keys []string) string {
 // as a connection that could not be dispatched for a submission that is
 // saved, and keeps it for [CMS.Problems].
 func (c *CMS) formFailed(ctx context.Context, form, msg string) {
-	msg = "skriveri: " + msg
+	c.formFailedDetail(ctx, form, msg, nil)
+}
+
+// formFailedDetail is formFailed for a failure whose error err may carry
+// text a visitor chose: an address the mail server answers about, a file's
+// name, a reply a web server sent. msg names what failed and nothing a
+// visitor typed. The problem [CMS.Problems] lists, which agents read
+// through the MCP problems tool, holds msg and the kind of failure
+// ([failureKind]) only; the log (or [CMS.warn]) also gets err's text, for
+// the person who looks for the cause.
+func (c *CMS) formFailedDetail(ctx context.Context, form, msg string, err error) {
+	problem := "skriveri: " + msg
+	logged := problem
+	if err != nil {
+		problem += ": " + failureKind(err) + " (the details are in the application log)"
+		logged += ": " + err.Error()
+	}
 	c.forms.mu.Lock()
-	c.forms.failures = append(c.forms.failures, Problem{Path: c.relPath(c.formPath(form)), Kind: ProblemUnreadable, Message: msg})
+	c.forms.failures = append(c.forms.failures, Problem{Path: c.relPath(c.formPath(form)), Kind: ProblemUnreadable, Message: problem})
 	if len(c.forms.failures) > maxFormFailures {
 		c.forms.failures = c.forms.failures[len(c.forms.failures)-maxFormFailures:]
 	}
 	c.forms.mu.Unlock()
 	if c.warn != nil {
-		c.warn(msg)
+		c.warn(logged)
 		return
 	}
-	logFormFailure(ctx, msg, form)
+	logFormFailure(ctx, logged, form)
+}
+
+// failureKind says what kind of failure err is, in words that hold nothing
+// from err's text, which may hold what a visitor typed.
+func failureKind(err error) string {
+	var perm *PermanentDeliveryError
+	var blocked *blockedAddressError
+	var netErr net.Error
+	switch {
+	case errors.As(err, &blocked):
+		return "the address is not a public one"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "it timed out"
+	case errors.As(err, &netErr):
+		return "the connection could not be made"
+	case errors.As(err, &perm):
+		return "the connector refused it, and a retry would not change that"
+	}
+
+	return "it failed"
 }

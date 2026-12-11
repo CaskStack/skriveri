@@ -240,3 +240,57 @@ func TestAVisitorsFilesAreStoredEvenWhereTheActorMayNotUploadAssets(t *testing.T
 		t.Error("an actor who may not upload assets uploaded one")
 	}
 }
+
+const keepsNothingYAML = `title: Quick
+store: false
+fields:
+  - {handle: name, type: name, display: Name}
+  - {handle: note, type: upload, display: Note, config: {extensions: [txt]}}
+connections:
+  email:
+    - {id: ops, to: ops@example.com, attachments: true}
+`
+
+func TestDeletingAFormThatStoresNothingDeletesItsTemporaryFiles(t *testing.T) {
+	s, _, _ := newDiskUploadSite(t, nil, nil)
+	s.saveForm(t, "quick", keepsNothingYAML)
+	sub, err := s.cms.SubmitForm(s.ctx(), "quick", skriveri.FormInput{Data: map[string]any{"name": "Ada"}, Files: files("note", "n.txt", "x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := skriveri.UploadsPath(s.cms, "quick", sub.ID)
+	s.Disk("local").AssertExists(dir + "/1-n.txt")
+	if err := s.cms.DeleteForm(s.ctx(), "quick", false); err != nil {
+		t.Fatal(err)
+	}
+	s.Disk("local").AssertMissing(dir + "/1-n.txt")
+}
+
+func TestPruningDeletesTheOldFilesOfFormsThatNoLongerExist(t *testing.T) {
+	s, _, _ := newDiskUploadSite(t, nil, nil)
+	s.saveForm(t, "quick", keepsNothingYAML)
+	sub, err := s.cms.SubmitForm(s.ctx(), "quick", skriveri.FormInput{Data: map[string]any{"name": "Ada"}, Files: files("note", "n.txt", "x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := skriveri.UploadsPath(s.cms, "quick", sub.ID)
+	// The form's file is removed behind the service layer's back.
+	store, err := s.cms.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Forms().Delete(s.ctx(), "quick"); err != nil {
+		t.Fatal(err)
+	}
+	s.Travel(23 * time.Hour)
+	if _, err := s.cms.PruneSubmissions(s.ctx(), ""); err != nil {
+		t.Fatal(err)
+	}
+	s.Disk("local").AssertExists(dir + "/1-n.txt")
+	s.Travel(2 * time.Hour)
+	res, err := s.cms.PruneSubmissions(s.ctx(), "")
+	if err != nil || res.Uploads != 1 {
+		t.Fatalf("prune = %+v, %v", res, err)
+	}
+	s.Disk("local").AssertMissing(dir + "/1-n.txt")
+}

@@ -171,7 +171,7 @@ func (j formDeliveryJob) Failed(ctx context.Context, err error) error {
 		// which records it.
 		return nil
 	}
-	From(ctx).formFailed(ctx, j.Form, fmt.Sprintf("submission %s to form %q could not be delivered to its %s connection %q, and will not be tried again: %v", j.Submission.ID, j.Form, j.Connector, j.Connection, err))
+	From(ctx).formFailedDetail(ctx, j.Form, fmt.Sprintf("submission %s to form %q could not be delivered to its %s connection %q, and will not be tried again", j.Submission.ID, j.Form, j.Connector, j.Connection), err)
 
 	return nil
 }

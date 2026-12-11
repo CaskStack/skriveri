@@ -1086,3 +1086,16 @@ func TestAMultipartPostToAFormWithoutUploadsTakesItsFieldsAndRefusesFiles(t *tes
 		t.Errorf("a file to a form without uploads: %d, want 413", res.Status)
 	}
 }
+
+func TestFormPropsDoNotPublishTheFormsExtensionConfig(t *testing.T) {
+	s := newPageSite(t, formOptions{noContact: true, forms: map[string]string{
+		"tracked.yaml": "fields:\n  - {handle: a, type: text}\nconfig:\n  tracker: {token: s3cr3t-token}\n",
+	}})
+	res := s.Get("/props/tracked")
+	if strings.Contains(res.Body, "s3cr3t-token") {
+		t.Errorf("the page JSON carries the form's config: %s", res.Body)
+	}
+	if _, has := formJSON(t, res)["config"]; has {
+		t.Errorf("the page JSON has a config key: %s", res.Body)
+	}
+}

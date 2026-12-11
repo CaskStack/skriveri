@@ -95,8 +95,12 @@ type SiteForm struct {
 	// Problems lists every field with an error, in form order, for a
 	// summary above the form that links to each.
 	Problems []SiteFormProblem `json:"problems"`
-	// Config holds the values of the settings extensions added to the form.
-	Config map[string]any `json:"config"`
+	// Config holds the values of the settings extensions added to the form,
+	// for the templates that draw it on the server. It is not part of the
+	// JSON of [CMS.FormProps], which goes to the visitor's browser: an
+	// extension's settings may hold what a visitor must not read, and a
+	// page that needs one sends it itself.
+	Config map[string]any `json:"-"`
 
 	page *formRequest
 }
@@ -863,7 +867,7 @@ func (f SiteFormField) HTML() (template.HTML, error) {
 // FormProps returns a form for an Inertia page: what [SiteForm] holds, in
 // JSON keys (handle, title, id, action, submit_label, honeypot, sections,
 // fields, multipart, submitted, success, restricted, restriction_message,
-// errors, problems, config), with each field's label, name, id, value,
+// errors, problems), with each field's label, name, id, value,
 // error, options, and condition. ctx is the request, so the flashed
 // success, errors, and old input of this form reach the page:
 //

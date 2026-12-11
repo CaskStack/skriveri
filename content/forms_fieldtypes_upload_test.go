@@ -65,6 +65,19 @@ func TestFormUploadType(t *testing.T) {
 		{in: []any{file("noext", 10, "application/pdf")}, rule: "file_type"},
 		{in: []any{cv, file("run.exe", 10, "x/y")}, rule: "file_type"},
 	})
+
+	// Active content is never taken from a visitor, whatever the field says.
+	anything := fieldOf("upload", map[string]any{"max_files": 3})
+	for _, name := range []string{"logo.svg", "LOGO.SVG", "a.svgz", "a.html", "a.htm", "a.xhtml", "a.xml", "a.js", "a.mjs", "a.css", "a.php", "tar.gz.php"} {
+		_, err := ft.Normalize(anything, []any{file(name, 10, "image/svg+xml")})
+		if fe := fieldError(t, err); fe.Rule != "file_type" || !strings.Contains(fe.Message, "active content") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	_, err = ft.Normalize(fieldOf("upload", map[string]any{"extensions": []any{"pdf", "png"}}), []any{file("a.svg", 10, "image/svg+xml")})
+	if fe := fieldError(t, err); fe.Rule != "file_type" || !strings.Contains(fe.Message, `"pdf", "png"`) {
+		t.Errorf("svg with extensions: %v", err)
+	}
 	_, err = ft.Normalize(rules, []any{cv, file("run.exe", 10, "x/y")})
 	if fe := fieldError(t, err); fe.Params["item"] != 1 || !strings.Contains(fe.Message, `"pdf", "png"`) {
 		t.Errorf("file_type: %v %v", fe.Message, fe.Params)
@@ -112,6 +125,8 @@ func TestFormUploadType(t *testing.T) {
 		"zero size":      {map[string]any{"max_size": 0}, `"max_size" must be a positive whole number of bytes`},
 		"text size":      {map[string]any{"max_size": "5MB"}, `"max_size" must be a positive whole number of bytes`},
 		"dotted ext":     {map[string]any{"extensions": []any{".pdf"}}, `write an extension in lower case without a dot`},
+		"svg listed":     {map[string]any{"extensions": []any{"pdf", "svg"}}, `holds "svg", which a form never takes from visitors`},
+		"html listed":    {map[string]any{"extensions": []any{"html"}}, `active content`},
 		"upper ext":      {map[string]any{"extensions": []any{"PDF"}}, `write an extension in lower case without a dot`},
 		"empty ext list": {map[string]any{"extensions": []any{}}, "must be a list of file extensions"},
 		"text ext":       {map[string]any{"extensions": "pdf"}, "must be a list of file extensions"},

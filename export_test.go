@@ -2,6 +2,7 @@ package skriveri
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -86,6 +87,12 @@ func (u *FakeUploads) discardForm(_ context.Context, form string) error {
 
 func (u *FakeUploads) expire(_ context.Context, form string, _ time.Time) (int, error) {
 	u.record("expire " + form)
+
+	return 0, nil
+}
+
+func (u *FakeUploads) expireOrphans(_ context.Context, live []string, _ time.Time) (int, error) {
+	u.record("expireOrphans " + strings.Join(live, ","))
 
 	return 0, nil
 }
