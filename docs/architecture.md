@@ -26,6 +26,15 @@ This document records the decisions, how the pieces fit, what is built, its know
 | The site of a call | A `SiteScoper` decides it, from the call's context, and whether the context may work there; without one, the site is the one named, `""` by default | The core passes the site through every entry, global, and revision call; Pro puts it in the context (`WithSite`, the panel's switcher, `--site`, the MCP `site` argument). |
 | `sites:` on collections and global sets | Parsed and kept by the core (`Collection.Sites`, `GlobalSet.Sites`, `InSite`), interpreted only by an extension | The configuration files are decoded strictly, so the key must be known to the core; reading it is harmless, and keeps one file format whether or not Pro is installed. |
 | The panel's extension UI | Generic props the core's built bundle renders, not components an extension injects: a shared `switcher`, an entry's `versions` and `live_url`, a global set's `fallback`, `readonly_reason`, and `details` | The panel ships pre-built and embedded, so an extension can't ship React of its own without a plugin loader, a second build, and a fragile internal API. Generic, documented props keep the contract testable from Go. Per component: the site switcher became `switcher`; the localisations panel `versions`; the site badge on an entry's page is drawn from `switcher`; the entry's site URL `live_url`; the inherited-globals editor `fallback`; the read-only notice for a set outside the site `readonly_reason`; the site row in the details `details`; the translate action a route of Pro's (`PanelRoutes`) that `versions.create` posts to. |
+| What a form is | Configuration: one YAML file with its fields inline, `content/forms/<handle>.yaml`, no separate blueprint | One file is what the builder saves, what an agent writes, and what a reviewer reads in a diff. `Form.Blueprint()` derives a `*content.Blueprint`, so validation, JSON Schema, and typed errors are reused. Like collections, forms are files whichever driver is in use. |
+| Form field types | A registry of their own (`content.FormFieldTypes`, 26 types), not the content field types | A visitor's input needs types content has no use for (rating, ranking, upload, yes/no), an HTML input, a way to read an HTML post, a way to word a value for people, and fake data. Content types stay editors' tools. Applications add types with `Config.FormFieldTypes`. |
+| What a submission is | Runtime data, not content: kept like revisions, outside the content directory (`SKRIVERI_SUBMISSIONS_PATH`, or the `skriveri_submissions` table) | Personal data from strangers must not land in Git, be watched by the flat-file store, or be published by a deploy. `storage.SubmissionRepository` has both drivers and passes `storagetest.RunSubmissions`; `skriveri:export` does not copy submissions. |
+| Connections | Connectors (`FormConnector`; `email` and `webhook` built in), each enabled connection whose conditions match is one queued job, retried with backoff | One failing destination doesn't fail the visitor's submission or stop the others. The job carries the submission, so a form with `store: false` still delivers, and reads the connection when it runs. |
+| Connector settings in the panel | Described as `content.Field` values, plus three settings-only field types: `form_addresses`, `form_template`, and `form_url` | The panel is a built bundle and extensions can't ship React, so a custom connector is fully usable with no JavaScript of its own. |
+| Uploads | Kept on a private disk, never public, until a connection has used them or a day has passed; copied to the assets only when the field says `store: true` | A visitor's file is untrusted until someone decides to keep it. Checks on size, extension, and content run before anything is written. |
+| Submission values | Untrusted wherever they go: escaped in views, the panel, and emails; guarded against formulas in CSV; marked `untrusted` for agents; no IP address or user agent stored | Strangers type them, and an agent that reads one could be told to act. Not storing what identifies a visitor leaves less to protect. |
+| `group` fields | Show their fields in a `<fieldset>` and store the values flat, by handle | Handles are unique across a form, so conditions, columns, and emails need no nesting. |
+| Forms and Statamic's | The same shape as Statamic 6's Forms (builder, 26 field types, sections, conditions, connections, restrictions, honeypot and spam, fake submissions, export); no multi-page forms, charts, hosted form URL, or ready-made connectors for services | A connector is an interface, a submission has a status string, and extensions have hooks (`SubmissionChecker`, `SubmissionListener`, `FormConnectorProvider`, `FormConfigurer`), so what Statamic sells as Forms Pro an extension can add. |
 | Package layout | One root package, `skriveri`, with files named feature first; code moves to a package under `internal/` only when it has a real boundary | See [Package layout](#package-layout). |
 
 ## Package layout
@@ -74,11 +83,25 @@ revisions.go         Revisions in the service layer; revisions_panel.go,
                      revisions_present.go use them.
 transfer_commands.go skriveri:export and skriveri:import; transfer_revisions.go
                      carries revisions with --with-revisions.
+forms.go             Forms in the service layer (see below); forms_panel.go,
+                     forms_commands.go, forms_mcp.go, forms_site.go,
+                     forms_site_route.go (the submit route), forms_present.go,
+                     and forms_schema.go use it.
+forms_submit.go      SubmitForm: restrictions, honeypot, checks, validation,
+                     storing, uploads, connections. forms_submissions.go:
+                     submissions, pruning, fake ones. forms_export.go: export.
+forms_connector.go   Connectors and the delivery pipeline; forms_connectors.go
+                     (the job and settings types), forms_email.go, and
+                     forms_webhook.go are the built-in connectors.
+forms_files.go       Uploads: forms_files.go checks files, forms_uploads.go
+                     keeps them. forms_problems.go, forms_messages.go, and
+                     forms_panel_messages.go: its problems and wording.
 internal/markdown/   Markdown rendering for the public site, cached.
 mcp/                 The MCP server: tools (assets.go: the asset tools;
                      taxonomies.go: the term tools),
                      resources, errors, HTTP handler.
-views/               Embedded HTML views (namespace "skriveri").
+views/               Embedded HTML views (namespace "skriveri"), the form
+                     partial and field views among them.
 dist/                The control panel's built bundle, committed.
 resources/           The control panel's React source, and its Node tooling
                      (package.json, vite.config.ts, tsconfig.json), which
@@ -86,7 +109,9 @@ resources/           The control panel's React source, and its Node tooling
 content/             Entry, Collection, Blueprint, EntryQuery, the
                      built-in field types, and the asset rules (names,
                      paths, types, signatures, AssetError), the actions
-                     a call does and ForbiddenError, and Collection.Sites.
+                     a call does and ForbiddenError, and Collection.Sites;
+                     forms.go, forms_conditions.go, and forms_fieldtypes*.go:
+                     Form, Submission, conditions, and the form field types.
 storage/             The repository interfaces, Compose, and Copy.
 storage/storagetest/ The contract tests both drivers pass.
 storage/flatfile/    The flat-file driver and its in-memory index.
@@ -103,6 +128,7 @@ Methods on `*skriveri.CMS` are the one API to content. The control panel's handl
 - Assets: `AssetsAvailable`, `Assets` (a folder's folders and files, hiding dot-names), `Asset`, `LookupAssets` (at most 100 paths; unknown or invalid ones are nil), `StoreAsset` and `StoreAssets`, `CreateAssetFolder`, `DeleteAsset`, `DeleteAssetFolder` (only when empty, dot-files aside), `AssetReferences` (the entries whose fields name a path), and `AssetURL`. Every path is checked with `content.CheckAssetPath` (relative, no `.`, `..`, or dot-prefixed segment, no backslash) and every name with `content.CheckAssetName` (one segment, no leading dot) before the disk is touched; refusals are `*content.AssetError` values with a code (`asset_path_invalid`, `asset_not_found`, `asset_type_not_allowed`, `asset_too_large`, `folder_not_empty`, `assets_unavailable`), the field, the path, and for types the allowed extensions. `StoreAssets` checks every file first (an allowed extension, the size limit, content that matches its extension by magic bytes for images, PDF, audio, and video) and stores none when any fails (`*content.AssetUploadError`). Names are made safe (lowercase, accents folded, spaces to hyphens) and never overwrite: a taken name, file or folder, gets `-2`, `-3`, and so on, chosen under a mutex on the `CMS`.
 - Globals: `Globals`, `Global`, `GlobalSchema`, `SaveGlobal`, `UpdateGlobal`, `ValidateGlobal`, and `CreateGlobal`; see [Globals](#globals).
 - Revisions: `Revisions`, `Revision`, `DiffRevision`, `RestoreRevision`, `DeletedEntries`, `PruneRevisions`, and `RevisionStore`, with `WithRevisionMessage` and `WithRevisionAuthor` for the context; see [Revisions](#revisions).
+- Forms: `Forms`, `Form`, `SaveForm`, `DeleteForm`, `SubmitForm`, `ValidateSubmission`, `Submissions`, `MarkSubmission`, `PruneSubmissions`, `ExportSubmissions`, and the rest; see [Forms](#forms).
 - Extensions: `Extend`, `Extensions`, `Authorize`, and `Can`; see [extensions.md](extensions.md).
 - `Problems`, `Store`, `FieldTypes`, `Close`, `MCPService`, `EntryURL`, `Markdown`.
 
@@ -112,7 +138,7 @@ Methods on `*skriveri.CMS` are the one API to content. The control panel's handl
 
 Every method takes a context. With the database driver the context must carry the application (a request's, command's, job's, or test client's), because the driver queries the database the context carries; the flat-file driver ignores it.
 
-Console commands (`skriveri:collections`, `entries`, `entry`, `schema`, `doctor`, `make:collection`, `export`, `import`, `mcp`, `assets`, `asset:add`, `asset:delete`, `taxonomies`, `terms`, `make:taxonomy`, `term:rename`, `globals`, `global`, `global:set`, `make:global`, `revisions`, `revision`, `revision:restore`, `revisions:prune`) print tables, and stable JSON with `--json`, in the control panel contract's shapes. `skriveri:entry` takes an entry's ID, or a collection and a slug. With `--json`, an error is JSON too, `{"error": {"code", "message", ...}}` on standard output, with a non-zero exit (2 for wrong arguments, 1 otherwise). An unknown collection's error lists the collections there are.
+Console commands (`skriveri:collections`, `entries`, `entry`, `schema`, `doctor`, `make:collection`, `export`, `import`, `mcp`, `assets`, `asset:add`, `asset:delete`, `taxonomies`, `terms`, `make:taxonomy`, `term:rename`, `globals`, `global`, `global:set`, `make:global`, `revisions`, `revision`, `revision:restore`, `revisions:prune`, `forms`, `form`, `form:fieldtypes`, `make:form`, `form:delete`, `form:submit`, `submissions`, `submission`, `submission:delete`, `submission:spam`, `submissions:export`, `submissions:prune`, `submissions:fake`) print tables, and stable JSON with `--json`, in the control panel contract's shapes. `skriveri:entry` takes an entry's ID, or a collection and a slug. With `--json`, an error is JSON too, `{"error": {"code", "message", ...}}` on standard output, with a non-zero exit (2 for wrong arguments, 1 otherwise). An unknown collection's error lists the collections there are.
 
 ## Configuration and the store's lifecycle
 
@@ -209,7 +235,7 @@ The application declares its content routes in `routes/web.go` with handlers Skr
 
 ## The MCP server
 
-The `mcp` package builds a Model Context Protocol server on the service layer (the `mcp.Service` interface, which `(*CMS).MCPService` returns): tools to list collections, get a collection with its blueprint and JSON Schema, list, search, and get entries, create, update, and delete entries, list, upload (base64, at most 5 MiB), and delete assets, list and update global sets, list, compare, and restore revisions, and list content problems, and two resources. Tool errors are structured (`validation_failed`, `slug_taken`, and so on) and say what to fix. The `skriveri:mcp` command serves it over standard input and output; when `SKRIVERI_MCP_ENABLED` is on, a bare route serves it over Streamable HTTP, statelessly, behind a bearer token of at least 32 characters, with a rate limit, a body limit, and a timeout. A read-only mode leaves out the write tools. See [agents.md](agents.md).
+The `mcp` package builds a Model Context Protocol server on the service layer (the `mcp.Service` interface, which `(*CMS).MCPService` returns): tools to list collections, get a collection with its blueprint and JSON Schema, list, search, and get entries, create, update, and delete entries, list, upload (base64, at most 5 MiB), and delete assets, list and update global sets, list, compare, and restore revisions, list content problems, and manage forms and read their submissions, and two resources. Tool errors are structured (`validation_failed`, `slug_taken`, and so on) and say what to fix. The `skriveri:mcp` command serves it over standard input and output; when `SKRIVERI_MCP_ENABLED` is on, a bare route serves it over Streamable HTTP, statelessly, behind a bearer token of at least 32 characters, with a rate limit, a body limit, and a timeout. A read-only mode leaves out the write tools. See [agents.md](agents.md).
 
 ## Taxonomies
 
@@ -230,6 +256,20 @@ An entry holds terms in a `terms` field (`config: {taxonomy: tags, max_items: 5}
 - **Site.** `cms.Routes` adds a term page (view `{handle}.show`, the file `views/{handle}/show.html`) at the taxonomy's route and an index (view `{handle}.index`) at the route without `/{slug}`, each answering 404 until its view exists; `ShowTerm`, `TermIndex`, `ShowTermPage`, and `TermIndexPage` are the standalone handlers. `SiteEntry.Terms`, `skriveriTerms`, and `skriveriTerm` read terms in views. See [rendering.md](rendering.md#taxonomies).
 - **Console and MCP.** `skriveri:taxonomies`, `skriveri:terms`, `skriveri:make:taxonomy`, and `skriveri:term:rename`, all with `--json`; the MCP tools `list_taxonomies`, `list_terms`, `save_term`, `rename_term`, and `delete_term`. See [agents.md](agents.md).
 - **Problems.** `Problems` (so `skriveri:doctor`, the dashboard, and `content_problems`) reports an unreadable or invalid taxonomy or term file, a term file whose name isn't a slug, a term directory without a taxonomy file, a `terms` field naming a taxonomy that doesn't exist, a taxonomy route without `{slug}`, a taxonomy naming a missing blueprint, and a term blueprint field named like a term attribute.
+
+## Forms
+
+A form is `content/forms/<handle>.yaml`: its settings, access rules, fields (flat, or in sections), and connections. The reference is [forms.md](forms.md); this is how it fits the rest.
+
+- **Repositories.** `storage.FormRepository` (`All`, `Find`, `Save`, `Delete`) is the files in both drivers, so the panel's builder and `SaveForm` write the same YAML as a person would. `storage.SubmissionRepository` keeps submissions: flat files under `SKRIVERI_SUBMISSIONS_PATH` (`<form>/<id>.yaml`), or the `skriveri_submissions` table, which `Register` always migrates like the others. Both pass the contract tests.
+- **Service.** `SubmitForm` is the one path a submission takes, from the public route, `skriveri:form:submit`, and Go callers alike: the form's restrictions, the honeypot, the `SubmissionChecker` extensions, validation with the form's derived blueprint (conditions decide which fields apply), uploads, storing, then finalising, which dispatches the connections and tells the `SubmissionListener`s. `store: false` forms keep nothing and deliver only through their jobs. A submission caught as spam is answered as a success.
+- **Connections.** One queued job per connection, `skriveri.deliver-form`, retried with backoff; failures are recorded in `Problems`, never with the submission's values.
+- **Site.** `POST {SKRIVERI_FORMS_PATH}/{form}` is registered by `Register` in the `web` group, with a per-client rate limit and per-form body limits. The partial `skriveri::form`, with a view for each field type, draws a form; `form.js` only adds field conditions and nicer inputs. See [rendering.md](rendering.md#forms).
+- **Panel.** A "Forms" sidebar section: a builder, connections, settings, and a submissions list with spam review, export, and fake submissions. See [control-panel-contract.md](control-panel-contract.md#forms).
+- **Console and MCP.** `skriveri:forms`, `form`, `form:fieldtypes`, `make:form`, `form:delete`, `form:submit`, `submissions`, `submission`, `submission:delete`, `submission:spam`, `submissions:export`, `submissions:prune`, and `submissions:fake`, with `--json`; the MCP tools `list_forms`, `get_form`, `list_form_field_types`, `save_form`, `delete_form`, `list_submissions`, `get_submission`, `mark_submission`, and `delete_submission`, which mark every submission's values `untrusted`. See [agents.md](agents.md#forms).
+- **Authorization.** The ability kinds `forms` (`create`, and `configure` on a form) and `submissions` (`view`, `edit`, `delete`, and the public route's `submit`).
+- **Retention.** A daily job, `skriveri.prune-submissions`, deletes spam after `SKRIVERI_FORMS_SPAM_DAYS`, submissions older than a form's `retention_days`, and form uploads after a day.
+- **Problems.** `Problems` reports a form file that is invalid, a connection whose connector isn't installed or whose settings are invalid, a `{{token}}` or `field:` that names no field, settings an extension adds that are invalid, a connector that isn't configured, a submission store that can't be read or written (with the database driver, run `migrate`), a bad uploads disk, and the last ten delivery and listener failures.
 
 ## Sites in storage
 
@@ -253,6 +293,7 @@ Storage knows sites whether or not an extension uses them; without one, every si
 - **Taxonomies** are flat: no parent terms or hierarchy. A taxonomy is shared by every collection; a `terms` field can't limit which collections use it, and its counts are over every collection. Terms are ordered by title, slug, or count only, with no manual order. Renaming or deleting a used term rewrites each entry that uses it, then each global set whose values hold it, one save at a time (each recorded as a revision where revisions are on) and not in a transaction: an error part way stops with what was changed so far, and the message says to run it again. Counts are of entries only: a term that only a global set holds has no count, and is not found by rename or delete. Counts read every entry's terms (grouped SQL on the database driver), with no cache. A taxonomy's site views are `{handle}.show` and `{handle}.index`, the same names a collection with the same handle would use. `cms.Routes` needs a restart to pick up a new taxonomy route.
 - **Globals** have one set of values for every environment (no per-environment values), and keep a history only with revisions on. `UpdateGlobal` reads and writes the values in two steps, so of two updates at the same moment the later wins for every field.
 - **Revisions** are not working copies: there are no drafts of a published entry, and no scheduled publishing of a revision. The panel compares a revision with the current version or the one before it, not two chosen revisions (`DiffRevision`, the console, and `get_revision` can). Revisions are not localised, and term data has no history. History starts with the first change after `revisions: true` is set: entries that existed before have no revision of how they were until they change. Without `Config.User` or a sign-in, a panel change has no author, and the panel shows none. Recording follows the write, so a crash between the two leaves a change without its revision, and two saves at the same moment each record what they saw before. `skriveri:doctor` checks database rows incrementally by ID, so rows with older IDs imported by another process are checked by the next process. Recording a revision is not part of the save's transaction.
+- **Forms** are one page: no multi-page forms and no partial submissions (a `Status` string leaves room for an extension to add one), no charts, no hosted URL for a form, and no connectors for services such as Google Sheets or Mailchimp beyond email and webhooks. Submissions are not searchable beyond their status, and `skriveri:export` and `skriveri:import` do not carry them. Delivery is retried, so a destination may receive a submission twice. The submit route's rate limit is one count for all forms, per client. A recipient in a form file is fixed or `field:<handle>`; it can't read the environment.
 - **The panel's extension UI** is a fixed set of generic props (see [the contract](control-panel-contract.md#props-extensions-send)): an extension can't add pages to the panel's bundle, only routes, props, and redirects.
 
 ## What's built
@@ -272,6 +313,7 @@ Storage knows sites whether or not an extension uses them; without one, every si
 13. Revisions: history with restore for entries and global sets, in both drivers; the panel's History panel, diffs, and Deleted entries page; the revisions commands and MCP tools; and `--with-revisions` for export and import.
 14. Sites in storage: sites on entries, global values, and revisions in both drivers, with origins. (Several sites moved to Skriveri Pro in 0.2.0.)
 15. The extension seam (0.2.0): `Extension` and its hooks for the service layer, the panel, the console, MCP, and the public site, with the panel's generic props; roles and several sites moved to Skriveri Pro on top of it.
+16. Forms: form files with 26 field types, conditions, and access rules; the public submit route and the `skriveri::form` partial; submissions in both drivers with spam, retention, export, and fake submissions; email and webhook connections as queued jobs, and uploads; the panel's builder and submissions pages; the forms commands and MCP tools; extension hooks for checks, listeners, connectors, and settings; and the starter kit's contact form.
 
 ## What's next
 
@@ -279,6 +321,7 @@ Storage knows sites whether or not an extension uses them; without one, every si
 2. Asset metadata (alt text), rename and move, and thumbnails.
 3. Hierarchical and per-collection taxonomies.
 4. Revisions: comparing two chosen revisions in the panel, working copies of published entries, and scheduled publishing.
+5. Forms: multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`.
 
 ## Tracking Laravel Go
 

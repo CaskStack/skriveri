@@ -15,6 +15,6 @@ It's a page in the `pages` collection, so it lives at `content/collections/pages
 
 ## Make it yours
 
-Replace this text with your own, in the [control panel](/cp) or in the file. To add another page, create an entry in **Pages**: its slug becomes its address, so a page with the slug `contact` answers at `/contact`.
+Replace this text with your own, in the [control panel](/cp) or in the file. To add another page, create an entry in **Pages**: its slug becomes its address, so a page with the slug `pricing` answers at `/pricing`.
 
 Set `APP_NAME` in `.env` to rename the site, and edit `public/css/site.css` to change its look.

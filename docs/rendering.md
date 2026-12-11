@@ -351,6 +351,82 @@ Only public entries count: published, and not dated in the future (with `Include
 
 For an Inertia frontend, `ShowTermPage` and `TermIndexPage` send the props `term` (`slug`, `title`, `url`, `count`, `data`, `html`), `taxonomy` (`handle`, `title`, `route`), `entries` and `pagination` (as `IndexPage` sends them), or `taxonomy` and `terms`.
 
+## Forms
+
+A form is drawn by one partial, from a form file (see [Forms](forms.md)):
+
+```html
+{{template "skriveri::form" (skriveriForm "contact")}}
+```
+
+`skriveriForm "contact"` returns a `*skriveri.SiteForm` for the form and for this request. An unknown handle fails the render, so a typo shows up in your tests. The partial draws the fields, the visitor's earlier answers, and the errors, and posts to Skriveri's own route: you write no handler. Put the form on any page, as often as you like, even several forms on one.
+
+The partial carries the CSRF token, a hidden `_form` input, and the honeypot, and loads `form.js` once per page. The script only adds things: it shows and hides fields by their conditions, gives ranking move buttons and rating stars, and moves focus to the error summary. Without it the form still works, and the server decides every condition.
+
+### The submit route
+
+`POST {SKRIVERI_FORMS_PATH}/{form}`, `/skriveri/forms/contact` by default, named `skriveri.forms.submit`. It is in the `web` group, so sessions and CSRF protection apply, and it is registered at start by `Register`, not by `cms.Routes`: a new form file needs no restart. `SKRIVERI_FORMS_ENABLED=false` removes it. It takes URL-encoded and multipart posts, and JSON (any other type answers `415`).
+
+| Outcome | A browser | A client that sends `Accept: application/json` |
+| --- | --- | --- |
+| Accepted, or caught as spam | Redirects to the form's `redirect`, or back to the page the form was on, at the form's anchor `#skriveri-form-<handle>`, with the success message flashed | `201 {message}` |
+| Invalid | Redirects back with the errors and what was typed | `422 {message, errors}` |
+| Closed, full, or sign-in only | Redirects back with the form's message | `403 {message, code}` |
+| No such form | `404` | `404`, code `form_not_found` |
+| Not delivered (`store: false`) | `503` | `503`, code `form_delivery_failed` |
+
+The page a visitor goes back to is the path of the `Referer`, when it names your own host; without one it is `/`. The route never redirects anywhere else.
+
+What the redirect leaves in the session, which the partial reads:
+
+- the success message under `skriveri.form.<handle>`,
+- the errors in the error bag `skriveri-<handle>`, a field's under its handle and the form's own, such as a closed form's message, under `_form`,
+- the visitor's input under `skriveri.form_input.<handle>`.
+
+A file never comes back: a visitor chooses uploads again.
+
+### Changing the markup
+
+Every field type has a view, `skriveri::form.fields.<type>`, and the partial is `skriveri::form`. To change one, put a file of the same path under your application's `resources/views/vendor/skriveri/`:
+
+```
+resources/views/vendor/skriveri/form.html                 the whole form
+resources/views/vendor/skriveri/form/fields/select.html   one field type
+```
+
+To draw a field type of your own (see [Extensions](extensions.md#forms)), the view is `resources/views/skriveri/form/fields/<type>.html`; a render that finds none fails and names that file.
+
+The built-in markup uses `skriveri-form` classes (`skriveri-form__field`, `__label`, `__input`, `__error`, `__submit`, and the like) and no stylesheet: the starter kit's `public/css/site.css` has one to start from. To write the markup by hand, range over `.Sections` (each has `.Fields`) or `.Fields` in a template of your own, with the data below.
+
+| `SiteForm` | |
+| --- | --- |
+| `.Handle`, `.Title`, `.ID` | The form's handle and title, and the `id` of its element. |
+| `.Action`, `.SubmitLabel`, `.Multipart` | Where it posts, the button's text, and whether it needs `enctype="multipart/form-data"`. |
+| `.Honeypot` | The honeypot input's name, or `""` for none. |
+| `.Sections`, `.Fields` | The fields, in sections and all together. A `SiteFormField` has `.Handle`, `.Type`, `.Label`, `.Instructions`, `.Name`, `.ID`, `.Required`, `.Value` (what the visitor last typed), `.Error`, `.Options`, `.Config`, `.Fields` (a group's), `.Attrs` (the control's HTML attributes, escaped), and `.HTML`, which draws it. |
+| `.Submitted`, `.Success` | Whether the visitor has just submitted it, and the message. |
+| `.Restricted`, `.RestrictionMessage` | Whether it is closed, full, or sign-in only, and what to tell the visitor. |
+| `.Errors`, `.Problems` | The form's own errors, and a summary of the fields' (`.Label`, `.Message`, `.Anchor`). |
+
+A hand-written form posts the fields by their names, the `_token` (`{{csrfField}}`), `_form` set to `skriveri-<handle>`, and the honeypot input left empty and hidden from people.
+
+### Inertia
+
+`cms.FormProps(r, "contact")` returns the same data as JSON keys, with the success, errors, and old input of the last post, for an Inertia page. The page posts to `action` with the `_token` and the field names, and reads errors from the error bag `skriveri-<handle>`.
+
+### Showing submissions
+
+`skriveriSubmissions "form" 5` returns the form's newest submitted submissions, spam left out: at most that many (10 unless set, 100 at most).
+
+```html
+{{range skriveriSubmissions "guestbook" 20}}
+    <p><strong>{{.Get "name"}}</strong> on {{date "January 2, 2006" .Date}}</p>
+    <p>{{.Get "message"}}</p>
+{{end}}
+```
+
+A `SiteSubmission` has `.ID`, `.Date`, `.Fields` (each with `.Handle`, `.Label`, `.Type`, `.Display`, and `.Value`), and `.Get "handle"`, a field's answer in words. This publishes what visitors typed, and it doesn't ask who may view submissions: show only fields you would print. An upload field's `.Value` is nil and its `.Display` names the files; neither links to them, as uploads are private.
+
 ## Extensions
 
 An extension can change where content is and what its pages carry (see [Extensions](extensions.md#the-public-site)): `cms.Routes` can register the routes once per site, an entry's `.URL` and `cms.EntryURL` can carry a prefix or host, and `Show` and `ShowPage` can add to a page's head or props. Without one, everything on this page is exactly as described. Skriveri Pro's several sites use this for per-site routes, `hreflang` links, and a language switcher; its docs describe the routes and view functions it adds.
