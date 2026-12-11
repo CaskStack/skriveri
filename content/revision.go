@@ -394,6 +394,13 @@ func PlainValue(v any) any {
 		return out
 	case map[string]any:
 		return PlainData(x)
+	case []map[string]any:
+		// A list of objects, such as an upload field's files.
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = PlainData(item)
+		}
+		return out
 	case fmt.Stringer:
 		return x.String()
 	}
