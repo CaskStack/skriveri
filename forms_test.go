@@ -111,6 +111,8 @@ type formOptions struct {
 	with      []laraveltest.Option
 	// noContact leaves the contact form out.
 	noContact bool
+	// forms are form files written, by name, before the store is opened.
+	forms map[string]string
 }
 
 // newFormSite builds a site, on a driver, with the contact form saved.
@@ -118,6 +120,16 @@ func newFormSite(t *testing.T, driver []laraveltest.Option, o formOptions) *form
 	t.Helper()
 	dir := t.TempDir()
 	writeConfig(t, dir)
+	if len(o.forms) > 0 {
+		if err := os.MkdirAll(filepath.Join(dir, "forms"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range o.forms {
+			if err := os.WriteFile(filepath.Join(dir, "forms", name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	fake := newFakeConnector("fake")
 	env := map[string]string{"SKRIVERI_SUBMISSIONS_PATH": filepath.Join(t.TempDir(), "submissions")}
 	for k, v := range o.env {
