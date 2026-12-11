@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -118,6 +119,23 @@ func (o Order) check() error {
 // searched; lists, numbers, booleans, and dates never match. Search
 // combines with the status and conditions with and.
 //
+// A search field that is a compound field (a group, grid, or replicator,
+// or an application's own compound type) is searched inside: it matches
+// when one of the values it holds at any depth is a string that contains
+// the text, by the same rule (see [SearchTexts]). So a nested text,
+// textarea, markdown, slug, single select, or form field is searched, and
+// a nested list (terms, entries, assets, a multiple select), number,
+// toggle, or date is not, as at the top level. A set's "type" and
+// "enabled" are not text, and keys the blueprint does not define are not
+// searched. Text inside a replicator set hidden from the site ("enabled":
+// false) matches only when SearchHidden is set: the control panel, the
+// console, and agents set it, since an editor wrote that text, and the
+// public site must not, so that hidden text never makes an entry appear
+// there. Looking inside needs the collection's blueprint: [EntryQuery.MatchWith]
+// and [EntryQuery.ApplyWith] take it, and the storage drivers use them;
+// [EntryQuery.Match] and [EntryQuery.Apply] know no blueprint and search
+// top-level strings only.
+//
 // # Order and pages
 //
 // Orders apply in sequence. Missing values sort last in either direction;
@@ -148,6 +166,11 @@ type EntryQuery struct {
 	// SearchFields are the fields Search looks in: built-in attributes or
 	// data fields. Empty means [DefaultSearchFields].
 	SearchFields []string
+	// SearchHidden makes Search also match text inside replicator sets
+	// hidden from the site ("enabled": false). Editors' searches (the
+	// control panel, the console, agents) set it; the public site's must
+	// not.
+	SearchHidden bool
 	// Orders are applied in sequence, then ties are broken by ID.
 	Orders []Order
 	// Limit is the maximum number of entries to return; 0 means no limit.
@@ -199,6 +222,14 @@ func (q EntryQuery) WithStatus(s Status) EntryQuery {
 func (q EntryQuery) WithSearch(text string, fields ...string) EntryQuery {
 	q.Search = text
 	q.SearchFields = append([]string(nil), fields...)
+	return q
+}
+
+// WithSearchHidden returns a copy of q whose search does, or does not,
+// also match text inside replicator sets hidden from the site (see
+// [EntryQuery.SearchHidden]).
+func (q EntryQuery) WithSearchHidden(include bool) EntryQuery {
+	q.SearchHidden = include
 	return q
 }
 
@@ -288,8 +319,17 @@ func (q EntryQuery) Validate() error {
 
 // Match reports whether e is in the query's collection and site, has its
 // status (if set), satisfies every condition, and contains the search text
-// (if any).
+// (if any). It knows no blueprint, so its search looks at top-level
+// strings only; [EntryQuery.MatchWith] also looks inside compound fields.
 func (q EntryQuery) Match(e *Entry) bool {
+	return q.MatchWith(e, nil, nil)
+}
+
+// MatchWith is [EntryQuery.Match] for an entry of a collection whose
+// blueprint is bp, with types the field type registry: a search field that
+// bp defines as a compound field is also searched inside, at every depth
+// (see Search in [EntryQuery]). With a nil bp it is Match.
+func (q EntryQuery) MatchWith(e *Entry, types *FieldTypes, bp *Blueprint) bool {
 	if e == nil || e.Collection != q.Collection {
 		return false
 	}
@@ -311,21 +351,70 @@ func (q EntryQuery) Match(e *Entry) bool {
 		}
 	}
 	if text := q.SearchText(); text != "" {
-		return matchSearch(e, q.Searched(), text)
+		return q.matchSearch(e, types, bp, text)
 	}
 	return true
 }
 
-// matchSearch reports whether one of e's fields is a string that contains
-// text, which is already lowercased, ignoring case.
-func matchSearch(e *Entry, fields []string, text string) bool {
-	for _, f := range fields {
+// matchSearch reports whether one of e's search fields is a string that
+// contains text, which is already lowercased, ignoring case, or is a
+// compound value that bp defines holding one.
+func (q EntryQuery) matchSearch(e *Entry, types *FieldTypes, bp *Blueprint, text string) bool {
+	has := func(s string) bool { return strings.Contains(strings.ToLower(s), text) }
+	for _, f := range q.Searched() {
 		v, _ := e.Value(f)
-		if s, ok := v.(string); ok && strings.Contains(strings.ToLower(s), text) {
+		if s, ok := v.(string); ok {
+			if has(s) {
+				return true
+			}
+			continue
+		}
+		if v == nil || bp == nil || IsAttribute(f) {
+			continue
+		}
+		def, ok := fieldIn(bp.Fields, f)
+		if !ok {
+			continue
+		}
+		if _, compound := shapeOf(types, def, v); !compound {
+			continue
+		}
+		shown, hidden := SearchTexts(types, def, v)
+		if slices.ContainsFunc(shown, has) || (q.SearchHidden && slices.ContainsFunc(hidden, has)) {
 			return true
 		}
 	}
 	return false
+}
+
+// SearchTexts returns the strings a search finds inside the value of the
+// compound field f, at every depth, in the order [WalkValues] visits them:
+// shown holds those the public site shows, hidden those inside a
+// replicator set hidden from the site ("enabled": false), directly or
+// deeper. A value is text when it is a string, whatever its field's type,
+// as at the top level; lists, numbers, booleans, and times are not. A
+// set's "type" and "enabled", and keys the fields do not define, are not
+// values of a field, so never text. Empty strings are left out.
+//
+// The query evaluator and the database driver's search index both use it,
+// so they agree on what a search inside a compound value finds.
+func SearchTexts(types *FieldTypes, f Field, value any) (shown, hidden []string) {
+	if value == nil {
+		return nil, nil
+	}
+	WalkValues(types, []Field{f}, map[string]any{f.Handle: value}, func(n ValueNode) (any, bool) {
+		s, ok := n.Value.(string)
+		if !ok || s == "" || len(n.Parents) == 0 {
+			return nil, false
+		}
+		if n.Disabled {
+			hidden = append(hidden, s)
+		} else {
+			shown = append(shown, s)
+		}
+		return nil, false
+	})
+	return shown, hidden
 }
 
 // Compare orders two entries by the query's Orders, then by ID. It returns
@@ -373,11 +462,20 @@ func (q EntryQuery) Paginate(entries []*Entry) []*Entry {
 }
 
 // Apply filters, sorts, and paginates entries, returning a new slice. It
-// does not modify or copy the entries themselves.
+// does not modify or copy the entries themselves. It filters with
+// [EntryQuery.Match], so its search looks at top-level strings only; see
+// [EntryQuery.ApplyWith].
 func (q EntryQuery) Apply(entries []*Entry) []*Entry {
+	return q.ApplyWith(entries, nil, nil)
+}
+
+// ApplyWith is [EntryQuery.Apply] for entries of a collection whose
+// blueprint is bp, filtering with [EntryQuery.MatchWith]. It is the
+// reference evaluator the storage drivers are tested against.
+func (q EntryQuery) ApplyWith(entries []*Entry, types *FieldTypes, bp *Blueprint) []*Entry {
 	out := make([]*Entry, 0, len(entries))
 	for _, e := range entries {
-		if q.Match(e) {
+		if q.MatchWith(e, types, bp) {
 			out = append(out, e)
 		}
 	}

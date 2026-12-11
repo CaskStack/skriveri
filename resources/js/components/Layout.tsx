@@ -1,5 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useCan } from '../lib/can';
 import { cpUrl } from '../lib/paths';
 import type { SharedProps, SwitcherOption } from '../types';
@@ -15,10 +15,14 @@ type LayoutProps = {
     actions?: ReactNode;
     /** Shown beside the title, like an unsaved-changes marker. */
     meta?: ReactNode;
+    /** Drops the content's maximum width, so a page can use the whole window. */
+    fluid?: boolean;
+    /** Style for the page; a page sets `--sk-split-w` to leave room on the right on wide screens. */
+    style?: CSSProperties;
     children: ReactNode;
 };
 
-export function Layout({ title, breadcrumbs = [], actions, meta, children }: LayoutProps) {
+export function Layout({ title, breadcrumbs = [], actions, meta, fluid = false, style, children }: LayoutProps) {
     const { props } = usePage<SharedProps>();
     const [menuOpen, setMenuOpen] = useState(false);
 
@@ -35,7 +39,7 @@ export function Layout({ title, breadcrumbs = [], actions, meta, children }: Lay
     }, [menuOpen]);
 
     return (
-        <div className="min-h-dvh">
+        <div className="min-h-dvh" style={style}>
             <Head title={`${title} · Skriveri`} />
             <a
                 href="#main"
@@ -95,7 +99,7 @@ export function Layout({ title, breadcrumbs = [], actions, meta, children }: Lay
                     </div>
                 </header>
 
-                <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
+                <main id="main" tabIndex={-1} className={`mx-auto px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8 xl:pr-[calc(var(--sk-split-w,0px)+2rem)] ${fluid ? '' : 'max-w-6xl'}`}>
                     <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
                         <div className="flex min-w-0 items-center gap-3">
                             <h1 className="truncate text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>

@@ -149,3 +149,51 @@ func TestQueryValidateMessages(t *testing.T) {
 		t.Errorf("valid query: %v", err)
 	}
 }
+
+// TestSearchInsideCompound checks the evaluator's search inside compound
+// values: strings at any depth, not lists, dates, or a set's handle, and
+// text in hidden sets only with SearchHidden; Match, which has no
+// blueprint, does not look inside.
+func TestSearchInsideCompound(t *testing.T) {
+	types := content.NewFieldTypes()
+	bp := &content.Blueprint{Handle: "p", Fields: []content.Field{
+		{Handle: "blocks", Type: "replicator", Sets: []content.FieldSet{
+			{Handle: "text", Fields: []content.Field{{Handle: "body", Type: "markdown"}}},
+			{Handle: "cols", Fields: []content.Field{{Handle: "rows", Type: "grid", Fields: []content.Field{
+				{Handle: "cell", Type: "group", Fields: []content.Field{{Handle: "words", Type: "text"}, {Handle: "tags", Type: "terms"}, {Handle: "on", Type: "date"}}},
+			}}}},
+		}},
+	}}
+	blocks := []any{
+		map[string]any{"type": "text", "body": "Visible Body"},
+		map[string]any{"type": "cols", "rows": []any{map[string]any{"cell": map[string]any{"words": "Dybt NEDE", "tags": []string{"zebra"}, "on": time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)}}}},
+		map[string]any{"type": "text", "enabled": false, "body": "Hidden draft"},
+	}
+	shown, hidden := content.SearchTexts(types, bp.Fields[0], blocks)
+	if strings.Join(shown, "|") != "Visible Body|Dybt NEDE" || strings.Join(hidden, "|") != "Hidden draft" {
+		t.Errorf("SearchTexts = %q, %q", shown, hidden)
+	}
+	e := &content.Entry{ID: "01", Collection: "p", Slug: "page", Data: map[string]any{"blocks": blocks}}
+	for _, tc := range []struct {
+		text   string
+		hidden bool
+		want   bool
+	}{
+		{"visible", false, true},
+		{"dybt nede", false, true},
+		{"draft", false, false},
+		{"draft", true, true},
+		{"zebra", true, false},
+		{"2024", true, false},
+		{"cols", true, false},
+		{"body|dybt", true, false},
+	} {
+		q := content.NewQuery("p").WithSearch(tc.text, "blocks").WithSearchHidden(tc.hidden)
+		if got := q.MatchWith(e, types, bp); got != tc.want {
+			t.Errorf("MatchWith search %q (hidden %v) = %v, want %v", tc.text, tc.hidden, got, tc.want)
+		}
+		if q.Match(e) {
+			t.Errorf("Match search %q matched without a blueprint", tc.text)
+		}
+	}
+}

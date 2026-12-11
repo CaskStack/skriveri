@@ -55,16 +55,22 @@ func (r entryRepo) matching(q content.EntryQuery) ([]*content.Entry, error) {
 		return nil, err
 	}
 	idx := r.s.idx
-	if _, ok := idx.collections[q.Collection]; !ok {
+	c, ok := idx.collections[q.Collection]
+	if !ok {
 		return nil, &storage.NotFoundError{Kind: "collection", Key: q.Collection}
 	}
+	// The blueprint lets a search look inside compound fields. Their
+	// values are walked entry by entry, as the evaluator does: a search
+	// over a compound field costs time in proportion to the size of the
+	// collection's compound values.
+	bp := idx.blueprintFor(c)
 	var out []*content.Entry
 	for site, slugs := range idx.slugs[q.Collection] {
 		if q.Site != content.AllSites && site != q.Site {
 			continue
 		}
 		for _, id := range slugs {
-			if e := idx.entries[id].entry; q.Match(e) {
+			if e := idx.entries[id].entry; q.MatchWith(e, r.s.types, bp) {
 				out = append(out, e)
 			}
 		}
@@ -100,6 +106,27 @@ func (r entryRepo) Count(ctx context.Context, q content.EntryQuery) (int, error)
 	found, err := r.matching(q)
 	return len(found), err
 }
+
+// Reindex implements [storage.EntryReindexer]. The flat-file driver keeps
+// no search index, so it has nothing to rebuild and reports zero; an
+// unknown collection is still a *storage.NotFoundError.
+func (r entryRepo) Reindex(ctx context.Context, collection string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if collection == "" {
+		return 0, nil
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	if _, ok := r.s.idx.collections[collection]; !ok {
+		return 0, &storage.NotFoundError{Kind: "collection", Key: collection}
+	}
+
+	return 0, nil
+}
+
+var _ storage.EntryReindexer = entryRepo{}
 
 func (r entryRepo) CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error) {
 	if err := ctx.Err(); err != nil {
@@ -146,10 +173,14 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	bp := idx.blueprintFor(c)
 
 	var existing *record
+	var kept keptSets
 	if ent.ID == "" {
 		ent.ID = content.NewID()
 	} else {
 		existing = idx.entries[ent.ID]
+		if existing != nil {
+			kept = existing.kept
+		}
 	}
 	if id, taken := idx.slugOwner(ent.Collection, ent.Site, ent.Slug); taken && id != ent.ID {
 		return &storage.SlugTakenError{Collection: ent.Collection, Site: ent.Site, Slug: ent.Slug, ID: id}
@@ -166,11 +197,11 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		// Compare what each would write rather than the file itself, so a
 		// save that changes nothing leaves a hand-written file, whose keys
 		// may come in another order or carry comments, as it is.
-		same, err := render(ent, bp, s.types)
+		same, err := render(ent, bp, s.types, kept)
 		if err != nil {
 			return err
 		}
-		was, err := render(existing.entry, bp, s.types)
+		was, err := render(existing.entry, bp, s.types, kept)
 		if err != nil {
 			return err
 		}
@@ -188,7 +219,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		ent.UpdatedAt = now
 	}
 
-	raw, err := render(ent, bp, s.types)
+	raw, err := render(ent, bp, s.types, kept)
 	if err != nil {
 		return err
 	}
@@ -207,7 +238,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		}
 	}
 
-	rec := &record{entry: p.entry, path: path, raw: raw}
+	rec := &record{entry: p.entry, path: path, raw: raw, kept: p.kept}
 	s.mu.Lock()
 	if existing != nil {
 		idx.remove(existing)

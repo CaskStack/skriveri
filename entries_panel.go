@@ -1,11 +1,9 @@
 package skriveri
 
 import (
-	"bytes"
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -112,11 +110,13 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 		"collection": collectionJSON(col),
 		"blueprint":  blueprintJSON(c.FieldTypes(), bp, col),
 		"options":    options,
+		"kept_sets":  c.keptSetsJSON(bp.Fields, data),
 	}
 	if e != nil {
 		entry = c.presentEntry(r, SurfacePanel, e, entryJSON(e, bp, clockNow(r)))
 	}
 	props["entry"] = entry
+	props["preview"] = c.previewProps(r, col, e)
 
 	return c.render(r, &PanelPage{Component: "Entries/Edit", Props: props, Collection: col, Entry: e})
 }
@@ -387,22 +387,9 @@ func (c *CMS) save(r *web.Request, e *content.Entry) *web.Response {
 	if res != nil {
 		return res
 	}
-	e.Slug = p.Slug
-	e.Status = content.Status(p.Status)
-	e.Data = p.Data
-	e.Date = time.Time{}
-	if p.Date != nil && *p.Date != "" {
-		d, err := parseEntryDate(*p.Date)
-		if err != nil {
-			// Report the date with everything else that is wrong.
-			err := c.ValidateEntry(r, e, content.FieldError{
-				Field:   content.AttrDate,
-				Rule:    dateFormatRule,
-				Message: fmt.Sprintf("date %q is not a date: use RFC 3339, such as \"2024-05-01T14:30:00Z\", or YYYY-MM-DD", *p.Date),
-			})
-			return c.saveFailure(r, e, err)
-		}
-		e.Date = d
+	if dateErr := p.apply(e); dateErr != nil {
+		// Report the date with everything else that is wrong.
+		return c.saveFailure(r, e, c.ValidateEntry(r, e, *dateErr))
 	}
 	saved, err := c.SaveEntry(c.panelChange(r, p.Message), e)
 	if err != nil {
@@ -413,18 +400,39 @@ func (c *CMS) save(r *web.Request, e *content.Entry) *web.Response {
 	return nil
 }
 
+// apply sets e's slug, status, data, and date from the payload, as saving
+// reads them. It returns nil, or the error to report for a date it cannot
+// read, in which case e has no date.
+func (p *entryPayload) apply(e *content.Entry) *content.FieldError {
+	e.Slug = p.Slug
+	e.Status = content.Status(p.Status)
+	e.Data = p.Data
+	e.Date = time.Time{}
+	if p.Date == nil || *p.Date == "" {
+		return nil
+	}
+	d, err := parseEntryDate(*p.Date)
+	if err != nil {
+		return &content.FieldError{
+			Field:   content.AttrDate,
+			Rule:    dateFormatRule,
+			Message: fmt.Sprintf("date %q is not a date: use RFC 3339, such as \"2024-05-01T14:30:00Z\", or YYYY-MM-DD", *p.Date),
+		}
+	}
+	e.Date = d
+
+	return nil
+}
+
+// entryExample is the example a 400 shows for an entry's JSON body.
+const entryExample = `{"slug": "hello", "status": "draft", "date": null, "data": {}}`
+
 // readPayload decodes the JSON body. Numbers decode as json.Number, so an
 // integer field receives the exact integer rather than a float64.
 func readPayload(r *web.Request) (*entryPayload, *web.Response) {
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, web.Fail(err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
 	p := &entryPayload{}
-	if err := dec.Decode(p); err != nil {
-		return nil, web.Abortf(http.StatusBadRequest, `The request body must be a JSON object such as {"slug": "hello", "status": "draft", "date": null, "data": {}}: %v`, err)
+	if res := readJSONBody(r, p, entryExample); res != nil {
+		return nil, res
 	}
 
 	return p, nil
@@ -455,17 +463,7 @@ func (c *CMS) saveFailure(r *web.Request, e *content.Entry, err error) *web.Resp
 	}
 	switch {
 	case errors.As(err, &verr):
-		bp, _ := c.Blueprint(r, e.Collection)
-		scope := errorScope{types: c.FieldTypes(), bp: bp, data: e.Data}
-		var invalid validation.Errors
-		for _, fe := range verr.Errors {
-			key := fe.Field
-			if !content.IsReserved(key) {
-				key = "data." + key
-			}
-			scope.addError(&invalid, key, fe)
-		}
-		return invalidResponse(r, invalid)
+		return invalidResponse(r, c.panelErrors(r, e.Collection, e.Data, verr.Errors))
 	case errors.As(err, &taken):
 		var invalid validation.Errors
 		invalid.Add(content.AttrSlug, fmt.Sprintf("Another entry in this collection already uses the slug %q: choose another, such as %q.", taken.Slug, taken.Slug+"-2"))
@@ -475,6 +473,25 @@ func (c *CMS) saveFailure(r *web.Request, e *content.Entry, err error) *web.Resp
 	}
 
 	return web.Fail(fmt.Errorf("skriveri: saving entry %q in collection %q: %w", e.Slug, e.Collection, err))
+}
+
+// panelErrors words validation errors for the people using the panel, keyed
+// as the panel's form keys its fields: slug, status, and date as they are,
+// anything else data.<value path>, with label.<key> for a nested value.
+// collection and data are the entry's, to read the errors against.
+func (c *CMS) panelErrors(ctx context.Context, collection string, data map[string]any, errs []content.FieldError) validation.Errors {
+	bp, _ := c.Blueprint(ctx, collection)
+	scope := errorScope{types: c.FieldTypes(), bp: bp, data: data}
+	var invalid validation.Errors
+	for _, fe := range errs {
+		key := fe.Field
+		if !content.IsReserved(key) {
+			key = "data." + key
+		}
+		scope.addError(&invalid, key, fe)
+	}
+
+	return invalid
 }
 
 // invalidResponse answers a failed save as the framework answers failed

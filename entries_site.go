@@ -241,8 +241,10 @@ func (p *presenter) collection(handle string) (*content.Collection, *content.Blu
 	return col, bp, nil
 }
 
-// entry presents one entry.
+// entry presents one entry: with a live preview in the presenter's
+// context, the previewed entry in place of its stored version.
 func (p *presenter) entry(e *content.Entry) (*SiteEntry, error) {
+	e = p.cms.previewIn(p.ctx).swap(e)
 	col, bp, err := p.collection(e.Collection)
 	if err != nil {
 		return nil, err

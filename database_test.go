@@ -1,7 +1,10 @@
 package skriveri_test
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -27,9 +30,10 @@ import (
 // rootDatabaseURL names the environment variable that runs this package's
 // database-driver tests on a database server instead of in-memory SQLite:
 // a postgres://, mysql://, or mariadb:// URL, such as
-// postgres://postgres@127.0.0.1/skriveri_test. RefreshDatabase works in
-// numbered copies beside the database it names (skriveri_test_test_1, ...),
-// which it creates, so the user must be allowed to create databases.
+// postgres://postgres@127.0.0.1/skriveri_test. Each test then works in a
+// database of its own on that server, which serverDatabase creates beside
+// the one the URL names and drops, so the user must be allowed to create
+// and drop databases.
 const rootDatabaseURL = "SKRIVERI_TEST_DATABASE_URL"
 
 // withSQLite lists the SQLite driver, as an application with a SQLite
@@ -44,21 +48,98 @@ var withServerDrivers = laraveltest.OptionFunc(func(_ testing.TB, options *larav
 })
 
 // onDatabase runs Skriveri with the database driver, migrated and wrapped in
-// a transaction by RefreshDatabase, as an application's tests would: on an
-// in-memory SQLite database, or on the server SKRIVERI_TEST_DATABASE_URL
-// names.
+// a transaction, as an application's tests would: on an in-memory SQLite
+// database of the test's own, with RefreshDatabase, or on a database of the
+// test's own on the server SKRIVERI_TEST_DATABASE_URL names.
 func onDatabase() []laraveltest.Option {
-	url := "sqlite::memory:"
-	if server := os.Getenv(rootDatabaseURL); server != "" {
-		url = server
+	options := []laraveltest.Option{withSQLite, withServerDrivers}
+	server := os.Getenv(rootDatabaseURL)
+	if server == "" {
+		return append(options,
+			laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": "sqlite::memory:"}),
+			laraveltest.RefreshDatabase)
 	}
 
-	return []laraveltest.Option{
-		withSQLite,
-		withServerDrivers,
-		laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": url}),
-		laraveltest.RefreshDatabase,
-	}
+	return append(options,
+		laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": server}),
+		serverDatabase(server))
+}
+
+// serverDatabase does what RefreshDatabase does, but with a database of
+// the test's own on the server at server, named uniquely beside the one the
+// URL names (skriveri_test_01k...): it creates and migrates the database,
+// runs the test in a transaction on it that is never committed, and drops
+// the database when the test ends.
+//
+// RefreshDatabase would give every test of the package one database on the
+// server, each test in a transaction, and tests that run at once and save
+// entries then deadlock: on MySQL and MariaDB, InnoDB's gap and
+// insert-intention locks do it even when the keys differ (error 1213); on
+// PostgreSQL, two tests that save the same slugs in a different order do it
+// (40P01). They passed only with -parallel 1.
+func serverDatabase(server string) laraveltest.Option {
+	return laraveltest.OptionFunc(func(t testing.TB, options *laravel.Options) {
+		t.Helper()
+		u, err := url.Parse(server)
+		if err != nil {
+			t.Fatalf("%s: %v", rootDatabaseURL, err)
+		}
+		base := cmp.Or(strings.TrimPrefix(u.Path, "/"), "skriveri_test")
+		name := base + "_" + strings.ToLower(content.NewID())
+		u.Path = "/" // the server, as db.CreateDatabase connects to it
+		if strings.HasPrefix(strings.ToLower(u.Scheme), "postgres") {
+			u.Path = "/postgres"
+		}
+		admin, err := db.Open(db.Config{URL: u.String(), MaxConnections: 1}, options.Drivers...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actx := admin.Context(context.Background())
+		create := "create database " + name
+		if admin.Dialect() != db.Postgres {
+			create += " character set utf8mb4 collate utf8mb4_unicode_ci"
+		}
+		if _, err := db.Exec(actx, create); err != nil {
+			admin.Close()
+			t.Fatalf("creating the test database %s: %v", name, err)
+		}
+		// Cleanups run last first, so the database is dropped after the
+		// transaction, the pool, and the application have closed.
+		t.Cleanup(func() {
+			defer admin.Close()
+			if _, err := db.Exec(actx, "drop database "+name); err != nil {
+				t.Errorf("dropping the test database %s: %v", name, err)
+			}
+		})
+
+		u.Path = "/" + name
+		databaseURL := u.String()
+		migrations, err := laravel.Migrations(*options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := db.Open(db.Config{URL: databaseURL, Logger: options.Logger, Listener: options.QueryListener, StatementSavepoints: true}, options.Drivers...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		if _, err := (db.Migrator{DB: conn, Migrations: migrations}).Migrate(conn.Context(context.Background())); err != nil {
+			t.Fatalf("migrating the test database %s: %v", name, err)
+		}
+
+		// As RefreshDatabase's, the transaction outlives the test's context,
+		// and the application's own transactions are savepoints in it that
+		// count as committed once released.
+		tx, err := conn.Begin(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+		cfg := *options.Config
+		cfg.Database.URL = databaseURL
+		options.Config = &cfg
+		options.DB = tx.AsCommitted()
+	})
 }
 
 // forEachDriver runs a test with the flat-file driver and with the
@@ -460,5 +541,52 @@ func TestImportBringsCollectionsAlong(t *testing.T) {
 	}
 	if e, err := s.cms.EntryBySlug(s.ctx(), "news", "launch"); err != nil || e.Data["title"] != "Launch" {
 		t.Fatalf("the news entry = %v, %v", e, err)
+	}
+}
+
+// With SKRIVERI_TEST_DATABASE_URL set, each test works in a database of its
+// own on the server, which is gone when the test ends.
+func TestEachTestOnAServerHasADatabaseOfItsOwn(t *testing.T) {
+	server := os.Getenv(rootDatabaseURL)
+	if server == "" {
+		t.Skipf("set %s to run the database-driver tests on a server", rootDatabaseURL)
+	}
+	t.Parallel()
+	current := func(s *site) string {
+		query := "select database()"
+		if db.From(s.ctx()).Dialect() == db.Postgres {
+			query = "select current_database()"
+		}
+		name, err := db.SelectOne[string](s.ctx(), query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	var names []string
+	for _, slug := range []string{"one", "two"} {
+		t.Run(slug, func(t *testing.T) {
+			s := newSite(t, onDatabase()...)
+			s.post(t, "hello", "Hello", "")
+			s.AssertDatabaseCount(database.Table, 1)
+			names = append(names, current(s))
+		})
+	}
+	if len(names) != 2 || names[0] == names[1] {
+		t.Fatalf("the tests' databases are %q, want two of their own", names)
+	}
+
+	admin, err := db.Open(db.Config{URL: server}, postgres.Driver, mysql.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	ctx := admin.Context(t.Context())
+	query := "select count(*) from information_schema.schemata where schema_name in (?, ?)"
+	if admin.Dialect() == db.Postgres {
+		query = "select count(*) from pg_database where datname in (?, ?)"
+	}
+	if n, err := db.SelectOne[int64](ctx, query, names[0], names[1]); err != nil || n != 0 {
+		t.Errorf("%d of the databases %q are left after their tests, %v; want none", n, names, err)
 	}
 }

@@ -62,6 +62,16 @@ export function DropMark({ edge }: { edge: 'before' | 'after' | null }) {
     return <span aria-hidden="true" className={`pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full bg-accent ${edge === 'before' ? '-top-1.5' : '-bottom-1.5'}`} />;
 }
 
+/** A quiet label for a block that is kept as it is. */
+export function KeptBadge() {
+    return (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line ring-inset">
+            <Icon name="lock" className="size-3" />
+            Kept, not on the site
+        </span>
+    );
+}
+
 /** "N problems" on a card that holds errors. */
 export function ErrorBadge() {
     return (
@@ -114,9 +124,18 @@ export function ConfirmRemove({
     );
 }
 
+/** A block or row from the panel clipboard that the menu can paste. */
+export type PasteOffer = {
+    /** What it is, for the menu item: "Text block". */
+    name: string;
+    onPaste: () => void;
+};
+
 /**
- * The button that adds a set: with several kinds of set, a menu of them
- * (display name and instructions); with one, the button adds it.
+ * The button that adds a block: with several kinds of block, a menu of them
+ * (display name and instructions); with one, the button adds it. When the
+ * clipboard holds a block the field accepts, the menu ends with Paste, so a
+ * single kind of block gets a menu too.
  */
 export function AddSetMenu({
     sets,
@@ -125,21 +144,23 @@ export function AddSetMenu({
     label,
     variant = 'button',
     describedBy,
+    paste,
 }: {
     sets: FieldSet[];
     onPick: (set: FieldSet) => void;
     disabled?: boolean;
-    /** The accessible name, which says where the set goes. */
+    /** The accessible name, which says where the block goes. */
     label: string;
-    /** "between" is the small affordance between two sets. */
+    /** "between" is the small affordance between two blocks. */
     variant?: 'button' | 'between';
     describedBy?: string;
+    paste?: PasteOffer | null;
 }) {
     const [open, setOpen] = useState(false);
     const root = useRef<HTMLDivElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const menuId = useId();
-    const single = sets.length === 1;
+    const single = sets.length === 1 && !paste;
 
     // Close on a click elsewhere.
     useEffect(() => {
@@ -190,7 +211,7 @@ export function AddSetMenu({
     const buttonClass = between
         ? 'inline-flex size-6 items-center justify-center rounded-full border border-line-strong bg-surface text-muted shadow-xs transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-40'
         : 'sk-btn sk-btn-secondary';
-    const text = single ? `Add ${sets[0].display}` : 'Add set';
+    const text = single ? `Add ${sets[0].display || sets[0].handle}` : 'Add block';
 
     return (
         <div ref={root} className={`relative ${between ? 'flex items-center justify-center' : 'inline-block'}`}>
@@ -236,6 +257,26 @@ export function AddSetMenu({
                             {set.instructions && <span className="mt-0.5 block text-xs text-muted">{set.instructions}</span>}
                         </button>
                     ))}
+                    {paste && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            tabIndex={-1}
+                            data-action="paste"
+                            aria-label={`Paste ${paste.name}`}
+                            className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-line px-3 py-2 text-left hover:bg-sunken focus:bg-sunken focus:outline-none"
+                            onClick={() => {
+                                close(false);
+                                paste.onPaste();
+                            }}
+                        >
+                            <Icon name="clipboard" className="size-4 text-muted" />
+                            <span>
+                                <span className="block text-sm font-medium text-ink">Paste</span>
+                                <span className="mt-0.5 block text-xs text-muted">{paste.name} from the clipboard</span>
+                            </span>
+                        </button>
+                    )}
                 </div>
             )}
         </div>

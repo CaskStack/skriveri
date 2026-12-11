@@ -556,7 +556,10 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 		return nil, err
 	}
 	res := &RestoreResult{Revision: rev}
-	data, dropped := content.PruneData(c.types, bp.Fields, rev.Data)
+	// A set of a type the blueprint dropped is restored only when the
+	// current version still holds it unchanged: it is then kept as it is,
+	// as a save keeps it. Any other is dropped, and listed.
+	data, dropped := content.PruneDataKeeping(c.types, bp.Fields, rev.Data, c.currentHeldSets(ctx, rev, bp))
 	res.Dropped = dropped
 	ctx = context.WithValue(ctx, revisionActionKey{}, content.RevisionRestored)
 	if revisionMessage(ctx) == "" {
@@ -619,6 +622,29 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 	res.Entry, res.Recorded = saved, recorded
 
 	return res, nil
+}
+
+// currentHeldSets returns the sets of a type the blueprint no longer has
+// that the current version of a revision's subject holds, or nil when there
+// is none, the subject is gone, or it cannot be read.
+func (c *CMS) currentHeldSets(ctx context.Context, rev *content.Revision, bp *content.Blueprint) *content.HeldSets {
+	s, err := c.Store()
+	if err != nil {
+		return nil
+	}
+	if rev.Subject.Kind == content.SubjectGlobal {
+		values, err := s.Globals().FindInSite(c.siteContext(ctx, rev.Subject.Site), rev.Subject.Handle, rev.Subject.Site)
+		if err != nil {
+			return nil
+		}
+		return content.HeldSetsOf(c.types, bp.Fields, values.Data)
+	}
+	e, err := s.Entries().Find(ctx, rev.Subject.Entry)
+	if err != nil {
+		return nil
+	}
+
+	return content.HeldSetsOf(c.types, bp.Fields, e.Data)
 }
 
 // The versions [CMS.DiffRevision] compares a revision with.

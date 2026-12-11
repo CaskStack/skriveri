@@ -320,7 +320,13 @@ func (c *CMS) checkGlobal(ctx context.Context, handle, key string, data map[stri
 			check[k] = v
 		}
 	}
-	clean, err := bp.Validate(c.types, check)
+	// A set of a type the blueprint dropped that is stored already, in these
+	// values or in those they inherit, does not block the save.
+	storedData := []map[string]any{base}
+	if stored, err := s.Globals().FindInSite(ctx, set.Handle, place.Site); err == nil {
+		storedData = append(storedData, stored.Data)
+	}
+	clean, err := bp.ValidateKeeping(c.types, check, content.HeldSetsOf(c.types, bp.Fields, storedData...))
 	if err != nil {
 		var dataErr *content.ValidationError
 		if !errors.As(err, &dataErr) {
@@ -416,7 +422,8 @@ func (c *CMS) globalHandles(ctx context.Context) ([]string, error) {
 // globalProblems lists what is wrong with the global sets, for
 // [CMS.Problems]: a set whose blueprint does not exist, values that break
 // the blueprint (kind invalid: they are still used), values that cannot be
-// read.
+// read. A replicator set of a type the blueprint no longer has does not
+// break it: it is kept, and reported as a warning by keptSetProblems.
 func (c *CMS) globalProblems(ctx context.Context, s storage.Store, configPath string) []Problem {
 	sets, err := s.GlobalSets().All(ctx)
 	if err != nil {
@@ -449,7 +456,10 @@ func (c *CMS) globalProblems(ctx context.Context, s storage.Store, configPath st
 		if len(values.Data) == 0 {
 			continue
 		}
-		if _, err := bp.Validate(c.types, withoutEmpty(values.Data)); err != nil {
+		// A set of a type the blueprint dropped is kept, as a save keeps
+		// it: it is a warning (see keptSetProblems), not invalid.
+		held := content.HeldSetsOf(c.types, bp.Fields, values.Data)
+		if _, err := bp.ValidateKeeping(c.types, withoutEmpty(values.Data), held); err != nil {
 			var verr *content.ValidationError
 			if errors.As(err, &verr) {
 				verr.Global = set.Handle

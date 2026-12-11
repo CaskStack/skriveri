@@ -101,13 +101,30 @@ func TestCompoundEncoding(t *testing.T) {
 		if n := w.count() - before; n != 0 {
 			t.Errorf("saving unchanged compound values ran %d writes, want 0", n)
 		}
-		// Search sees top-level strings only.
+		// The search column holds the top-level strings, and each
+		// compound field's strings at every depth, lowercased and joined,
+		// those in hidden sets apart, with the fingerprint of the field's
+		// definition: nested dates, numbers, toggles, and lists are not
+		// text, nor is a set's type.
 		search, err := db.SelectOne[string](ctx, "select search from "+database.Table+" where id = ?", e.ID)
 		var index map[string]any
 		if err == nil {
 			err = json.Unmarshal([]byte(search), &index)
 		}
-		if err != nil || !reflect.DeepEqual(index, map[string]any{"title": "the show"}) {
+		for _, f := range []string{"address", "cast", "blocks", "hours", "seo"} {
+			if fp, _ := index[f+":fp"].(string); len(fp) != 16 {
+				t.Errorf("search column: %s has no fingerprint: %q", f, fp)
+			}
+			delete(index, f+":fp")
+		}
+		want := map[string]any{
+			"title":         "the show",
+			"address":       "123 main street\x1foslo",
+			"cast":          "mark hamill\x1fluke skywalker\x1fyes\x1f123",
+			"blocks":        "let's talk about the show.\x1fthe night manager\x1f2024-05-01\x1fexpert\x1fopening\x1fnull\x1flater\x1fhall",
+			"blocks:hidden": "newsletter",
+		}
+		if err != nil || !reflect.DeepEqual(index, want) {
 			t.Errorf("search column: %s, %v", search, err)
 		}
 	})
@@ -149,7 +166,9 @@ func TestCompoundQueriesRunInMemory(t *testing.T) {
 			if inSQL != wantSQL {
 				t.Errorf("%s: ran in SQL = %v, want %v", describe(q), inSQL, wantSQL)
 			}
-			if want := q.Apply(all); ids(got) != ids(want) {
+			bp := storagetest.CompoundBlueprint()
+			types := content.NewFieldTypes()
+			if want := q.ApplyWith(all, types, bp); ids(got) != ids(want) {
 				t.Errorf("%s:\ngot  %s\nwant %s", describe(q), slugList(got), slugList(want))
 			}
 			n, err := store.Entries().Count(ctx, q)
@@ -157,7 +176,7 @@ func TestCompoundQueriesRunInMemory(t *testing.T) {
 				t.Errorf("%s: Count ran in SQL = %v, want %v", describe(q), inSQL, wantSQL)
 			}
 			q.Limit, q.Offset = 0, 0
-			if want := len(q.Apply(all)); err != nil || n != want {
+			if want := len(q.ApplyWith(all, types, bp)); err != nil || n != want {
 				t.Errorf("%s: Count = %d, %v; want %d", describe(q), n, err, want)
 			}
 		}
@@ -170,8 +189,10 @@ func TestCompoundQueriesRunInMemory(t *testing.T) {
 			q.Where("seo", content.Gt, 1),
 			q.OrderBy("address", content.Asc),
 			q.OrderBy("title", content.Asc).OrderBy("blocks", content.Desc).WithLimit(1),
-			q.WithSearch("hand", "title", "address"),
 			q.Where("title", content.Ne, "Beta").Where("cast", content.Eq, []any{}),
+			// A search whose text holds the separator of the search
+			// column's nested strings.
+			q.WithSearch("mark hamill\x1fluke", "cast"),
 		} {
 			check(q, false)
 		}
@@ -181,6 +202,13 @@ func TestCompoundQueriesRunInMemory(t *testing.T) {
 			q.WithSearch("alpha"),
 			q.OrderBy(content.AttrSlug, content.Desc).WithLimit(2).WithOffset(1),
 			q.Where("missing", content.Ne, 3),
+			// A search inside compound fields reads the search column.
+			q.WithSearch("hand", "title", "address"),
+			q.WithSearch("bergen", "address"),
+			q.WithSearch("skywalker", "cast").OrderBy("title", content.Desc),
+			q.WithSearch("newsletter", "blocks"),
+			q.WithSearch("newsletter", "blocks").WithSearchHidden(true),
+			q.WithSearch("night-manager", "blocks"),
 		} {
 			check(q, true)
 		}
@@ -432,3 +460,96 @@ func TestCompoundApplicationType(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// TestKeptSetCopy copies an entry holding a set whose type the blueprint
+// no longer has from flat files to the database and back: the database
+// returns the set's values as the flat-file driver read them (a date-like
+// value as text, numbers with their text), and the file written at the
+// end holds the set's lines byte for byte. MySQL keeps a JSON number's
+// value but not its text, so there 1.50 comes back as 1.5.
+func TestKeptSetCopy(t *testing.T) {
+	dialects(t, func(t *testing.T, ctx context.Context, conn *db.DB) {
+		mysql := strings.HasSuffix(t.Name(), "/mysql")
+		kept := `  - type: video
+    enabled: false
+    alpha: 2026-03-01
+    big: 12345678901234567890
+    nested:
+      a:
+        - 1.50
+        - x
+        - 2026-03-01
+      z: 1.0
+    plain: "yes"
+    price: 1.50
+    quoted: 2026-03-01
+    when: 2026-03-01T10:00:00+02:00
+`
+		file := "---\nid: 01HZY3N7Q8V9W0X1Y2Z3A4B5C6\nstatus: published\ncreated_at: 2024-06-01T12:00:00Z\nupdated_at: 2024-06-01T12:00:00Z\ntitle: Kept\nblocks:\n  - type: text\n    body: Before\n" + kept + "---\n"
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "collections", "structured"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "collections", "structured", "kept.md"), []byte(file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		clock := func() time.Time { return time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC) }
+		src, err := flatfile.Open(dir, flatfile.WithoutWatching(), flatfile.WithClock(clock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer src.Close()
+		configureStructured(t, ctx, src)
+		want := map[string]any{
+			"type": "video", "enabled": false, "alpha": "2026-03-01", "big": json.Number("12345678901234567890"),
+			"nested": map[string]any{"a": []any{json.Number("1.50"), "x", "2026-03-01"}, "z": json.Number("1.0")},
+			"plain":  "yes", "price": json.Number("1.50"), "quoted": "2026-03-01", "when": "2026-03-01T10:00:00+02:00",
+		}
+		setOf := func(name string, store storage.Store) map[string]any {
+			t.Helper()
+			e, err := store.Entries().FindBySlug(ctx, "structured", "kept")
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			return e.Data["blocks"].([]any)[1].(map[string]any)
+		}
+		if got := setOf("source", src); !reflect.DeepEqual(got, want) {
+			t.Fatalf("source:\ngot  %#v\nwant %#v", got, want)
+		}
+
+		dbStore := database.NewStore(newConfig(t, t.TempDir()))
+		if _, err := storage.Copy(ctx, dbStore, src); err != nil {
+			t.Fatal(err)
+		}
+		got := setOf("database", dbStore)
+		if mysql {
+			want["price"] = 1.5
+			want["nested"].(map[string]any)["a"].([]any)[0] = 1.5
+			kept = strings.ReplaceAll(kept, "1.50", "1.5")
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("database:\ngot  %#v\nwant %#v", got, want)
+		}
+		held := content.HeldSetsOf(content.NewFieldTypes(), storagetest.CompoundBlueprint().Fields, map[string]any{"blocks": []any{setOf("source", src)}})
+		if !held.Holds("blocks", got) {
+			t.Errorf("the set read from the database does not match the one read from the file")
+		}
+
+		out := t.TempDir()
+		back, err := flatfile.Open(out, flatfile.WithoutWatching(), flatfile.WithClock(clock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer back.Close()
+		if _, err := storage.Copy(ctx, back, dbStore); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(out, "collections", "structured", "kept.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(string(b), "body: Before\n"+kept+"---\n") {
+			t.Errorf("the file after the round trip:\n%s\nwant it to end with:\n%s", b, kept)
+		}
+	})
+}

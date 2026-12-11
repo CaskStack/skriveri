@@ -51,7 +51,25 @@ func (o *siteOwner) misuse(err error) error {
 // mismatch logs data that does not fit the blueprint, such as a hand-edited
 // file; the page skips what it cannot read.
 func (o *siteOwner) mismatch(path, format string, args ...any) {
-	slog.WarnContext(o.ctx, fmt.Sprintf("skriveri: the value %q of %s %s: it is left out", path, o.label, fmt.Sprintf(format, args...)))
+	msg := fmt.Sprintf("skriveri: the value %q of %s %s: it is left out", path, o.label, fmt.Sprintf(format, args...))
+	if o.cms != nil && o.cms.warn != nil {
+		o.cms.warn(msg)
+
+		return
+	}
+	slog.WarnContext(o.ctx, msg)
+}
+
+// skipUnknownSet leaves out a set whose type the field does not have: it
+// is a set kept on purpose after its type left the blueprint (a non-empty
+// string type), which Problems reports once as a warning, so rendering
+// skips it silently. Any other shape, such as a set with no type, is
+// unexpected and is logged.
+func (o *siteOwner) skipUnknownSet(path, handle string, obj map[string]any) {
+	if t, ok := obj[content.SetTypeKey].(string); ok && t != "" {
+		return
+	}
+	o.mismatch(path, "has the type %v, which the field %q does not have", obj[content.SetTypeKey], handle)
 }
 
 // compound returns the shape of a compound field, and whether the field
@@ -92,7 +110,7 @@ func (o *siteOwner) html(f content.Field, path string, v any) (template.HTML, er
 	}
 	key := o.cacheKey + "\x00" + path + "\x00" + o.updated.UTC().Format(time.RFC3339Nano)
 
-	return o.cms.site.markdown.RenderCached(key, src)
+	return o.cms.markdown(o.ctx, key, src)
 }
 
 // SiteValues is a set of field values as the public site's views see
@@ -352,8 +370,9 @@ func (v *SiteValues) Rows(handle string) ([]*SiteValues, error) {
 //
 //	{{range .Entry.Blocks "blocks"}}{{if eq .Type "text"}}{{.HTML "body"}}{{end}}{{end}}
 //
-// A set whose type the field does not have is left out with a logged
-// warning. A handle that is not a replicator field is an error in the
+// A set whose type the field does not have is left out; one of a type
+// that left the blueprint is a known state that Problems reports, so
+// nothing is logged for it, and other shapes are logged. A handle that is not a replicator field is an error in the
 // local environment, and elsewhere a logged warning and nothing.
 func (v *SiteValues) Blocks(handle string) ([]*SiteValues, error) {
 	f, err := v.compoundField("Blocks", handle, content.ShapeReplicator)
@@ -381,7 +400,7 @@ func (v *SiteValues) Blocks(handle string) ([]*SiteValues, error) {
 		}
 		set, ok := setOf(f, obj)
 		if !ok {
-			v.own.mismatch(path, "has the type %v, which the field %q does not have", obj[content.SetTypeKey], handle)
+			v.own.skipUnknownSet(path, handle, obj)
 			continue
 		}
 		b := v.own.root(set.Fields, obj)
@@ -615,7 +634,7 @@ func (w *propsWalker) value(f content.Field, v any, outPath, storedPath string) 
 			}
 			set, ok := setOf(&f, obj)
 			if !ok {
-				w.o.mismatch(stored, "has the type %v, which the field %q does not have", obj[content.SetTypeKey], f.Handle)
+				w.o.skipUnknownSet(stored, f.Handle, obj)
 				continue
 			}
 			fields = set.Fields

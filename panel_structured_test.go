@@ -387,15 +387,15 @@ func TestAFailedSaveReportsEveryNestedErrorWithItsLabel(t *testing.T) {
 		"data.cast":                         "Use 3 rows or fewer.",
 		"data.cast.0.role":                  "This field is required.",
 		"data.blocks.1.caption":             "This field is required.",
-		"data.blocks.2.type":                "Choose one of the sets: Text, Image, Quote.",
+		"data.blocks.2.type":                "Choose one of the blocks: Text, Image, Quote.",
 		"data.blocks.3.people.0.born":       "Enter a valid date, without a time of day.",
 		"data.address.city":                 "This field is required.",
 		"data.address.visits.0.count":       "Must be a whole number.",
 		"label.data.seo.description":        "SEO › Description",
 		"label.data.cast.0.role":            "Cast › 1st row › Role",
-		"label.data.blocks.1.caption":       "Blocks › 2nd set (Image) › Caption",
-		"label.data.blocks.2.type":          "Blocks › 3rd set › Type",
-		"label.data.blocks.3.people.0.born": "Blocks › 4th set (Quote) › People › 1st row › Born",
+		"label.data.blocks.1.caption":       "Blocks › 2nd block (Image) › Caption",
+		"label.data.blocks.2.type":          "Blocks › 3rd block › Type",
+		"label.data.blocks.3.people.0.born": "Blocks › 4th block (Quote) › People › 1st row › Born",
 		"label.data.address.city":           "Address › City",
 		"label.data.address.visits.0.count": "Address › Visits › 1st row › Count",
 	}
@@ -428,7 +428,7 @@ func TestRequiredAndLimitedCompoundFieldsAreWordedForPeople(t *testing.T) {
 	for key, want := range map[string]string{
 		"data.seo":    "Fill in at least one field in this group.",
 		"data.cast":   "Add at least one row.",
-		"data.blocks": "Use 1 set or fewer.",
+		"data.blocks": "Use 1 block or fewer.",
 	} {
 		if errs[key] != want {
 			t.Errorf("errors[%s] = %q, want %q", key, errs[key], want)

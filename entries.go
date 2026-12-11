@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,15 +176,34 @@ func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, erro
 	return s.Entries().Count(ctx, q)
 }
 
-// SearchEntries returns the page of entries that q selects whose title (the
-// "title" data field) or slug contains text, ignoring case, and how many
-// entries match in all. An empty text matches every entry.
+// SearchEntries returns the page of entries that q selects that match
+// text, ignoring case, and how many entries match in all. An empty text
+// matches every entry.
+//
+// It is for editors and agents (the control panel's list, the console, and
+// the MCP server), so it looks wherever the editor wrote text: the slug
+// and the title, and every group, grid, and replicator field of the
+// collection's blueprint, at any depth, including the text of sets hidden
+// from the site. The public site must not use it: a query that does not
+// set [content.EntryQuery.SearchHidden] leaves hidden text out.
 //
 // The search is part of the query ([content.EntryQuery.WithSearch]), so the
 // store filters, counts, and pages it: a search reads only the page it
 // returns.
 func (c *CMS) SearchEntries(ctx context.Context, q content.EntryQuery, text string) ([]*content.Entry, int, error) {
-	q = q.WithSearch(text)
+	fields := content.DefaultSearchFields()
+	if strings.TrimSpace(text) != "" && q.Collection != "" {
+		bp, err := c.Blueprint(ctx, q.Collection)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, f := range bp.Fields {
+			if _, ok := c.types.Compound(f.Type); ok && !slices.Contains(fields, f.Handle) {
+				fields = append(fields, f.Handle)
+			}
+		}
+	}
+	q = q.WithSearch(text, fields...).WithSearchHidden(true)
 	total, err := c.CountEntries(ctx, q)
 	if err != nil {
 		return nil, 0, err
@@ -439,7 +459,13 @@ func (c *CMS) checkEntry(ctx context.Context, e *content.Entry, problems []conte
 			fail(content.AttrDate, "date", fmt.Sprintf("year %d is out of range: use a date from year 1 to 9999, such as \"2024-05-01T14:30:00Z\"", y))
 		}
 	}
-	data, err := bp.Validate(c.types, withoutEmpty(ent.Data))
+	// A set of a type the blueprint dropped that the stored entry already
+	// holds unchanged does not block the save.
+	var held *content.HeldSets
+	if previous != nil {
+		held = content.HeldSetsOf(c.types, bp.Fields, previous.Data)
+	}
+	data, err := bp.ValidateKeeping(c.types, withoutEmpty(ent.Data), held)
 	if err != nil {
 		var dataErr *content.ValidationError
 		if !errors.As(err, &dataErr) {

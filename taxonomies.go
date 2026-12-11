@@ -645,7 +645,13 @@ func (c *CMS) checkTerm(ctx context.Context, t *content.Term) (storage.Store, *c
 		}
 		verr.Errors = append(verr.Errors, attrErr.Errors...)
 	}
-	data, err := bp.Validate(c.types, withoutEmpty(term.Data))
+	// A set of a type the blueprint dropped that the stored term already
+	// holds unchanged does not block the save.
+	var held *content.HeldSets
+	if stored, err := s.Terms().Find(ctx, tax.Handle, term.Slug); err == nil {
+		held = content.HeldSetsOf(c.types, bp.Fields, stored.Data)
+	}
+	data, err := bp.ValidateKeeping(c.types, withoutEmpty(term.Data), held)
 	if err != nil {
 		var dataErr *content.ValidationError
 		if !errors.As(err, &dataErr) {

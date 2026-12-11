@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { ApiError } from '../lib/api';
 import { formatDateTime, formatEntryDate, formatRelative } from '../lib/dates';
 import { actionLabels, fetchHistory, fetchRevision, restoreRevision } from '../lib/revisions';
+import { blockWording, ordinal } from '../lib/structured';
 import type { DiffLine, FieldChange, Revision, RevisionPage, RevisionShow } from '../types';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
@@ -359,7 +360,35 @@ function DiffSummary({ show }: { show: RevisionShow }) {
     );
 }
 
-const changeLabels: Record<FieldChange['change'], string> = { added: 'Added', removed: 'Removed', changed: 'Changed' };
+const changeLabels: Record<FieldChange['change'], string> = { added: 'Added', removed: 'Removed', changed: 'Changed', moved: 'Moved' };
+
+/** Whether a change is one of a grid's rows or a replicator's blocks. */
+const isItem = (change: FieldChange) => change.type === 'row' || change.type === 'set';
+
+/** A position from 0 as people count it: 0 is the 1st. */
+const nth = (position: number | null | undefined) => (typeof position === 'number' ? ordinal(position + 1) : null);
+
+/**
+ * What happened to a list item, by where it was and where it is:
+ * "Moved from 5th to 2nd", "Removed (was 3rd)", "Added as 4th", "Changed".
+ */
+function itemStatus(change: FieldChange): string {
+    const from = nth(change.old_position);
+    const to = nth(change.new_position);
+    switch (change.change) {
+        case 'moved':
+            return `Moved from ${from} to ${to}`;
+        case 'removed':
+            return from ? `Removed (was ${from})` : 'Removed';
+        case 'added':
+            return to ? `Added as ${to}` : 'Added';
+        default:
+            return from && to && from !== to ? `Changed (was ${from})` : 'Changed';
+    }
+}
+
+/** What identifies a change among its siblings: a list's items by what happened and both positions, since a removed and an added item can share a field. */
+const changeKey = (change: FieldChange) => `${change.change}:${change.old_position ?? ''}:${change.new_position ?? ''}:${change.field}`;
 
 /** A set's `enabled` key changing: the blueprint has no field for it, but it is not a stale field. */
 const isVisibility = (change: FieldChange) => change.type === null && /\.enabled$/.test(change.field);
@@ -367,19 +396,21 @@ const isVisibility = (change: FieldChange) => change.type === null && /\.enabled
 /** Whether a value holds other values: a group's or row's object, or a list of them. */
 const isCompoundValue = (value: unknown): boolean => (typeof value === 'object' && value !== null && !Array.isArray(value)) || (Array.isArray(value) && value.some((v) => typeof v === 'object' && v !== null));
 
-/** The labels above a nested change, which its own label continues: "Blocks › 2nd set (Image)". */
+/** The labels above a nested change, which its own label continues: "Blocks › 2nd block (Image)". */
 const trailOf = (change: FieldChange): string | null => {
-    const trail = change.path_label;
-    if (!trail || !trail.endsWith(change.label)) return null;
+    const trail = change.path_label === undefined ? undefined : blockWording(change.path_label);
+    const own = blockWording(change.label);
+    if (!trail || !trail.endsWith(own)) return null;
 
-    return trail.slice(0, trail.length - change.label.length).replace(/\s*›\s*$/, '') || null;
+    return trail.slice(0, trail.length - own.length).replace(/\s*›\s*$/, '') || null;
 };
 
 /** One field's change: its old and new values, a line diff for long text, or the changes inside a compound field. */
 function ChangeView({ change, nested = false }: { change: FieldChange; nested?: boolean }) {
     const compound = change.children !== undefined && change.children.length > 0;
-    const label = isVisibility(change) ? 'Visibility' : change.label;
+    const label = isVisibility(change) ? 'Visibility' : blockWording(change.label);
     const trail = nested ? trailOf(change) : null;
+    const item = isItem(change);
 
     return (
         <div className="rounded-lg border border-line">
@@ -388,23 +419,25 @@ function ChangeView({ change, nested = false }: { change: FieldChange; nested?: 
                     {label}
                     {trail && <span className="sr-only"> in {trail}</span>}
                     {change.type === null && !isVisibility(change) && <span className="ml-1.5 text-xs font-normal text-muted">(no longer in the blueprint)</span>}
-                    {change.previous_set && (
-                        <span className="ml-1.5 text-xs font-normal text-muted">
-                            (was {change.previous_set.display})
-                        </span>
-                    )}
                 </span>
                 <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
                     {change.summary && change.summary.old !== change.summary.new && (
                         <span>
-                            {change.summary.old ?? 'none'} <span aria-hidden="true">→</span>
-                            <span className="sr-only"> became </span> {change.summary.new ?? 'none'}
+                            {blockWording(change.summary.old ?? 'none')} <span aria-hidden="true">→</span>
+                            <span className="sr-only"> became </span> {blockWording(change.summary.new ?? 'none')}
                         </span>
                     )}
-                    {changeLabels[change.change]}
+                    {item ? itemStatus(change) : changeLabels[change.change]}
                 </span>
             </div>
-            {compound ? (
+            {change.change === 'moved' ? (
+                <details className="px-3 py-2 text-sm">
+                    <summary className="cursor-pointer text-xs font-medium text-accent">Show its content (it did not change)</summary>
+                    <div className="mt-1.5 text-ink">
+                        <ValueView value={change.new} change={change} />
+                    </div>
+                </details>
+            ) : compound ? (
                 <CompoundChanges change={change} />
             ) : change.lines ? (
                 <LineDiff lines={change.lines} />
@@ -433,24 +466,16 @@ function ChangeView({ change, nested = false }: { change: FieldChange; nested?: 
 /** The changes inside a group, grid, or replicator, each shown as a change of its own. */
 function CompoundChanges({ change }: { change: FieldChange }) {
     const children = change.children ?? [];
-    // A list's items are "row" or "set" changes, whatever the field's own type is called.
-    const noun = children.some((c) => c.type === 'set') ? 'sets' : 'rows';
-    const shrunk = children.some((c) => (c.type === 'row' || c.type === 'set') && c.change === 'removed');
 
     return (
-        <div className="space-y-2 p-2">
-            <ul className="space-y-2" aria-label={`${change.label}: what changed inside`}>
+        <div className="p-2">
+            <ul className="space-y-2" aria-label={`${blockWording(change.label)}: what changed inside`}>
                 {children.map((child) => (
-                    <li key={child.field}>
+                    <li key={changeKey(child)}>
                         <ChangeView change={child} nested />
                     </li>
                 ))}
             </ul>
-            {shrunk && (
-                <p className="px-1 text-xs text-muted">
-                    The {noun} are compared by position, so removing one shows the {noun} after it as changed.
-                </p>
-            )}
         </div>
     );
 }

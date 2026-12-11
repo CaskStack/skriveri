@@ -3,7 +3,7 @@
 // docs/control-panel-contract.md.
 
 import type { Field } from '../types';
-import { asList, asObject, isCompound, isObject, pathId, setByHandle, shapeOf } from './structured';
+import { asList, asObject, blockWording, isCompound, isObject, pathId, setByHandle, shapeOf } from './structured';
 
 const dataPrefix = 'data.';
 
@@ -24,12 +24,12 @@ export function topHandleOf(key: string): string | null {
 
 /**
  * The words that name a failing value in the summary: the server's trail
- * ("Blocks › 2nd set (Image) › Caption") for a nested one, else the
+ * ("Blocks › 2nd block (Image) › Caption") for a nested one, else the
  * top-level field's own display.
  */
 export function errorLabel(key: string, errors: Record<string, string>, fields: Field[], fallback: (key: string) => string): string {
     const trail = errors[`label.${key}`];
-    if (trail) return trail;
+    if (trail) return blockWording(trail);
     const handle = topHandleOf(key);
     const field = handle === null ? undefined : fields.find((f) => f.handle === handle);
 

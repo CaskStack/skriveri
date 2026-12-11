@@ -128,7 +128,7 @@ func addSearchToSkriveriEntriesTable(ctx context.Context) error {
 			return nil
 		}
 		for _, r := range rows {
-			index, err := searchindex.Build(r.Data)
+			index, err := searchindex.Build(r.Data, nil)
 			if err != nil {
 				return fmt.Errorf("skriveri: entry %s has data that is not a JSON object: %w", r.ID, err)
 			}

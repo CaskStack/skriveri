@@ -1,6 +1,7 @@
 package content
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,10 @@ const (
 	ChangeRemoved = "removed"
 	// ChangeChanged is a field whose value differs.
 	ChangeChanged = "changed"
+	// ChangeMoved is a row or set that both versions have, equal, at
+	// another position: only a list's items (see [FieldChange.Children])
+	// are ever moved.
+	ChangeMoved = "moved"
 )
 
 // The operations of a [DiffLine].
@@ -59,11 +64,28 @@ type FieldChange struct {
 	// Children are, when a compound value changed in place, the changes
 	// inside it, each with its value path as Field ("address.city",
 	// "blocks.2", "blocks.2.caption"): a group's (or any object's)
-	// fields; a list's rows by position, as added, removed, or changed;
-	// and a changed row's own fields when it is a grid's row or a
-	// replicator set whose type did not change. They are nil for other
-	// values and for added and removed values.
+	// fields; a list's items (rows or sets) by content, as added,
+	// removed, changed, or moved (see [ItemPositions], and the rules in
+	// [DiffFields]); and a changed item's own fields. They are nil for
+	// other values and for added and removed values.
 	Children []FieldChange
+	// Item is set when the change is of a list's row or set: where the
+	// item was in the older list and where it is in the newer. It is nil
+	// for every other change.
+	Item *ItemPositions
+}
+
+// ItemPositions says where a list item is in each version of the list,
+// counting from 0. An item is only in one version when it was added
+// (Old is -1) or removed (New is -1). The last element of the change's
+// Field is New, or Old for a removed item.
+type ItemPositions struct {
+	// Old is the item's position in the older list, or -1 when the older
+	// list does not have it.
+	Old int
+	// New is the item's position in the newer list, or -1 when the newer
+	// list does not have it.
+	New int
 }
 
 // DiffData compares two versions of a data map, older first, and returns
@@ -97,12 +119,27 @@ func DiffData(older, newer map[string]any, order []string, longText func(field s
 // top-level fields come in their order, then keys they do not define
 // sorted, and each changed compound value's [FieldChange.Children]
 // follow its definition at every depth (a group's fields in order; a
-// grid's rows, and a replicator's sets, by position, with a changed
-// row's fields in order when its set type is unchanged). longText is
+// grid's rows, and a replicator's sets, compared by content, with a
+// changed item's fields in order). longText is
 // asked of each field whose string values changed, with its definition
 // and definition path (such as "blocks.text.body"), and says whether to
 // compare them line by line; any string with more than one line is
 // compared line by line anyway.
+//
+// A list's rows or sets have no ids, so they are compared by content. A
+// longest common subsequence of equal items (equal in every key and
+// value) is the items that stayed; so removing the second of ten blocks
+// is one removed item, not eight changed ones. Of the items left over,
+// an item that is equal in both versions but sits elsewhere is "moved"
+// (with its old and new positions), and the rest pair up, in order, with
+// a leftover item of the other version that has the same set type (any
+// row, for a grid) as "changed", with the changes of its fields; items
+// that find no partner are "added" or "removed". The result is the same
+// every time, and is listed in the order of the newer list, with each
+// removed item where it stood. Lists whose comparison would take more
+// than [maxDiffCells] steps, which the 500-item limit does not allow in
+// stored data, are compared without the common subsequence: leftover
+// items after the common start and end are paired as above.
 func DiffFields(older, newer map[string]any, fields []Field, longText func(f Field, definitionPath string) bool) []FieldChange {
 	d := differ{}
 	if longText != nil {
@@ -197,33 +234,231 @@ func (d differ) children(def *Field, defPath, path string, old, cur any) []Field
 	if ol < 0 || nl < 0 || !allObjects(old) || !allObjects(cur) {
 		return nil
 	}
-	oldRows, newRows := asList(old), asList(cur)
-	var out []FieldChange
-	for i := 0; i < max(ol, nl); i++ {
-		p := JoinPath(path, strconv.Itoa(i))
-		switch {
-		case i >= ol:
-			out = append(out, FieldChange{Field: p, Change: ChangeAdded, New: newRows[i]})
-		case i >= nl:
-			out = append(out, FieldChange{Field: p, Change: ChangeRemoved, Old: oldRows[i]})
-		case !sameValue(oldRows[i], newRows[i]):
-			ch := FieldChange{Field: p, Change: ChangeChanged, Old: oldRows[i], New: newRows[i]}
-			or, nr := oldRows[i].(map[string]any), newRows[i].(map[string]any)
-			ot, _ := or[SetTypeKey].(string)
-			nt, _ := nr[SetTypeKey].(string)
-			switch {
-			case def != nil && len(def.Sets) > 0:
-				if set, ok := setIn(def.Sets, nt); ok && ot == nt {
-					ch.Children = d.object(set.Fields, JoinPath(defPath, set.Handle), p, or, nr)
-				}
-			case def != nil:
-				ch.Children = d.object(def.Fields, defPath, p, or, nr)
-			case ot == nt:
-				ch.Children = d.object(nil, JoinPath(defPath, nt), p, or, nr)
-			}
-			out = append(out, ch)
+	return d.list(def, defPath, path, asList(old), asList(cur))
+}
+
+// list compares two lists of objects by content.
+func (d differ) list(def *Field, defPath, path string, oldRows, newRows []any) []FieldChange {
+	ops := alignItems(oldRows, newRows)
+	keyOf := func(v any) string {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	}
+	typeOf := func(v any) string {
+		if def != nil && len(def.Sets) == 0 {
+			return "" // a grid's rows have no kinds; "type" may be a field
+		}
+		t, _ := v.(map[string]any)[SetTypeKey].(string)
+		return t
+	}
+	// Pair what is left over: first equal items, which moved, then items
+	// of one kind, which changed.
+	paired := make(map[int]int) // new position -> old position
+	moved := make(map[int]bool) // new positions of moved items
+	taken := make(map[int]bool) // old positions that are paired
+	var leftOld, leftNew []int
+	for _, op := range ops {
+		switch op.kind {
+		case opDelete:
+			leftOld = append(leftOld, op.i)
+		case opInsert:
+			leftNew = append(leftNew, op.j)
 		}
 	}
+	byKey := map[string][]int{}
+	for _, i := range leftOld {
+		if k := keyOf(oldRows[i]); k != "" {
+			byKey[k] = append(byKey[k], i)
+		}
+	}
+	for _, j := range leftNew {
+		k := keyOf(newRows[j])
+		if q := byKey[k]; k != "" && len(q) > 0 {
+			paired[j], moved[j], taken[q[0]] = q[0], true, true
+			byKey[k] = q[1:]
+		}
+	}
+	byType := map[string][]int{}
+	for _, i := range leftOld {
+		if !taken[i] {
+			t := typeOf(oldRows[i])
+			byType[t] = append(byType[t], i)
+		}
+	}
+	for _, j := range leftNew {
+		if _, ok := paired[j]; ok {
+			continue
+		}
+		t := typeOf(newRows[j])
+		if q := byType[t]; len(q) > 0 {
+			paired[j], taken[q[0]] = q[0], true
+			byType[t] = q[1:]
+		}
+	}
+	var out, removed []FieldChange
+	for _, op := range ops {
+		switch op.kind {
+		case opEqual:
+			out, removed = append(out, removed...), nil
+		case opDelete:
+			// A run of changes lists the newer list's items first, then
+			// what the run removed.
+			if !taken[op.i] {
+				removed = append(removed, FieldChange{Field: JoinPath(path, strconv.Itoa(op.i)), Change: ChangeRemoved, Old: oldRows[op.i], Item: &ItemPositions{Old: op.i, New: -1}})
+			}
+		case opInsert:
+			j := op.j
+			p := JoinPath(path, strconv.Itoa(j))
+			i, ok := paired[j]
+			switch {
+			case !ok:
+				out = append(out, FieldChange{Field: p, Change: ChangeAdded, New: newRows[j], Item: &ItemPositions{Old: -1, New: j}})
+			case moved[j]:
+				out = append(out, FieldChange{Field: p, Change: ChangeMoved, Old: oldRows[i], New: newRows[j], Item: &ItemPositions{Old: i, New: j}})
+			default:
+				ch := FieldChange{Field: p, Change: ChangeChanged, Old: oldRows[i], New: newRows[j], Item: &ItemPositions{Old: i, New: j}}
+				or, nr := oldRows[i].(map[string]any), newRows[j].(map[string]any)
+				nt, _ := nr[SetTypeKey].(string)
+				switch {
+				case def != nil && len(def.Sets) > 0:
+					if set, ok := setIn(def.Sets, nt); ok {
+						ch.Children = d.object(set.Fields, JoinPath(defPath, set.Handle), p, or, nr)
+					}
+				case def != nil:
+					ch.Children = d.object(def.Fields, defPath, p, or, nr)
+				default:
+					ch.Children = d.object(nil, JoinPath(defPath, nt), p, or, nr)
+				}
+				out = append(out, ch)
+			}
+		}
+	}
+
+	return append(out, removed...)
+}
+
+// The kinds of step in the script that turns one list into another.
+const (
+	opEqual = iota
+	opDelete
+	opInsert
+)
+
+// itemOp is one step: keep old item i as new item j (opEqual), drop old
+// item i (opDelete), or add new item j (opInsert).
+type itemOp struct {
+	kind int
+	i, j int
+}
+
+// alignItems returns the script that turns list a into list b: a longest
+// common subsequence of equal items kept, the rest deleted or inserted,
+// deletions before insertions within a run of changes. Items are equal
+// when their plain values encode to the same JSON, which sorts object
+// keys, so it is deterministic. Past [maxDiffCells] steps it keeps only
+// the common start and end.
+func alignItems(a, b []any) []itemOp {
+	ids := map[string]int{}
+	next := 0
+	idOf := func(v any) int {
+		enc, err := json.Marshal(v)
+		if err != nil {
+			next++
+			return -next // never equal to anything
+		}
+		k := string(enc)
+		id, ok := ids[k]
+		if !ok {
+			id = len(ids) + 1
+			ids[k] = id
+		}
+		return id
+	}
+	ka, kb := make([]int, len(a)), make([]int, len(b))
+	for i, v := range a {
+		ka[i] = idOf(v)
+	}
+	for j, v := range b {
+		kb[j] = idOf(v)
+	}
+	var out []itemOp
+	start := 0
+	for start < len(a) && start < len(b) && ka[start] == kb[start] {
+		out = append(out, itemOp{opEqual, start, start})
+		start++
+	}
+	endA, endB := len(a), len(b)
+	for endA > start && endB > start && ka[endA-1] == kb[endB-1] {
+		endA--
+		endB--
+	}
+	out = append(out, alignMiddle(ka, kb, start, endA, start, endB)...)
+	for i, j := endA, endB; i < len(a); i, j = i+1, j+1 {
+		out = append(out, itemOp{opEqual, i, j})
+	}
+
+	return out
+}
+
+// alignMiddle aligns ka[i0:i1] with kb[j0:j1] with a longest common
+// subsequence table.
+func alignMiddle(ka, kb []int, i0, i1, j0, j1 int) []itemOp {
+	n, m := i1-i0, j1-j0
+	var out []itemOp
+	if n == 0 || m == 0 || n*m > maxDiffCells {
+		for i := i0; i < i1; i++ {
+			out = append(out, itemOp{opDelete, i, -1})
+		}
+		for j := j0; j < j1; j++ {
+			out = append(out, itemOp{opInsert, -1, j})
+		}
+		return out
+	}
+	// lcs[i*(m+1)+j] is the length of the longest common subsequence of
+	// ka[i0+i:i1] and kb[j0+j:j1].
+	w := m + 1
+	lcs := make([]int32, (n+1)*w)
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if ka[i0+i] == kb[j0+j] {
+				lcs[i*w+j] = lcs[(i+1)*w+j+1] + 1
+			} else {
+				lcs[i*w+j] = max(lcs[(i+1)*w+j], lcs[i*w+j+1])
+			}
+		}
+	}
+	var deleted, inserted []itemOp
+	flush := func() {
+		out = append(out, deleted...)
+		out = append(out, inserted...)
+		deleted, inserted = deleted[:0], inserted[:0]
+	}
+	i, j := 0, 0
+	for i < n && j < m {
+		switch {
+		case ka[i0+i] == kb[j0+j]:
+			flush()
+			out = append(out, itemOp{opEqual, i0 + i, j0 + j})
+			i++
+			j++
+		case lcs[(i+1)*w+j] >= lcs[i*w+j+1]:
+			deleted = append(deleted, itemOp{opDelete, i0 + i, -1})
+			i++
+		default:
+			inserted = append(inserted, itemOp{opInsert, -1, j0 + j})
+			j++
+		}
+	}
+	for ; i < n; i++ {
+		deleted = append(deleted, itemOp{opDelete, i0 + i, -1})
+	}
+	for ; j < m; j++ {
+		inserted = append(inserted, itemOp{opInsert, -1, j0 + j})
+	}
+	flush()
 
 	return out
 }

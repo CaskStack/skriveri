@@ -43,12 +43,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	// props for the panel's routes. Version stays unset on purpose: the
 	// application's middleware checks each visit's version first, so both
 	// must agree.
-	mw := []web.Middleware{gate{authorize: c.cfg.Authorize, user: c.cfg.User, home: c.cfg.ControlPanelPath}}
-
-	for _, h := range hooks[PanelMiddleware](c) {
-		mw = append(mw, h.PanelMiddleware()...)
-	}
-	mw = append(mw, inertia.Middleware{
+	mw := append(c.panelGate(), inertia.Middleware{
 		RootView: namespace + "::cp",
 		RootID:   namespace,
 		Share:    c.share,
@@ -73,9 +68,23 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	c.globalRoutes(panel)
 	c.revisionRoutes(panel)
 	c.formRoutes(panel)
+	c.previewRoutes(panel)
 	for _, h := range hooks[PanelRoutes](c) {
 		h.PanelRoutes(panel)
 	}
+}
+
+// panelGate returns the middleware that decide who may use the control
+// panel and what context its handlers run in: the gate, then the
+// extensions' PanelMiddleware. The public site runs them too, to decide
+// whether a request may see a live preview.
+func (c *CMS) panelGate() []web.Middleware {
+	mw := []web.Middleware{gate{authorize: c.cfg.Authorize, user: c.cfg.User, home: c.cfg.ControlPanelPath}}
+	for _, h := range hooks[PanelMiddleware](c) {
+		mw = append(mw, h.PanelMiddleware()...)
+	}
+
+	return mw
 }
 
 // gate lets through only the visitors who may use the control panel.

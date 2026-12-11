@@ -299,7 +299,7 @@ func DescribeCompound(shape CompoundShape, f Field) string {
 			return "a list of sets (the field defines no sets)"
 		}
 		max, _, _ := listLimits(shape, f)
-		return fmt.Sprintf(`a list of at most %d sets, each an object whose "type" is one of %s, with that set's fields, and "enabled": false to hide it`, max, quoteList(setHandles(f)))
+		return fmt.Sprintf(`a list of at most %d sets, each an object whose "type" is one of %s, with that set's fields, and "enabled": false to hide it; a set of another type is refused unless the stored entry already holds it unchanged`, max, quoteList(setHandles(f)))
 	}
 
 	return "a compound value"
@@ -343,7 +343,7 @@ func DescribeCompound(shape CompoundShape, f Field) string {
 // value: "" for the value itself, "2.caption" for a row's field.
 func NormalizeCompound(types *FieldTypes, shape CompoundShape, f Field, v any) (any, error) {
 	n := normalizer{types: types}
-	out := n.compound(shape, f, v, "")
+	out := n.compound(shape, f, v, "", types.scopePath())
 	if len(n.errs) > 0 {
 		return nil, &ValidationError{Errors: n.errs}
 	}
@@ -369,6 +369,9 @@ func NormalizeCompound(types *FieldTypes, shape CompoundShape, f Field, v any) (
 // blueprint (a set removed, a field's type changed) reads back as the
 // same Go types from either.
 func (r *FieldTypes) NormalizeStored(f Field, v any) (any, error) {
+	// Whatever is stored is held: a set whose type the field no longer
+	// defines is kept as decoded, and is no error (see [UnknownSets]).
+	r = r.keepingAll().scoped(f.Handle)
 	nv, err := r.Normalize(f, v)
 	if err == nil {
 		return nv, nil
@@ -378,7 +381,7 @@ func (r *FieldTypes) NormalizeStored(f Field, v any) (any, error) {
 		return v, err
 	}
 	n := normalizer{types: r, stored: true}
-	out := n.compound(ct.Shape(), f, v, "")
+	out := n.compound(ct.Shape(), f, v, "", f.Handle)
 	if len(n.errs) == 0 {
 		// The type's own rules refused the value: keep the error.
 		return out, err
@@ -401,14 +404,16 @@ func (n *normalizer) fail(path, rule, message string, params map[string]any) {
 	n.errs = append(n.errs, FieldError{Field: path, Rule: rule, Message: message, Params: params})
 }
 
-func (n *normalizer) compound(shape CompoundShape, f Field, v any, path string) any {
+// compound normalises the value v of the compound field f. path is the
+// value's path and def the field's definition path.
+func (n *normalizer) compound(shape CompoundShape, f Field, v any, path, def string) any {
 	if shape == ShapeGroup {
 		obj, ok := asObject(v)
 		if !ok {
 			n.fail(path, "type", "must be "+DescribeCompound(shape, f)+"; got "+got(v), nil)
 			return n.kept(v)
 		}
-		return n.object(f.Fields, obj, path, "this group", false)
+		return n.object(f.Fields, obj, path, def, "this group", false)
 	}
 	size := listLen(v)
 	if size < 0 {
@@ -449,12 +454,12 @@ func (n *normalizer) compound(shape CompoundShape, f Field, v any, path string) 
 				// rules apply, so a required field cannot refuse it.
 				continue
 			}
-			if row := n.object(f.Fields, obj, ip, "this row", false); len(row) > 0 {
+			if row := n.object(f.Fields, obj, ip, def, "this row", false); len(row) > 0 {
 				out = append(out, row)
 			}
 			continue
 		}
-		if set, ok := n.set(f, obj, ip); ok {
+		if set, ok := n.set(f, obj, ip, def); ok {
 			out = append(out, set)
 		} else if n.stored {
 			out = append(out, item)
@@ -472,9 +477,11 @@ func (n *normalizer) compound(shape CompoundShape, f Field, v any, path string) 
 	return out
 }
 
-// set normalises one replicator set. It returns false when the set's
-// "type" or "enabled" is wrong.
-func (n *normalizer) set(f Field, obj map[string]any, path string) (map[string]any, bool) {
+// set normalises one replicator set of the field at definition path
+// fieldDef. It returns false when the set's "type" or "enabled" is wrong.
+// A set whose type names no set of the field is returned as it is when
+// the normaliser keeps it (see [UnknownSets]).
+func (n *normalizer) set(f Field, obj map[string]any, path, fieldDef string) (map[string]any, bool) {
 	ok := true
 	var def *FieldSet
 	tp := JoinPath(path, SetTypeKey)
@@ -490,7 +497,15 @@ func (n *normalizer) set(f Field, obj map[string]any, path string) (map[string]a
 			}
 		}
 		if def == nil {
-			n.fail(tp, "set_type", fmt.Sprintf("names no set of this field: use one of %s; got %q", quoteList(setHandles(f)), t), map[string]any{"sets": setHandles(f)})
+			kept, keep, dup := n.types.keepSet(fieldDef, obj)
+			if keep {
+				return kept, true
+			}
+			if dup != "" {
+				n.fail(tp, "set_copy", dup, map[string]any{"sets": setHandles(f)})
+				return nil, false
+			}
+			n.fail(tp, "set_type", fmt.Sprintf("names no set of this field: use one of %s; got %q (a set of a type the blueprint no longer has is kept only when the stored entry already holds it unchanged)", quoteList(setHandles(f)), t), map[string]any{"sets": setHandles(f)})
 			ok = false
 		}
 	default:
@@ -509,7 +524,7 @@ func (n *normalizer) set(f Field, obj map[string]any, path string) (map[string]a
 	if !ok {
 		return nil, false
 	}
-	out := n.object(def.Fields, obj, path, fmt.Sprintf("set %q", def.Handle), true)
+	out := n.object(def.Fields, obj, path, JoinPath(fieldDef, def.Handle), fmt.Sprintf("set %q", def.Handle), true)
 	out[SetTypeKey] = def.Handle
 	if !enabled {
 		out[SetEnabledKey] = false
@@ -519,8 +534,9 @@ func (n *normalizer) set(f Field, obj map[string]any, path string) (map[string]a
 }
 
 // object normalises the values of one object's fields, and reports keys
-// the fields do not define. inSet allows a set's reserved keys.
-func (n *normalizer) object(fields []Field, obj map[string]any, path, where string, inSet bool) map[string]any {
+// the fields do not define. def is the definition path of the object (the
+// fields' parent) and inSet allows a set's reserved keys.
+func (n *normalizer) object(fields []Field, obj map[string]any, path, def, where string, inSet bool) map[string]any {
 	out := make(map[string]any, len(fields)+1)
 	for _, c := range fields {
 		cp := JoinPath(path, c.Handle)
@@ -553,14 +569,14 @@ func (n *normalizer) object(fields []Field, obj map[string]any, path, where stri
 			}
 		}
 		if compound {
-			nv, err = ct.NormalizeWith(n.types, c, v)
+			nv, err = ct.NormalizeWith(n.types.scoped(JoinPath(def, c.Handle)), c, v)
 		} else {
 			nv, err = ft.Normalize(c, v)
 		}
 		if err != nil && n.stored {
 			if compound {
 				// Leaf by leaf, keeping only what fails as decoded.
-				nv, err = n.compound(ct.Shape(), c, v, cp), nil
+				nv, err = n.compound(ct.Shape(), c, v, cp, JoinPath(def, c.Handle)), nil
 			} else {
 				n.nested(cp, err, false)
 				out[c.Handle] = v

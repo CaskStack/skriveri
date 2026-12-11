@@ -78,7 +78,14 @@ export function useStructuredList({ items, onChange, max, path, name }: Options)
         const root = container.current;
         if (!root) return;
         if (want.kind === 'add') {
-            root.querySelector<HTMLElement>('[data-add-button]:not(:disabled)')?.focus();
+            // This list's own Add button, not one of a list inside one of its items.
+            Array.from(root.querySelectorAll<HTMLElement>('[data-add-button]:not(:disabled)'))
+                .find((button) => {
+                    const card = button.closest('[data-item-key]');
+
+                    return card === null || !root.contains(card);
+                })
+                ?.focus();
             return;
         }
         const card = root.querySelector<HTMLElement>(`[data-item-key="${want.key}"]`);

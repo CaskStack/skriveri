@@ -27,6 +27,7 @@ func (c *CMS) globalCommands() []laravel.Command {
 		&globalsCommand{cms: c},
 		&globalCommand{cms: c},
 		&globalSetCommand{cms: c},
+		&globalPatchCommand{cms: c},
 		&makeGlobalCommand{cms: c},
 	}
 }
@@ -284,6 +285,55 @@ func (cmd *globalSetCommand) run(ctx context.Context, con *console.Console) erro
 	} else {
 		con.Successf("Set %s in global set %q.", field, handle)
 	}
+
+	return nil
+}
+
+// globalPatchCommand changes single values inside a global set.
+type globalPatchCommand struct {
+	cms         *CMS
+	json        bool
+	ops         opFlags
+	ifUpdatedAt string
+	message     string
+}
+
+func (*globalPatchCommand) Name() string { return "skriveri:global:patch" }
+func (*globalPatchCommand) Description() string {
+	return "Change single values inside a global set with --op operations (set, remove, insert, move, test) on value paths such as links.1.label; applied in order, validated and saved once, or not at all (--json for machine-readable output)"
+}
+
+func (cmd *globalPatchCommand) Flags(flags *flag.FlagSet) {
+	flags.Var(&cmd.ops, "op", `An operation as JSON, repeatable, or a JSON list of them, as skriveri:entry:patch takes: {"op": "set", "path": "links.1.label", "value": "Contact us"}`)
+	flags.StringVar(&cmd.ifUpdatedAt, "if-updated-at", "", "Refuse the patch unless the set's updated_at is still this RFC 3339 time, as you read it")
+	flags.BoolVar(&cmd.json, "json", false, `Print the set as skriveri:global --json does, after the change`)
+	flags.StringVar(&cmd.message, "message", "", `Say what changed and why, for the set's history when its revisions are on`)
+}
+
+func (*globalPatchCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "handle", Description: "The global set's handle, such as site (required)"}}
+}
+
+func (cmd *globalPatchCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *globalPatchCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "handle", `skriveri:global:patch site --op '{"op": "set", "path": "links.1.label", "value": "Contact us"}'`); err != nil {
+		return err
+	}
+	ops, err := patchOps(cmd.ops)
+	if err != nil {
+		return err
+	}
+	g, err := cmd.cms.PatchGlobal(consoleChange(ctx, cmd.message), con.Args[0], Patch{Operations: ops, IfUpdatedAt: cmd.ifUpdatedAt})
+	if err != nil {
+		return err
+	}
+	if cmd.json {
+		return writeJSON(con, cmd.cms.globalAPIJSON(ctx, g))
+	}
+	con.Successf("Patched global set %q: %s applied.", con.Args[0], plural(len(ops), "operation", "operations"))
 
 	return nil
 }

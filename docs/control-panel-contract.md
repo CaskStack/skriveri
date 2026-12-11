@@ -64,12 +64,12 @@ type Blueprint = { handle: string; title: string; fields: Field[] }
 type EntrySummary = { id: string; slug: string; title: string; status: 'draft' | 'published'; scheduled: boolean; date: string | null; updated_at: string }
 type Entry = { id: string; slug: string; status: 'draft' | 'published'; scheduled: boolean; date: string | null; data: Record<string, unknown> }
 
-type Problem = { path: string; message: string; kind: 'unreadable' | 'invalid' | 'missing' }
+type Problem = { path: string; message: string; kind: 'unreadable' | 'invalid' | 'missing' | 'warning' }
 ```
 
 Dates are RFC 3339 strings in UTC. An entry date at midnight UTC is a calendar date without a time of day: the panel shows and edits it as that date in every time zone (a date input, sent back as `YYYY-MM-DDT00:00:00Z`). A date with a time of day is edited in the browser's local time and sent back with its offset. A new entry in a dated collection starts at today's date, date-only: the browser's local date, or the UTC date when that is earlier, so that a new published entry is never scheduled. `EntrySummary.title` is the entry's `title` field, or its slug when it has none. `scheduled` is true for a published entry whose date is in the future, by the application's clock: the site shows it once its date passes.
 
-A problem's `path` is relative to the application's base path when the file is inside it. Its `kind` is `unreadable` when the file was skipped and is not on the site, `invalid` when the file was loaded and is still shown but has values its blueprint doesn't allow, and `missing` when the content directory was not found, so there is no content at all.
+A problem's `path` is relative to the application's base path when the file is inside it. Its `kind` is `unreadable` when the file was skipped and is not on the site, `invalid` when the file was loaded and is still shown but has values its blueprint doesn't allow, `missing` when the content directory was not found, so there is no content at all, and `warning` when nothing is lost or broken but a developer should look: a replicator set whose type is no longer in the blueprint (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)). A client shows a warning as less serious than a problem and, if it counts problems, does not count warnings.
 
 Field values in `Entry.data` (compound values: see [Structured fields](#structured-fields)): text, textarea, markdown, email, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs; form is a form's handle (a string, `""` for none).
 
@@ -104,9 +104,9 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 | --- | --- | --- |
 | `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` (empty unless the user may view problems), `forms: DashboardForm[]` (see [Forms](#forms)) |
 | `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
-| `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options` |
+| `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options`, `preview`, `kept_sets: []` |
 | `POST /collections/{collection}` | redirect to the edit page | |
-| `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `options` |
+| `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `options`, `preview` (see [Live preview](#live-preview)), `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
 | `PUT /collections/{collection}/{entry}` | redirect back | |
 | `DELETE /collections/{collection}/{entry}` | redirect to the index | |
 
@@ -294,7 +294,7 @@ with the data `{cast: [{actor: [A], role: "Lead"}, {actor: [B]}], blocks: [{type
 
 ### Errors of nested fields
 
-A failed save's errors are keyed by the **value path** of each failing value: `data.` and the path of handles, with a row's or set's position (from 0) between a list's handle and the field: `data.seo.description`, `data.cast.0.role`, `data.blocks.1.caption`, `data.blocks.3.people.0.born`. Every failing value is reported, one message per key (the first). The errors of a list itself have the list's own path: `data.cast` for too many rows (`max_rows`, `min_rows`) or a required grid with none, `data.blocks` for `max_sets`, and `data.blocks.2.type` for a set whose `type` names no set of the field. A group or list that is `required` and empty is reported on its own path (`data.seo`: "Fill in at least one field in this group."; `data.cast`: "Add at least one row."; `data.blocks`: "Add at least one set."). The component of a compound field shows an error for its own path above its children, and each child shows the error of its own path; a path no component shows (a key no field defines) is still in the errors, so the page's summary lists it.
+A failed save's errors are keyed by the **value path** of each failing value: `data.` and the path of handles, with a row's or set's position (from 0) between a list's handle and the field: `data.seo.description`, `data.cast.0.role`, `data.blocks.1.caption`, `data.blocks.3.people.0.born`. Every failing value is reported, one message per key (the first). The errors of a list itself have the list's own path: `data.cast` for too many rows (`max_rows`, `min_rows`) or a required grid with none, `data.blocks` for `max_sets`, and `data.blocks.2.type` for a set whose `type` names no set of the field (unless the set is one the stored entry already holds unchanged: see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)). A group or list that is `required` and empty is reported on its own path (`data.seo`: "Fill in at least one field in this group."; `data.cast`: "Add at least one row."; `data.blocks`: "Add at least one block."). The component of a compound field shows an error for its own path above its children, and each child shows the error of its own path; a path no component shows (a key no field defines) is still in the errors, so the page's summary lists it.
 
 Where an error summary names each failing value, it needs a label for people. For every nested key (a path of more than one segment) the errors also hold `label.<key>`, the whole trail as the server words it:
 
@@ -306,26 +306,182 @@ Where an error summary names each failing value, it needs a label for people. Fo
   "data.cast.0.role": "This field is required.",
   "label.data.cast.0.role": "Cast › 1st row › Role",
   "data.blocks.1.caption": "This field is required.",
-  "label.data.blocks.1.caption": "Blocks › 2nd set (Image) › Caption",
-  "data.blocks.2.type": "Choose one of the sets: Text, Image, Quote.",
-  "label.data.blocks.2.type": "Blocks › 3rd set › Type",
+  "label.data.blocks.1.caption": "Blocks › 2nd block (Image) › Caption",
+  "data.blocks.2.type": "Choose one of the blocks: Text, Image, Quote.",
+  "label.data.blocks.2.type": "Blocks › 3rd block › Type",
   "data.blocks.3.people.0.born": "Enter a valid date, without a time of day.",
-  "label.data.blocks.3.people.0.born": "Blocks › 4th set (Quote) › People › 1st row › Born"
+  "label.data.blocks.3.people.0.born": "Blocks › 4th block (Quote) › People › 1st row › Born"
 }
 ```
 
-That is the response to saving a page with a 20-character limit on `seo.description` and a `max_rows` of 3 on `cast`, whose first cast row has no role, whose second block is an image with no caption, whose third block names an unknown set, and whose fourth is a quote with a date of "never". A label is the fields' `display`s from the top down, each row as "<ordinal> row", each set as "<ordinal> set (<set display>)" (without the parenthesis when the set is unknown). A top-level key (`data.title`) has no `label.` key: the field's own `display` is its label. Build the summary from the keys that start with `data.`, in the order of the page's fields, and look up `label.<key>` for each (falling back to the field's `display`). Keys starting with `label.` are never shown as errors under a field, and they are present in a JSON client's `422` `errors` too (`Record<string, string[]>`, one message each). The same keys and labels are used for term pages and global set pages, and for a restore's `422` (`validation_failed`).
+That is the response to saving a page with a 20-character limit on `seo.description` and a `max_rows` of 3 on `cast`, whose first cast row has no role, whose second block is an image with no caption, whose third block names an unknown set, and whose fourth is a quote with a date of "never". A label is the fields' `display`s from the top down, each row as "<ordinal> row", each block as "<ordinal> block (<set display>)" (without the parenthesis when the set is unknown). A top-level key (`data.title`) has no `label.` key: the field's own `display` is its label. Build the summary from the keys that start with `data.`, in the order of the page's fields, and look up `label.<key>` for each (falling back to the field's `display`). Keys starting with `label.` are never shown as errors under a field, and they are present in a JSON client's `422` `errors` too (`Record<string, string[]>`, one message each). The same keys and labels are used for term pages and global set pages, and for a restore's `422` (`validation_failed`).
+
+### Sets whose type left the blueprint
+
+A developer who removes or renames a set of a replicator leaves sets of the old type in stored entries, global sets, and terms. They must not block saving, so the server **keeps** such a set when the stored version already holds it unchanged: its keys and values are untouched and it stays in its position. A kept set is never shown on the public site, and it is not an error. The page's `entry.data` (or `values`, or `term.data`) holds it exactly as stored, and the page says which sets are kept in a prop of its own:
+
+```ts
+type KeptSet = {
+  path: string      // the set's value path in the data: "blocks.1", "blocks.0.credits.2.notes.0"
+  field: string     // the definition path of the replicator that holds it: "blocks", "blocks.image.credits.notes"
+  type: string      // the set's type, a handle no set of that field has any more
+  message: string   // the sentence to show, written for people
+}
+```
+
+`kept_sets` is on `Entries/Edit`, `Globals/Edit`, and `Terms/Edit`, always an array (empty for a new entry and when nothing is kept), in the order of the data. A set is kept when its `type` is a non-empty string that names no set of its replicator; a set with a missing, empty, or non-string `type` is not one of these, and a save refuses it as before (`data.blocks.2.type`).
+
+What a client does:
+
+- **Show it read-only**, in its position among the other sets of the list, as a card with the `message` ("Kept as it is and not shown on the site: its type "video" is no longer in the blueprint. Remove it, or ask a developer to add the block type "video" back."), its `type` as a title, and its raw keys and values (every key but `type`, including `enabled`) in a plain read-only listing: no inputs, since no blueprint field describes them. Find it by looking `path` up among the list's items; match on `path`, not on position alone, since an editor may have added or reordered sets above it since the page loaded.
+- **Let the editor remove it**, with the same control as any set. Removing it is the only way to change it. The "Add block" menu never offers it.
+- **Let the editor move it** with the reorder controls of the list, if it has them. Moving a kept set is a change of position only, and saves.
+- **Send it back untouched.** Keep the set's object in the list exactly as `entry.data` has it (do not drop its keys, rename them, or reformat numbers or dates); a save that changes nothing changes nothing. A set that is sent back with any other key or value is refused with `set_type` on `data.<path>.type`, as is a new set of an unknown type.
+- **Count it** as an item of the list for `max_sets` (the server does), and in the list's `summary`.
+
+An error on a kept set's path (`data.blocks.1.type`) can only mean the client changed it; show it on the card.
+
+The History view shows a kept set as any other item (its raw values, since no field describes them), and restoring a revision keeps a set of an unknown type only when the current version still holds it unchanged; otherwise it is dropped, and the restore's `dropped` lists it (`blocks.1`).
+
+`Problems` reports each kept set as a `warning` (see [Shapes](#shapes)), naming the entry, global set, or term, the value path, and the type.
 
 ### Revisions of structured fields
 
-A changed compound field's `FieldChange` has `children`, in the order of the blueprint (a group's fields; a list's items by position), with the same shape: each child has `field` (the value path), `label` (its own: a field's `display`, an item's "2nd set (Image)"), `path_label` (the labels from the top-level field down, joined by " › ": "Blocks › 2nd set (Image) › Taken"), `type`, `change`, `old`, `new`, and, where they apply, `lines`, `items`, `summary`, and `children`.
+A changed compound field's `FieldChange` has `children`, in the order of the blueprint (a group's fields; a list's items in the order of the newer list), with the same shape: each child has `field` (the value path), `label` (its own: a field's `display`, an item's "2nd set (Image)"), `path_label` (the labels from the top-level field down, joined by " › ": "Blocks › 2nd set (Image) › Taken"), `type`, `change`, `old`, `new`, and, where they apply, `lines`, `items`, `summary`, and `children`.
 
 - A **group** change has children for the fields that changed (a field added, removed, or changed in the group).
-- A **grid** or **replicator** change has one child for each item that differs, by position: `change: 'added'` for an item past the older list's end (`old: null`), `'removed'` for one past the newer list's end (`new: null`), `'changed'` for one at the same position with another value. An item child has `type: 'row'` or `'set'`, `position`, and `label` ("1st row", "3rd set (Quote)"); a set item has `set: { handle, display }` and, when its kind changed in place, `previous_set`. A changed item whose kind did not change has `children`: the changes of its fields. A set whose kind changed has none: show its old and new values. Items are compared by position, so removing the first of three rows shows as the first two changed and the last removed; the History view says so when a list shrinks (the `summary` counts help).
+- A **grid** or **replicator** change has one child for each item that differs. Items are compared **by content**, not by position, so removing the second of ten blocks is one removed item, not eight changed ones. The server finds the longest run of equal items that stayed in order (these have no child), and then reports what is left:
+  - `change: 'moved'`: an item that is equal in both versions but is somewhere else (`old` and `new` are the same item; no `children`);
+  - `change: 'changed'`: a left-over item of the older list paired, in order, with a left-over item of the newer list of the same set type (any row, for a grid): `old` and `new` are the two items, and `children` the changes of its fields;
+  - `change: 'added'` (`old: null`) and `'removed'` (`new: null`): the rest.
+
+  An item child has `type: 'row'` or `'set'`, `label` ("1st row", "3rd set (Quote)", counted from its `position`), and three positions, counting from 0: `old_position` (where it was in the older list; `null` when `added`), `new_position` (where it is in the newer list; `null` when `removed`), and `position`, the `new_position`, or the `old_position` of a removed item. Its `field` is `<list>.<position>`, so a `removed` and an `added` item can have the same `field`: tell items apart by `change`, `old_position`, and `new_position`, never by `field` alone. The children of a changed item use its `new_position` in their paths (`blocks.1.caption`). A set item has `set: { handle, display }`; a changed set always has the same kind in `old` and `new` (items of different kinds are never paired, so `previous_set` is no longer sent). The children come in the order of the newer list; what a run of changes removed follows the run's other children.
+  The server words a replicator's items "set" (`3rd set (Quote)`, `2 sets` in a `summary`), and the panel shows editors "block" everywhere (`3rd block (Quote)`, `2 blocks`): it rewrites those words in the labels, `path_label`, and summaries it shows, so a client that shows them to editors does the same.
+  A client shows a `moved` item as "moved from 3rd to 1st", a `changed` item whose positions differ as changed (and "was 4th" where it helps), and needs no note that lists are compared by position: they are not.
 - A child that is itself a compound field has its own `children`, to any depth.
 - `old` and `new` of a compound field and of its items are the whole values, with dates formatted as everywhere else, so a collapsed view can show them whole. The order of an object's keys in them is meaningful and the same in every response (as is the console's `--json` and the MCP tools'): a group's and a row's fields in the blueprint's order; a set's `type` first, `enabled` second (when present), then its fields in the blueprint's order; then any keys the blueprint does not define, sorted by name. A client lists them in the order received (`Object.entries` does) and does not sort them; a handle made only of digits would be reordered by JavaScript, so the blueprint's own order is also available from the field definitions. `summary` is `{ old, new }`, a one-line description of each value (`"3 rows"`, `"2 sets"`, `"4 fields"`; `null` for an absent value) for a collapsed view.
 
 A snapshot (`RevisionDetail.snapshot.data`) is presented as `Entry.data` is, at every depth. A field the blueprint has dropped since has `type: null` and a `label` made from its handle, at any depth.
+
+## Live preview
+
+The entry editor can show the entry's real public page beside the form, with the values in the form instead of the saved ones. The panel sends the form's values to the server, which keeps them briefly under a token and answers the URL of the entry's public page with `?skriveri_preview=<token>` added. The editor loads that URL in an iframe. Nothing is saved: a preview creates no entry, no revision, and no file. Only entries in collections that have a `route` can be previewed.
+
+### The `preview` prop
+
+`Entries/Edit` (for a new entry as well as a stored one) receives:
+
+```ts
+preview: {
+  available: boolean            // a preview can be started; show the Preview button only when true
+  reason: string | null         // when not available: why, in words for an editor (show it as the button's tooltip or a note)
+  start_url: string             // POST here to start; e.g. "/cp/preview" (already includes the panel's path)
+  update_url: string            // "/cp/preview/{token}": replace {token} with the token; PUT to update
+  end_url: string               // "/cp/preview/{token}": replace {token}; DELETE to end
+  parameter: string             // "skriveri_preview": the query parameter that carries the token on the public URL
+  lifetime_seconds: number      // 1800: how long a preview lasts after its last start or update
+}
+```
+
+`available` and `reason` are the service's own answer (`CanPreview`), the one a start gives: `available` is false when the collection has no route (`reason` says it has no public page), when the user may not create (new entry) or edit (stored entry) in the collection (`reason` says they lack permission), when the user may not work in the entry's site (`reason` says so; with an extension that has several sites), and for a stored entry that is published when the user may edit but not publish in the collection, because saving a published entry needs both and the start route would answer `403` (a draft, and a new entry, which starts as a draft, stay available). The prop is always present, and the URLs always are, so a page can show the reason without building anything. An extension's `Authorizer` that refuses a status the entry is saved with (publish) makes the start route answer `403` even when `available` is true (for instance when the form changes a draft to published); handle it as below.
+
+### Routes
+
+All are JSON routes under the panel's gate, like the other JSON endpoints: send `Accept: application/json` and the CSRF token on every request (see [Calling the JSON endpoints](#calling-the-json-endpoints-csrf-and-headers)). They are named `skriveri.preview.start`, `skriveri.preview.update`, and `skriveri.preview.end`, and they are absent (a `404`) when the control panel is turned off.
+
+| Method and path | Does |
+| --- | --- |
+| `POST /preview` | Starts a preview and answers its token and URL. |
+| `PUT /preview/{token}` | Replaces the values of a preview, keeping its token, and extends its life to 30 minutes from now. |
+| `DELETE /preview/{token}` | Ends a preview. |
+
+`POST` and `PUT` take the body of a save (see [Saving an entry](#saving-an-entry)), plus the entry:
+
+```ts
+{
+  collection: string                        // the collection's handle; required to start, may be left out on update
+  entry?: string | null                     // the stored entry's ID; absent or null for an entry that was never saved
+  slug: string                              // empty or null: derived from data.title, as saving derives it
+  status: 'draft' | 'published'             // empty or null: the stored entry's status, or draft for an entry never saved (always send it)
+  date: string | null                       // RFC 3339 or YYYY-MM-DD, or null
+  data: Record<string, unknown>             // the form's values, exactly as a save would send them
+  message?: string                          // ignored
+}
+```
+
+Send what the form would send to `PUT /collections/{collection}/{entry}` (or `POST /collections/{collection}` for a new entry), with `collection` and `entry` added. Values are converted exactly as a save converts them (numbers are read exactly). The body limit is the save routes' limit: a body that a save takes is taken here. `required` is not enforced, a missing title is fine as long as there is a slug, and a value its field refuses is left out of the preview (see `problems`). The `DELETE` takes no body.
+
+Each route answers `200` with:
+
+```ts
+type PreviewAnswer = {
+  token: string                             // 43 characters; keep it; put it in update_url and end_url
+  url: string | null                        // the iframe's address: the entry's public path with ?skriveri_preview=<token>; null after DELETE
+  expires_at: string | null                 // RFC 3339 (UTC): when the preview ends unless it is updated; null after DELETE
+  problems: Record<string, string[]>        // advisory; {} when none
+}
+```
+
+`url` is a path on the application's own site (such as `/news/hello?skriveri_preview=Abc…`): use it as the iframe's `src` as it is. It changes when the entry's slug or date changes (the public address changes with them), so set the `src` from every answer, not only the first. The token stays the same through updates. Reloading the iframe (setting `src` to the same URL, or `location.reload()` of its window) shows the latest values, because the server reads them on every request.
+
+### Problems
+
+`problems` lists the values the preview left out because their fields refuse them, keyed and worded as the errors of a failed save are: `data.<value path>` for a field (for a value in a structured field, the path as in [Errors of nested fields](#errors-of-nested-fields), such as `data.blocks.3.rank`), and `label.data.<value path>` holding the human name of a nested value for the message's heading, exactly as `label.*` entries accompany save errors. Use the same code that maps save errors to the form. They are not errors: the request succeeded and the preview shows everything else. Show them as a quiet note listing the fields ("Left out of the preview: …"), never as red validation errors, and never block saving. Problems come back on every start and update, so replace the previous list each time.
+
+### Errors
+
+A failed request answers a JSON error. The first four are shaped `{ message: string; code: string }` (`message` is for a person); validation errors (`422` with `errors`) are `{ message: string; errors: Record<string, string[]> }` and have no `code`.
+
+| Status | `code` | When | What to do |
+| --- | --- | --- | --- |
+| 404 | `preview_not_found` | The token is unknown, malformed, ended, or expired (update and end), or the entry's preview ended | **Start a new preview** with `POST` and the form's current values, then carry on with the new token. Nothing is lost: the values live in the form. On `DELETE`, ignore it: the preview is gone, which is what was wanted. |
+| 404 | `collection_not_found` | The collection doesn't exist | Show `message`. |
+| 404 | `entry_not_found` | The entry doesn't exist (deleted since the page loaded) | Show `message`; the entry can't be previewed as stored. |
+| 403 | `forbidden` | The user may not save the entry as the form has it (the body also has `permission`; see [Forbidden](#forbidden)): for example the preview is of a published entry and the user may not publish | Show `message` and stop updating until the form changes. |
+| 422 | `preview_no_route` | The collection has no route | Show `message`; `preview.available` would have been false. |
+| 422 | `preview_no_url` | The route can't give the entry an address: it needs a value the entry doesn't have (a date, or an empty field) | Show `message`, and retry on the next change: filling in the value fixes it. |
+| 422 | `preview_panel_off` | The control panel is turned off | Show `message`. |
+| 422 | `preview_too_large` | The form's values are more than 1 MiB as JSON (usually content pasted in whole, such as an image inside a text) | Show `message` as a quiet note beside the preview, and keep the last good one showing; the next change that shrinks the values fixes it. It never blocks saving. |
+| 422 | none | The body is invalid; `errors` is keyed `slug`, `status`, `date`, `collection`, or `id` | See below. |
+| 400 | none | The body isn't a JSON object | A bug in the client. |
+
+The `422` with `errors` is for the entry's own attributes, worded as a save words them (`slug`: "Use lowercase letters, digits, and single hyphens, such as my-first-post."; `status`: "Choose Draft or Published."; `date`: "Enter a valid date."). A slug the form hasn't got right yet is usual while typing: keep the last good preview showing and show the message under the slug field as a save would, or quietly skip. When there is no slug and the title has no letters or digits, `slug` says the preview needs a slug or a title. A `date` that can't be read is reported alone. `collection` or `id` (an update that names another collection or entry than the preview's) means the client mixed up tokens: start a new preview. `409` is never used: a taken slug is not an error in a preview. Other statuses come from the framework before the handler runs, as for the other JSON endpoints: `401` or `403` from the gate, `413` for a body over the limit, `419` for a CSRF mismatch.
+
+### What the client does
+
+1. When the editor opens the preview (or changes while it is open and has no token), `POST start_url`, and keep `token` and `url`.
+2. About 400 ms after the last change to the form, `PUT` the form's values to `update_url` with `{token}` replaced. Send only the latest values: if a request is in flight, send one more when it ends. Then reload the iframe from the answer's `url`.
+3. On a `404 preview_not_found`, `POST start_url` with the same values and use the new token and url. Don't show an error.
+4. When the preview is closed, or the page is left, `DELETE end_url`. Use `fetch` with `keepalive: true` for the page being left. Not ending a preview is harmless: it expires on its own.
+5. After a successful save of a new entry, the page moves to the entry's edit page, where `entry` is now its ID: start a new preview there (the old one, which showed an unsaved entry, can be ended).
+6. A preview lasts `lifetime_seconds` (30 minutes) from the last start or update; every update extends it. An editor who leaves the preview open and untouched for longer gets the page as visitors see it on the next reload of the iframe; the next update after that is a `404`, which step 3 handles. `expires_at` tells when. A preview that is still open and untouched can be kept alive by sending the same values again.
+
+### The page in the iframe
+
+The iframe's `src` is the public site's own page for the entry, rendered by the application's own route and views, with `?skriveri_preview=<token>` added to the entry's URL. The preview shows only when the request passes the control panel's gate (the user is signed in to the panel in that browser: the iframe carries the panel's session cookie, so it must be on the same origin as the panel) and the user may save the entry. For anyone else the parameter is ignored and the page is the one visitors see; no error says a preview exists, so a `403` or a login page never appears in the iframe, but a guest's iframe would show the public page or a `404` for a draft.
+
+A response that shows a preview carries these headers, so the page can be framed and isn't cached or indexed:
+
+```
+Cache-Control: no-store
+X-Robots-Tag: noindex, nofollow
+X-Skriveri-Preview: 1
+Content-Security-Policy: frame-ancestors 'self'
+```
+
+`frame-ancestors 'self'` lets only the panel's own origin frame the page. An `X-Frame-Options` the application set is **never removed**, and an application that forbids framing (`X-Frame-Options: DENY`, or a `frame-ancestors 'none'`) keeps its headers untouched, with nothing added: such a response has no `frame-ancestors 'self'` and carries `X-Skriveri-Preview-Frame: blocked` instead, and the iframe stays blank. No markup is added to the page, so the client can't read the preview from the page itself: `X-Skriveri-Preview` is there for tests and tools. A site whose public pages are on another origin than the panel can't be framed. Opening the preview in a new tab is a plain link to `url`.
+
+### When the page cannot be framed
+
+A browser shows a blank frame (or its own error page) for a page that forbids framing, and the page's script cannot read why. Skriveri can't know at start time either: the response is the application's own. What the panel should do, so the editor learns why the split view is blank and has a way out:
+
+1. After a start (the first `POST` of a preview, not every update), make a same-origin request for the preview's `url` that reads the headers and ignores the body: `fetch(url, { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' })`. The panel and the site share an origin, so every header is readable. A `HEAD` of a preview URL is marked like the `GET`. Do it once per token, not per update.
+2. If the answer has the header `X-Skriveri-Preview-Frame: blocked`, or `X-Frame-Options: DENY`, or a `Content-Security-Policy` whose `frame-ancestors` is not `*`, does not list `'self'` and does not list the page's own origin, the iframe will be blank. Instead of an empty pane, show a note in the split view's place: "Your site doesn't allow its pages to be shown inside another page, so the preview can't appear beside the form. Open the preview in a new tab instead." with a link to `url` that opens in a new tab (`target="_blank"`, `rel="noopener"`; the page opened on its own isn't framed, so it shows). Keep updating the preview as the form changes, so a reload of that tab shows the latest values. The server's wording, for a developer, is in [rendering.md](rendering.md#frame-ancestors).
+3. As a fallback for what the headers don't tell (a proxy that adds `X-Frame-Options`, a policy the check doesn't understand), if the iframe's `load` event hasn't fired a few seconds after `src` is set, show the same note with a softer first line ("The preview didn't load. If your site forbids framing, open it in a new tab."). Browsers differ on whether a blocked frame fires `load`, so treat this as a hint, never an error, and drop it when `load` fires.
+
+The `HEAD` also costs one render of the page, which is why step 1 happens once.
+
+When the entry's slug changes in the form, the entry's stored address stops showing the preview (the new address does). The preview shows the entry in its stored place in lists, with the previewed values; it never lists an entry that was never saved anywhere but on its own page.
 
 ## Globals
 
@@ -347,7 +503,7 @@ type GlobalSet = {
 
 | Method | Path | Page or response | Props or body |
 |---|---|---|---|
-| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}`, each keyed by definition path |
+| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}`, each keyed by definition path, `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
 | PUT | `/globals/{global}` | redirect back, with a `success` flash | `{data: Record<string, unknown>, message?: string}`: every value; a value left out or empty has no value afterwards. `message` is kept with the revision when the set has revisions on |
 
 Route names are `skriveri.globals.edit` and `skriveri.globals.update`. An unknown set answers `404`; a set the user may not view answers the `Forbidden` page (`view <set> globals`), and a save they may not make answers it with `edit <set> globals`. A failed save goes back with errors keyed `data.<value path>` (see [Errors of nested fields](#errors-of-nested-fields)), worded for people as an entry's are, and a JSON client gets a `422`. Empty values mean "no value", as on entries. An `entries` field of a global set must name its `collection` in its config: a set has no collection of its own to fall back on, so one without links to a collection that doesn't exist (`access: "missing"`).
@@ -385,7 +541,7 @@ type DiffLine = { op: 'equal' | 'delete' | 'insert'; text: string }
 
 type FieldChange = {
   field: string                    // "slug", "status", "date", a data field's handle, or for a change inside a compound field its value path ("seo.title", "blocks.2", "blocks.2.caption")
-  change: 'added' | 'removed' | 'changed'
+  change: 'added' | 'removed' | 'changed' | 'moved'   // 'moved' only for a list item: an item both versions have, equal, at another position
   old: unknown                     // plain values: dates as RFC 3339 (YYYY-MM-DD for a date field without time), at every depth
   new: unknown
   label: string                    // the field's display name; for a list item, "2nd set (Image)" (see Revisions of structured fields)
@@ -396,7 +552,9 @@ type FieldChange = {
   children?: FieldChange[]         // a changed compound field: the changes inside it; see Revisions of structured fields
   path_label?: string              // children only: the labels from the top-level field down, joined by " › "
   summary?: { old: string | null; new: string | null }  // compound fields only: "3 rows", "2 sets", "4 fields"
-  position?: number                // list items only: the item's position, from 0
+  position?: number                // list items only: the item's position, from 0: its new position, or its old one when it was removed
+  old_position?: number | null     // list items only: where the item was in the older list; null when it was added
+  new_position?: number | null     // list items only: where it is in the newer list; null when it was removed
   set?: { handle: string; display: string } | null      // set items only: its kind (null when the blueprint has no such set)
   previous_set?: { handle: string; display: string }    // set items only: when a set's kind changed in place, the older kind
 }
@@ -629,9 +787,9 @@ type TermsFieldOptions = {
 | Method and path | Name | Page or response | Props or body |
 | --- | --- | --- | --- |
 | `GET /taxonomies/{taxonomy}` | `skriveri.terms.index` | `Taxonomies/Index` | `taxonomy`, `terms: TermSummary[]`, `filters: { search: string; sort: 'title' \| 'slug' \| 'count'; direction: 'asc' \| 'desc' }`, `pagination` (50 a page) |
-| `GET /taxonomies/{taxonomy}/terms/create` | `skriveri.terms.create` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: null`, `entries: []`, `options` |
+| `GET /taxonomies/{taxonomy}/terms/create` | `skriveri.terms.create` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: null`, `entries: []`, `options`, `kept_sets: []` |
 | `POST /taxonomies/{taxonomy}` | `skriveri.terms.store` | redirect to the term's page | `{ slug: string; title: string; data: Record<string, unknown> }` |
-| `GET /taxonomies/{taxonomy}/{term}` | `skriveri.terms.edit` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: Term`, `entries: (EntryOption & { collection: string })[]` (the first 10 that use it, of the collections the user may view), `options` |
+| `GET /taxonomies/{taxonomy}/{term}` | `skriveri.terms.edit` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: Term`, `entries: (EntryOption & { collection: string })[]` (the first 10 that use it, of the collections the user may view), `options`, `kept_sets: KeptSet[]` |
 | `PUT /taxonomies/{taxonomy}/{term}` | `skriveri.terms.update` | redirect to the term's page | `{ title: string; data: Record<string, unknown> }` |
 | `POST /taxonomies/{taxonomy}/{term}/rename` | `skriveri.terms.rename` | redirect to the renamed term's page | `{ slug: string; merge?: boolean }` |
 | `DELETE /taxonomies/{taxonomy}/{term}` | `skriveri.terms.destroy` | redirect to the index | |

@@ -9,5 +9,13 @@
     <div class="prose">
         {{.Entry.Content}}
     </div>
+    <div class="blocks">
+        {{skriveriBlocks (.Entry.Blocks "blocks")}}
+    </div>
+    {{with .Entry.Form "form"}}
+    <div class="page-form">
+        {{template "skriveri::form" .}}
+    </div>
+    {{end}}
 </article>
 {{end}}

@@ -28,6 +28,8 @@ var errTermsNoEntries = errors.New("skriveri: this flat-file store was opened Wi
 type termRecord struct {
 	term *content.Term
 	path string
+	// kept are the sets kept as stored the file holds (see keptSet).
+	kept keptSets
 }
 
 func (s *Store) taxonomiesDir() string { return filepath.Join(s.root, "taxonomies") }
@@ -160,7 +162,7 @@ func (s *Store) scanTerms(idx *index, t *content.Taxonomy, dir string) error {
 		if len(p.warnings) > 0 {
 			idx.warn(path, p.warnings...)
 		}
-		idx.putTerm(&termRecord{term: p.term, path: path})
+		idx.putTerm(&termRecord{term: p.term, path: path, kept: p.kept})
 	}
 	return nil
 }
@@ -177,9 +179,11 @@ func (x *index) putTerm(r *termRecord) {
 // renderTerm writes a term as Markdown with YAML front matter. Keys come in
 // a fixed order: title (when set), created_at, updated_at, then data fields
 // in blueprint order, then other data fields sorted by key, compound
-// values in canonical form at every depth (see writer). A markdown
-// "content" field becomes the file body, as in entries.
-func renderTerm(t *content.Term, bp *content.Blueprint, types *content.FieldTypes) ([]byte, error) {
+// values in canonical form at every depth (see writer), but a set kept as
+// stored that kept holds is written from its node. A markdown "content"
+// field becomes the file body, as in entries.
+func renderTerm(t *content.Term, bp *content.Blueprint, types *content.FieldTypes, kept keptSets) ([]byte, error) {
+	w := newWriter(types, kept)
 	m := &yaml.Node{Kind: yaml.MappingNode}
 	add := func(key string, n *yaml.Node) {
 		m.Content = append(m.Content, scalar(key), n)
@@ -217,7 +221,7 @@ func renderTerm(t *content.Term, bp *content.Blueprint, types *content.FieldType
 	}
 	sort.Strings(rest)
 	for _, k := range append(keys, rest...) {
-		n, err := valueNode(types, bp, k, t.Data[k])
+		n, err := w.valueNode(bp, k, t.Data[k])
 		if err != nil {
 			return nil, fmt.Errorf("skriveri: field %q of term %q cannot be written as YAML: %w", k, t.Slug, err)
 		}
@@ -247,6 +251,8 @@ func renderTerm(t *content.Term, bp *content.Blueprint, types *content.FieldType
 type parsedTerm struct {
 	term     *content.Term
 	warnings []error
+	// kept are the sets kept as stored the file holds (see keptSet).
+	kept keptSets
 }
 
 // parseTerm reads a term file. Fields the blueprint defines are normalised
@@ -257,9 +263,10 @@ func parseTerm(raw []byte, taxonomy, slug string, bp *content.Blueprint, types *
 	if err != nil {
 		return nil, err
 	}
-	p := &parsedTerm{term: &content.Term{Taxonomy: taxonomy, Slug: slug, Data: map[string]any{}}}
+	p := &parsedTerm{term: &content.Term{Taxonomy: taxonomy, Slug: slug, Data: map[string]any{}}, kept: keptSets{}}
 	t := p.term
 	seen := map[string]bool{}
+	nodes := map[string]*yaml.Node{}
 	if hasFM && len(bytes.TrimSpace(fm)) > 0 {
 		var doc yaml.Node
 		if err := yaml.Unmarshal(fm, &doc); err != nil {
@@ -309,6 +316,7 @@ func parseTerm(raw []byte, taxonomy, slug string, bp *content.Blueprint, types *
 				case content.TermAttrSlug, content.TermAttrTaxonomy:
 					return nil, fmt.Errorf("line %d: %q comes from the file's name and directory and cannot be a front matter key; remove it", kn.Line, key)
 				default:
+					nodes[key] = vn
 					t.Data[key] = genericValue(v)
 				}
 			}
@@ -335,7 +343,7 @@ func parseTerm(raw []byte, taxonomy, slug string, bp *content.Blueprint, types *
 		if !ok || v == nil {
 			continue
 		}
-		nv, ok, err := normalizeField(types, f, v)
+		nv, ok, err := normalizeField(types, f, v, nodes[f.Handle], p.kept)
 		if err != nil {
 			p.warnings = append(p.warnings, err)
 		}
@@ -485,11 +493,11 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 	if existing != nil {
 		term.CreatedAt = existing.term.CreatedAt
 		term.UpdatedAt = existing.term.UpdatedAt
-		same, err := renderTerm(term, bp, s.types)
+		same, err := renderTerm(term, bp, s.types, existing.kept)
 		if err != nil {
 			return err
 		}
-		was, err := renderTerm(existing.term, bp, s.types)
+		was, err := renderTerm(existing.term, bp, s.types, existing.kept)
 		if err != nil {
 			return err
 		}
@@ -506,7 +514,11 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 		}
 		term.UpdatedAt = now
 	}
-	raw, err := renderTerm(term, bp, s.types)
+	var kept keptSets
+	if existing != nil {
+		kept = existing.kept
+	}
+	raw, err := renderTerm(term, bp, s.types, kept)
 	if err != nil {
 		return err
 	}
@@ -518,7 +530,7 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 		return fmt.Errorf("skriveri: cannot write term %q in taxonomy %q: %w", term.Slug, term.Taxonomy, err)
 	}
 	s.mu.Lock()
-	idx.putTerm(&termRecord{term: p.term, path: path})
+	idx.putTerm(&termRecord{term: p.term, path: path, kept: p.kept})
 	delete(idx.problems, path)
 	idx.warn(path, p.warnings...)
 	s.mu.Unlock()

@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"go.laravel.com/view"
+
+	"github.com/caskstack/skriveri/internal/sharedcache"
 )
 
 // DefaultBlocksDir is the directory of views, below the application's
@@ -105,6 +107,12 @@ func (c *CMS) missingBlockView(ctx context.Context, name string) error {
 	if isLocal(ctx) {
 		return fmt.Errorf("%s", msg)
 	}
+	if sharedcache.Bypassed(ctx) {
+		// A preview's blocks are nobody's published page: warn, but
+		// record no problem about the site.
+		c.warnOrLog(ctx, msg)
+		return nil
+	}
 	c.site.mu.Lock()
 	_, seen := c.site.missingViews[file]
 	if !seen {
@@ -114,15 +122,20 @@ func (c *CMS) missingBlockView(ctx context.Context, name string) error {
 		c.site.missingViews[file] = msg
 	}
 	c.site.mu.Unlock()
-	switch {
-	case seen:
-	case c.warn != nil:
-		c.warn(msg)
-	default:
-		slog.WarnContext(ctx, msg)
+	if !seen {
+		c.warnOrLog(ctx, msg)
 	}
 
 	return nil
+}
+
+// warnOrLog gives a warning to the test's warn function, or logs it.
+func (c *CMS) warnOrLog(ctx context.Context, msg string) {
+	if c.warn != nil {
+		c.warn(msg)
+		return
+	}
+	slog.WarnContext(ctx, msg)
 }
 
 // siteProblems lists the blocks that the public site could not render

@@ -92,7 +92,7 @@ function fallback(status: number): string {
 }
 
 /** Sends a request and parses its JSON response; throws ApiError when it fails. */
-export async function requestJson<T>(url: string, init: { method?: string; json?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function requestJson<T>(url: string, init: { method?: string; json?: unknown; signal?: AbortSignal; keepalive?: boolean } = {}): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...csrfHeaders() };
     if (init.json !== undefined) {
         headers['Content-Type'] = 'application/json';
@@ -105,6 +105,7 @@ export async function requestJson<T>(url: string, init: { method?: string; json?
             body: init.json === undefined ? undefined : JSON.stringify(init.json),
             credentials: 'same-origin',
             signal: init.signal,
+            keepalive: init.keepalive,
         });
     } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {

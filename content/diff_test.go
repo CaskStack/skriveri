@@ -53,9 +53,12 @@ func TestDiffFieldsNested(t *testing.T) {
 		"blocks changed",
 		"  blocks.0 changed",
 		"    blocks.0.body changed lines=2",
-		"  blocks.1 changed",
+		// The image (1) was replaced by a text, so it is gone and a text
+		// is new; the sign-up (2) lost its "enabled".
+		"  blocks.1 added",
 		"  blocks.2 changed",
 		"    blocks.2.enabled removed",
+		"  blocks.1 removed",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("DiffFields:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -124,7 +127,9 @@ func TestDiffDataNestedWithoutDefinitions(t *testing.T) {
 		"blocks changed",
 		"  blocks.1 changed",
 		"    blocks.1.caption changed",
-		"  blocks.2 changed",
+		// A text replaced the sign-up: they are not the same kind of set.
+		"  blocks.2 added",
+		"  blocks.2 removed",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("DiffData:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

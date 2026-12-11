@@ -77,6 +77,10 @@ jobs:
           cache: npm
           cache-dependency-path: resources/package-lock.json
       - run: npm ci
+      - name: Type-check the panel and its tests
+        run: npm run check
+      - name: Control panel tests
+        run: npm test
       # Builds to the repository's dist/.
       - run: npm run build
       - name: The committed bundle matches the source

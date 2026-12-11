@@ -621,6 +621,244 @@ func testCompoundAfterBlueprintChange(t *testing.T, s *suite) {
 	}
 }
 
+// testCompoundKeptSets stores a replicator set whose type the blueprint
+// does not have, with every kind of value in it, as a save keeps one that
+// the stored entry already holds (see content.Blueprint.ValidateKeeping):
+// both drivers return it exactly as it was written, in its position, and
+// saving what they return changes nothing.
+func testCompoundKeptSets(t *testing.T, s *suite) {
+	s.setupCompound(t)
+	video := func() map[string]any {
+		return map[string]any{
+			"type": "video", "enabled": false,
+			"url": "https://example.com/v", "zeta": []any{int64(1), "two", true},
+			"alpha": map[string]any{"b": int64(2), "a": "x", "list": []any{map[string]any{"k": "v"}}},
+			"seats": int64(3), "ratio": 1.5, "yes": "yes", "day": "2024-05-01", "none": "",
+		}
+	}
+	data := func() map[string]any {
+		return map[string]any{"title": "Kept", "blocks": []any{
+			map[string]any{"type": "text", "body": "Before"},
+			video(),
+			map[string]any{"type": "text", "body": "After"},
+		}}
+	}
+	// What the service layer stores for the data: the kept set as stored.
+	bp := CompoundBlueprint()
+	stored := s.saveStructured(t, "kept", data())
+	got := s.find(t, stored.ID)
+	if d := sameValues(data(), got.Data); d != "" {
+		t.Fatalf("the kept set came back changed:\n%s", d)
+	}
+	held := content.HeldSetsOf(s.types, bp.Fields, got.Data)
+	if held.Len() != 1 {
+		t.Fatalf("held sets = %d, want 1", held.Len())
+	}
+	// Saving what was read validates, keeps the set, and changes nothing.
+	again, err := bp.ValidateKeeping(s.types, got.Data, held)
+	if err != nil {
+		t.Fatalf("a held set was refused: %v", err)
+	}
+	if d := sameValues(got.Data, again); d != "" {
+		t.Errorf("validating changed the data:\n%s", d)
+	}
+	// The same set is refused where nothing holds it, and the error says
+	// which sets exist.
+	if _, err := bp.Validate(s.types, got.Data); err == nil || !strings.Contains(err.Error(), "set_type") && !strings.Contains(err.Error(), "names no set") {
+		t.Errorf("an unknown set without a stored copy: %v", err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	saved := s.find(t, stored.ID)
+	if err := s.entries().Save(s.ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.UpdatedAt.Equal(got.UpdatedAt) {
+		t.Errorf("saving the kept set as read changed UpdatedAt from %v to %v", got.UpdatedAt, saved.UpdatedAt)
+	}
+	// Another change keeps the set as it was, in both drivers.
+	changed := s.find(t, stored.ID)
+	changed.Data["title"] = "Kept, retitled"
+	if err := s.entries().Save(s.ctx, changed); err != nil {
+		t.Fatal(err)
+	}
+	want := data()
+	want["title"] = "Kept, retitled"
+	if d := sameValues(want, s.find(t, stored.ID).Data); d != "" {
+		t.Errorf("after another change:\n%s", d)
+	}
+	// Queries still read it.
+	found, err := s.entries().Query(s.ctx, content.NewQuery("structured").Where("title", content.Eq, "Kept, retitled"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("Query = %v, %v", found, err)
+	}
+	if d := sameValues(want, found[0].Data); d != "" {
+		t.Errorf("Query:\n%s", d)
+	}
+}
+
+// keptVideo is a set whose type the "structured" blueprint does not have,
+// with values in the form content.KeepStoredSets describes: text that
+// looks like a date, a time, or a number stays text; numbers keep their
+// text (as a json.Number where it is not how Go writes the number). The
+// numbers' texts are ones every supported database keeps in a JSON column
+// (MySQL rewrites 1.50 as 1.5, and PostgreSQL 1e3 as 1000).
+func keptVideo() map[string]any {
+	return map[string]any{
+		"type": "video", "on": "2026-03-01", "at": "2026-03-01T10:00:00Z",
+		"whole": json.Number("1.0"), "big": json.Number("12345678901234567890"),
+		"n": int64(90), "r": 1.5, "quoted": "1.50", "yes": "yes", "no": false, "none": nil,
+		"nested": map[string]any{"d": "2026-03-01", "list": []any{json.Number("3.0"), "x", int64(-4)}},
+		"dates":  []string{"2026-03-01", "2026-03-02"},
+		"empty":  []string{},
+	}
+}
+
+// testCompoundKeptSetsAsStored stores a set of an unknown type whose
+// values a blueprint would read as other kinds (a date, a decimal), as the
+// service layer keeps one: both drivers return it exactly as written, in
+// entries, global set values, and terms; its values survive JSON, so the
+// set the control panel sends back matches the stored one and a save
+// keeps the stored copy; saving it as read changes nothing; and once the
+// blueprint has the set's type again, it is normalised like any other.
+func testCompoundKeptSetsAsStored(t *testing.T, s *suite) {
+	s.setupCompound(t)
+	bp := CompoundBlueprint()
+	data := func() map[string]any {
+		return map[string]any{"title": "Kept", "blocks": []any{
+			map[string]any{"type": "text", "body": "Before"},
+			keptVideo(),
+			map[string]any{"type": "text", "body": "After"},
+		}}
+	}
+	stored := s.saveStructured(t, "kept", data())
+	got := s.find(t, stored.ID)
+	if d := sameValues(data(), got.Data); d != "" {
+		t.Fatalf("the kept set came back changed:\n%s", d)
+	}
+	found, err := s.entries().Query(s.ctx, content.NewQuery("structured").Where(content.AttrSlug, content.Eq, "kept"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("Query = %v, %v", found, err)
+	}
+	if d := sameValues(data(), found[0].Data); d != "" {
+		t.Errorf("Query:\n%s", d)
+	}
+
+	// Through JSON and back, as the control panel sends it: the set
+	// matches the stored one, and validating keeps the stored copy.
+	raw, err := json.Marshal(got.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	var sent map[string]any
+	if err := dec.Decode(&sent); err != nil {
+		t.Fatal(err)
+	}
+	held := content.HeldSetsOf(s.types, bp.Fields, got.Data)
+	if !held.Holds("blocks", sent["blocks"].([]any)[1].(map[string]any)) {
+		t.Fatalf("the set sent back through JSON does not match the stored one: %v", sent["blocks"])
+	}
+	clean, err := bp.ValidateKeeping(s.types, sent, held)
+	if err != nil {
+		t.Fatalf("the set sent back through JSON was refused: %v", err)
+	}
+	if d := sameValues(data(), clean); d != "" {
+		t.Errorf("validating the data sent back:\n%s", d)
+	}
+
+	// Saving it as validated changes nothing, and another change keeps it.
+	time.Sleep(1100 * time.Millisecond)
+	again := s.find(t, stored.ID)
+	again.Data = clean
+	if err := s.entries().Save(s.ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	if !again.UpdatedAt.Equal(got.UpdatedAt) {
+		t.Errorf("saving the kept set as read changed UpdatedAt from %v to %v", got.UpdatedAt, again.UpdatedAt)
+	}
+	clean["title"] = "Kept, retitled"
+	again.Data = clean
+	if err := s.entries().Save(s.ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	want := data()
+	want["title"] = "Kept, retitled"
+	if d := sameValues(want, s.find(t, stored.ID).Data); d != "" {
+		t.Errorf("after another change:\n%s", d)
+	}
+
+	// Global set values and terms keep it the same way.
+	if err := s.store.GlobalSets().Save(s.ctx, &content.GlobalSet{Handle: "structured", Blueprint: "structured"}); err != nil {
+		t.Fatal(err)
+	}
+	s.saveGlobals(t, "structured", data())
+	if d := sameValues(data(), s.findGlobals(t, "structured").Data); d != "" {
+		t.Errorf("global set values:\n%s", d)
+	}
+	if err := s.store.Taxonomies().Save(s.ctx, &content.Taxonomy{Handle: "venues", Blueprint: "structured_term"}); err != nil {
+		t.Fatal(err)
+	}
+	termData := data()
+	delete(termData, "title")
+	if err := s.store.Terms().Save(s.ctx, &content.Term{Taxonomy: "venues", Slug: "hall", Title: "Hall", Data: termData}); err != nil {
+		t.Fatal(err)
+	}
+	term, err := s.store.Terms().Find(s.ctx, "venues", "hall")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTerm := data()
+	delete(wantTerm, "title")
+	if d := sameValues(wantTerm, term.Data); d != "" {
+		t.Errorf("term:\n%s", d)
+	}
+
+	// The developer puts the set back: it is read through its fields
+	// again, so its date is a date.
+	back := CompoundBlueprint()
+	for i := range back.Fields {
+		if back.Fields[i].Handle == "blocks" {
+			back.Fields[i].Sets = append(back.Fields[i].Sets, content.FieldSet{Handle: "video", Fields: []content.Field{
+				{Handle: "on", Type: "date"}, {Handle: "n", Type: "integer"}, {Handle: "quoted", Type: "text"},
+			}})
+		}
+	}
+	if err := back.Check(s.types); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Blueprints().Save(s.ctx, back); err != nil {
+		t.Fatal(err)
+	}
+	put := s.saveStructured(t, "put-back", map[string]any{"title": "Back", "blocks": []any{
+		map[string]any{"type": "video", "on": "2026-03-01", "n": json.Number("90"), "quoted": "1.50"},
+	}})
+	// Saved while the set was known: as a save would store it.
+	wantBack := map[string]any{"title": "Back", "blocks": []any{
+		map[string]any{"type": "video", "on": time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), "n": int64(90), "quoted": "1.50"},
+	}}
+	if d := sameValues(wantBack, s.find(t, put.ID).Data); d != "" {
+		t.Errorf("a set of a type the blueprint has:\n%s", d)
+	}
+	// The set stored while it was unknown is read through its fields too.
+	if err := s.store.Blueprints().Save(s.ctx, CompoundBlueprint()); err != nil {
+		t.Fatal(err)
+	}
+	gone := s.saveStructured(t, "gone", map[string]any{"title": "Gone", "blocks": []any{
+		map[string]any{"type": "video", "on": "2026-03-01", "n": int64(90), "quoted": "1.50"},
+	}})
+	if v := s.find(t, gone.ID).Data["blocks"].([]any)[0].(map[string]any)["on"]; v != "2026-03-01" {
+		t.Errorf("while the set is unknown, its date reads as %T %#v, want the text 2026-03-01", v, v)
+	}
+	if err := s.store.Blueprints().Save(s.ctx, back); err != nil {
+		t.Fatal(err)
+	}
+	wantBack["title"] = "Gone"
+	if d := sameValues(wantBack, s.find(t, gone.ID).Data); d != "" {
+		t.Errorf("once the blueprint has the set again:\n%s", d)
+	}
+}
+
 // testCompoundLimits stores values at the limits: compound fields four
 // deep, and a grid of content.MaxListItems rows. A longer grid, which
 // normalisation refuses, is kept as decoded.

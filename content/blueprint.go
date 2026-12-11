@@ -396,6 +396,22 @@ func emptyContainer(v any) bool {
 // failing value is listed: rows in order, and in each row its fields in
 // definition order, then keys the row should not have.
 func (b *Blueprint) Validate(types *FieldTypes, data map[string]any) (map[string]any, error) {
+	return b.ValidateKeeping(types, data, nil)
+}
+
+// ValidateKeeping validates data as [Blueprint.Validate] does, except that
+// a replicator set whose "type" names no set of its field is kept exactly
+// as it is, in its position, when held holds it: when the stored entry,
+// global set, or term the data replaces has a set of that type with the
+// same keys and values in the same field (see [HeldSetsOf]). So a set
+// whose type the blueprint dropped does not block saving what is stored,
+// while a new or changed set of an unknown type is refused as before,
+// with the rule "set_type". Each held set is kept as often as held holds
+// it, anywhere at its definition path: a copy beyond that is refused with
+// the rule "set_copy", whose message says how many are held and how many
+// data has. With nil held it is Validate.
+func (b *Blueprint) ValidateKeeping(types *FieldTypes, data map[string]any, held *HeldSets) (map[string]any, error) {
+	types = types.keeping(held, b.Fields, data)
 	verr := &ValidationError{Blueprint: b.Handle}
 	out := make(map[string]any, len(data))
 	for _, f := range b.Fields {
@@ -412,7 +428,7 @@ func (b *Blueprint) Validate(types *FieldTypes, data map[string]any) (map[string
 			continue
 		}
 		if ct, ok := ft.(CompoundType); ok {
-			nv, err := ct.NormalizeWith(types, f, v)
+			nv, err := ct.NormalizeWith(types.scoped(f.Handle), f, v)
 			if err != nil {
 				n := normalizer{}
 				n.nested(f.Handle, err, true)

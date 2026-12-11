@@ -36,6 +36,8 @@ var errNoGlobals = errors.New("skriveri: this flat-file store was opened Without
 type globalRecord struct {
 	values *content.GlobalValues
 	path   string
+	// kept are the sets kept as stored the file holds (see keptSet).
+	kept keptSets
 }
 
 func (s *Store) globalsDir() string { return filepath.Join(s.root, "globals") }
@@ -143,7 +145,7 @@ func (s *Store) scanGlobalValues(idx *index, handle, site, path string) {
 		idx.report(path, fmt.Errorf("values were found but global set %q is not defined: add %s", handle, s.globalSetPath(handle)))
 		return
 	}
-	values, err := parseGlobals(raw, g.Handle, idx.globalBlueprint(g), s.types)
+	values, kept, err := parseGlobals(raw, g.Handle, idx.globalBlueprint(g), s.types)
 	if err != nil {
 		idx.report(path, err)
 		return
@@ -152,16 +154,18 @@ func (s *Store) scanGlobalValues(idx *index, handle, site, path string) {
 	if fi, err := os.Stat(path); err == nil {
 		values.UpdatedAt = fi.ModTime().UTC().Truncate(time.Second)
 	}
-	idx.globals[globalKey(g.Handle, site)] = &globalRecord{values: values, path: path}
+	idx.globals[globalKey(g.Handle, site)] = &globalRecord{values: values, path: path, kept: kept}
 }
 
 // renderGlobals writes a global set's values as a YAML mapping: fields in
 // blueprint order, then other keys sorted, compound values in canonical
-// form at every depth (see writer). Empty values are "{}".
-func renderGlobals(g *content.GlobalValues, bp *content.Blueprint, types *content.FieldTypes) ([]byte, error) {
+// form at every depth (see writer), but a set kept as stored that kept
+// holds is written from its node. Empty values are "{}".
+func renderGlobals(g *content.GlobalValues, bp *content.Blueprint, types *content.FieldTypes, kept keptSets) ([]byte, error) {
 	if len(g.Data) == 0 {
 		return []byte("{}\n"), nil
 	}
+	w := newWriter(types, kept)
 	m := &yaml.Node{Kind: yaml.MappingNode}
 	done := map[string]bool{}
 	var keys []string
@@ -179,7 +183,7 @@ func renderGlobals(g *content.GlobalValues, bp *content.Blueprint, types *conten
 	}
 	sort.Strings(rest)
 	for _, k := range append(keys, rest...) {
-		n, err := valueNode(types, bp, k, g.Data[k])
+		n, err := w.valueNode(bp, k, g.Data[k])
 		if err != nil {
 			return nil, fmt.Errorf("skriveri: field %q of global set %q cannot be written as YAML: %w", k, g.Handle, err)
 		}
@@ -200,38 +204,42 @@ func renderGlobals(g *content.GlobalValues, bp *content.Blueprint, types *conten
 
 // parseGlobals reads a values file. Fields the blueprint defines are
 // normalised by their field types; a value that fails is kept as written,
-// for the service layer to report.
-func parseGlobals(raw []byte, handle string, bp *content.Blueprint, types *content.FieldTypes) (*content.GlobalValues, error) {
+// for the service layer to report. It returns the sets kept as stored the
+// file holds too (see keptSet).
+func parseGlobals(raw []byte, handle string, bp *content.Blueprint, types *content.FieldTypes) (*content.GlobalValues, keptSets, error) {
 	g := &content.GlobalValues{Handle: handle, Data: map[string]any{}}
+	kept := keptSets{}
 	text := strings.TrimPrefix(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\ufeff")
 	if strings.TrimSpace(text) == "" {
-		return g, nil
+		return g, kept, nil
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
-		return nil, fmt.Errorf("the values are not valid YAML: %w", err)
+		return nil, nil, fmt.Errorf("the values are not valid YAML: %w", err)
 	}
 	if len(doc.Content) == 0 {
-		return g, nil
+		return g, kept, nil
 	}
 	m := doc.Content[0]
 	if m.Kind != yaml.MappingNode {
-		return nil, errors.New("the values must be a YAML mapping of field handles to values, such as \"site_name: My site\"")
+		return nil, nil, errors.New("the values must be a YAML mapping of field handles to values, such as \"site_name: My site\"")
 	}
 	seen := map[string]bool{}
+	nodes := map[string]*yaml.Node{}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		kn, vn := m.Content[i], m.Content[i+1]
 		if kn.Kind != yaml.ScalarNode {
-			return nil, fmt.Errorf("line %d: keys must be plain strings", kn.Line)
+			return nil, nil, fmt.Errorf("line %d: keys must be plain strings", kn.Line)
 		}
 		key := kn.Value
 		if seen[key] {
-			return nil, fmt.Errorf("line %d: key %q appears more than once", kn.Line, key)
+			return nil, nil, fmt.Errorf("line %d: key %q appears more than once", kn.Line, key)
 		}
 		seen[key] = true
+		nodes[key] = vn
 		var v any
 		if err := vn.Decode(&v); err != nil {
-			return nil, fmt.Errorf("line %d: key %q: %w", kn.Line, key, err)
+			return nil, nil, fmt.Errorf("line %d: key %q: %w", kn.Line, key, err)
 		}
 		if v == nil {
 			continue
@@ -243,12 +251,12 @@ func parseGlobals(raw []byte, handle string, bp *content.Blueprint, types *conte
 		if !ok {
 			continue
 		}
-		if nv, ok, _ := normalizeField(types, f, v); ok {
+		if nv, ok, _ := normalizeField(types, f, v, nodes[f.Handle], kept); ok {
 			g.Data[f.Handle] = nv
 		}
 	}
 
-	return g, nil
+	return g, kept, nil
 }
 
 // globalSetRepo implements storage.GlobalSetRepository.
@@ -373,18 +381,22 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 		return &storage.NotFoundError{Kind: content.KindGlobalSet, Key: values.Handle}
 	}
 	bp := idx.globalBlueprint(set)
-	raw, err := renderGlobals(values, bp, s.types)
+	existing := idx.globals[globalKey(values.Handle, values.Site)]
+	var kept keptSets
+	if existing != nil {
+		kept = existing.kept
+	}
+	raw, err := renderGlobals(values, bp, s.types, kept)
 	if err != nil {
 		return err
 	}
 	// Compare what each would write rather than the file itself, so a
 	// save that changes nothing leaves a hand-written file as it is.
-	existing := idx.globals[globalKey(values.Handle, values.Site)]
 	was := &content.GlobalValues{Handle: values.Handle, Site: values.Site}
 	if existing != nil {
 		was = existing.values
 	}
-	before, err := renderGlobals(was, bp, s.types)
+	before, err := renderGlobals(was, bp, s.types, kept)
 	if err != nil {
 		return err
 	}
@@ -404,7 +416,7 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	path := s.globalValuesPath(handle, values.Site)
 	// Parse what will be written, so the index holds exactly what a reload
 	// would read.
-	stored, err := parseGlobals(raw, values.Handle, bp, s.types)
+	stored, storedKept, err := parseGlobals(raw, values.Handle, bp, s.types)
 	if err != nil {
 		return fmt.Errorf("skriveri: the values of global set %q could not be read back after rendering: %w", values.Handle, err)
 	}
@@ -419,7 +431,7 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	stored.UpdatedAt = now
 	stored.Site = values.Site
 	s.mu.Lock()
-	idx.globals[globalKey(values.Handle, values.Site)] = &globalRecord{values: stored, path: path}
+	idx.globals[globalKey(values.Handle, values.Site)] = &globalRecord{values: stored, path: path, kept: storedKept}
 	delete(idx.problems, path)
 	s.mu.Unlock()
 	g.UpdatedAt = now

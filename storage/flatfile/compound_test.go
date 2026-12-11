@@ -265,7 +265,13 @@ cast:
 		t.Errorf("read:\n%#v\nwant:\n%#v", got.Data, want)
 	}
 	wantProblems(t, s, "bad.md", `field "address": must be an object`)
-	wantProblems(t, s, "bad.md", `field "blocks.0.type": names no set of this field`)
+	// A set of a type the blueprint lacks (blocks.0) is no file problem:
+	// the entry is saveable and Problems of the CMS warns about it.
+	for _, p := range s.Problems() {
+		if strings.Contains(p.Err.Error(), "blocks.0") {
+			t.Errorf("a set of an unknown type is reported as a file problem: %v", p.Err)
+		}
+	}
 	wantProblems(t, s, "bad.md", `field "blocks.1.seats": must be a whole number`)
 	wantProblems(t, s, "bad.md", `field "blocks.1.sessions.0.at": must be a date and time`)
 	wantProblems(t, s, "bad.md", `field "cast.0.1": is not a field of this row`)
@@ -393,5 +399,43 @@ func TestCompoundGlobalsAndTermFiles(t *testing.T) {
 	termFile := read(t, filepath.Join(dir, "taxonomies", "venues", "hall.md"))
 	if want := strings.TrimPrefix(entryFront, "title: The show\n"); !strings.HasSuffix(termFile, "updated_at: 2024-06-01T12:00:00Z\n"+want+"---\n") {
 		t.Errorf("term file:\n%s\nwant it to end with:\n%s", termFile, want)
+	}
+}
+
+// A set whose type the blueprint no longer has, written from its values
+// (the file holds no lines it was read from), has its keys in a fixed
+// order, whatever order the map had: type, enabled, then the rest sorted,
+// at every depth, so a Git diff of it is stable. Once the file holds it,
+// saving it again writes those lines as they are (see
+// TestKeptSetLinesSurviveASave).
+func TestCompoundKeptSetKeyOrder(t *testing.T) {
+	dir := t.TempDir()
+	s := openStructured(t, dir)
+	path := filepath.Join(dir, "collections", "structured", "kept.md")
+	want := `blocks:
+  - type: text
+    body: Before
+  - type: video
+    enabled: false
+    alpha:
+      a: x
+      b: 2
+    url: https://example.com/v
+    zeta:
+      - 1
+      - two
+`
+	for range 5 {
+		data := map[string]any{"title": "Kept", "blocks": []any{
+			map[string]any{"type": "text", "body": "Before"},
+			map[string]any{"zeta": []any{int64(1), "two"}, "url": "https://example.com/v", "enabled": false, "alpha": map[string]any{"b": int64(2), "a": "x"}, "type": "video"},
+		}}
+		e := &content.Entry{ID: idA, Collection: "structured", Slug: "kept", Data: data}
+		if err := s.Entries().Save(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, path); !strings.Contains(got, want) {
+			t.Fatalf("file content:\n%s\nwant it to contain:\n%s", got, want)
+		}
 	}
 }

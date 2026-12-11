@@ -11,7 +11,8 @@ import (
 // MariaDB, and SQLite. Every identifier it writes is quoted for the
 // dialect; every value is a bound parameter, except fixed literals such as
 // JSON type names. JSON keys are field handles, which content.ValidHandle
-// limits to lowercase letters, digits, "_", and "-", so they are written
+// limits to lowercase letters, digits, "_", and "-", or, in the search
+// column, a handle followed by ":hidden" or ":fp", so they are written
 // into JSON paths as they are.
 type sqlDialect struct{ db.Dialect }
 

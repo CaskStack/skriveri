@@ -59,11 +59,11 @@ app, err := laravel.New(laravel.Options{
 | --- | --- | --- | --- |
 | `Authorizer` | `Authorize(ctx, Ability) error` | Before every call to the service layer acts; see [Abilities](#abilities) | Everything is allowed |
 | `SiteScoper` | `ScopeSite(ctx, site) (string, error)`, `AllowSite(ctx, site) error`, `InSite(ctx, site) context.Context` | Every call that reads or writes entries, global values, or their revisions; see [Sites](#sites) | One site, stored as `""` |
-| `EntryChecker` | `CheckEntry(ctx, *EntryCheck) error` | Every entry save, before validation | Nothing more is checked |
+| `EntryChecker` | `CheckEntry(ctx, *EntryCheck) error` | Every entry save, before validation, and every [live preview](#live-preview) start and update | Nothing more is checked |
 | `GlobalPlacer` | `PlaceGlobal(ctx, set, site) GlobalPlace` | Every read and save of a global set's values | A site's values are its own |
 | `EntryPresenter` | `PresentEntry(ctx, surface, entry, out)` | Whenever an entry is turned into JSON or a table; see [Presenting content](#presenting-content) | Skriveri's keys only |
 | `GlobalPresenter` | `PresentGlobal(ctx, surface, global, out)` | Whenever a global set's values are turned into JSON | Skriveri's keys only |
-| `PanelMiddleware` | `PanelMiddleware() []web.Middleware` | Every panel request, after the gate, before Inertia | — |
+| `PanelMiddleware` | `PanelMiddleware() []web.Middleware` | Every panel request, after the gate, before Inertia; and a public request whose `skriveri_preview` names a live preview, to find who is asking (see [Live preview](#live-preview)) | — |
 | `PanelRoutes` | `PanelRoutes(*routing.Router)` | When the panel's routes are built | — |
 | `PanelSharer` | `PanelShare(r, inertia.Props) error` | Every panel page's shared props | — |
 | `PanelPager` | `PanelPage(r, *PanelPage) (*web.Response, error)` | Before a panel page renders | — |
@@ -87,10 +87,10 @@ The service layer names what each call is about to do as an `Ability`, and asks 
 
 ```go
 type Ability struct {
-    Action string // view, create, edit, delete, publish, upload, manage, create, prune
+    Action string // view, create, edit, delete, publish, upload, manage, configure, submit, prune, reindex
     Kind   string // entries, terms, globals, assets, asset folders, problems,
                   // collections, global sets, taxonomies, revisions, forms,
-                  // submissions
+                  // submissions, search
     Handle string // the collection, taxonomy, global set, or form, or ""
 }
 ```
@@ -100,7 +100,8 @@ type Ability struct {
 - **Entries:** `view` (reading a collection, its blueprint, its entries), `create`, `edit`, `delete`, and `publish`, which every save that publishes, unpublishes, or changes a published entry asks as well as `create` or `edit`. So a context allowed `edit` but not `publish` writes drafts only.
 - **Terms:** `view`, `edit` (saving, renaming, merging), `delete`. **Global values:** `view`, `edit`.
 - **Assets:** `view`, `upload`, `delete`; **asset folders:** `manage`. **Problems:** `view`.
-- **Collections, global sets, taxonomies:** `create`. **Revisions:** `prune`. Restoring a revision asks what the equivalent save asks.
+- **Collections, global sets, taxonomies:** `create`. **Revisions:** `prune`. **Search:** `reindex` (`skriveri:search:reindex`). Restoring a revision asks what the equivalent save asks.
+- **Live preview:** it asks what saving the entry asks, and nothing of its own (see [Live preview](#live-preview)).
 - **Forms:** `create`, and `configure` on a form. **Submissions**, with the form as the handle: `view` (reading a form and its submissions, and exporting them), `edit` (marking as spam, making fake ones), `delete`, and `submit`, which the public route asks with no actor. See [Forms](#forms).
 
 Lists leave out what the context may not `view` (collections, global sets, taxonomies in the panel's nav and in `list_collections`) instead of failing.
@@ -182,6 +183,18 @@ The `mcp` package exports what Skriveri's own tools use: `Success`, `Decode`, `O
 - A `PublicPager` adds to the pages `Show` and `ShowPage` render: with `page.Head`, it may merge into the head (`head.Merge`); with `page.Props` (an Inertia page), it may add props. `SiteEntry.Shows(other)` says whether the page would show another entry (published, not in the future), for links to related entries.
 
 View functions of an extension's own are registered in its `Register` with `app.ViewFuncs`. Name them `skriveri*`.
+
+## Live preview
+
+A [live preview](rendering.md#live-preview) shows an entry's public page with values that are not saved. It adds no hook and no `Ability` of its own: it asks the hooks you already have for what a save would ask, so a rule an extension adds to saving holds for previews too.
+
+- **Abilities.** `StartPreview` and `UpdatePreview` ask what a save of the entry with that status asks: `create` on the collection's entries for an entry that was never saved, or `edit` for a stored one, and `publish` as well when the entry is published before or after (a preview of an entry never saved, with no status, is a draft; one of a stored entry has the stored entry's status). `CanPreview` asks the same, and it is what the edit page's `preview` prop uses, so a site scoper that refuses an entry's site also turns the Preview button off with a reason. With the fake extension the tests use, whose roles give `create` and `edit` but not `publish` on a collection, such a user may preview a draft and is refused `publish news entries` for a published page, and one who may only `view` is refused `create` or `edit`. `UpdatePreview` and `EndPreview` accept the actor who started the preview (the same non-empty actor ID) and anyone else who may save the entry; an update asks what saving asks for its status again, even of its owner. `view` is not asked.
+- **When the page is shown.** A public request that carries `skriveri_preview` for a live preview runs the control panel's gate (`Config.Authorize`) and then every extension's `PanelMiddleware`, as a panel request does, and the context they give is what the ability check uses: an extension that puts a user's roles or a site in the context from its panel middleware does so here too. The response of that run is thrown away, and a request they refuse gets the page as visitors see it, with no sign a preview exists. Keep a `PanelMiddleware` free of effects that matter to a response, since it runs on a request that is not a panel page; a request whose token is malformed or names no preview does not run it. The actor must be allowed to save the entry as previewed, as it is now: the roles the actor had when the preview started do not matter.
+- **`EntryChecker`.** Every start and update runs the checkers with an `EntryCheck` as a save does: `Entry` is a copy of the entry as the preview shows it (its values normalised with the blueprint), and `Previous` is the stored entry, or nil for one never saved. A checker's **error refuses the preview**. What it reports with `check.Fail` is **advisory**: those problems come first in the preview's `Problems` (the panel's note, an agent's `problems`) and the preview still shows. For a new entry, the `Site` a checker leaves on `check.Entry` is the site the preview keeps. Checkers do not run again when the page is shown.
+- **Site scoping.** A new entry's site is what the checkers leave on it, passed through the `SiteScoper`'s `ScopeSite`, and kept with the preview; a site the context may not work in refuses the start with `forbidden`. A stored entry's site is its own, which `AllowSite` checks, and a previewed page is shown only on that site's URLs: a preview started on one site is not shown on another's. When the page is shown, the panel middleware's context has to be allowed in that site, as a save would be.
+- **URLs.** The preview's link is `EntryURL`'s: a `PublicURLer` that puts a prefix or a host on entry URLs puts it on the link, and one that returns `""` for the entry gives `preview_no_url`.
+
+The `PublicPager` and the other public-site hooks run for a previewed page as they do for any page.
 
 ## Forms
 

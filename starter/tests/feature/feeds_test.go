@@ -75,6 +75,8 @@ func TestTheSitemapListsOnlyPublicPages(t *testing.T) {
 		"http://example.com/blog/welcome-to-skriveri-starter",
 		"http://example.com/blog/deploying-your-site",
 		"http://example.com/about",
+		"http://example.com/contact",
+		"http://example.com/building-blocks",
 	} {
 		if !slices.Contains(locs, want) {
 			t.Errorf("the sitemap lacks %s: %q", want, locs)
@@ -85,7 +87,7 @@ func TestTheSitemapListsOnlyPublicPages(t *testing.T) {
 			t.Errorf("the sitemap lists %s, which is not public", hidden)
 		}
 	}
-	if len(locs) != 8 {
-		t.Errorf("the sitemap lists %d pages, want 8: %q", len(locs), locs)
+	if len(locs) != 10 {
+		t.Errorf("the sitemap lists %d pages, want 10: %q", len(locs), locs)
 	}
 }

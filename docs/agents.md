@@ -1,6 +1,6 @@
 # Agents
 
-Skriveri has a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, so AI agents such as Claude Code, Cursor, or your own can operate your content: list collections, learn what an entry must contain, and read, search, create, update, and delete entries. The same server builds forms and reads what visitors sent through them.
+Skriveri has a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, so AI agents such as Claude Code, Cursor, or your own can operate your content: list collections, learn what an entry must contain, and read, search, create, update, patch, and delete entries, and show a person a proposed change before it is saved. The same server builds forms and reads what visitors sent through them.
 
 The server's tools call the same service layer as the control panel and the console commands, so an agent is held to exactly the same rules: blueprints validate its data, slugs must be unique, and errors say what to fix.
 
@@ -9,6 +9,8 @@ The server's tools call the same service layer as the control panel and the cons
 - [Connecting over HTTP](#connecting-over-http)
 - [Settings](#settings)
 - [Tools](#tools)
+- [Patching values](#patching-values)
+- [Previewing a change](#previewing-a-change)
 - [Forms](#forms)
 - [Resources](#resources)
 - [Errors](#errors)
@@ -152,11 +154,14 @@ The server tells the agent how to work when it connects: call `list_collections`
 | --- | --- | --- |
 | `list_collections` | none | `{collections: [{handle, title, dated, route, blueprint, count}]}` |
 | `get_collection` | `collection` | `{collection: {handle, title, dated, route, blueprint, count, default_order}, blueprint: {handle, title, fields: [{handle, type, display, instructions, required, config, fields?, sets?}]}, schema}`. `fields` (a group's or grid's) and `sets` (a replicator's, each `{handle, display, instructions, fields}`) hold the child fields of a [structured field](#structured-content). `schema` is the JSON Schema (draft 2020-12) an entry's `data` must satisfy. |
-| `list_entries` | `collection`, and optionally `status` (`draft` or `published`), `search` (title or slug, ignoring case), `where: [{field, op, value}]`, `order_by: [{field, dir}]`, `limit` (1 to 100, 25 unless set), `offset` | `{collection, entries: [{id, slug, title, status, scheduled, date, updated_at}], total, limit, offset, has_more}` |
+| `list_entries` | `collection`, and optionally `status` (`draft` or `published`), `search` (ignoring case: the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `where: [{field, op, value}]`, `order_by: [{field, dir}]`, `limit` (1 to 100, 25 unless set), `offset` | `{collection, entries: [{id, slug, title, status, scheduled, date, updated_at}], total, limit, offset, has_more}` |
 | `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, data}}` |
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date`, `message` | `{entry}` as `get_entry` returns it |
 | `update_entry` | `id`, and at least one of `slug`, `status`, `date` (`null` removes it), `data`; optionally `message` | `{entry}` |
+| `patch_entry` | `id`, `operations` (a list of `{op, path, value?, index?, from?, to?, test?}`), and optionally `if_updated_at`, `message` | `{entry}` as `get_entry` returns it. See [Patching values](#patching-values). |
 | `delete_entry` | `id`, and optionally `message` | `{deleted: {id, collection, slug, title}}` |
+| `preview_entry` | `collection`, and optionally `id`, `data`, `slug`, `status`, `date`, `token` | `{token, url, expires_at, problems}`. Saves nothing: shows a proposed change on the entry's public page, to a person signed in to the control panel. `token` updates an earlier preview. See [Previewing a change](#previewing-a-change). |
+| `end_preview` | `token` | `{ended: true}` |
 | `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `upload_asset` | `name` (with its extension, such as `cover.jpg`), `content` (the file's bytes, base64, at most 5 MiB decoded), and optionally `dir` | `{asset}`, as `list_assets` shows one |
 | `delete_asset` | `path` | `{deleted, references: [{kind, collection, id, slug, title, field, site}]}`: the entries (`kind` `entry`), global sets' values (`global`; `collection`, `id`, and `slug` are the set's handle), and terms (`term`; `collection` is the taxonomy, `id` and `slug` the term's slug) that still name it |
@@ -168,8 +173,9 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `list_globals` | none | `{globals: [{handle, title, blueprint, updated_at}]}`; `updated_at` is `null` before a set's values are first saved |
 | `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
 | `update_global` | `handle`, `data` (at least one field), and optionally `message` | `{global}` as `get_global` returns it |
+| `patch_global` | `handle`, `operations`, and optionally `if_updated_at`, `message` | `{global}` as `get_global` returns it. The operations of `patch_entry`, on a global set's values. |
 | `list_revisions` | `collection` and `entry` (its ID or slug; a deleted entry's ID works), or `global`; optionally `limit` (1 to 100, 20 unless set) and `offset` | `{revisions: [{id, subject, action, created_at, actor, message, title, slug?, status?}], total, limit, offset, has_more}`, newest first |
-| `get_revision` | `id`, and optionally `against` (`current`, the default; `previous`; or another revision's ID) | `{revision: {..., snapshot: {data, slug?, status?, date?}}, diff: {revision, against, older, newer, changes: [{field, change, old, new, label, type, lines?, items?}]}}`; `items: {added, removed}` lists what changed in a list of strings, such as a `terms` field's slugs |
+| `get_revision` | `id`, and optionally `against` (`current`, the default; `previous`; or another revision's ID) | `{revision: {..., snapshot: {data, slug?, status?, date?}}, diff: {revision, against, older, newer, changes: [{field, change, old, new, label, type, lines?, items?}]}}`; `items: {added, removed}` lists what changed in a list of strings, such as a `terms` field's slugs. A grid's rows and a replicator's sets are compared by content, not position: a change of kind `moved` is a row or block that only changed place, and a list item's change carries `old_position` and `new_position` (`null` where that version of the list does not have the item) |
 | `restore_revision` | `id`, and optionally `message` | `{restored, recorded, dropped, recreated, entry \| global}`: the revision restored, the `restored` revision recorded (`null` when nothing changed), the value paths left out because the blueprint no longer has them (a field, a child field such as `cast.1.since`, or a set such as `blocks.0`), whether a deleted entry was created again, and the entry or set as stored |
 | `list_forms` | none | `{forms: [{handle, title, stores, fields, submissions: {submitted, spam, latest_at}, submit: {method, path, enabled, body}}]}` |
 | `get_form` | `form` | `{handle, title, stores, definition, definition_complete, schema, submissions: {submitted, spam, latest_at}, submit}`. `definition` is the form's YAML file as JSON, which `save_form` takes back when `definition_complete` is true; for an actor who may not configure the form it leaves out `connections` and `config` and `definition_complete` is false; `schema` is the JSON Schema of one submission's data. |
@@ -196,13 +202,13 @@ Collections and global sets with `revisions: true` keep a history (see [Revision
 
 Extensions may add tools, arguments to these tools, keys to their results, and instructions (see [Extensions](extensions.md#the-mcp-server)); Skriveri Pro's several sites add `list_sites`, `localize_entry`, and a `site` argument, described in Pro's docs. An extension's tools that change content are left out of a read-only server too.
 
-`update_entry` changes only what it is given. Data keys it receives replace those fields' values, a key set to `null` removes that field, and keys it doesn't receive keep their values. A group, grid, or replicator field is replaced whole, not merged (see [Structured content](#structured-content)). The whole entry is then validated again, as a save from the control panel is.
+`update_entry` changes only what it is given. Data keys it receives replace those fields' values, a key set to `null` removes that field, and keys it doesn't receive keep their values. A group, grid, or replicator field is replaced whole, not merged (see [Structured content](#structured-content)); to change single values inside one, use [`patch_entry`](#patching-values). The whole entry is then validated again, as a save from the control panel is.
 
 When `create_entry` gets no `slug`, it derives one from `data.title`: it lower-cases the title, writes common accented Latin letters without their accents (`é` becomes `e`, `æ` `ae`, `ø` `o`, `å` `a`, `ß` `ss`), turns every run of other characters into one hyphen, trims hyphens from both ends, and cuts the result to 200 characters at a hyphen. So `Hello, World!` becomes `hello-world`. If the slug is already used, the call fails with `slug_taken`. If there is no title to derive a slug from because the data is invalid (a required title is missing, say), the call fails with `validation_failed`, listing the title and every other problem with the data, and its message says a slug can be passed or is derived from the title. Only when the data is otherwise valid and the title still gives no usable slug (`"!!!"`, say) does it fail with `invalid_arguments` for `slug`, and the agent passes a slug of its own.
 
 Dates are RFC 3339 in UTC, such as `2024-05-01T14:30:00Z`, or `YYYY-MM-DD` for midnight UTC. `create_entry` in a dated collection without a `date` dates the entry now, by the application's clock; `update_entry` never adds a date it isn't given. `scheduled` is true for a published entry whose date is in the future: the site shows it once its date passes.
 
-A problem's `kind` is `unreadable` (the file was skipped and is not on the site), `invalid` (the file was loaded and is still shown, but has values its blueprint doesn't allow), or `missing` (the content directory was not found, so there is no content at all: the server is usually running from the wrong directory). Its `path` is relative to the application's base path when the file is inside it. In `data`, a `date` field is `YYYY-MM-DD`, or RFC 3339 when its config has `time: true`.
+A problem's `kind` is `unreadable` (the file was skipped and is not on the site), `invalid` (the file was loaded and is still shown, but has values its blueprint doesn't allow), `missing` (the content directory was not found, so there is no content at all: the server is usually running from the wrong directory), or `warning` (nothing is lost, but a developer should look: a kept set whose type left the blueprint, which the site never shows; `skriveri:doctor` exits 0 for it). Its `path` is relative to the application's base path when the file is inside it. In `data`, a `date` field is `YYYY-MM-DD`, or RFC 3339 when its config has `time: true`.
 
 ## Structured content
 
@@ -247,9 +253,9 @@ A blueprint may nest fields: a `group` is an object, a `grid` a list of rows wit
 }
 ```
 
-So a page of blocks is `data: {"title": "The show", "blocks": [{"type": "text", "body": "..."}, {"type": "image", "photo": ["night-manager.jpg"], "caption": "The Night Manager"}, {"type": "signup", "enabled": false, "form": "newsletter"}]}`. A set must name one of the field's sets in `type`. `enabled: false` keeps a set in the content and hides it from the public site; `enabled: true` is the same as leaving it out. Empty values (`null`, `""`, `[]`, `{}`) at any depth mean "no value" and are not stored, and a grid row left with nothing in it is dropped.
+So a page of blocks is `data: {"title": "The show", "blocks": [{"type": "text", "body": "..."}, {"type": "image", "photo": ["night-manager.jpg"], "caption": "The Night Manager"}, {"type": "signup", "enabled": false, "form": "newsletter"}]}`. A set must name one of the field's sets in `type`. The exception is a set the entry already holds, whose type the blueprint no longer has: an update that sends it back exactly as `get_entry` returned it keeps it (it is not shown on the site), and anything else with an unknown `type`, a new set or a changed one, is refused with `set_type`, so a typo is caught. `content_problems` lists such sets as `warning`. `enabled: false` keeps a set in the content and hides it from the public site; `enabled: true` is the same as leaving it out. Empty values (`null`, `""`, `[]`, `{}`) at any depth mean "no value" and are not stored, and a grid row left with nothing in it is dropped.
 
-**Replace the whole field.** `update_entry`, `update_global`, and `save_term` replace a compound field's value; they do not merge into it. To change one row or block, the agent reads the entry with `get_entry` (or `get_global`), changes the list, and sends the field's full value back. A key left out of the call keeps its value, and a compound field set to `null` is removed. There are no row ids, so rows and blocks are named by their position, and sending a list in a new order reorders it. An entry's history compares rows by position too: a list that loses its first row shows as changed rows and a removed last one.
+**Replace the whole field, or patch one value.** `update_entry`, `update_global`, and `save_term` replace a compound field's value; they do not merge into it. To change one row or block with them, the agent reads the entry with `get_entry` (or `get_global`), changes the list, and sends the field's full value back, which is slow for a long page and overwrites a concurrent edit to another block. A key left out of the call keeps its value, and a compound field set to `null` is removed. `patch_entry` and `patch_global` change single values instead: see [Patching values](#patching-values). There are no row ids, so rows and blocks are named by their position, and sending a list in a new order reorders it. An entry's history compares rows and blocks by content: a list that loses its first row shows as one removed row, and a block that only changed place as `moved`, each change with its `old_position` and `new_position`.
 
 **Errors name the value.** A `validation_failed` error's `field` is the dotted path of the failing value, with a row's or block's position (from 0) after its list's handle, and `path` repeats it as segments (a top-level field has none). Every failing value is listed, in the blueprint's order. `params` holds what a program needs: `{"max": 50}` for too many blocks, `{"sets": ["text", "image", "signup"]}` for a block whose `type` names no set. For example, a page whose address has no city, whose first cast row has no actor, whose second block is a `video`, and whose third has a key its set does not define answers (without its `message` and `blueprint`):
 
@@ -261,17 +267,187 @@ So a page of blocks is `data: {"title": "The show", "blocks": [{"type": "text", 
   "errors": [
     {"field": "address.city", "path": ["address", "city"], "rule": "required", "message": "is required: provide a single line of text"},
     {"field": "cast.0.actor", "path": ["cast", "0", "actor"], "rule": "required", "message": "is required: provide a single line of text"},
-    {"field": "blocks.1.type", "path": ["blocks", "1", "type"], "rule": "set_type", "message": "names no set of this field: use one of \"text\", \"image\", \"signup\"; got \"video\"", "params": {"sets": ["text", "image", "signup"]}},
+    {"field": "blocks.1.type", "path": ["blocks", "1", "type"], "rule": "set_type", "message": "names no set of this field: use one of \"text\", \"image\", \"signup\"; got \"video\" (a set of a type the blueprint no longer has is kept only when the stored entry already holds it unchanged)", "params": {"sets": ["text", "image", "signup"]}},
     {"field": "blocks.2.alt", "path": ["blocks", "2", "alt"], "rule": "unknown", "message": "is not a field of set \"image\"; remove it or use one of: photo, caption"}
   ]
 }
 ```
 
-The rules a compound value adds are `required`, `type` (the wrong kind of value, or a row that is not an object), `unknown`, `set_type`, `min_rows`, `max_rows`, `max_sets`, and `max_items` (more than 500); the rest are the leaf field's own. The keys of a block whose `type` is missing or unknown are not checked until its `type` is fixed.
+The rules a compound value adds are `required`, `type` (the wrong kind of value, or a row that is not an object), `unknown`, `set_type`, `min_rows`, `max_rows`, `max_sets`, and `max_items` (more than 500); the rest are the leaf field's own. The keys of a block whose `type` is missing or unknown are not checked until its `type` is fixed. A `set_type` message says which types exist, and that a set of a type the blueprint dropped is kept only when the stored entry already holds it unchanged.
 
 **On the console.** `skriveri:entry` and `skriveri:global` show a compound value in their table as a summary (`2 fields` for a group, `3 items` for a grid or replicator), and print the value after the table as indented YAML under the field's handle, with its keys sorted and its dates in plain form; `skriveri:revision` shows the summaries only. `--json` prints the data as `get_entry` does. `skriveri:global:set` takes a YAML or JSON value and replaces the whole field. `skriveri:schema {collection}` prints the schema.
 
 **In the files.** An agent editing flat files writes the same values as YAML in the front matter, in any key order: Skriveri reads them, and writes the keys in the blueprint's order the next time it saves the entry (see [Storage](architecture.md#storage)). A value that does not fit its blueprint still loads and is still shown, and `content_problems` lists the file with the path of each failing value, such as `field "blocks.1.seats": must be a whole number`.
+
+## Patching values
+
+`patch_entry` (and `patch_global`, for a global set's values) applies an ordered list of operations to the stored data in memory, validates the result as `update_entry` does, and saves it once: one save, one revision, the same abilities, and the same `validation_failed` errors. If any operation, precondition, or the validation fails, nothing is saved. Use it to change one caption in a page of two hundred blocks without reading and sending back all of them, and without overwriting someone else's edit to another block.
+
+A **path** is a value path: field handles joined by dots, with a list item's position (from 0) after a grid or replicator field: `title`, `address.city`, `cast.0.role`, `blocks.2.caption`, `address.visits.1.count`. The same paths name the failing value in `validation_failed`. The first segment is a data field; `slug`, `status`, `date`, and the other attributes are not data, and a patch on them fails with the rule `attribute`, which points to `update_entry`. A path may cross a set that is hidden from the site (`"enabled": false`) like any other, since the set is still content; a set's `enabled` is a value like its others (`{"op": "set", "path": "blocks.2.enabled", "value": false}` hides block 2, and removing it shows the block again).
+
+| `op` | Keys | Does |
+| --- | --- | --- |
+| `set` | `path`, `value` | Puts `value` at `path`: a leaf, a whole row or block, or a whole field. A group that has no value yet is created on the way, so `address.city` works on an entry with no `address`. `value` is never `null`: use `remove`. |
+| `remove` | `path` | Removes the value at `path`: a key, so the field has no value, or a list item, which shifts the later items up. |
+| `insert` | `path` (the list), `value`, optionally `index` | Puts `value` into the list at `index` (0 to its length), or at the end when `index` is left out, shifting the later items down. A row is an object of its fields; a block is an object with its `type`. The list may be a grid, a replicator, or a field of several values, such as terms; a list with no items yet is created. |
+| `move` | `path` (the list), `from`, `to` | Moves the item at `from` to position `to`, as the list is after the move. |
+| `test` | `path`, `value` | Changes nothing; fails the patch unless the value at `path` equals `value` (`null`: unless it has none). |
+
+Operations see the result of the ones before them, so positions shift: after `remove` of `blocks.0`, the block that was at 1 is at 0. **Guard an edit with a precondition** so a position that moved cannot make you change the wrong block. Any operation may carry `test: {path, value}`, checked just before it (without a `path`, its own path is tested), and `test` is an operation too. Numbers are equal however they are written, a date is the text `get_entry` shows (`2024-05-01`), and a list or an object is compared whole. `if_updated_at` (the `updated_at` you read, RFC 3339) guards the whole call: the patch fails with `stale_update` if the entry or set was saved since. It has the resolution of `updated_at`, a second, so on a busy entry put `test` on the values you depend on as well. A patch reads the entry and then writes it, as `update_entry` does; the preconditions are what make two agents safe.
+
+An example. A page whose blocks are `[text, image, quote, image]` has the caption of its first image changed, and a closing line added after it, if position 1 is still that image:
+
+```json
+{
+  "id": "01HZY3N7Q8V9W0X1Y2Z3A4B5C6",
+  "operations": [
+    {"op": "set", "path": "blocks.1.caption", "value": "The night manager", "test": {"path": "blocks.1.type", "value": "image"}},
+    {"op": "insert", "path": "blocks", "index": 2, "value": {"type": "text", "body": "Photo: the studio."}, "test": {"path": "blocks.1.caption", "value": "The night manager"}}
+  ],
+  "message": "Reworded the first image's caption and added a credit"
+}
+```
+
+The result is the entry, as `get_entry` returns it. If the block at 1 had become a `quote`, the call would fail without saving:
+
+```json
+{
+  "code": "invalid_patch",
+  "message": "operation 0 (test blocks.1.type): the value at \"blocks.1.type\" is \"quote\", not \"image\": the content changed since you read it, or the position moved. Read the entry again (get_entry) and work out the operations afresh. Nothing was saved.",
+  "operation": 0,
+  "op": "test",
+  "field": "blocks.1.type",
+  "path": ["blocks", "1", "type"],
+  "rule": "test_failed",
+  "params": {"expected": "image", "actual": "quote"},
+  "collection": "pages",
+  "entry": "01HZY3N7Q8V9W0X1Y2Z3A4B5C6"
+}
+```
+
+**Errors name the operation.** An operation that cannot be applied fails with `invalid_patch` (`stale_update` for a stale `if_updated_at`) and the keys above: `operation` is its position in `operations` (from 0; absent for the patch as a whole), `op` (a failed precondition is a `test`, with the tested path, at the position of the operation that carries it), `field` the path as written and `path` its segments, `rule`, `params`, and `collection` and `entry`, or `global`. The message says what a valid call looks like. The rules:
+
+| `rule` | Means | `params` |
+| --- | --- | --- |
+| `invalid_operation` | The operation is malformed: no `op` or `path`, an unknown `op`, a missing `value`, `from`, or `to`, a key the `op` does not take, an unknown key, a position that is not a number, or no operations (at most 500). | `ops`, `length`, or `max` |
+| `attribute` | The path starts with an entry attribute. | |
+| `unknown_field` | The blueprint has no such field there. | `fields`, the handles that exist (a set's include `type` and `enabled`) |
+| `path_not_found` | There is no value at the path, or a step of it, to remove or follow. | |
+| `not_a_container` | The path goes through a value that has no children, such as a string. | |
+| `not_a_list` | `insert` or `move` at a path that holds no list, or at a list item. | |
+| `index_out_of_range` | A position is past the list's end. The message gives the length and the valid range. | `length`, `index` |
+| `unknown_set` | An inserted block has no `type`, or one the replicator does not have. | `sets` |
+| `not_an_object` | An inserted row or block is not an object. | `fields` or `sets` |
+| `test_failed` | A precondition does not hold. | `expected`, `actual` |
+| `stale` | `if_updated_at` is not the current `updated_at` (code `stale_update`). | `if_updated_at`, `updated_at` |
+
+When every operation applies and the result is invalid, the error is the usual `validation_failed`, with the paths of the failing values, and nothing is saved. A read-only server has neither tool. `patch_entry` asks the same abilities as `update_entry`: `forbidden` is returned before any operation is looked at.
+
+The console has the same: `skriveri:entry:patch {id}` (or a collection and a slug) with one `--op` JSON object per operation, or a JSON list, and `skriveri:global:patch {handle}`; `--if-updated-at`, `--message`, and `--json`, which prints the entry or set as `skriveri:entry --json` does and, on failure, `{"error": {...}}` with the keys above. For example:
+
+```bash
+./app skriveri:entry:patch blog hello-world --json \
+  --op '{"op": "set", "path": "blocks.1.caption", "value": "The night manager", "test": {"path": "blocks.1.type", "value": "image"}}' \
+  --op '{"op": "insert", "path": "blocks", "index": 2, "value": {"type": "text", "body": "Photo: the studio."}}'
+```
+
+Taxonomy terms have no patch tool: a term's `data` is small, and `save_term` changes only the keys it is given.
+
+## Previewing a change
+
+`preview_entry` lets an agent show a person what an entry would look like with a change, **before anything is saved**. Use it when a person asked to see a change first, or when the change is big enough that they should look at the page before it is stored (a rewritten page of blocks, a new landing page). It does not replace `create_entry` or `update_entry`: nothing is written, no revision is recorded, and nothing reaches Git or a visitor. When the person likes it, the agent makes the change with the tool that saves.
+
+The tool keeps the values for 30 minutes and returns a link. The link is the entry's own public page with `?skriveri_preview=<token>` added, rendered by the site's own route and views with the values the agent sent. It is a **path** on the site (`/blog/hello-world?skriveri_preview=...`), so the agent gives the person the site's address in front of it. The person must be signed in to the control panel in their browser and allowed to save the entry; to anyone else, including the agent, the link shows the page as visitors see it. The agent cannot look at the page: what it learns from the call is `problems`. Only entries in a collection that has a `route` can be previewed.
+
+| Argument | |
+| --- | --- |
+| `collection` | The collection's handle. Required. |
+| `id` | The stored entry's ID, when the change is to an existing entry. Leave it out for an entry that does not exist yet. |
+| `data` | The entry's field values, as `create_entry` takes them: the **whole** set the preview shows, not a merge. |
+| `slug`, `status`, `date` | The entry's slug, status (`draft` or `published`), and date (RFC 3339 or `YYYY-MM-DD`). |
+| `token` | A preview's token from an earlier call: update that preview instead of starting one. |
+
+**What is left out.** The server fills in what the call leaves out, the same for the tool, the console command, and any other caller: starting a preview of an existing entry (`id`), anything left out is the stored entry's: its values, slug, status, and date. Starting one for an entry that does not exist yet, the slug is derived from `data.title` as `create_entry` derives it, the status is `draft`, and a dated collection's entry is dated at the time of the preview. An explicit `status` always wins. Updating a preview (`token`), `slug`, `status`, and `date` that are left out **stay as the preview has them**, whether or not `id` is given; `data` replaces the preview's values whole and is required unless `id` is given, in which case leaving it out goes back to the stored entry's values; `date: ""` clears the date. The collection (and `id`, if given) must be the preview's: a preview shows one entry for good.
+
+**Nothing blocks a preview.** The values are checked against the blueprint, but leniently: required fields are not enforced (a missing title is fine as long as there is a slug), and a value its field refuses is left out of the preview and listed in `problems` by value path, in the shape of a failed save's errors. `problems` is `null` when nothing was left out. These are not errors: the call succeeded, and the same values would fail a save, so the agent fixes them before it saves. What does refuse a preview is an entry the page cannot be shown for: a slug, status, or date the entry could not have, no slug and no title to derive one from, a collection without a route, or a route that needs a value the entry does not have.
+
+An example. In the `blog` collection that `skriveri:make:collection blog --dated --route '/blog/{slug}'` makes, a person asked how the `hello-world` post would look with a shorter title and fresh text. The agent starts a preview of the stored post:
+
+```json
+{
+  "collection": "blog",
+  "id": "01M9K41FGQTC32VTEPDWT1F5Q1",
+  "data": {"title": "Hello, world", "content": "Some *fresh* text."}
+}
+```
+
+The answer is a one-line summary, then the same JSON as text (`structuredContent` has it too):
+
+```json
+{
+  "expires_at": "2024-05-01T12:30:00Z",
+  "problems": null,
+  "token": "oBniRid_LuTQZIcF0kzLlSRavoMSM0Q8hCM5aZajuMY",
+  "url": "/blog/hello-world?skriveri_preview=oBniRid_LuTQZIcF0kzLlSRavoMSM0Q8hCM5aZajuMY"
+}
+```
+
+The person opens `https://example.com` plus that `url` and asks for a different address and a longer text. The agent updates the same preview with the token, a new `slug`, and a text its field refuses:
+
+```json
+{
+  "collection": "blog",
+  "id": "01M9K41FGQTC32VTEPDWT1F5Q1",
+  "token": "oBniRid_LuTQZIcF0kzLlSRavoMSM0Q8hCM5aZajuMY",
+  "slug": "hello",
+  "data": {"title": "Hello, world", "content": 42}
+}
+```
+
+```json
+{
+  "expires_at": "2024-05-01T12:30:00Z",
+  "problems": {
+    "blueprint": "blog",
+    "collection": "blog",
+    "entry": "01M9K41FGQTC32VTEPDWT1F5Q1",
+    "errors": [
+      {"field": "content", "message": "must be a Markdown string; got number 42", "rule": "type"}
+    ]
+  },
+  "token": "oBniRid_LuTQZIcF0kzLlSRavoMSM0Q8hCM5aZajuMY",
+  "url": "/blog/hello?skriveri_preview=oBniRid_LuTQZIcF0kzLlSRavoMSM0Q8hCM5aZajuMY"
+}
+```
+
+The token and its link keep working, the address changed with the slug, and the page shows the title without the text the field refused (a nested value's error has a `path` too, such as `["blocks", "0", "rank"]`). The next update leaves `slug`, `status`, and `date` out, and so keeps `hello`; it sends `data` again, since an update replaces the values:
+
+```json
+{"collection": "blog", "token": "oBniRid_LuTQZIcF0kzLlSRavoMSM0Q8hCM5aZajuMY", "data": {"title": "Hello, world", "content": "Some *fresh*, longer text."}}
+```
+
+When the person has decided, `end_preview` with the `token` answers `{"ended": true}`, and the link shows the page as visitors see it. Ending is tidy, not required: a preview ends 30 minutes after its last start or update.
+
+A preview needs the same ability as saving the entry: `create` for a new entry or `edit` for a stored one, and `publish` as well when the preview's status is `published` or the stored entry is published. An agent that may only write drafts can preview a draft, and a published entry's change only if it has `publish`; otherwise the call fails with `forbidden`, naming the permission. A read-only server has neither tool. The errors are in [Errors](#errors): `preview_not_found` (the token ended or expired: start again), `preview_no_route` and `preview_no_url` (the page has no address), `preview_panel_off` (the control panel is off, so nobody could see a preview), `preview_too_large` (the values are over 1 MiB: preview less), `preview_cache_not_shared` (see below), and `validation_failed` for the entry's own attributes, with the rule `preview_needs_title_or_slug` on `slug` when there is nothing to derive one from.
+
+**Limits.** A preview holds at most 1 MiB of values, and a person keeps at most 8 live previews: starting a ninth ends the oldest, whose next update answers `preview_not_found`. An agent that makes a preview for each idea should end the ones it is done with (`end_preview`).
+
+**Where the preview lives.** It is kept in the application's cache, so the process that serves the site must be able to read it. Over HTTP the MCP server runs in the web server, and it always does. A stdio server (`skriveri:mcp`) and the console are other processes: with the cache's default `memory` store a preview would live in their own memory only, and its link would show the page as visitors see it. **Skriveri does not return such a link**: `preview_entry` over stdio and `skriveri:entry:preview` fail with `preview_cache_not_shared`, whose message says to set `CACHE_STORE=database` (after the migrations) or `redis`, the same for the site and the agent's process, to preview from a local agent. (The check sees the `memory` and `discard` stores. A `failover` store hides what it holds, so it is assumed shared: do not put `memory` first in `CACHE_FAILOVER_STORES` and expect a command's preview to work.)
+
+On the console:
+
+```bash
+laravel skriveri:entry:preview blog hello-world --data '{"title": "Hello, world"}'
+```
+
+prints the link, then when it expires:
+
+```
+/blog/hello-world?skriveri_preview=u8JhqwuXvea0C-O_dl0hiP1icbT8eXTvSxsYJSSCEms
+Expires 2024-05-01T12:30:00Z.
+```
+
+`skriveri:entry:preview {id}` or `{collection} {slug}` takes the entry as `skriveri:entry` does, and `{collection}` alone previews an entry that does not exist yet. `--data` is a JSON object of the values (repeat it to merge objects), `--slug`, `--status`, and `--date` (`none` for no date) are the arguments above, and the same things are left out. `--token` updates a preview and `--token ... --end` ends it; write them as `--token=<token>`, since a token may start with `-`. `--json` prints what the tool returns (`{token, url, expires_at, problems}`, and `{"ended": true}` for `--end`), and a failure as `{"error": {"code", "message"}}` with the codes above and exit status 1 (2 for wrong arguments). Without `--json`, a value left out is listed beneath the link as `path: message`.
 
 ## Forms
 
@@ -309,6 +485,14 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `revision_not_found` | No revision has that ID; it may have been pruned. | `revision` |
 | `slug_taken` | Another entry in the collection has the slug. | `collection`, `slug`, and `id`, the entry that has it. |
 | `invalid_arguments` | The arguments don't fit the tool: one is missing, unknown, or of the wrong type, or an operator is unknown. | `argument`, and `valid_ops` for an unknown operator. |
+| `invalid_patch` | A `patch_entry` or `patch_global` operation or precondition cannot be applied; nothing was saved. | `operation`, `op`, `field`, `path`, `rule`, `params`, and `collection` and `entry`, or `global` (see [Patching values](#patching-values)). |
+| `preview_not_found` | A `preview_entry` update or `end_preview` names a token that never existed, ended, or expired. Start a new preview. | |
+| `preview_no_route` | The collection has no `route`, so its entries have no public page to preview. A developer adds one to its file. | |
+| `preview_no_url` | The collection's route cannot give this entry an address: it names a value the entry does not have, such as `{year}` without a date. Give the entry that value. | |
+| `preview_panel_off` | The control panel is turned off, and a preview is shown only to people signed in to it. | |
+| `preview_too_large` | The values to preview are over the limit (1 MiB as JSON); the message says the size and the limit. Preview less. | |
+| `preview_cache_not_shared` | A preview started by `skriveri:mcp` over standard input and output or by `skriveri:entry:preview` would live only in this process, because the cache store is `memory` (or `discard`). Set `CACHE_STORE` to a store the web server shares. | |
+| `stale_update` | `if_updated_at` is not the current `updated_at`: the entry or set changed since it was read. | As `invalid_patch`, with `params.updated_at`. |
 | `invalid_query` | The store rejected a `list_entries` filter, such as a field name that can't exist. | `collection` |
 | `invalid_config` | A collection or blueprint file is invalid; a person must fix it. | `kind`, `handle`, `problems` |
 | `asset_not_found` | No asset or folder has that path. | `path`, `field` |
@@ -355,7 +539,7 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 
 - **Off by default.** The HTTP route answers only when `SKRIVERI_MCP_ENABLED` is on, and then only to requests with the token. The stdio command runs only where someone can already run your application's commands.
 - **A long secret.** The token must be at least 32 characters, travels as a bearer token, and is compared in constant time. Rotate it by changing `SKRIVERI_MCP_TOKEN` and restarting.
-- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `delete_entry`, `upload_asset`, `delete_asset`, `save_term`, `rename_term`, `delete_term`, `update_global`, `restore_revision`, `save_form`, `delete_form`, `mark_submission`, and `delete_submission` altogether (`list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, `get_revision`, `list_forms`, `get_form`, `list_form_field_types`, `list_submissions`, and `get_submission` stay): the agent never sees them.
+- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `patch_entry`, `delete_entry`, `preview_entry`, `end_preview`, `upload_asset`, `delete_asset`, `save_term`, `rename_term`, `delete_term`, `update_global`, `patch_global`, `restore_revision`, `save_form`, `delete_form`, `mark_submission`, and `delete_submission` altogether (`list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, `get_revision`, `list_forms`, `get_form`, `list_form_field_types`, `list_submissions`, and `get_submission` stay): the agent never sees them.
 - **No server files.** `upload_asset` takes the file's bytes in the call; no tool reads a path on the server's disk, and asset paths can't climb out of the assets root or reach hidden files.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.
