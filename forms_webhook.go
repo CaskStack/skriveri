@@ -52,7 +52,7 @@ func (webhookConnector) Attempts() int { return webhookAttempts }
 // checked.
 func (webhookConnector) Settings(*content.Form) []content.Field {
 	return []content.Field{
-		{Handle: "url", Type: "text", Display: "URL", Required: true, Instructions: "The http or https address that receives each submission as a POST of JSON. Outside the local environment it must be a public address."},
+		{Handle: "url", Type: "form_url", Display: "URL", Required: true, Instructions: "The http or https address that receives each submission as a POST of JSON. Outside the local environment it must be a public address."},
 		{Handle: "verify_tls", Type: "toggle", Display: "Verify the certificate", Instructions: "On unless set to false. Turn it off only for a service whose certificate cannot be verified."},
 	}
 }

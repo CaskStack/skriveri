@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ import (
 func builtinConnectors(settingsTypes *content.FieldTypes) []FormConnector {
 	settingsTypes.Register(formAddressesType{})
 	settingsTypes.Register(formTemplateType{})
+	settingsTypes.Register(formURLType{})
 
 	return []FormConnector{newEmailConnector(), webhookConnector{}}
 }
@@ -499,4 +501,45 @@ func configCount(v any) (int64, bool) {
 	}
 
 	return n, n > 0
+}
+
+// formURLType is the settings field type of an address a connector sends
+// to: one http or https URL with a host, checked when the form is saved so
+// a mistake is reported to whoever wrote it rather than failing a delivery.
+type formURLType struct{}
+
+func (formURLType) Name() string { return "form_url" }
+
+func (formURLType) Describe(content.Field) string {
+	return "an http or https address, such as https://example.com/hooks/contact"
+}
+
+func (t formURLType) Normalize(f content.Field, v any) (any, error) {
+	s, ok := v.(string)
+	if !ok {
+		return nil, content.Invalid("type", "must be %s; got a value that is not a string", t.Describe(f))
+	}
+	s = strings.TrimSpace(s)
+	if !validDeliveryURL(s) {
+		return nil, content.Invalid("url", "must be %s; got %q", t.Describe(f), s)
+	}
+
+	return s, nil
+}
+
+func (formURLType) Schema(content.Field) map[string]any {
+	return map[string]any{"type": "string", "format": "uri", "pattern": "^https?://"}
+}
+
+func (formURLType) CheckConfig(content.Field) error { return nil }
+
+// validDeliveryURL reports whether s is an http or https URL with a host,
+// on one line and at most 2000 characters.
+func validDeliveryURL(s string) bool {
+	if s == "" || len(s) > 2000 || strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	u, err := url.Parse(s)
+
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
 }

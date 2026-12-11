@@ -76,8 +76,8 @@ type formState struct {
 	// settingsTypes are the field types a connector's settings, and the
 	// settings extensions add to forms, are described and checked with:
 	// the content field types and Config.FieldTypes. Skriveri's
-	// connectors add their settings-only field types (form_addresses and
-	// form_template) to it in builtinFormConnectors.
+	// connectors add their settings-only field types (form_addresses,
+	// form_template, and form_url) to it in builtinFormConnectors.
 	settingsTypes *content.FieldTypes
 	// connectors holds the built-in connectors and Config.FormConnectors,
 	// by handle. Connectors extensions provide are read when used.

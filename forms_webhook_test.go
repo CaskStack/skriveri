@@ -198,12 +198,13 @@ func TestAWebhookOutsideLocalRefusesPrivateAddressesAndLocalhost(t *testing.T) {
 }
 
 func TestAWebhookTakesOnlyHTTPAndHTTPS(t *testing.T) {
-	s, warnings := newHookSite(t, "ftp://example.com/x", nil, "")
-	if _, err := hook(s); err != nil {
-		t.Fatal(err)
-	}
-	if all := strings.Join(*warnings, "\n"); !strings.Contains(all, "not an http or https address") {
-		t.Errorf("warnings = %q", all)
+	s := newFormSite(t, nil, formOptions{noContact: true})
+	for _, url := range []string{"ftp://example.com/x", "example.com/hook", "https://", "https://example.com/a b"} {
+		f := parseForm(t, "hook", fmt.Sprintf(webhookFormYAML, url))
+		err := s.cms.SaveForm(s.ctx(), f, true)
+		if err == nil || !strings.Contains(err.Error(), "url must be an http or https address") {
+			t.Errorf("saving a webhook to %q: err = %v, want the url refused", url, err)
+		}
 	}
 }
 
