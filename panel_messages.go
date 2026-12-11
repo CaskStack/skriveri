@@ -143,17 +143,17 @@ func (s errorScope) setMessage(fe content.FieldError) string {
 		return ""
 	}
 	if base == content.SetEnabledKey {
-		return "Turn this set on or off."
+		return "Turn this block on or off."
 	}
 	names := make([]string, len(list.Sets))
 	for i, set := range list.Sets {
 		names[i] = cmp.Or(set.Display, titleize(set.Handle))
 	}
 	if fe.Rule == "required" {
-		return "Choose the kind of set: " + strings.Join(names, ", ") + "."
+		return "Choose the kind of block: " + strings.Join(names, ", ") + "."
 	}
 
-	return "Choose one of the sets: " + strings.Join(names, ", ") + "."
+	return "Choose one of the blocks: " + strings.Join(names, ", ") + "."
 }
 
 // label returns the path to a value as a person reads it, such as
@@ -179,7 +179,7 @@ func (s errorScope) label(path string) string {
 				fields = l.Fields
 				name := ordinal(idx+1) + " row"
 				if len(l.Sets) > 0 {
-					name, fields = ordinal(idx+1)+" set", nil
+					name, fields = ordinal(idx+1)+" block", nil
 					row, _ := item.(map[string]any)
 					t, _ := row[content.SetTypeKey].(string)
 					for _, set := range l.Sets {
@@ -276,7 +276,7 @@ func fieldMessage(types *content.FieldTypes, fe content.FieldError, f content.Fi
 		case content.ShapeGrid:
 			return "Add at least one row."
 		case content.ShapeReplicator:
-			return "Add at least one set."
+			return "Add at least one block."
 		case content.ShapeGroup:
 			return "Fill in at least one field in this group."
 		}
@@ -291,10 +291,10 @@ func fieldMessage(types *content.FieldTypes, fe content.FieldError, f content.Fi
 		}
 	case "max_sets":
 		if n, ok := param(fe, f, "max", "max_sets"); ok {
-			return fmt.Sprintf("Use %s or fewer.", count(n, "set", "sets"))
+			return fmt.Sprintf("Use %s or fewer.", count(n, "block", "blocks"))
 		}
 	case "set_type":
-		return "Choose one of the available sets."
+		return "Choose one of the available blocks."
 	case "max_length":
 		if n, ok := param(fe, f, "max", "max_length"); ok {
 			return fmt.Sprintf("Must be %d characters or fewer.", n)
@@ -316,7 +316,7 @@ func fieldMessage(types *content.FieldTypes, fe content.FieldError, f content.Fi
 		case content.ShapeGrid, content.ShapeGroup:
 			return fmt.Sprintf("Use %s or fewer.", count(cmp.Or(n, content.MaxListItems), "row", "rows"))
 		case content.ShapeReplicator:
-			return fmt.Sprintf("Use %s or fewer.", count(cmp.Or(n, content.MaxListItems), "set", "sets"))
+			return fmt.Sprintf("Use %s or fewer.", count(cmp.Or(n, content.MaxListItems), "block", "blocks"))
 		}
 		if !ok {
 			return ""
@@ -387,7 +387,7 @@ func fieldMessage(types *content.FieldTypes, fe content.FieldError, f content.Fi
 		case content.ShapeGrid:
 			return "Must be a list of rows."
 		case content.ShapeReplicator:
-			return "Must be a list of sets."
+			return "Must be a list of blocks."
 		}
 	}
 

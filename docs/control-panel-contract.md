@@ -294,7 +294,7 @@ with the data `{cast: [{actor: [A], role: "Lead"}, {actor: [B]}], blocks: [{type
 
 ### Errors of nested fields
 
-A failed save's errors are keyed by the **value path** of each failing value: `data.` and the path of handles, with a row's or set's position (from 0) between a list's handle and the field: `data.seo.description`, `data.cast.0.role`, `data.blocks.1.caption`, `data.blocks.3.people.0.born`. Every failing value is reported, one message per key (the first). The errors of a list itself have the list's own path: `data.cast` for too many rows (`max_rows`, `min_rows`) or a required grid with none, `data.blocks` for `max_sets`, and `data.blocks.2.type` for a set whose `type` names no set of the field (unless the set is one the stored entry already holds unchanged: see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)). A group or list that is `required` and empty is reported on its own path (`data.seo`: "Fill in at least one field in this group."; `data.cast`: "Add at least one row."; `data.blocks`: "Add at least one set."). The component of a compound field shows an error for its own path above its children, and each child shows the error of its own path; a path no component shows (a key no field defines) is still in the errors, so the page's summary lists it.
+A failed save's errors are keyed by the **value path** of each failing value: `data.` and the path of handles, with a row's or set's position (from 0) between a list's handle and the field: `data.seo.description`, `data.cast.0.role`, `data.blocks.1.caption`, `data.blocks.3.people.0.born`. Every failing value is reported, one message per key (the first). The errors of a list itself have the list's own path: `data.cast` for too many rows (`max_rows`, `min_rows`) or a required grid with none, `data.blocks` for `max_sets`, and `data.blocks.2.type` for a set whose `type` names no set of the field (unless the set is one the stored entry already holds unchanged: see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)). A group or list that is `required` and empty is reported on its own path (`data.seo`: "Fill in at least one field in this group."; `data.cast`: "Add at least one row."; `data.blocks`: "Add at least one block."). The component of a compound field shows an error for its own path above its children, and each child shows the error of its own path; a path no component shows (a key no field defines) is still in the errors, so the page's summary lists it.
 
 Where an error summary names each failing value, it needs a label for people. For every nested key (a path of more than one segment) the errors also hold `label.<key>`, the whole trail as the server words it:
 
@@ -306,15 +306,15 @@ Where an error summary names each failing value, it needs a label for people. Fo
   "data.cast.0.role": "This field is required.",
   "label.data.cast.0.role": "Cast › 1st row › Role",
   "data.blocks.1.caption": "This field is required.",
-  "label.data.blocks.1.caption": "Blocks › 2nd set (Image) › Caption",
-  "data.blocks.2.type": "Choose one of the sets: Text, Image, Quote.",
-  "label.data.blocks.2.type": "Blocks › 3rd set › Type",
+  "label.data.blocks.1.caption": "Blocks › 2nd block (Image) › Caption",
+  "data.blocks.2.type": "Choose one of the blocks: Text, Image, Quote.",
+  "label.data.blocks.2.type": "Blocks › 3rd block › Type",
   "data.blocks.3.people.0.born": "Enter a valid date, without a time of day.",
-  "label.data.blocks.3.people.0.born": "Blocks › 4th set (Quote) › People › 1st row › Born"
+  "label.data.blocks.3.people.0.born": "Blocks › 4th block (Quote) › People › 1st row › Born"
 }
 ```
 
-That is the response to saving a page with a 20-character limit on `seo.description` and a `max_rows` of 3 on `cast`, whose first cast row has no role, whose second block is an image with no caption, whose third block names an unknown set, and whose fourth is a quote with a date of "never". A label is the fields' `display`s from the top down, each row as "<ordinal> row", each set as "<ordinal> set (<set display>)" (without the parenthesis when the set is unknown). A top-level key (`data.title`) has no `label.` key: the field's own `display` is its label. Build the summary from the keys that start with `data.`, in the order of the page's fields, and look up `label.<key>` for each (falling back to the field's `display`). Keys starting with `label.` are never shown as errors under a field, and they are present in a JSON client's `422` `errors` too (`Record<string, string[]>`, one message each). The same keys and labels are used for term pages and global set pages, and for a restore's `422` (`validation_failed`).
+That is the response to saving a page with a 20-character limit on `seo.description` and a `max_rows` of 3 on `cast`, whose first cast row has no role, whose second block is an image with no caption, whose third block names an unknown set, and whose fourth is a quote with a date of "never". A label is the fields' `display`s from the top down, each row as "<ordinal> row", each block as "<ordinal> block (<set display>)" (without the parenthesis when the set is unknown). A top-level key (`data.title`) has no `label.` key: the field's own `display` is its label. Build the summary from the keys that start with `data.`, in the order of the page's fields, and look up `label.<key>` for each (falling back to the field's `display`). Keys starting with `label.` are never shown as errors under a field, and they are present in a JSON client's `422` `errors` too (`Record<string, string[]>`, one message each). The same keys and labels are used for term pages and global set pages, and for a restore's `422` (`validation_failed`).
 
 ### Sets whose type left the blueprint
 
