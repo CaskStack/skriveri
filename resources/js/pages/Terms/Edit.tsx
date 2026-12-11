@@ -48,6 +48,7 @@ function errorTarget(key: string): string {
 
 function TermForm() {
     const { skriveri, taxonomy, blueprint, term, entries, options } = usePage<TermsEditProps>().props;
+    const keptSets = usePage<TermsEditProps>().props.kept_sets;
     const base = skriveri.path;
     const indexHref = cpUrl(base, 'taxonomies', taxonomy.handle);
     const creating = term === null;
@@ -260,7 +261,7 @@ function TermForm() {
                                     {errors.slug && <FieldError id="term-slug-error" message={errors.slug} />}
                                 </div>
                             )}
-                            <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void}>
+                            <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void} keptSets={keptSets} scope={term ? `term:${taxonomy.handle}:${term.slug}` : null}>
                                 {blueprint.fields.map((field) => (
                                     <FieldShell
                                         key={field.handle}

@@ -18,7 +18,8 @@ const builtinShapes: Record<string, FieldShape> = { group: 'group', grid: 'grid'
  * type; a field without it is a compound one only when its type is one of
  * the three built-in names.
  */
-export const shapeOf = (field: Pick<Field, 'type' | 'shape'>): FieldShape | undefined => field.shape ?? builtinShapes[field.type];
+export const shapeOf = (field: Pick<Field, 'type' | 'shape'>): FieldShape | undefined =>
+    field.shape ?? (Object.prototype.hasOwnProperty.call(builtinShapes, field.type) ? builtinShapes[field.type] : undefined);
 
 /** Whether a field holds the values of other fields. */
 export const isCompound = (field: Pick<Field, 'type' | 'shape'>): boolean => shapeOf(field) !== undefined;
@@ -113,7 +114,7 @@ function describeValue(field: Field, value: unknown): string {
         case 'grid':
             return Array.isArray(value) ? plural(value.length, 'row', 'rows') : '';
         case 'replicator':
-            return Array.isArray(value) ? plural(value.length, 'set', 'sets') : '';
+            return Array.isArray(value) ? plural(value.length, 'block', 'blocks') : '';
         case 'group':
             return previewOf(field.fields ?? [], asObject(value));
     }
@@ -170,6 +171,17 @@ export function ordinal(n: number): string {
 
     return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 }
+
+/**
+ * The server words a replicator's items "2nd set (Image)" and its summary
+ * "3 sets"; the panel calls them blocks. Rewrites those words in such a label,
+ * trail, or summary.
+ */
+export const blockWording = (text: string): string =>
+    text
+        .replace(/\b(\d+(?:st|nd|rd|th)) set\b/g, '$1 block')
+        .replace(/\b(\d+) sets\b/g, '$1 blocks')
+        .replace(/\b1 set\b/g, '1 block');
 
 /** The sets of a replicator, by handle. */
 export function setByHandle(field: Field, handle: unknown): FieldSet | undefined {

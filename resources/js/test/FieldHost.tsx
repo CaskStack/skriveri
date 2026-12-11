@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import '../fields';
 import { FieldErrorsProvider } from '../fields/FieldErrors';
 import { FieldShell } from '../fields/FieldShell';
-import type { Field } from '../types';
+import type { Field, KeptSet } from '../types';
 
 /**
  * Renders one top-level field the way an edit page does: through FieldShell,
@@ -16,12 +16,17 @@ export function FieldHost({
     errors = {},
     onValue,
     onClearErrors,
+    keptSets,
+    scope,
 }: {
     field: Field;
     initial: unknown;
     errors?: Record<string, string>;
     onValue?: (value: unknown) => void;
     onClearErrors?: (...keys: string[]) => void;
+    keptSets?: KeptSet[];
+    /** What the page edits, which keys what the panel remembers. */
+    scope?: string | null;
 }) {
     const [value, setValue] = useState(initial);
     const change = useCallback(
@@ -33,7 +38,7 @@ export function FieldHost({
     );
 
     return (
-        <FieldErrorsProvider errors={errors} clearErrors={onClearErrors ?? (() => {})}>
+        <FieldErrorsProvider errors={errors} clearErrors={onClearErrors ?? (() => {})} keptSets={keptSets} scope={scope}>
             <FieldShell field={field} value={value} onChange={change} error={errors[`data.${field.handle}`]} values={{}} entryOptions={{}} />
         </FieldErrorsProvider>
     );
