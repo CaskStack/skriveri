@@ -26,6 +26,7 @@
                     {{range skriveriEntries "pages"}}{{if .Get "show_in_nav"}}
                     <li><a href="{{.URL}}"{{if isCurrent $path .URL}} aria-current="page"{{end}}>{{.Title}}</a></li>
                     {{end}}{{end}}
+                    <li><a href="/contact"{{if isCurrent $path "/contact"}} aria-current="page"{{end}}>Contact</a></li>
                 </ul>
             </nav>
         </div>

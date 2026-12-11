@@ -4,6 +4,7 @@ package routes
 import (
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/head"
 	"go.laravel.com/routing"
 
 	"app/handlers/feed"
@@ -18,6 +19,14 @@ import (
 func Web(route *routing.Router, cfg *config.Config) {
 	// The home page reads its posts with the skriveriEntries view function.
 	route.View("/", "home", nil).Name("home")
+
+	// The contact page draws the form in content/forms/contact.yaml with
+	// Skriveri's form partial. Skriveri itself routes the form's POST (at
+	// /skriveri/forms/contact), so no handler is needed here.
+	route.View("/contact", "contact", nil).Name("contact").WithHead(head.Head{
+		Title:       "Contact",
+		Description: "Send a message to the people behind this site.",
+	})
 
 	route.Get("/feed.xml", feed.Show).Name("feed")
 	route.Get("/sitemap.xml", sitemap.Show).Name("sitemap")
