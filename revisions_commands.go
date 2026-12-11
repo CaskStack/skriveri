@@ -247,7 +247,7 @@ func (cmd *revisionCommand) run(ctx context.Context, con *console.Console) error
 				long = append(long, k)
 				continue
 			}
-			rows = append(rows, []string{k, valueText(data[k])})
+			rows = append(rows, []string{k, tableValue(data[k])})
 		}
 		if len(rows) > 0 {
 			con.Table([]string{"Field", "Value"}, rows)
