@@ -28,6 +28,7 @@ func (c *CMS) commands() []laravel.Command {
 		&collectionsCommand{cms: c},
 		&entriesCommand{cms: c},
 		&entryCommand{cms: c},
+		&entryPatchCommand{cms: c},
 		&schemaCommand{cms: c},
 		&doctorCommand{cms: c},
 		&makeCollectionCommand{cms: c},

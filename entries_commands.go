@@ -259,6 +259,97 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 	return nil
 }
 
+// opFlags collects the values of a repeatable --op flag.
+type opFlags []string
+
+func (o *opFlags) String() string     { return strings.Join(*o, " ") }
+func (o *opFlags) Set(v string) error { *o = append(*o, v); return nil }
+
+// patchOps parses the operations the --op flags hold.
+func patchOps(ops opFlags) ([]PatchOp, error) {
+	if len(ops) == 0 {
+		return nil, usageError("op", "skriveri: give at least one --op, such as --op '{\"op\": \"set\", \"path\": \"blocks.2.caption\", \"value\": \"New caption\"}' (a JSON object, or a list of them)")
+	}
+	raw := make([][]byte, len(ops))
+	for i, o := range ops {
+		raw[i] = []byte(o)
+	}
+
+	return ParsePatchOps(raw...)
+}
+
+// entryPatchCommand changes single values inside an entry's data.
+type entryPatchCommand struct {
+	cms         *CMS
+	json        bool
+	ops         opFlags
+	ifUpdatedAt string
+	message     string
+}
+
+func (*entryPatchCommand) Name() string { return "skriveri:entry:patch" }
+func (*entryPatchCommand) Description() string {
+	return "Change single values inside an entry's data with --op operations (set, remove, insert, move, test) on value paths such as blocks.2.caption; applied in order, validated and saved once, or not at all (--json for machine-readable output)"
+}
+
+func (cmd *entryPatchCommand) Flags(flags *flag.FlagSet) {
+	flags.Var(&cmd.ops, "op", `An operation as JSON, repeatable, or a JSON list of them: {"op": "set", "path": "blocks.2.caption", "value": "New"}; {"op": "remove", "path": "blocks.2"}; {"op": "insert", "path": "blocks", "index": 3, "value": {"type": "text", "body": "..."}}; {"op": "move", "path": "blocks", "from": 3, "to": 0}; {"op": "test", "path": "blocks.2.type", "value": "image"}; any operation may carry "test": {"path": ..., "value": ...} as a precondition`)
+	flags.StringVar(&cmd.ifUpdatedAt, "if-updated-at", "", "Refuse the patch unless the entry's updated_at is still this RFC 3339 time, as you read it")
+	flags.BoolVar(&cmd.json, "json", false, `Print the entry as skriveri:entry --json does, after the change`)
+	flags.StringVar(&cmd.message, "message", "", `Say what changed and why, for the entry's history when its revisions are on`)
+}
+
+func (*entryPatchCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{
+		{Name: "id", Description: "The entry's ID, a 26-character ULID; or the collection's handle, such as blog, followed by the entry's slug (required)"},
+		{Name: "slug", Description: "The entry's slug, when the first argument is the collection's handle"},
+	}
+}
+
+func (cmd *entryPatchCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *entryPatchCommand) run(ctx context.Context, con *console.Console) error {
+	const example = `skriveri:entry:patch <id> --op '{"op": "set", "path": "blocks.2.caption", "value": "New caption"}'`
+	if err := required(con, "id", example); err != nil {
+		return err
+	}
+	ops, err := patchOps(cmd.ops)
+	if err != nil {
+		return err
+	}
+	var e *content.Entry
+	switch len(con.Args) {
+	case 1:
+		e, err = cmd.cms.Entry(ctx, con.Args[0])
+	case 2:
+		if _, err := cmd.cms.Collection(ctx, con.Args[0]); err != nil {
+			return err
+		}
+		e, err = cmd.cms.EntryBySlug(ctx, con.Args[0], con.Args[1])
+	default:
+		return usageError("id", "skriveri: give an entry's ID, or a collection's handle and an entry's slug, such as skriveri:entry:patch blog hello-world --op '...'")
+	}
+	if err != nil {
+		return err
+	}
+	saved, err := cmd.cms.PatchEntry(consoleChange(ctx, cmd.message), e.ID, Patch{Operations: ops, IfUpdatedAt: cmd.ifUpdatedAt})
+	if err != nil {
+		return err
+	}
+	if cmd.json {
+		out, err := cmd.cms.EntryJSON(ctx, saved)
+		if err != nil {
+			return err
+		}
+		return writeJSON(con, out)
+	}
+	con.Successf("Patched entry %s (%s/%s): %s applied.", saved.ID, saved.Collection, saved.Slug, plural(len(ops), "operation", "operations"))
+
+	return nil
+}
+
 // extraRows returns a row for each key of out, sorted: what the
 // presenters of extensions added on SurfaceConsole. A null value is "-".
 func extraRows(out map[string]any) [][]string {

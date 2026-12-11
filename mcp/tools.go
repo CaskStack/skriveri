@@ -205,6 +205,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	t.registerAssets(add, readOnly)
 	t.registerTaxonomies(add, readOnly)
 	t.registerGlobals(add, readOnly)
+	t.registerPatch(add, readOnly)
 	t.registerRevisions(add, readOnly)
 	t.registerForms(add, readOnly)
 	for _, x := range t.exts {

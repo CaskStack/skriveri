@@ -199,7 +199,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	a := connect(t, mcp.Options{Version: "test"})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "delete_form", "delete_submission", "delete_term", "get_collection", "get_entry", "get_form", "get_global", "get_revision", "get_submission", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "rename_term", "restore_revision", "save_form", "save_term", "update_entry", "update_global", "upload_asset"}
+	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "delete_form", "delete_submission", "delete_term", "get_collection", "get_entry", "get_form", "get_global", "get_revision", "get_submission", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "patch_entry", "patch_global", "rename_term", "restore_revision", "save_form", "save_term", "update_entry", "update_global", "upload_asset"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -207,7 +207,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	if init.ServerInfo.Name != "skriveri" || init.ServerInfo.Version != "test" {
 		t.Fatalf("server info = %+v", init.ServerInfo)
 	}
-	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "asset_type_not_allowed", "list_globals", "update_global"} {
+	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "asset_type_not_allowed", "list_globals", "update_global", "patch_entry", "patch_global", "invalid_patch"} {
 		if !strings.Contains(init.Instructions, s) {
 			t.Errorf("instructions do not mention %q:\n%s", s, init.Instructions)
 		}
