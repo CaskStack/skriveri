@@ -58,6 +58,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	c.taxonomyRoutes(panel)
 	c.globalRoutes(panel)
 	c.revisionRoutes(panel)
+	c.formRoutes(panel)
 	for _, h := range hooks[PanelRoutes](c) {
 		h.PanelRoutes(panel)
 	}
@@ -175,6 +176,7 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 			"globals":     c.globalsNav(r),
 			"assets":      map[string]any{"url": c.cfg.ControlPanelPath + "/assets"},
 			"taxonomies":  c.taxonomyNav(r),
+			"forms":       c.formsNav(r),
 		},
 	}
 
@@ -227,6 +229,7 @@ func (c *CMS) canProps(ctx context.Context, cols []*content.Collection) map[stri
 		"problems":   c.problemsAllowed(ctx),
 		"taxonomies": c.taxonomyCan(ctx),
 		"globals":    c.globalsCan(ctx),
+		"forms":      c.formsCan(ctx),
 	}
 }
 
@@ -312,7 +315,7 @@ func (c *CMS) dashboard(r *web.Request) *web.Response {
 		list = append(list, item)
 	}
 
-	return inertia.Render("Dashboard", inertia.Props{"collections": list, "problems": problems})
+	return inertia.Render("Dashboard", inertia.Props{"collections": list, "problems": problems, "forms": c.dashboardForms(r)})
 }
 
 // addProblem appends p unless a problem with the same path or message is

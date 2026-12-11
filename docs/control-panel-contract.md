@@ -12,6 +12,7 @@ user?: { id: string; name?: string; email?: string }  // absent for a guest in l
 can?: Abilities                             // only when an extension authorizes calls (an Authorizer); absent means the user may do everything
 nav: { collections: { handle: string; title: string }[]; globals: { handle: string; title: string }[]; assets: { url: string } }  // assets.url: the Assets page's path, such as "/cp/assets"; globals: see Globals
 nav.taxonomies: { handle: string; title: string }[]  // the taxonomies whose terms the user may view; see Taxonomies
+nav.forms: { handle: string; title: string }[]  // the forms whose submissions the user may view; see Forms
 errors: Record<string, string>              // Inertia validation errors
 ```
 
@@ -22,6 +23,7 @@ type Abilities = {
   problems: boolean                         // the dashboard's problems
   taxonomies: Record<string, { view: boolean; edit: boolean; delete: boolean }>  // only taxonomies the user may view; edit and delete imply view
   globals: Record<string, { view: boolean; edit: boolean }>  // only global sets the user may view
+  forms: { create: boolean; forms: Record<string, { view: boolean; edit: boolean; delete: boolean; configure: boolean }> }  // forms: only those whose submissions the user may view; see Forms
 }
 ```
 
@@ -91,7 +93,7 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 
 | Method and path | Page | Props |
 | --- | --- | --- |
-| `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` (empty unless the user may view problems) |
+| `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` (empty unless the user may view problems), `forms: DashboardForm[]` (see [Forms](#forms)) |
 | `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
 | `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options` |
 | `POST /collections/{collection}` | redirect to the edit page | |
@@ -488,6 +490,381 @@ The search endpoint's errors are `{ message, code, errors? }`:
 ### The terms field
 
 A tag combobox: the terms as chips showing their titles, each with a remove button, and a text input with a suggestion list (the WAI-ARIA combobox pattern). Suggestions come from `search`. Matching terms come first, the most used first, so Enter reuses one; the last row offers whatever is typed as a new term ("Add new term"), unless it names a suggestion or a term already added. Enter adds the highlighted row, or the typed text; a comma ends a term; Backspace in the empty input removes the last chip; Escape closes the list. Typed text becomes a slug as the server's `content.Slugify` makes one ("Laravel Go" is `laravel-go`), and the server slugifies whatever it is sent the same way.
+
+## Forms
+
+A form (`forms/<handle>.yaml`, or a database row) collects submissions from the public site, stores them (unless `store: false`), and sends them on through **connections** to connectors (email, webhooks, and what an application adds). The panel lists forms and their submissions, and has three tools for configuring one: the **builder** (fields and sections), **Connect** (connections), and **Settings**. Every capability here is in the service layer the console and the agent tools use as well; the pages only present it.
+
+What the user may do is asked of the installed extensions, as for the rest of the panel (see [Extensions](extensions.md#abilities)):
+
+| Page or action | Needs |
+| --- | --- |
+| The list of forms; a form's submissions and submission pages; the export | `view <form> submissions` (a form without it is left out of the list, `nav.forms`, and `can.forms`) |
+| Marking as spam or not spam; fake submissions | `edit <form> submissions` |
+| Deleting submissions (one, bulk, fake ones) | `delete <form> submissions` |
+| The builder, Connect, Settings, deleting the form | `configure <form> forms`, and `view` to reach the form |
+| Creating a form | `create forms` |
+| Deleting a form together with its submissions (`with_submissions`) | `configure` and `delete <form> submissions` |
+
+Without an `Authorizer`, everyone may do everything. A refused page request answers the `Forbidden` page, a refused JSON request `{ message, code: 'forbidden', permission }` (see [Forbidden](#forbidden)); `permission` is the extension's words for what is missing.
+
+### Shared props and the dashboard
+
+```ts
+nav.forms: { handle: string; title: string }[]      // the forms the user may view; always present, [] without forms
+can.forms: {                                         // inside the shared `can`, so only with an Authorizer
+  create: boolean                                    // may create forms
+  forms: Record<string, FormCan>                     // only the forms the user may view, by handle
+}
+```
+
+The sidebar lists `nav.forms` under "Forms", each linking to `GET /forms/{handle}`, and a link to `GET /forms`. `can.forms.forms` is keyed by handle inside a `forms` object, and `create` beside it, so that a form handled `create` cannot collide with the flag.
+
+The Dashboard's props gain `forms: DashboardForm[]` (the forms the user may view; `[]` when none or when they can't be read, so the dashboard still renders):
+
+```ts
+type DashboardForm = { handle: string; title: string; count: number; latest: string | null }
+// count: submitted (not spam) submissions in the site the panel is working in; latest: when the newest arrived, RFC 3339 UTC, null for none
+```
+
+**The page prop `permissions`, not `can`.** Inertia lets a page's props replace shared props of the same name, so a form page cannot send its own `can`. Every form page sends what the user may do *with this form* as `permissions` (a `FormCan`), and the shared `can` (with `can.forms`) stays as it is.
+
+### Shapes
+
+```ts
+type FormSummary = { handle: string; title: string; stores: boolean }   // title: the form's title, or its handle made readable; stores: false for `store: false`
+type FormCan = { view: boolean; edit: boolean; delete: boolean; configure: boolean }
+// view/edit/delete: the form's submissions (see the table above); configure: builder, Connect, Settings, delete the form
+
+type SubmissionStatus = 'submitted' | 'spam'
+
+type SubmissionRow = {
+  id: string                       // a ULID
+  created_at: string               // RFC 3339, UTC
+  status: SubmissionStatus
+  fake: boolean                    // made by "Make a fake submission", not by a visitor
+  site: string                     // the site the submission came to; "" without several sites
+  values: Record<string, string>   // one entry per column of the page, already worded for people (the field type's display text), one line, cut at 200 characters with an ellipsis
+}
+
+type SubmissionDetail = {
+  id: string
+  status: SubmissionStatus
+  fake: boolean
+  site: string
+  created_at: string
+  finalized_at: string | null      // when it was finalized (its uploads moved, its connections started); null while it is not
+  sections: { display: string; instructions: string; fields: SubmissionField[] }[]  // the form's sections in order; a section with no field to show is left out; "" for a section without display
+  unknown: { handle: string; value: unknown; display: string }[]  // stored answers the form has no field for any more, by handle
+}
+type SubmissionField = {
+  handle: string
+  label: string                    // the field's display, or its handle made readable
+  type: string
+  value: unknown                   // as stored
+  display: string                  // the value worded for people; "" when empty
+  files?: SubmissionFile[]         // only for `upload` fields
+}
+type SubmissionFile = { name: string; size: number; type: string; path: string | null; url: string | null; kept: boolean }
+// kept: the file was moved into the assets (path, and url when the disk has one); otherwise only its name, size and type are known (path and url null)
+
+type Operator = { value: string; label: string; takes_value: boolean; takes_list: boolean }
+// value: 'equals' | 'not' | 'contains' | 'not_contains' | 'empty' | 'not_empty' | 'greater_than' | 'less_than' | 'one_of'
+// takes_value: false for empty and not_empty; takes_list: true for one_of (the value is an array)
+type Conditions = { match?: 'all' | 'any'; rules: { field: string; is: string; value?: unknown }[] }   // match defaults to 'all'
+type FormFieldInfo = { handle: string; label: string; type: string; email: boolean; options?: { value: string; label: string }[] }
+// a form's input fields (not layout), in order; options only for a field with choices
+
+type ConnectorInfo = { handle: string; title: string; description: string; configured: boolean; hint: string | null }
+// configured: false when the connector isn't ready (a missing key); hint says what to set
+type Connection = { id: string; enabled: boolean; if: Conditions | null; settings: Record<string, unknown> }
+// settings: the connector's own settings, as Entry.data is for a blueprint: values in the panel's shapes (see "Field config")
+```
+
+`Field`, the panel's field shape (`handle`, `type`, `display`, `instructions`, `required`, `config`; see [Shapes](#shapes)), is also used by connector settings and by form settings that extensions add. Those fields may have a type the panel doesn't know, which an extension registered: such a field arrives with its `type` and `config` as stored, and the page shows it as a plain text input (`text`), a switch (`toggle`), or a number input (`integer`) only when it is one of those, and otherwise as read-only text saying that the field can't be edited here.
+
+### Routes
+
+All paths are under the panel's path. Names are `skriveri.` + the name below. `{form}` is the form's handle, `{submission}` a submission's ID, `{connector}` a connector's handle. A form, submission, or connector that doesn't exist is `404` (the not-found page, or for the JSON endpoints a body with a `code`, see Errors below). A request from an Inertia visit sends `X-Inertia`; the other kind is a JSON client.
+
+| Method and path | Name | Page, or response |
+| --- | --- | --- |
+| `GET /forms` | `forms.index` | `Forms/Index` |
+| `POST /forms` | `forms.store` | redirect to the builder |
+| `GET /forms/{form}` | `forms.submissions` | `Forms/Submissions` |
+| `DELETE /forms/{form}` | `forms.destroy` | redirect to `/forms` (JSON: `{ deleted, redirect }`) |
+| `GET /forms/{form}/submissions/{submission}` | `forms.submission` | `Forms/Submission` |
+| `PUT /forms/{form}/submissions/{submission}` | `forms.submission.update` | redirect back |
+| `DELETE /forms/{form}/submissions/{submission}` | `forms.submission.destroy` | redirect to the submissions page |
+| `POST /forms/{form}/submissions/delete` | `forms.submissions.delete` | JSON `BulkResult` |
+| `POST /forms/{form}/submissions/spam` | `forms.submissions.spam` | JSON `BulkResult` |
+| `POST /forms/{form}/submissions/not-spam` | `forms.submissions.not_spam` | JSON `BulkResult` |
+| `GET /forms/{form}/export` | `forms.export` | a file download |
+| `POST /forms/{form}/fake` | `forms.fake.store` | redirect back (JSON: `201 { submission: SubmissionRow }`) |
+| `DELETE /forms/{form}/fake` | `forms.fake.destroy` | redirect back (JSON: `{ deleted: number }`) |
+| `GET /forms/{form}/build` | `forms.build` | `Forms/Builder` |
+| `PUT /forms/{form}/build` | `forms.build.update` | redirect back |
+| `GET /forms/{form}/connect` | `forms.connect` | `Forms/Connect` |
+| `GET /forms/{form}/connect/{connector}` | `forms.connector` | `Forms/Connector` |
+| `PUT /forms/{form}/connect/{connector}` | `forms.connector.update` | redirect back |
+| `GET /forms/{form}/settings` | `forms.settings` | `Forms/Settings` |
+| `PUT /forms/{form}/settings` | `forms.settings.update` | redirect back |
+
+The bulk and export endpoints are registered as JSON routes (the framework's own refusals there, such as `419`, come back as `{ "message": string }`); send the headers and CSRF token described under [Calling the JSON endpoints](#calling-the-json-endpoints-csrf-and-headers). Everything else is an Inertia page or an Inertia visit: send the body of a `POST`, `PUT`, or `DELETE` as JSON with `Content-Type: application/json` through the Inertia router (`router.post(url, data)`); a successful change redirects (`303`) back to the page it was sent from, with a `success` flash, and a failure redirects back with `errors` (see Errors). "Back" is the page the request came from (`Referer`); a request with no referrer goes to the form's submissions page (fake submissions, marking as spam), the builder, the connector, or the settings page, as the route's page.
+
+The same Inertia routes answer a JSON client (`Accept: application/json`, no `X-Inertia`) with `422 { message, errors }` for validation errors (`errors: Record<string, string[]>`, the keys below), `403`/`404` as above, and for the two cases noted in the table the JSON bodies given there. Pages use the Inertia forms; JSON clients are for scripts.
+
+#### The list: `Forms/Index`
+
+```ts
+{
+  forms: (FormSummary & { count: number; spam: number; latest: string | null; can: FormCan })[]   // the forms the user may view, ordered by handle; count: submitted submissions; spam: spam submissions; both for the site the panel works in; latest: the newest submitted one's time, RFC 3339 UTC, or null
+  permissions: { create: boolean }                  // the form of the "New form" button
+}
+```
+
+"New form" asks for a title and a handle and sends `POST /forms` with `{ title: string; handle: string }`. Suggest the handle while the user types the title: lower-case the title, replace each run of characters other than letters and digits with `-`, trim `-` from both ends, and cut at 64 characters; stop suggesting once the user edits the handle. On success the form exists with no fields and the response redirects to its builder with the flash "Created the form “<title>”. Add its first fields." It never replaces a form. Errors: `title` ("Enter a title."), `handle` ("Enter a handle, such as contact.", "Use lowercase letters, digits, hyphens, and underscores, starting with a letter or digit, up to 64 characters.", or "A form with this handle already exists. Choose another."). Needs `create forms`.
+
+#### The submissions: `Forms/Submissions`
+
+`GET /forms/{form}?status=submitted|spam&page=&all_sites=1`. An unknown `status` is `submitted`; `page` below 1 is 1; `all_sites` counts only when `all_sites_available` is true. 25 submissions a page, newest first.
+
+```ts
+{
+  form: FormSummary
+  permissions: FormCan
+  columns: { handle: string; label: string; type: string }[]      // the form's first three input fields, in order; none for a form with no input fields
+  submissions: SubmissionRow[]                                    // the page's rows; their values keys are the columns' handles
+  filters: { status: SubmissionStatus; all_sites: boolean }
+  pagination: { page: number; per_page: number; total: number }   // total of this status
+  counts: { submitted: number; spam: number }                     // for the tabs "Submissions" and "Spam"
+  all_sites_available: boolean                                    // an extension scopes content to sites (Pro); offer the "All sites" switch only then
+  export: {
+    url: string                                                   // "/cp/forms/contact/export"
+    formats: { handle: string; title: string; extension: string }[]  // [{ handle: 'csv', title: 'CSV', extension: 'csv' }, { handle: 'json', ... }, and what an application registers]
+    columns: { handle: string; label: string }[]                  // every column an export may have, in order: id, date, then each field
+  }
+  fake: { available: boolean; count: number }                     // available: only where APP_ENV is local and the user may edit submissions; count: the form's fake submissions in the current site
+  embed: string                                                   // the template line that shows the form on a page: {{template "skriveri::form" (skriveriForm "contact")}}
+}
+```
+
+The table shows a checkbox, "Received" (`created_at`, with the date and time in the browser's locale), the columns, and a "Fake" badge for `fake`. A row opens `GET /forms/{form}/submissions/{id}`. A form with `stores: false` has no submissions to list: the page says so and shows `embed`, and the other tabs still work. The bulk actions work on the checked rows of the page (at most 100); the toolbar offers "Mark as spam" on the Submissions tab, "Not spam" on the Spam tab, and "Delete", each only when `permissions` allows (`edit` for spam and not spam, `delete` for delete). After a bulk call, reload the page's props (`router.reload()`). Export is a link to `export.url` built as below, opened by navigation, so the browser downloads the file.
+
+**Bulk endpoints**: `POST /forms/{form}/submissions/delete`, `/spam`, `/not-spam` with `{ ids: string[] }`:
+
+```ts
+type BulkResult = {
+  results: { id: string; ok: boolean; code?: 'submission_not_found' | 'forbidden' | 'failed'; message?: string }[]  // one per distinct id, in order; code and message only when ok is false
+  succeeded: number
+  failed: number
+  message: string      // for a toast: "Deleted 2 submissions." / "Marked 1 submission as spam. 1 submission couldn't be changed." / "Couldn't delete any of the 2 submissions."
+}
+```
+
+The call answers `200` even when some or every id failed: look at `results`. An empty list, or more than 100 distinct ids, is `422 { message, code: 'invalid_arguments', errors: { ids: [message] } }` and nothing changes. A user without the right gets `403` for the whole call; an id that does not exist, or belongs to another form, is a failed result with `code: 'submission_not_found'`. Marking a spam submission as spam again, or deleting twice, is not an error.
+
+**Export**: `GET {export.url}?format=csv&status=submitted&columns[]=id&columns[]=date&columns[]=name&all_sites=1`. Every parameter is optional: `format` is `csv` (a handle from `export.formats`), `status` is `submitted` (or `spam`), `columns[]` repeats and defaults to every column, in the order given; `all_sites` as on the page. The answer is the file, streamed, with `Content-Disposition: attachment; filename="<form>[-spam]-<YYYY-MM-DD>.<extension>"` (the date by the application's clock, UTC) and the format's `Content-Type` (`text/csv; charset=utf-8` for CSV, `application/json` for JSON). A bad option is `422 { message, code: 'invalid_arguments', errors: { format?: string[]; columns?: string[]; status?: string[] } }` before anything is sent. It needs `view <form> submissions`.
+
+**Fake submissions** (for trying a form out): `POST /forms/{form}/fake` with `{ workflows?: boolean }` makes a submission with made-up answers; `workflows: true` also sends it through the form's connections (they really run, such as an email), otherwise it is only stored. `DELETE /forms/{form}/fake` deletes every fake submission of the form in the current site. Both need `edit <form> submissions` (the delete, `delete`) and refuse outside the `local` environment: an Inertia visit gets an `error` flash ("Fake submissions are for trying out a form on your own computer, so this site doesn't make them. Submit the form itself instead.") and redirects back, a JSON client `403 { message, code: 'fake_submissions_local_only' }`. Show the buttons only when `fake.available`. On a form that does not store, a fake submission is only sent on, and the flash says so.
+
+#### One submission: `Forms/Submission`
+
+```ts
+{ form: FormSummary; permissions: FormCan; submission: SubmissionDetail }
+```
+
+Fields that a condition hid when it was submitted are left out. An `upload` field shows each file's `name` and `size`; a `kept` file links to its `url` (when null, show the name without a link). `unknown` is shown under "Answers to fields no longer in the form". Actions: `PUT /forms/{form}/submissions/{submission}` with `{ spam: boolean }` (marks it as spam or not; error `spam` "Say whether the submission is spam."; flash "Marked as spam. It no longer counts as a submission and is deleted after a while." or "Marked as not spam."; needs `edit`) and `DELETE …` (flash "Submission deleted.", redirect to the submissions page; needs `delete`; confirm first). Back links to `GET /forms/{form}?status=<the submission's status>`.
+
+#### The builder: `Forms/Builder`
+
+```ts
+{
+  form: FormSummary
+  permissions: FormCan
+  definition: FormDefinition
+  types: FieldType[]               // every registered form field type, in palette order
+  groups: string[]                 // the palette's groups in order: Layout, Text, Choices, Ratings, Contact, Numbers and dates, Files, and Other when an application registered types of its own
+  operators: Operator[]            // for conditions
+  dictionaries: string[]           // names a `dictionary` field may use: countries, currencies, timezones
+  reserved_handles: string[]       // handles no field may have: _token, _form, id, date, and the form's honeypot name (when it has one)
+  submission_count: number         // the form's submissions of any status in every site: a warning that removing a field hides its answers from the table
+}
+```
+
+```ts
+type FormDefinition = { submit_label: string; sections: FormSection[] }
+type FormSection = { display?: string; instructions?: string; if?: Conditions; fields: FormFieldDef[] }
+type FormFieldDef = {
+  handle: string
+  type: string
+  display?: string                 // the label; omitted when empty
+  instructions?: string
+  required?: boolean               // omitted when false
+  config?: Record<string, unknown> // omitted when empty
+  if?: Conditions                  // show the field only when met
+  fields?: FormFieldDef[]          // a `group`'s fields (groups don't nest)
+}
+```
+
+`definition` is the form's YAML as JSON, with the same keys and the same omissions: a key that is not there is not written. The builder must send back everything it received that it does not edit, unchanged (unknown keys inside a field's `config`, such as one an application's field type reads, included): a form that is opened and saved without edits is written byte for byte as it was. A form file written with the shorthand `fields:` arrives as one section without `display`. Sections that have no `display` and no `if` are written back as they are.
+
+```ts
+type FieldType = {
+  name: string                     // 'text', 'select', ...; what `type` holds
+  label: string                    // 'Short answer'
+  description: string
+  group: string                    // one of `groups`
+  input: boolean                   // true: the visitor answers it; false: layout (heading, paragraph, banner, spacer, group), which takes no answer, so it cannot be required or be the field of a condition's rule
+  config_fields: Field[]           // the settings to edit, in the panel's field shape
+  defaults: { display: string; config: Record<string, unknown> }   // what a newly added field starts with: display, and config (with the options of a choice field, such as two options)
+}
+```
+
+`config_fields` use the panel's field types for the settings (`text`, `textarea`, `integer`, `toggle`, `select`) and three that only the builder has, each with the `config` it needs:
+
+| `type` of a config field | Edits | Shape of the value in `config` |
+| --- | --- | --- |
+| `options` | the choices of a select, radio, checkboxes, image choice, or ranking field | `{ value: string; label?: string; image?: string }[]`; `image` (an asset path) only when the setting's own `config.image` is `true`. Values must be unique, and at least one option is needed. A new option's value is suggested from its label (as for the handle) |
+| `list` | a list of words (an upload's `extensions`) | `string[]` |
+| `number` | a number that may have decimals (`min`, `max` of a number or currency field) | a JSON number; leave the key out when empty |
+
+Every input type gets, after its own settings, `placeholder` and `autocomplete` (for the types that have them) and `width` (a `select` of `full` | `half`). An empty setting is left out of `config` rather than written as `""`, `null`, or `[]`. A `dictionary` field's `dictionary` setting is a `select` whose options are `dictionaries`. A type an application registered appears in the group `Other` with no settings of its own (`config_fields` holds only `width` when it takes an answer) and `defaults.display` set to its label: the builder offers it, and its fields keep whatever `config` they already have.
+
+A field's `handle` is suggested from its label as for forms (lower-case, runs of other characters become `_` here: `Your name` is `your_name`) and must be unique across the whole form, groups included; `reserved_handles` are refused. A condition on a field or section may use only input fields above it (earlier in the document, in any section); offer `Operator`s from `operators`, and for `one_of` an array value.
+
+**Saving**: `PUT /forms/{form}/build` with `{ submit_label?: string; sections: FormSection[] }` (the `definition` shape). Only the sections and the submit label are saved; the form's settings, connections, and config stay as they are. An unknown key at the top level is `400`. On success: flash "Form saved.", redirect back. Saving a field the form's connections depend on (a connection's condition names it) is refused with an error on `form`.
+
+**Error keys of the builder.** The server checks the whole definition and reports every problem at once, keyed by where it is, with messages worded for people (an Inertia visit gets the first message of each key in `errors`; a JSON client all of them):
+
+| Key | Problem |
+| --- | --- |
+| `fields.<handle>` | A problem of the field whose handle is `<handle>` as it was sent: an invalid handle, a reserved handle, the honeypot's name, a handle used twice (reported once, under that handle), an unknown or missing type, a required layout field, and anything else about the field itself |
+| `fields.<handle>.config` | A problem of the field's `config` (a bad option list, a minimum above a maximum, a missing option) |
+| `fields.<handle>.if` | A problem of the field's condition (no rules, a rule on a later or unknown field, a rule without a value, an unknown operator) |
+| `sections.<i>.if` | A problem of the condition of the section at zero-based index `i` |
+| `sections.<i>` | Any other problem of that section |
+| `form` | Something no field can show: a field with **no handle** (the message says its position, "Field 2 of a section or group can't be saved: …"), a connection that no longer fits the form (the message names the connector and the connection's number, and says to change it on the Connect tab), and anything the mapping below doesn't recognize, with the server's own words |
+
+`<handle>` is the handle exactly as typed, which can contain spaces and dots while it is invalid: match errors by building the key from the field's own handle (`fields.${field.handle}`, then `.config` and `.if`) rather than by splitting a key at dots. Show `form` errors in a banner above the fields, and `sections.<i>…` under the section. The mapping works from the problem texts the content package reports, and covers these problems; any other text lands under `form` unchanged, so no error is ever lost, but it may be worded for developers.
+
+#### Connect: `Forms/Connect`
+
+```ts
+{
+  form: FormSummary
+  permissions: FormCan
+  connectors: (ConnectorInfo & { count: number })[]       // every registered connector; count: the form's connections with it
+  orphans: { handle: string; count: number }[]            // connections to a connector that is not registered (a removed package): they are kept in the file; say so, and that they do nothing
+}
+```
+
+Each connector is a card with its title, description, `count` connections ("No connections yet"), a `hint` when not `configured` (the connector can be set up but won't send until the hint is followed), and a link to `GET /forms/{form}/connect/{handle}`.
+
+#### One connector: `Forms/Connector`
+
+```ts
+{
+  form: FormSummary
+  permissions: FormCan
+  connector: ConnectorInfo
+  fields: Field[]                  // the connector's settings, in the panel's field shape (what each connection of it has)
+  connections: Connection[]        // the form's, in order
+  form_fields: FormFieldInfo[]     // for conditions and for settings that name a field (such as "reply-to")
+  operators: Operator[]
+}
+```
+
+Every connection has: `enabled` (a switch), `if` (an optional condition, as in the builder, over `form_fields`), and the connector's `fields`. The page edits the whole list: add, remove, reorder, then save with `PUT /forms/{form}/connect/{connector}`:
+
+```ts
+{ connections: { id?: string; enabled?: boolean; if?: Conditions | null; ...settings }[] }   // settings sit beside id, enabled, and if, flat: { id, enabled, if, to: [...], subject: '...' }
+```
+
+This replaces the connector's whole list and leaves every other connector's connections as stored (so the settings of `Connection.settings` go back flat). A connection with no `id` gets one; send back the `id` of existing ones, which the log of deliveries refers to. `enabled` defaults to `true`. An empty setting (`""`, `null`, `[]`, `{}`) is left out of the file. An empty `connections` list removes the connector from the form. Flash: "<Connector title> connections saved." Errors are keyed by the connection's zero-based index in the list sent:
+
+| Key | Problem |
+| --- | --- |
+| `connections.<i>.<field>` | The connector's check of a setting (`<field>` is a handle of `fields`: required, too long, not an email address, ...), worded for people |
+| `connections.<i>.if` | The condition (no rules, a field the form has not, an operator it doesn't know) |
+| `connections.<i>.id` | An id used twice, or not valid (letters, digits, `_` and `-`, up to 64) |
+| `connections.<i>.enabled` | Not true or false |
+| `connections.<i>.form` | A problem of the connection as a whole that is not one setting |
+| `form` | A problem of the form that the save found, not in this connector's list |
+
+The server checks every connection and reports all problems at once. A connector that is not registered is `404`.
+
+#### Settings: `Forms/Settings`
+
+```ts
+{
+  form: FormSummary
+  permissions: FormCan
+  settings: {
+    title: string
+    submit_label: string           // as stored, "" when the form uses the default
+    store: boolean
+    retention_days: number         // 0: keep until deleted
+    success: string                // as stored, "" for the default
+    redirect: string               // "" for back to the page
+    honeypot: string               // the hidden input's name; "" turns the spam trap off
+    honeypot_behavior: 'ignore' | 'spam'
+    access: {
+      close_at: string | null      // RFC 3339, UTC
+      limit: number                // 0 for no limit
+      limit_period: 'total' | 'day' | 'week' | 'month'
+      require_login: boolean
+      closed_message: string
+      login_message: string
+    }
+  }
+  defaults: { submit_label: string; success: string; honeypot: string; honeypot_behavior: 'ignore'; limit_period: 'total' }   // show them as placeholders for empty values: "Submit", "Thanks. Your submission has been received.", "fax_number"
+  sections: { display: string; fields: Field[] }[]        // settings that extensions add to forms (CRM list, a webhook secret, ...), grouped; [] without extensions
+  config: Record<string, unknown>                          // their values by handle, in the panel's shapes
+  submission_count: number
+  delete_url: string               // "/cp/forms/contact": DELETE here to delete the form
+}
+```
+
+Sections and fields, in this order: "Form" (`title`, `submit_label`, `success`, `redirect`), "Submissions" (`store`, `retention_days`), "Spam trap" (`honeypot`, `honeypot_behavior`), "Access" (`access.*`), then each of `sections`. `honeypot_behavior: 'spam'` keeps a caught submission as spam and needs `store: true`.
+
+`PUT /forms/{form}/settings` takes any of these keys, in the shape of `settings` (`config` as an object of the extension fields' values); **a key that is left out keeps its stored value**, and the form's fields and connections are never touched. `access`, when sent, replaces the whole of `access`: send all of its keys. Values equal to the default are written as absent (`store: true`, `honeypot` equal to the default name, `honeypot_behavior: 'ignore'`, `limit_period: 'total'`, an empty `config`), and `config` values the user emptied are left out. `access.close_at` is RFC 3339 (the page converts from the browser's local time); `retention_days` and `access.limit` are whole numbers. Flash "Settings saved." Error keys, worded for people:
+
+| Key | Problem |
+| --- | --- |
+| `retention_days` | Not a whole number of days from 0 |
+| `redirect` | Not a local path starting with a single `/` |
+| `honeypot` | Not a valid handle, or the name of one of the form's fields |
+| `honeypot_behavior` | Not ignore or spam, or spam without `store` (the message says to turn "Keep submissions" on) |
+| `access.limit`, `access.limit_period`, `access.close_at` | Not a whole number from 0, not one of total/day/week/month, not a valid date and time |
+| `config.<field handle>` | The extension field's own check |
+| `form` | Anything else about the form, with the server's words |
+
+**Deleting the form** (`DELETE /forms/{form}` with `{ with_submissions?: boolean }`, from the "Delete form" button, behind a confirmation): a form with no submissions is deleted at once. One with submissions is **not**: the answer is, to an Inertia visit, an error on `with_submissions` (a message with the count), and to a JSON client `409 { message, code: 'form_has_submissions', submissions: number }`. The page therefore asks first, naming `submission_count` ("This deletes the form and its 12 submissions"), and sends `with_submissions: true` once the user confirms. That also needs `delete <form> submissions`. Success flashes "Deleted the form “<title>”." and redirects to `GET /forms`. The form's connections go with it; what a connector already sent stays where it went.
+
+### Errors
+
+Page routes answer `404` for an unknown form, submission, or connector, and the `Forbidden` page for a refusal. Validation errors are the Inertia `errors` prop (the first message of each key) after a redirect back, with the keys given for each route above. The JSON endpoints (bulk, export, and the fake submissions and form delete when sent as JSON) answer:
+
+```ts
+type FormJsonError = { message: string; code: string; errors?: Record<string, string[]> }
+```
+
+| Status | `code` | When | `errors` keys |
+| --- | --- | --- | --- |
+| 404 | `form_not_found` | No such form (bulk and export endpoints only; every other route answers the plain `404` page or an empty `404`) | — |
+| 404 | `submission_not_found` | No such submission (bulk calls report it per id instead; shown here for scripts that read one) | — |
+| 403 | `forbidden` | An extension refuses it; the body also has `permission` | — |
+| 403 | `fake_submissions_local_only` | Fake submissions outside `local` | — |
+| 409 | `form_has_submissions` | Deleting a form with submissions without `with_submissions`; the body also has `submissions: number` | — |
+| 422 | `invalid_arguments` | A bad bulk list or export option | `ids`, `format`, `columns`, `status` |
+| 400 | `invalid_arguments` | A body that is not a JSON object of the right shape | — |
+
+Every form page is built through the panel's `PanelPager` like the others (see [Props extensions send](#props-extensions-send)), so an extension's page props arrive on them too.
+
+### Component names
+
+The Go side exports the names as constants: `Forms/Index`, `Forms/Submissions`, `Forms/Submission`, `Forms/Builder`, `Forms/Connect`, `Forms/Connector`, `Forms/Settings`. The pages live at `resources/js/pages/Forms/<Name>.tsx`.
 
 ## Props extensions send
 
