@@ -315,7 +315,7 @@ func TestFormCheckRefusals(t *testing.T) {
 		}), "handle is used more than once"},
 		"missing type": {with(func(f *content.Form) { first(f).Type = "" }), "type is required"},
 		"unknown type": {with(func(f *content.Form) { first(f).Type = "nonesuch" }),
-			`unknown type "nonesuch"; use one of banner, email, group`},
+			`unknown type "nonesuch"; use one of banner, checkboxes, currency,`},
 		"bad max_length": {with(func(f *content.Form) { first(f).Config = map[string]any{"max_length": "ten"} }),
 			`config "max_length" must be a positive whole number`},
 		"unknown config key": {with(func(f *content.Form) { first(f).Config = map[string]any{"colour": "red"} }),
@@ -342,6 +342,8 @@ func TestFormCheckRefusals(t *testing.T) {
 		}), "honeypot name"},
 		"reserved handle":      {with(func(f *content.Form) { first(f).Handle = "_token" }), `"_token"`},
 		"reserved form handle": {with(func(f *content.Form) { first(f).Handle = "_form" }), `"_form"`},
+		"reserved id handle":   {with(func(f *content.Form) { first(f).Handle = "id" }), `"id" is reserved for the form itself`},
+		"reserved date handle": {with(func(f *content.Form) { first(f).Handle = "date" }), `"date" is reserved for the form itself`},
 		"bad honeypot":         {with(func(f *content.Form) { f.Honeypot = strPtr("Bad Name") }), "honeypot"},
 		"condition unknown field": {with(func(f *content.Form) { third(f).If = cond(rule("nonesuch", "equals", "x")) }),
 			`field "nonesuch" is not an input field of the form: name a field above it; use one of name, email`},
@@ -991,5 +993,39 @@ func TestConditionValueProblems(t *testing.T) {
 	}
 	if err := f.Check(types()); err == nil || !hasProblem(problems(t, err), "has 51 rules: use at most 50") {
 		t.Errorf("too many rules: %v", err)
+	}
+}
+
+// A "No" is an answer: a required yes/no field accepts false and refuses
+// only a question left unanswered. A required toggle must be on.
+func TestFormRequiredYesNoAcceptsFalse(t *testing.T) {
+	f := &content.Form{Handle: "poll", Sections: []content.FormSection{{Fields: []content.FormField{
+		{Field: content.Field{Handle: "agree", Type: "yes_no", Required: true}},
+		{Field: content.Field{Handle: "terms", Type: "toggle", Required: true}},
+	}}}}
+	ts := types()
+	if err := f.Check(ts); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.Validate(ts, map[string]any{"agree": false, "terms": true})
+	if err != nil || out["agree"] != false || out["terms"] != true {
+		t.Fatalf("false answer: %v, %v", out, err)
+	}
+	// Through the posted form: "no" is an answer, nothing posted is not.
+	data := f.FormData(ts, map[string][]string{"agree": {"no"}, "terms": {"on"}})
+	if out, err := f.Validate(ts, data); err != nil || out["agree"] != false {
+		t.Errorf("posted no: %v, %v", out, err)
+	}
+	data = f.FormData(ts, map[string][]string{"terms": {"on"}})
+	_, err = f.Validate(ts, data)
+	var verr *content.ValidationError
+	if !errors.As(err, &verr) || verr.For("agree") == nil || verr.For("agree").Rule != "required" || verr.For("terms") != nil {
+		t.Errorf("unanswered yes/no: %v", err)
+	}
+	// A required toggle that is off (nothing posted) is refused.
+	data = f.FormData(ts, map[string][]string{"agree": {"yes"}})
+	_, err = f.Validate(ts, data)
+	if !errors.As(err, &verr) || verr.For("terms") == nil || verr.For("terms").Rule != "required" {
+		t.Errorf("required toggle off: %v", err)
 	}
 }

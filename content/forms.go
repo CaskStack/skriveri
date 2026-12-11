@@ -44,9 +44,10 @@ const (
 	formGroupType          = "group"
 )
 
-// reservedFormKeys are posted keys that are never fields: the CSRF token
-// and the name of the form's error bag.
-var reservedFormKeys = []string{"_token", "_form"}
+// reservedFormKeys are handles no field may have: the posted CSRF token and
+// the name of the form's error bag, and "id" and "date", which are columns
+// of exports and keys of webhook payloads.
+var reservedFormKeys = []string{"_token", "_form", "id", "date"}
 
 // limitPeriods are the values of FormAccess.LimitPeriod.
 var limitPeriods = []string{"total", "day", "week", "month"}

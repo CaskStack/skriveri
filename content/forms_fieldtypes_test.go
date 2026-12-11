@@ -1,6 +1,7 @@
 package content_test
 
 import (
+	"encoding/json"
 	"errors"
 	"math/rand/v2"
 	"reflect"
@@ -33,9 +34,159 @@ func fieldError(t *testing.T, err error) *content.FieldError {
 	return fe
 }
 
+// planFormTypeNames are the form field types of the plan's section 4 table,
+// sorted.
+const planFormTypeNames = "banner,checkboxes,currency,date,dictionary,email,group,heading,image_choice,name,number,paragraph,phone,radio,ranking,rating,scale,select,spacer,text,textarea,time,toggle,upload,url,yes_no"
+
+// normCase is a value given to Normalize: accepted as want, or refused with
+// the rule (rule "" means accepted).
+type normCase struct {
+	in   any
+	want any
+	rule string
+}
+
+// runNormalize checks each case.
+func runNormalize(t *testing.T, ft content.FormFieldType, f content.Field, cases []normCase) {
+	t.Helper()
+	for _, tc := range cases {
+		out, err := ft.Normalize(f, tc.in)
+		if tc.rule == "" {
+			if err != nil || !reflect.DeepEqual(out, tc.want) {
+				t.Errorf("%s: Normalize(%#v) = %#v, %v; want %#v", ft.Name(), tc.in, out, err, tc.want)
+			}
+
+			continue
+		}
+		var fe *content.FieldError
+		if !errors.As(err, &fe) || fe.Rule != tc.rule {
+			t.Errorf("%s: Normalize(%#v) = %#v, %v; want rule %s", ft.Name(), tc.in, out, err, tc.rule)
+		} else if fe.Message == "" {
+			t.Errorf("%s: Normalize(%#v): empty message", ft.Name(), tc.in)
+		}
+	}
+}
+
+// checkConfigCases checks CheckConfig: each field is accepted when the
+// problem is "", and refused with an error containing it otherwise.
+func checkConfigCases(t *testing.T, ft content.FormFieldType, cases map[string]struct {
+	config  map[string]any
+	problem string
+}) {
+	t.Helper()
+	cc, ok := ft.(content.ConfigChecker)
+	if !ok {
+		t.Fatalf("%s has no CheckConfig", ft.Name())
+	}
+	for name, tc := range cases {
+		err := cc.CheckConfig(content.Field{Handle: "f", Type: ft.Name(), Config: tc.config})
+		switch {
+		case tc.problem == "" && err != nil:
+			t.Errorf("%s/%s: %v", ft.Name(), name, err)
+		case tc.problem != "" && (err == nil || !strings.Contains(err.Error(), tc.problem)):
+			t.Errorf("%s/%s: got %v, want an error containing %q", ft.Name(), name, err, tc.problem)
+		}
+	}
+}
+
+// checkFake checks Fake over many seeds: the same generator gives the same
+// value, Normalize accepts it and returns it unchanged, and it survives a
+// JSON round trip. It returns whether Fake returned a value.
+func checkFake(t *testing.T, ft content.FormFieldType, f content.Field) bool {
+	t.Helper()
+	produced := false
+	for seed := uint64(0); seed < 300; seed++ {
+		a := ft.Fake(f, rng(seed))
+		b := ft.Fake(f, rng(seed))
+		if !reflect.DeepEqual(a, b) {
+			t.Fatalf("%s: Fake is not deterministic for seed %d: %#v then %#v", ft.Name(), seed, a, b)
+		}
+		if a == nil {
+			continue
+		}
+		produced = true
+		n, err := ft.Normalize(f, a)
+		if err != nil {
+			t.Fatalf("%s: Normalize refused Fake's %#v (seed %d): %v", ft.Name(), a, seed, err)
+		}
+		if !reflect.DeepEqual(n, a) {
+			t.Fatalf("%s: Normalize changed Fake's %#v to %#v", ft.Name(), a, n)
+		}
+		raw, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var back any
+		if err := json.Unmarshal(raw, &back); err != nil {
+			t.Fatal(err)
+		}
+		if again, err := ft.Normalize(f, back); err != nil || !reflect.DeepEqual(again, a) {
+			t.Fatalf("%s: %#v does not survive JSON: %#v, %v", ft.Name(), a, again, err)
+		}
+	}
+
+	return produced
+}
+
+// config is shorthand for a field of a type with config.
+func fieldOf(typ string, config map[string]any) content.Field {
+	return content.Field{Handle: "f", Type: typ, Config: config}
+}
+
+type configCase = struct {
+	config  map[string]any
+	problem string
+}
+
+// TestEveryFormTypeIsComplete walks the registry: each type's name matches
+// its key, it describes itself, and its Fake is deterministic and valid
+// for a minimal field of its kind.
+func TestEveryFormTypeIsComplete(t *testing.T) {
+	r := content.NewFormFieldTypes()
+	if got := strings.Join(r.Names(), ","); got != planFormTypeNames {
+		t.Fatalf("registered: %s\nwant:       %s", got, planFormTypeNames)
+	}
+	minimal := map[string]map[string]any{
+		"select": {"options": []any{"a", "b"}}, "radio": {"options": []any{"a", "b"}},
+		"checkboxes": {"options": []any{"a", "b"}}, "ranking": {"options": []any{"a", "b", "c"}},
+		"image_choice": {"options": []any{map[string]any{"value": "a", "image": "x/a.jpg"}}},
+		"dictionary":   {"dictionary": "countries"},
+	}
+	for _, name := range r.Names() {
+		ft, _ := r.Get(name)
+		if ft.Name() != name {
+			t.Errorf("%s: Name() = %q", name, ft.Name())
+		}
+		f := fieldOf(name, minimal[name])
+		if cc, ok := ft.(content.ConfigChecker); ok {
+			if err := cc.CheckConfig(f); err != nil {
+				t.Errorf("%s: a minimal field is refused: %v", name, err)
+			}
+		}
+		if ft.Describe(f) == "" || ft.Schema(f) == nil {
+			t.Errorf("%s: Describe or Schema is empty", name)
+		}
+		if !ft.Input() {
+			if ft.Fake(f, rng(1)) != nil || ft.Coerce(f, []string{"x"}) != nil {
+				t.Errorf("%s: a layout type has a value", name)
+			}
+
+			continue
+		}
+		checkFake(t, ft, f)
+		// Every input type reads nothing as no value, or as false.
+		if v := ft.Coerce(f, nil); v != nil && v != false {
+			t.Errorf("%s: Coerce(nil) = %#v", name, v)
+		}
+		if ft.Display(f, nil) != "" {
+			t.Errorf("%s: Display(nil) = %q", name, ft.Display(f, nil))
+		}
+	}
+}
+
 func TestFormFieldTypesRegistry(t *testing.T) {
 	r := content.NewFormFieldTypes()
-	if got := strings.Join(r.Names(), ","); got != "banner,email,group,heading,paragraph,spacer,text,textarea" {
+	if got := strings.Join(r.Names(), ","); got != planFormTypeNames {
 		t.Errorf("built-ins: %s", got)
 	}
 	var nilReg *content.FormFieldTypes
