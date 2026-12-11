@@ -28,8 +28,6 @@ import (
 
 // Error codes of the forms' JSON endpoints.
 const (
-	codeFormNotFound       = "form_not_found"
-	codeSubmissionNotFound = "submission_not_found"
 	codeFormHasSubmissions = "form_has_submissions"
 )
 
@@ -696,7 +694,7 @@ func (c *CMS) formBuilder(r *web.Request) *web.Response {
 	if res != nil {
 		return res
 	}
-	def, err := formDefinitionJSON(f)
+	def, err := formFieldsJSON(f)
 	if err != nil {
 		return web.Fail(err)
 	}

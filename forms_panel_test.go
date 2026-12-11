@@ -874,8 +874,10 @@ connections:
 			AssertProp("form.handle", "multi").
 			AssertProp("permissions.configure", true).
 			AssertProp("connectors", []map[string]any{
+				{"handle": "email", "title": "Email", "description": "Sends each submission by email: to fixed addresses, and to an email field's address.", "configured": true, "hint": nil, "count": 0},
 				{"handle": "fake", "title": "Fake", "description": "Records deliveries.", "configured": true, "hint": nil, "count": 2},
 				{"handle": "sheet", "title": "Sheet", "description": "Records deliveries.", "configured": false, "hint": "Add the sheet's key to the environment.", "count": 0},
+				{"handle": "webhook", "title": "Webhook", "description": "Sends each submission as JSON to a URL.", "configured": true, "hint": nil, "count": 0},
 			}).
 			AssertProp("orphans", []map[string]any{{"handle": "gone", "count": 1}})
 		_ = page

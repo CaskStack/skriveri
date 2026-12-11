@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -21,11 +20,6 @@ import (
 // maxCellLength is the most characters one table cell of the submissions
 // page holds; longer values are cut and end with an ellipsis.
 const maxCellLength = 200
-
-// formTitle returns a form's title, or its handle made readable.
-func formTitle(f *content.Form) string {
-	return cmp.Or(f.Title, titleize(f.Handle))
-}
 
 // formSummaryJSON returns a FormSummary: what every form page says of its
 // form.
@@ -122,11 +116,11 @@ func timeValue(t *time.Time) any {
 
 // --- the definition ---
 
-// formDefinitionJSON returns a form's fields in the YAML's JSON shape:
+// formFieldsJSON returns a form's fields in the YAML's JSON shape:
 // {submit_label, sections}, with a top-level `fields:` shorthand written as
 // one section. The conversion goes through the form's YAML, so what the
 // builder reads is what the file says, nothing lost.
-func formDefinitionJSON(f *content.Form) (map[string]any, error) {
+func formFieldsJSON(f *content.Form) (map[string]any, error) {
 	data, err := f.EncodeYAML()
 	if err != nil {
 		return nil, err
@@ -494,16 +488,6 @@ func formChoiceOptions(raw any) []map[string]string {
 
 // --- submissions ---
 
-// oneLine makes a value one line of at most maxCellLength characters.
-func oneLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if utf8.RuneCountInString(s) > maxCellLength {
-		s = strings.TrimSpace(string([]rune(s)[:maxCellLength])) + "…"
-	}
-
-	return s
-}
-
 // submissionColumns returns the columns the submissions table shows after
 // "received": the form's first three input fields.
 func (c *CMS) submissionColumns(f *content.Form) []content.FormField {
@@ -557,7 +541,7 @@ func plainText(v any) string {
 func (c *CMS) submissionRowJSON(f *content.Form, cols []content.FormField, s *content.Submission) map[string]any {
 	values := map[string]string{}
 	for _, ff := range cols {
-		values[ff.Handle] = oneLine(c.displayValue(ff, s.Data[ff.Handle]))
+		values[ff.Handle] = oneLine(c.displayValue(ff, s.Data[ff.Handle]), maxCellLength)
 	}
 
 	return map[string]any{
