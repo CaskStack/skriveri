@@ -327,8 +327,11 @@ func (c *CMS) checkGlobal(ctx context.Context, handle, key string, data map[stri
 			return nil, nil, err
 		}
 		for _, fe := range dataErr.Errors {
-			_, mine := own[fe.Field]
-			_, inherited := base[fe.Field]
+			// Inheritance is per top-level key: an error at any depth of a
+			// compound value belongs to the key it is in.
+			top := content.PathHandle(fe.Field)
+			_, mine := own[top]
+			_, inherited := base[top]
 			if mine || !inherited {
 				verr.Errors = append(verr.Errors, fe)
 			}

@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
-	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
 )
 
@@ -26,6 +24,7 @@ func (c *CMS) rewriteGlobalTerms(ctx context.Context, s storage.Store, taxonomy,
 		return 0, err
 	}
 	changed := 0
+	match := isTermsOf(taxonomy)
 	for _, set := range sets {
 		bp, err := s.Blueprints().Find(ctx, set.BlueprintHandle())
 		if errors.Is(err, storage.ErrNotFound) {
@@ -34,35 +33,21 @@ func (c *CMS) rewriteGlobalTerms(ctx context.Context, s storage.Store, taxonomy,
 		if err != nil {
 			return changed, err
 		}
-		var fields []string
-		for _, f := range bp.Fields {
-			if f.Type == content.TermsFieldType && content.TermsTaxonomy(f) == taxonomy {
-				fields = append(fields, f.Handle)
-			}
-		}
-		if len(fields) == 0 {
+		if !nestsMatch(bp.Fields, match) && len(topFields(bp.Fields, match)) == 0 {
 			continue
 		}
 		for _, values := range all {
 			if values.Handle != set.Handle {
 				continue
 			}
-			dirty := false
-			for _, field := range fields {
-				if slices.Contains(stringList(values.Data[field]), from) {
-					dirty = true
-				}
-			}
+			// Global values are one small document per site: always walk
+			// them, at every depth.
+			data, dirty := c.rewriteEntryTerm(bp, values.Data, taxonomy, from, to)
 			if !dirty {
 				continue
 			}
 			err = c.saveGlobalTermRewrite(ctx, s, values, func() {
-				for _, field := range fields {
-					if slices.Contains(stringList(values.Data[field]), from) {
-						values.Data[field] = replaceTerm(values.Data[field], from, to)
-					}
-				}
-				values.Data = withoutEmpty(values.Data)
+				values.Data = withoutEmpty(data)
 			})
 			if err != nil {
 				return changed, fmt.Errorf("skriveri: could not save the values of global set %q after changing term %q of taxonomy %q: %w", set.Handle, from, taxonomy, err)

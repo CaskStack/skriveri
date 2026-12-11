@@ -23,20 +23,43 @@ func (c *CMS) taxonomyProblems(ctx context.Context, s storage.Store, configPath 
 	for _, t := range taxonomies {
 		known[t.Handle] = true
 	}
+	// Terms fields name a taxonomy wherever a blueprint holds them: in a
+	// collection's, a global set's, or a taxonomy's, at any depth.
+	var handles []string
 	for _, col := range cols {
-		bp, err := s.Blueprints().Find(ctx, col.BlueprintHandle())
-		if err != nil {
-			continue // Reported with the collection.
+		handles = append(handles, col.BlueprintHandle())
+	}
+	if sets, err := s.GlobalSets().All(ctx); err == nil {
+		for _, set := range sets {
+			handles = append(handles, set.BlueprintHandle())
 		}
-		for _, f := range bp.Fields {
+	}
+	for _, t := range taxonomies {
+		if t.Blueprint != "" {
+			handles = append(handles, t.Blueprint)
+		}
+	}
+	reported := map[string]bool{}
+	for _, handle := range handles {
+		if reported[handle] {
+			continue
+		}
+		reported[handle] = true
+		bp, err := s.Blueprints().Find(ctx, handle)
+		if err != nil {
+			continue // Reported with the collection, set, or taxonomy.
+		}
+		_ = content.WalkFields(bp.Fields, func(n content.FieldNode) error {
+			f := n.Field
 			if f.Type != content.TermsFieldType {
-				continue
+				return nil
 			}
 			if tax := content.TermsTaxonomy(f); tax != "" && !known[tax] {
 				out = append(out, c.problem(blueprintPath(s, configPath, bp.Handle), ProblemInvalid,
-					fmt.Sprintf("skriveri: field %q of blueprint %q holds terms of taxonomy %q, which does not exist: create it (skriveri:make:taxonomy %s), or set the field's taxonomy to an existing one", f.Handle, bp.Handle, tax, tax)))
+					fmt.Sprintf("skriveri: field %q of blueprint %q holds terms of taxonomy %q, which does not exist: create it (skriveri:make:taxonomy %s), or set the field's taxonomy to an existing one", n.Path, bp.Handle, tax, tax)))
 			}
-		}
+			return nil
+		})
 	}
 	for _, t := range taxonomies {
 		path := taxonomyPath(s, configPath, t.Handle)

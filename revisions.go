@@ -392,7 +392,7 @@ func (c *CMS) subjectBlueprint(ctx context.Context, subject content.RevisionSubj
 
 // normaliseRevision passes a revision's values of the blueprint's fields
 // through their field types, as storage does when it reads an entry, so a
-// date field's value is a time again. A value its field type refuses,
+// date field's value is a time again, at every depth of a compound value. A value its field type refuses,
 // after the blueprint changed, stays as stored.
 func (c *CMS) normaliseRevision(rev *content.Revision, bp *content.Blueprint) {
 	if bp == nil {
@@ -403,10 +403,8 @@ func (c *CMS) normaliseRevision(rev *content.Revision, bp *content.Blueprint) {
 		if !ok || v == nil {
 			continue
 		}
-		if ft, ok := c.types.Get(f.Type); ok {
-			if nv, err := ft.Normalize(f, v); err == nil {
-				rev.Data[f.Handle] = nv
-			}
+		if nv, err := c.types.Normalize(f, v); err == nil {
+			rev.Data[f.Handle] = nv
 		}
 	}
 }

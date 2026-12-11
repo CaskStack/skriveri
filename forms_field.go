@@ -107,30 +107,31 @@ func (c *CMS) formReferenceProblems(ctx context.Context, s storage.Store, cols [
 		known[f.Handle] = true
 	}
 	var out []Problem
-	dangling := func(path, what string, f content.Field, handle string) {
-		out = append(out, c.problem(path, ProblemInvalid,
-			fmt.Sprintf("skriveri: field %q of %s names the form %q, which does not exist: choose another form%s, or create the form (skriveri:make:form %s)", f.Handle, what, handle, formList(forms), handle)))
+	isForm := func(f content.Field) bool { return f.Type == content.FormReferenceFieldType }
+	// dangling reports every form field of data, at any depth, that names
+	// a form that does not exist. Entries are walked one by one: a scan
+	// reads a page at a time, and a blueprint with no form field is not
+	// read at all.
+	dangling := func(path, what string, fields []content.Field, data map[string]any) {
+		for _, n := range content.FindValues(c.types, fields, data, isForm) {
+			if handle, _ := n.Value.(string); handle != "" && !known[handle] {
+				out = append(out, c.problem(path, ProblemInvalid,
+					fmt.Sprintf("skriveri: field %q of %s names the form %q, which does not exist: choose another form%s, or create the form (skriveri:make:form %s)", n.Path, what, handle, formList(forms), handle)))
+			}
+		}
 	}
 	for _, col := range cols {
 		bp, err := blueprintOf(ctx, s, col)
 		if err != nil {
 			continue
 		}
-		fields := formFields(bp)
-		if len(fields) == 0 {
+		if !hasFieldType(bp.Fields, content.FormReferenceFieldType) {
 			continue
 		}
-		entries, err := s.Entries().Query(ctx, content.NewQuery(col.Handle).WithSite(content.AllSites))
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			for _, f := range fields {
-				if handle, _ := e.Data[f.Handle].(string); handle != "" && !known[handle] {
-					dangling(c.EntryPath(e), fmt.Sprintf("entry %q of collection %q", e.Slug, col.Handle), f, handle)
-				}
-			}
-		}
+		_ = scanEntries(ctx, content.NewQuery(col.Handle).WithSite(content.AllSites), s.Entries().Query, func(e *content.Entry) error {
+			dangling(c.EntryPath(e), fmt.Sprintf("entry %q of collection %q", e.Slug, col.Handle), bp.Fields, e.Data)
+			return nil
+		})
 	}
 	sets, err := s.GlobalSets().All(ctx)
 	if err != nil {
@@ -145,20 +146,27 @@ func (c *CMS) formReferenceProblems(ctx context.Context, s storage.Store, cols [
 		if err != nil {
 			continue
 		}
-		fields := formFields(bp)
 		for _, v := range values {
-			if v.Handle != set.Handle {
-				continue
-			}
-			for _, f := range fields {
-				if handle, _ := v.Data[f.Handle].(string); handle != "" && !known[handle] {
-					dangling(c.GlobalValuesPath(set.Handle, v.Site), fmt.Sprintf("global set %q", set.Handle), f, handle)
-				}
+			if v.Handle == set.Handle {
+				dangling(c.GlobalValuesPath(set.Handle, v.Site), fmt.Sprintf("global set %q", set.Handle), bp.Fields, v.Data)
 			}
 		}
 	}
 
 	return out
+}
+
+// hasFieldType reports whether fields has a field of the type at any depth.
+func hasFieldType(fields []content.Field, typeName string) bool {
+	found := false
+	_ = content.WalkFields(fields, func(n content.FieldNode) error {
+		if n.Field.Type == typeName {
+			found = true
+		}
+		return nil
+	})
+
+	return found
 }
 
 // formList returns ": the forms are a, b" for a message, or "" without forms.

@@ -121,13 +121,28 @@ type AssetReference struct {
 	// ID, Slug, and Title identify the entry; Title is its title field, or
 	// its slug.
 	ID, Slug, Title string
-	// Field is the handle of the assets field that holds the path, and
-	// FieldDisplay its display name from the blueprint, or its handle when
-	// it has none.
+	// Field is the definition path of the assets field that holds the
+	// path: its handle at the top level, "blocks.image.photo" inside a
+	// replicator. FieldDisplay is its display name from the blueprint, or
+	// its handle when it has none, behind those of the compound fields it
+	// is in ("Blocks / Photo").
 	Field, FieldDisplay string
 	// Site is the entry's site: empty for the default site, and otherwise
 	// its handle.
 	Site string
+}
+
+// fieldDisplay names the field a value is for as a person reads it: its
+// display name, or its handle, behind the display names of the compound
+// fields it is in ("Blocks / Photo").
+func fieldDisplay(n content.ValueNode) string {
+	var parts []string
+	for _, f := range n.Parents {
+		parts = append(parts, cmp.Or(f.Display, f.Handle))
+	}
+	parts = append(parts, cmp.Or(n.Field.Display, n.Field.Handle))
+
+	return strings.Join(parts, " / ")
 }
 
 // errNoApplication is returned by the asset methods when their context
@@ -758,8 +773,15 @@ func (c *CMS) DeleteAssetFolder(ctx context.Context, p string) error {
 }
 
 // AssetReferences returns the entries whose assets fields hold the path,
-// sorted by collection and title, whether or not the file exists. It
-// reads the entries of every collection with an assets field.
+// sorted by collection and title, whether or not the file exists, one
+// reference for each assets field of an entry, at any depth: Field is the
+// field's definition path ("blocks.image.photo" for a field of a
+// replicator's image set). Entries of a collection whose assets fields are
+// all at the top level are found by query; where a blueprint nests an
+// assets field, that collection's entries are scanned, a page at a time
+// (see references.go for the cost). Global sets and terms may hold assets
+// fields too; they are not searched, so a file only they use shows no
+// reference.
 func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, error) {
 	if err := c.allowAssets(ctx, "view"); err != nil {
 		return nil, err
@@ -783,23 +805,29 @@ func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, 
 			return nil, err
 		}
 		var refs []AssetReference
-		for _, f := range bp.Fields {
-			if f.Type != "assets" {
-				continue
-			}
-			entries, err := c.Entries(ctx, content.NewQuery(col.Handle).WithSite(refSites).Where(f.Handle, content.Contains, p))
-			if err != nil {
-				return nil, err
-			}
-			for _, e := range entries {
+		spec := refSpec{match: func(f content.Field) bool { return f.Type == "assets" }, op: content.Contains, value: p}
+		entries, err := c.entriesReferencing(ctx, c.Entries, col.Handle, refSites, bp, spec)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			// One reference per assets field of the entry that holds the
+			// path, at any depth: a replicator's sets of one kind are one
+			// field.
+			seen := map[string]bool{}
+			for _, n := range spec.nodes(c.types, bp.Fields, e.Data) {
+				if seen[n.DefinitionPath] {
+					continue
+				}
+				seen[n.DefinitionPath] = true
 				refs = append(refs, AssetReference{
 					Collection:      col.Handle,
 					CollectionTitle: collectionTitle(col),
 					ID:              e.ID,
 					Slug:            e.Slug,
 					Title:           entryTitle(e),
-					Field:           f.Handle,
-					FieldDisplay:    cmp.Or(f.Display, f.Handle),
+					Field:           n.DefinitionPath,
+					FieldDisplay:    fieldDisplay(n),
 					Site:            e.Site,
 				})
 			}
