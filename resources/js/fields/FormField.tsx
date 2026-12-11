@@ -13,13 +13,15 @@ import { asString } from './util';
  * user may configure the chosen form, a link opens its builder in a new
  * tab, so changes to this page aren't lost.
  */
-export function FormField({ field, id, value, onChange, formOptions, error, describedBy }: FieldProps) {
+export function FormField({ field, id, definitionPath, value, onChange, formOptions, error, describedBy }: FieldProps) {
     const base = usePage<SharedProps>().props.skriveri.path;
-    const options = formOptions?.[field.handle];
+    const options = formOptions?.[definitionPath];
     const choices = options?.choices ?? [];
     const current = asString(value);
-    const selected = options?.selected ?? null;
-    const known = choices.some((c) => c.handle === current);
+    // A field in a grid or a set has no single selection: its rows may hold
+    // different forms, so the options describe each one by handle.
+    const selected = (options?.known ? options.known[current] : options?.selected) ?? null;
+    const listed = choices.some((c) => c.handle === current);
     const notice =
         current === ''
             ? null
@@ -45,7 +47,7 @@ export function FormField({ field, id, value, onChange, formOptions, error, desc
                     aria-describedby={describedIds}
                 >
                     <option value="">{field.required ? 'Choose a form…' : 'No form'}</option>
-                    {!known && current !== '' && (
+                    {!listed && current !== '' && (
                         <option value={current}>
                             {current} {selected?.access === 'missing' ? '(missing)' : '(not available to you)'}
                         </option>

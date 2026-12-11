@@ -112,7 +112,7 @@ function ConfigField({ field, value, values, onChange, id, error, formFields, an
             if (registered) {
                 const Component = registered.component;
                 control = (
-                    <Component field={field} id={id} value={value} onChange={onChange} error={error} describedBy={describedBy} values={values} entryOptions={{}} />
+                    <Component field={field} id={id} path={field.handle} definitionPath={field.handle} value={value} onChange={onChange} error={error} describedBy={describedBy} values={values} entryOptions={{}} />
                 );
             } else {
                 control = (

@@ -103,7 +103,11 @@ export type FieldType =
     | 'slug'
     | 'entries'
     | 'assets'
-    | 'terms';
+    | 'terms'
+    | 'form'
+    | 'group'
+    | 'grid'
+    | 'replicator';
 
 export type Field = {
     handle: string;
@@ -113,7 +117,14 @@ export type Field = {
     instructions: string;
     required: boolean;
     config: Record<string, unknown>;
+    /** Group and grid only: the child fields, in order. */
+    fields?: Field[];
+    /** Replicator only: the kinds of set it may hold, in order. */
+    sets?: FieldSet[];
 };
+
+/** One kind of set a replicator may hold. */
+export type FieldSet = { handle: string; display: string; instructions: string; fields: Field[] };
 
 export type SelectOption = { value: string; label: string };
 
@@ -314,9 +325,16 @@ export type TermsFieldOptions = {
  * "forbidden" when it exists but the user may not view it, and "missing"
  * when there is no such form; configure says the user may open its builder.
  */
+export type FormSelection = { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing'; configure: boolean };
+
 export type FormFieldOptions = {
     choices: { handle: string; title: string }[];
-    selected: { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing'; configure: boolean } | null;
+    selected: FormSelection | null;
+    /**
+     * A form field inside a grid or a replicator has no single selection:
+     * known describes each distinct form its rows hold, by handle.
+     */
+    known?: Record<string, FormSelection>;
 };
 
 /** GET {cp}/taxonomies/{taxonomy}/terms/search. */
@@ -482,11 +500,23 @@ export type FieldChange = {
     old: unknown;
     new: unknown;
     label: string;
-    /** The field's type; "attribute" for an entry's slug, status, and date; null for a field the blueprint no longer has. */
+    /** The field's type; "attribute" for an entry's slug, status, and date; "row" or "set" for an item of a grid or replicator; null for a field the blueprint no longer has. */
     type: string | null;
     lines?: DiffLine[];
     /** For a list of strings, such as a terms field's slugs: the items only in the newer version, and only in the older. */
     items?: { added: string[]; removed: string[] };
+    /** A changed compound field: the changes inside it. */
+    children?: FieldChange[];
+    /** Children only: the labels from the top-level field down, joined by " › ". */
+    path_label?: string;
+    /** Compound fields only: a one-line description of each value, such as "3 rows". */
+    summary?: { old: string | null; new: string | null };
+    /** List items only: the item's position, from 0. */
+    position?: number;
+    /** Set items only: its kind; null when the blueprint has no such set. */
+    set?: { handle: string; display: string } | null;
+    /** Set items only: when a set's kind changed in place, the older kind. */
+    previous_set?: { handle: string; display: string };
 };
 
 /** One side of a comparison: a revision, or the current version (id null); null when that version doesn't exist. */

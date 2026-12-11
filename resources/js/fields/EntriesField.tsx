@@ -23,7 +23,7 @@ const debounceMs = 200;
  * pattern, with a list popup) that asks the server for entries to add.
  * The value stays a list of entry IDs.
  */
-export function EntriesField({ field, id, value, onChange, entryOptions, error, describedBy }: FieldProps) {
+export function EntriesField({ field, id, definitionPath, value, onChange, entryOptions, error, describedBy }: FieldProps) {
     const page = usePage<EntriesEditProps>().props;
     const api = useMemo(() => entriesApi(page.skriveri.path), [page.skriveri.path]);
     const label = field.display || field.handle;
@@ -31,7 +31,7 @@ export function EntriesField({ field, id, value, onChange, entryOptions, error, 
     const max = configNumber(field.config, 'max_items');
     const full = max !== undefined && ids.length >= max;
 
-    const fieldOptions = entryOptions[field.handle];
+    const fieldOptions = entryOptions[definitionPath];
     const targets: EntriesTarget[] = fieldOptions?.collections?.length
         ? fieldOptions.collections
         : [{ handle: configString(field.config, 'collection') ?? page.collection.handle, title: '', access: 'ok' }];

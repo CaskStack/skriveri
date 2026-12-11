@@ -23,3 +23,12 @@ export function emptyValue(field: Field): unknown {
 
     return registry.get(field.type)?.empty?.(field) ?? '';
 }
+
+/**
+ * The value a field has when it has none: what a missing key in a row or
+ * group means. Unlike emptyValue it ignores config.default, which only a
+ * new row or entry takes.
+ */
+export function blankValue(field: Field): unknown {
+    return registry.get(field.type)?.empty?.(field) ?? '';
+}
