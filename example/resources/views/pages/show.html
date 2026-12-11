@@ -8,6 +8,7 @@
     <div class="prose">
         {{.Entry.Content}}
     </div>
+    {{skriveriBlocks (.Entry.Blocks "blocks")}}
     {{with .Entry.Form "form"}}
     <div class="page-form">
         {{template "skriveri::form" .}}

@@ -60,6 +60,8 @@ content/
 
 The header and footer of every page come from the `site` global set: `resources/views/layout.html` reads it with `skriveriGlobal "site"`. Change them under Globals in the control panel, with `go run . skriveri:global:set site tagline "Hello"`, or by editing `content/globals/site/values.yaml`.
 
+A page has a `blocks` field, a replicator of sections (text, quote, facts, a sign-up form) shown below its text, in the order they are listed. Each block renders with the view of its kind under `resources/views/blocks/`, such as `blocks/quote.html`, and `pages/show.html` draws them all with `skriveriBlocks`. The about page's front matter shows the shape of a block, and a block switched off there stays in the file without reaching the site.
+
 Two posts are deliberately hidden: `rendering-with-go-views.md` is a draft, and `database-driver-preview.md` is published but dated in the future, so it appears by itself on January 14, 2027. Both answer 404 and are left out of every list, and their tags' counts: `/tags/views` and `/tags/database`, which only they use, answer 404 too.
 
 A post's tags are slugs in its `tags` field. A tag needs no file of its own: the others are titled from their slug, and files such as `laravel-go.md` give one a title and a description. The control panel's Tags page renames, merges, and deletes tags across every post.

@@ -1,0 +1,9 @@
+<section class="block block-facts">
+    {{with .Get "heading"}}<h2>{{.}}</h2>{{end}}
+    <dl>
+        {{range .Rows "items"}}
+        <dt>{{.Get "label"}}</dt>
+        <dd>{{.Get "value"}}</dd>
+        {{end}}
+    </dl>
+</section>

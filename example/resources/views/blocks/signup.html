@@ -1,0 +1,4 @@
+<section class="block block-signup">
+    {{with .Get "heading"}}<h2>{{.}}</h2>{{end}}
+    {{with .Form "form"}}{{template "skriveri::form" .}}{{end}}
+</section>
