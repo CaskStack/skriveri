@@ -181,10 +181,12 @@ func childChangesJSON(types *content.FieldTypes, children []content.FieldChange,
 }
 
 // itemChangeJSON presents the change of one row of a grid or one set of a
-// replicator: type "row" or "set", its position (from 0), a label such as
-// "3rd set (Image)", and for a set its definition. old and new are the
-// whole item (null when it was added or removed), and children its fields'
-// changes when the item changed in place.
+// replicator: type "row" or "set", its position (from 0) and its
+// old_position and new_position (null where the list of that version does
+// not have it), a label such as "3rd set (Image)", and for a set its
+// definition. change is added, removed, changed, or moved (an equal item at
+// another position). old and new are the whole item (null when it was added
+// or removed), and children its fields' changes when the item changed.
 func itemChangeJSON(types *content.FieldTypes, ch content.FieldChange, list content.Field, trail []string) map[string]any {
 	idx, _ := content.PathIndex(content.PathBase(ch.Field))
 	out := changeValues(ch)
@@ -192,6 +194,15 @@ func itemChangeJSON(types *content.FieldTypes, ch content.FieldChange, list cont
 	label := ordinal(idx+1) + " row"
 	out["type"] = "row"
 	out["position"] = idx
+	out["old_position"], out["new_position"] = nil, nil
+	if ch.Item != nil {
+		if ch.Item.Old >= 0 {
+			out["old_position"] = ch.Item.Old
+		}
+		if ch.Item.New >= 0 {
+			out["new_position"] = ch.Item.New
+		}
+	}
 	if shape, _ := compoundShape(types, list); shape == content.ShapeReplicator {
 		out["type"] = "set"
 		label = ordinal(idx+1) + " set"

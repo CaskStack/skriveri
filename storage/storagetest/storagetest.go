@@ -105,6 +105,7 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("CompoundReturnsCopies", h(testCompoundReturnsCopies))
 	t.Run("CompoundHandEdited", h(testCompoundHandEdited))
 	t.Run("CompoundAfterBlueprintChange", h(testCompoundAfterBlueprintChange))
+	t.Run("CompoundKeptSets", h(testCompoundKeptSets))
 	t.Run("CompoundLimits", h(testCompoundLimits))
 	t.Run("CompoundGlobals", h(testCompoundGlobals))
 	t.Run("CompoundTerms", h(testCompoundTerms))

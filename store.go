@@ -94,7 +94,8 @@ type Problem struct {
 	Path string `json:"path"`
 	// Message says what is wrong and how to fix it.
 	Message string `json:"message"`
-	// Kind is [ProblemUnreadable], [ProblemInvalid], or [ProblemMissing].
+	// Kind is [ProblemUnreadable], [ProblemInvalid], [ProblemMissing], or
+	// [ProblemWarning].
 	Kind string `json:"kind"`
 }
 
@@ -110,6 +111,11 @@ const (
 	// missing. Content stays live, so a blueprint change never takes it
 	// offline; fix the values to clear the problem.
 	ProblemInvalid = string(flatfile.ProblemInvalid)
+	// ProblemWarning is something a developer should know that harms
+	// nothing: content stays intact, in use, and saveable. A replicator
+	// set whose type the blueprint no longer defines is one: it is kept
+	// as it is and never shown on the site (see [content.UnknownSets]).
+	ProblemWarning = "warning"
 	// ProblemMissing is a content directory that does not exist, so there
 	// is no content at all. A new application has none until content is
 	// first saved, such as by skriveri:make:collection; otherwise the
@@ -189,6 +195,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	out = append(out, c.taxonomyProblems(ctx, s, configPath, cols, taxonomies)...)
 	out = append(out, c.globalProblems(ctx, s, configPath)...)
 	out = append(out, c.formReferenceProblems(ctx, s, cols)...)
+	out = append(out, c.keptSetProblems(ctx, s, cols)...)
 
 	if c.usesDatabase() && len(cols) > 0 {
 		// One count shows whether the database is reachable and migrated.

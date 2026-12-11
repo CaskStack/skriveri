@@ -555,7 +555,7 @@ func TestNormalizeStored(t *testing.T) {
 		t.Errorf("NormalizeStored = %#v\nwant %#v", got, want)
 	}
 	assertErrors(t, err, []string{
-		`0.type set_type names no set of this field`,
+		// The set of an unknown type (0) is kept as decoded, with no error.
 		`1.seats type must be a whole number`,
 		`1.rows.0.name required is required`,
 		`1.rows.1 type must be a row`,
@@ -719,7 +719,7 @@ func TestCompoundDescribe(t *testing.T) {
 	for handle, want := range map[string]string{
 		"address": `an object with the fields "street", "city" (required)`,
 		"cast":    `a list of rows, each an object with the fields "actor" (required), "character", at most 20 rows`,
-		"blocks":  `a list of at most 50 sets, each an object whose "type" is one of "text", "image", "signup", with that set's fields, and "enabled": false to hide it`,
+		"blocks":  `a list of at most 50 sets, each an object whose "type" is one of "text", "image", "signup", with that set's fields, and "enabled": false to hide it; a set of another type is refused unless the stored entry already holds it unchanged`,
 	} {
 		f, _ := bp.Field(handle)
 		ft, _ := types.Get(f.Type)

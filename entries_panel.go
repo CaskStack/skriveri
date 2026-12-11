@@ -110,6 +110,7 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 		"collection": collectionJSON(col),
 		"blueprint":  blueprintJSON(c.FieldTypes(), bp, col),
 		"options":    options,
+		"kept_sets":  c.keptSetsJSON(bp.Fields, data),
 	}
 	if e != nil {
 		entry = c.presentEntry(r, SurfacePanel, e, entryJSON(e, bp, clockNow(r)))

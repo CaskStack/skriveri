@@ -77,6 +77,7 @@ func (c *CMS) globalsEdit(r *web.Request) *web.Response {
 		"blueprint": blueprintJSON(c.FieldTypes(), g.Blueprint, nil),
 		"values":    dataJSON(g.Data, g.Blueprint),
 		"options":   options,
+		"kept_sets": c.keptSetsJSON(g.Blueprint.Fields, g.Data),
 	}
 
 	return c.render(r, &PanelPage{Component: "Globals/Edit", Props: props, Global: g})

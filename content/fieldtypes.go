@@ -44,6 +44,13 @@ type ConfigChecker interface {
 type FieldTypes struct {
 	mu    sync.RWMutex
 	types map[string]FieldType
+
+	// parent and keep make a short-lived view of a registry, used while
+	// normalising one value: the view reads and registers types through
+	// parent, and keep says which replicator sets of a type the blueprint
+	// no longer defines are kept (see keepScope). Nil for a registry.
+	parent *FieldTypes
+	keep   *keepScope
 }
 
 // NewFieldTypes returns a registry holding the built-in field types: text,
@@ -79,6 +86,10 @@ func NewFieldTypes() *FieldTypes {
 
 // Register adds a field type, replacing any type with the same name.
 func (r *FieldTypes) Register(t FieldType) {
+	if r.parent != nil {
+		r.parent.Register(t)
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.types == nil {
@@ -92,6 +103,9 @@ func (r *FieldTypes) Get(name string) (FieldType, bool) {
 	if r == nil {
 		return nil, false
 	}
+	if r.parent != nil {
+		return r.parent.Get(name)
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	t, ok := r.types[name]
@@ -100,6 +114,9 @@ func (r *FieldTypes) Get(name string) (FieldType, bool) {
 
 // Names returns the registered type names in sorted order.
 func (r *FieldTypes) Names() []string {
+	if r.parent != nil {
+		return r.parent.Names()
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	names := make([]string, 0, len(r.types))
