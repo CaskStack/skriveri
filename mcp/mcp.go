@@ -117,7 +117,7 @@ type Options struct {
 	// update_entry, patch_entry, delete_entry, upload_asset, delete_asset,
 	// update_global, patch_global, restore_revision, save_form, delete_form,
 	// mark_submission, delete_submission, and the extensions' tools that
-	// write), so an agent can read but not write.
+	// write), and the preview tools, so an agent can read but not write.
 	ReadOnly bool
 	// Version is the version the server reports to clients.
 	Version string
@@ -197,7 +197,7 @@ func instructions(readOnly bool) string {
 	if readOnly {
 		b.WriteString("\nThis server is read-only: it has no tools that change content.\n")
 	} else {
-		b.WriteString(`4. Create entries with create_entry, change them with update_entry (only the attributes and data keys you pass change; a data key set to null is removed; a group, grid, or replicator field is replaced whole, so send its full value), change single values inside a structured field, such as one block's caption, with patch_entry (ordered set, remove, insert, move, and test operations on value paths such as blocks.2.caption; guard them with test or if_updated_at when positions may have shifted), and remove entries with delete_entry. A validation error names a nested value by its path, such as blocks.2.caption.
+		b.WriteString(`4. Create entries with create_entry, change them with update_entry (only the attributes and data keys you pass change; a data key set to null is removed; a group, grid, or replicator field is replaced whole, so send its full value), change single values inside a structured field, such as one block's caption, with patch_entry (ordered set, remove, insert, move, and test operations on value paths such as blocks.2.caption; guard them with test or if_updated_at when positions may have shifted), and remove entries with delete_entry. A validation error names a nested value by its path, such as blocks.2.caption. To show a person a proposed change before saving it, call preview_entry: it saves nothing and returns a link to the entry's page with those values, which expires 30 minutes after the last update, and end_preview ends it.
 
 New entries are drafts unless you pass status "published"; publish only when you are asked to.
 `)
