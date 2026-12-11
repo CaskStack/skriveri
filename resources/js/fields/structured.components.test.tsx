@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearClipboard } from '../lib/clipboard';
 import { blocksField, castField, field, seoField, set } from '../test/fixtures';
 import { FieldHost } from '../test/FieldHost';
 
@@ -428,7 +429,10 @@ describe('remembering which blocks are collapsed', () => {
 });
 
 describe('copying a block or row to another entry', () => {
-    beforeEach(() => localStorage.clear());
+    beforeEach(() => {
+        localStorage.clear();
+        clearClipboard();
+    });
     const quote = { type: 'quote', quote: 'Hi', author: 'Ann' };
 
     async function copyFrom(initial: unknown[]) {

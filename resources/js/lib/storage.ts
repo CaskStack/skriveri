@@ -1,5 +1,5 @@
 // Browser storage the panel uses for small conveniences (which blocks are
-// collapsed, the copied block). Storage can be missing (a private window,
+// collapsed, the preview layout). Storage can be missing (a private window,
 // a policy) or full, so every call is guarded: a failure means "not stored".
 
 /** The stored text at a key; null when there is none or storage is unavailable. */
