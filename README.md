@@ -12,6 +12,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Who can use the control panel](#who-can-use-the-control-panel)
 - [Extensions](#extensions)
 - [Content files](#content-files)
+- [Structured content](#structured-content)
 - [Taxonomies](#taxonomies)
 - [Global sets](#global-sets)
 - [Storage drivers](#storage-drivers)
@@ -190,7 +191,7 @@ route: /blog/{slug}
 dated: true
 ```
 
-A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `email`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), `assets` (file paths), `terms` (tags; see [Taxonomies](#taxonomies)), and `form` (the form a page shows; see [Putting a form on a page](docs/forms.md#putting-a-form-on-a-page)):
+A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `email`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), `assets` (file paths), `terms` (tags; see [Taxonomies](#taxonomies)), `form` (the form a page shows; see [Putting a form on a page](docs/forms.md#putting-a-form-on-a-page)), and three that hold other fields, `group`, `grid`, and `replicator` (see [Structured content](#structured-content)):
 
 ```yaml
 # content/blueprints/blog.yaml
@@ -229,6 +230,52 @@ The first post.
 Run `skriveri:doctor` to list content problems, and what to fix in each: files Skriveri could not read, which are skipped and not on your site (`unreadable`), files it read that have values their blueprint doesn't allow, which are still shown (`invalid`), and a content directory it can't find (`missing`), which usually means the application was started from another directory. The control panel's dashboard lists the same problems.
 
 Skriveri never creates the content directory just by looking for it: a missing directory is empty content, and the first collection, blueprint, or entry you save creates it.
+
+## Structured content
+
+A `group` holds a set of fields (an address), a `grid` a list of rows that have the same fields (a cast), and a `replicator` a list of blocks, each one of several kinds you define, so editors compose a page from text, images, and quotes. Their fields can be of any type, to four levels deep. List the fields under `fields`, or the kinds of block under `sets`:
+
+```yaml
+# in content/blueprints/page.yaml
+  - handle: address
+    type: group
+    fields:
+      - {handle: street, type: text}
+      - {handle: city, type: text, required: true}
+  - handle: blocks
+    type: replicator
+    sets:
+      - handle: text
+        fields:
+          - {handle: body, type: markdown}
+      - handle: image
+        fields:
+          - {handle: photo, type: assets, config: {max_items: 1}}
+          - {handle: caption, type: text}
+```
+
+An entry holds the values as plain YAML, a block's kind under `type`:
+
+```yaml
+address:
+  street: 123 Main Street
+  city: Oslo
+blocks:
+  - type: text
+    body: Let's talk about the show.
+  - type: image
+    photo:
+      - night-manager.jpg
+    caption: The Night Manager
+```
+
+A page draws all its blocks with one line, and each block with the view named for its kind, here `resources/views/blocks/text.html` and `resources/views/blocks/image.html`:
+
+```html
+{{skriveriBlocks (.Entry.Blocks "blocks")}}
+```
+
+A block with `enabled: false` stays in the file and never reaches the site. Text between blocks is a `markdown` block: there is no rich-text editor. Both drivers store structured values the same way, and Skriveri writes their keys in blueprint order, so diffs stay small. Terms, assets, and forms inside them are found when you rename a term or look for an asset's uses. A query or a search does not look inside structured values, a list holds at most 500 rows or blocks, and a diff compares them by position. The JSON Schema agents read describes every level, and validation errors name the failing value, such as `blocks.2.caption`. See [docs/rendering.md](docs/rendering.md#structured-content) for the template methods, [docs/agents.md](docs/agents.md#structured-content) for agents, and [docs/architecture.md](docs/architecture.md#structured-content) for the model and its limits.
 
 ## Taxonomies
 

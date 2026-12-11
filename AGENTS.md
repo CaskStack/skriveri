@@ -48,6 +48,11 @@ taxonomies*.go       Taxonomies and terms: service, _panel, _commands, _mcp, _si
 globals*.go          Global sets: service, _panel, _commands, _mcp, _site.
 revisions*.go        Revisions: service, _panel, _commands, _mcp, _present.
 transfer*.go         skriveri:export and skriveri:import; transfer_revisions.go: --with-revisions.
+references.go        What references what (terms, assets, entries, forms) at any depth:
+                     queries, or a scan where a blueprint nests a reference type.
+structured*.go       Structured fields on the public site: SiteValues (a group, a row, or a
+                     block), Group, Rows, Blocks, and the Inertia props of nested values
+                     (structured_site.go); skriveriBlocks (structured_blocks_site.go).
 forms*.go            Forms: the service layer (forms.go, forms_submit.go, forms_submissions.go,
                      forms_export.go), connectors (forms_connector.go, _connectors, _email,
                      _webhook), uploads (forms_files.go, _uploads), and _panel, _commands,
@@ -59,6 +64,8 @@ mcp/                 The MCP server: tools, resources, errors.
 content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules,
                      actions and ForbiddenError, the revision diff, Form, Submission, and the form
                      field types (forms*.go; forms_reference.go is the `form` content field type).
+                     fieldtypes_compound.go: group, grid, replicator, and CompoundType; walk.go:
+                     WalkFields and WalkValues; path.go: value and definition paths.
 storage/             Repository interfaces, Compose, Copy; storage/storagetest holds the contract tests.
 storage/flatfile/    Flat-file driver.
 storage/database/    Database driver; migrations/ holds its migration.
