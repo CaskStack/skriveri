@@ -256,6 +256,34 @@ export type EntriesEditProps = SharedProps & {
     versions?: Versions;
     /** The entry's page on the public site, when an extension says where it is; otherwise the panel works it out from the collection's route. */
     live_url?: string | null;
+    /** Live preview of the entry beside the form; see "Live preview" in docs/control-panel-contract.md. */
+    preview: PreviewConfig;
+};
+
+/** The edit page's `preview` prop. */
+export type PreviewConfig = {
+    /** A preview can be started; the Preview button shows only when true. */
+    available: boolean;
+    /** When not available: why, in words for an editor. */
+    reason: string | null;
+    start_url: string;
+    /** Has a `{token}` placeholder. */
+    update_url: string;
+    /** Has a `{token}` placeholder. */
+    end_url: string;
+    /** The query parameter that carries the token on the public URL. */
+    parameter: string;
+    /** How long a preview lasts after its last start or update. */
+    lifetime_seconds: number;
+};
+
+/** What the preview routes answer. */
+export type PreviewAnswer = {
+    token: string;
+    url: string | null;
+    expires_at: string | null;
+    /** Values the preview left out: `data.<path>` keys, and `label.data.<path>` names. Advisory, not errors. */
+    problems: Record<string, string[]>;
 };
 
 export type Taxonomy = {
