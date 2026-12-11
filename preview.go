@@ -46,6 +46,9 @@ const PreviewKindEntry = "entry"
 
 // The codes of the errors a preview fails with.
 const (
+	// RulePreviewNeedsSlug is the rule of the [content.FieldError] on the
+	// slug field when a preview has no slug and no title to derive one from.
+	RulePreviewNeedsSlug = "preview_needs_title_or_slug"
 	// CodePreviewNotFound is the code of a [PreviewNotFoundError].
 	CodePreviewNotFound = "preview_not_found"
 	// CodePreviewNoRoute is the code of a [PreviewUnavailableError] for a
@@ -258,7 +261,7 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 	}
 	if sp.Slug == "" {
 		return nil, &content.ValidationError{Collection: in.Collection, Entry: in.Entry, Errors: []content.FieldError{{
-			Field: content.AttrSlug, Rule: "required",
+			Field: content.AttrSlug, Rule: RulePreviewNeedsSlug,
 			Message: `a preview needs the entry's slug, or a title to derive one from: give the entry a slug such as "hello-world", or a title with letters or digits`,
 		}}}
 	}
