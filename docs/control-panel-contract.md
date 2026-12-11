@@ -104,9 +104,9 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 | --- | --- | --- |
 | `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` (empty unless the user may view problems), `forms: DashboardForm[]` (see [Forms](#forms)) |
 | `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
-| `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options` |
+| `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options`, `preview` |
 | `POST /collections/{collection}` | redirect to the edit page | |
-| `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `options` |
+| `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `options`, `preview` (see [Live preview](#live-preview)) |
 | `PUT /collections/{collection}/{entry}` | redirect back | |
 | `DELETE /collections/{collection}/{entry}` | redirect to the index | |
 
@@ -326,6 +326,115 @@ A changed compound field's `FieldChange` has `children`, in the order of the blu
 - `old` and `new` of a compound field and of its items are the whole values, with dates formatted as everywhere else, so a collapsed view can show them whole. The order of an object's keys in them is meaningful and the same in every response (as is the console's `--json` and the MCP tools'): a group's and a row's fields in the blueprint's order; a set's `type` first, `enabled` second (when present), then its fields in the blueprint's order; then any keys the blueprint does not define, sorted by name. A client lists them in the order received (`Object.entries` does) and does not sort them; a handle made only of digits would be reordered by JavaScript, so the blueprint's own order is also available from the field definitions. `summary` is `{ old, new }`, a one-line description of each value (`"3 rows"`, `"2 sets"`, `"4 fields"`; `null` for an absent value) for a collapsed view.
 
 A snapshot (`RevisionDetail.snapshot.data`) is presented as `Entry.data` is, at every depth. A field the blueprint has dropped since has `type: null` and a `label` made from its handle, at any depth.
+
+## Live preview
+
+The entry editor can show the entry's real public page beside the form, with the values in the form instead of the saved ones. The panel sends the form's values to the server, which keeps them briefly under a token and answers the URL of the entry's public page with `?skriveri_preview=<token>` added. The editor loads that URL in an iframe. Nothing is saved: a preview creates no entry, no revision, and no file. Only entries in collections that have a `route` can be previewed.
+
+### The `preview` prop
+
+`Entries/Edit` (for a new entry as well as a stored one) receives:
+
+```ts
+preview: {
+  available: boolean            // a preview can be started; show the Preview button only when true
+  reason: string | null         // when not available: why, in words for an editor (show it as the button's tooltip or a note)
+  start_url: string             // POST here to start; e.g. "/cp/preview" (already includes the panel's path)
+  update_url: string            // "/cp/preview/{token}": replace {token} with the token; PUT to update
+  end_url: string               // "/cp/preview/{token}": replace {token}; DELETE to end
+  parameter: string             // "skriveri_preview": the query parameter that carries the token on the public URL
+  lifetime_seconds: number      // 1800: how long a preview lasts after its last start or update
+}
+```
+
+`available` is false when the collection has no route (`reason` says it has no public page) or the user may not create (new entry) or edit (stored entry) in the collection (`reason` says they lack permission). The prop is always present, and the URLs always are, so a page can show the reason without building anything. An extension's `Authorizer` that refuses a status the entry is saved with (publish) makes the start route answer `403` even when `available` is true; handle it as below.
+
+### Routes
+
+All are JSON routes under the panel's gate, like the other JSON endpoints: send `Accept: application/json` and the CSRF token on every request (see [Calling the JSON endpoints](#calling-the-json-endpoints-csrf-and-headers)). They are named `skriveri.preview.start`, `skriveri.preview.update`, and `skriveri.preview.end`, and they are absent (a `404`) when the control panel is turned off.
+
+| Method and path | Does |
+| --- | --- |
+| `POST /preview` | Starts a preview and answers its token and URL. |
+| `PUT /preview/{token}` | Replaces the values of a preview, keeping its token, and extends its life to 30 minutes from now. |
+| `DELETE /preview/{token}` | Ends a preview. |
+
+`POST` and `PUT` take the body of a save (see [Saving an entry](#saving-an-entry)), plus the entry:
+
+```ts
+{
+  collection: string                        // the collection's handle; required to start, may be left out on update
+  entry?: string | null                     // the stored entry's ID; absent or null for an entry that was never saved
+  slug: string                              // empty or null: derived from data.title, as saving derives it
+  status: 'draft' | 'published'             // empty or null: published
+  date: string | null                       // RFC 3339 or YYYY-MM-DD, or null
+  data: Record<string, unknown>             // the form's values, exactly as a save would send them
+  message?: string                          // ignored
+}
+```
+
+Send what the form would send to `PUT /collections/{collection}/{entry}` (or `POST /collections/{collection}` for a new entry), with `collection` and `entry` added. Values are converted exactly as a save converts them (numbers are read exactly). The body limit is the save routes' limit: a body that a save takes is taken here. `required` is not enforced, a missing title is fine as long as there is a slug, and a value its field refuses is left out of the preview (see `problems`). The `DELETE` takes no body.
+
+Each route answers `200` with:
+
+```ts
+type PreviewAnswer = {
+  token: string                             // 43 characters; keep it; put it in update_url and end_url
+  url: string | null                        // the iframe's address: the entry's public path with ?skriveri_preview=<token>; null after DELETE
+  expires_at: string | null                 // RFC 3339 (UTC): when the preview ends unless it is updated; null after DELETE
+  problems: Record<string, string[]>        // advisory; {} when none
+}
+```
+
+`url` is a path on the application's own site (such as `/news/hello?skriveri_preview=Abc…`): use it as the iframe's `src` as it is. It changes when the entry's slug or date changes (the public address changes with them), so set the `src` from every answer, not only the first. The token stays the same through updates. Reloading the iframe (setting `src` to the same URL, or `location.reload()` of its window) shows the latest values, because the server reads them on every request.
+
+### Problems
+
+`problems` lists the values the preview left out because their fields refuse them, keyed and worded as the errors of a failed save are: `data.<value path>` for a field (for a value in a structured field, the path as in [Errors of nested fields](#errors-of-nested-fields), such as `data.blocks.3.rank`), and `label.data.<value path>` holding the human name of a nested value for the message's heading, exactly as `label.*` entries accompany save errors. Use the same code that maps save errors to the form. They are not errors: the request succeeded and the preview shows everything else. Show them as a quiet note listing the fields ("Left out of the preview: …"), never as red validation errors, and never block saving. Problems come back on every start and update, so replace the previous list each time.
+
+### Errors
+
+A failed request answers a JSON error. The first four are shaped `{ message: string; code: string }` (`message` is for a person); validation errors (`422` with `errors`) are `{ message: string; errors: Record<string, string[]> }` and have no `code`.
+
+| Status | `code` | When | What to do |
+| --- | --- | --- | --- |
+| 404 | `preview_not_found` | The token is unknown, malformed, ended, or expired (update and end), or the entry's preview ended | **Start a new preview** with `POST` and the form's current values, then carry on with the new token. Nothing is lost: the values live in the form. On `DELETE`, ignore it: the preview is gone, which is what was wanted. |
+| 404 | `collection_not_found` | The collection doesn't exist | Show `message`. |
+| 404 | `entry_not_found` | The entry doesn't exist (deleted since the page loaded) | Show `message`; the entry can't be previewed as stored. |
+| 403 | `forbidden` | The user may not save the entry as the form has it (the body also has `permission`; see [Forbidden](#forbidden)): for example the preview is of a published entry and the user may not publish | Show `message` and stop updating until the form changes. |
+| 422 | `preview_no_route` | The collection has no route | Show `message`; `preview.available` would have been false. |
+| 422 | `preview_no_url` | The route can't give the entry an address: it needs a value the entry doesn't have (a date, or an empty field) | Show `message`, and retry on the next change: filling in the value fixes it. |
+| 422 | `preview_panel_off` | The control panel is turned off | Show `message`. |
+| 422 | none | The body is invalid; `errors` is keyed `slug`, `status`, `date`, `collection`, or `id` | See below. |
+| 400 | none | The body isn't a JSON object | A bug in the client. |
+
+The `422` with `errors` is for the entry's own attributes, worded as a save words them (`slug`: "Use lowercase letters, digits, and single hyphens, such as my-first-post."; `status`: "Choose Draft or Published."; `date`: "Enter a valid date."). A slug the form hasn't got right yet is usual while typing: keep the last good preview showing and show the message under the slug field as a save would, or quietly skip. When there is no slug and the title has no letters or digits, `slug` says the preview needs a slug or a title. A `date` that can't be read is reported alone. `collection` or `id` (an update that names another collection or entry than the preview's) means the client mixed up tokens: start a new preview. `409` is never used: a taken slug is not an error in a preview. Other statuses come from the framework before the handler runs, as for the other JSON endpoints: `401` or `403` from the gate, `413` for a body over the limit, `419` for a CSRF mismatch.
+
+### What the client does
+
+1. When the editor opens the preview (or changes while it is open and has no token), `POST start_url`, and keep `token` and `url`.
+2. About 400 ms after the last change to the form, `PUT` the form's values to `update_url` with `{token}` replaced. Send only the latest values: if a request is in flight, send one more when it ends. Then reload the iframe from the answer's `url`.
+3. On a `404 preview_not_found`, `POST start_url` with the same values and use the new token and url. Don't show an error.
+4. When the preview is closed, or the page is left, `DELETE end_url`. Use `fetch` with `keepalive: true` for the page being left. Not ending a preview is harmless: it expires on its own.
+5. After a successful save of a new entry, the page moves to the entry's edit page, where `entry` is now its ID: start a new preview there (the old one, which showed an unsaved entry, can be ended).
+6. A preview lasts `lifetime_seconds` (30 minutes) from the last start or update; every update extends it. An editor who leaves the preview open and untouched for longer gets the page as visitors see it on the next reload of the iframe; the next update after that is a `404`, which step 3 handles. `expires_at` tells when. A preview that is still open and untouched can be kept alive by sending the same values again.
+
+### The page in the iframe
+
+The iframe's `src` is the public site's own page for the entry, rendered by the application's own route and views, with `?skriveri_preview=<token>` added to the entry's URL. The preview shows only when the request passes the control panel's gate (the user is signed in to the panel in that browser: the iframe carries the panel's session cookie, so it must be on the same origin as the panel) and the user may save the entry. For anyone else the parameter is ignored and the page is the one visitors see; no error says a preview exists, so a `403` or a login page never appears in the iframe, but a guest's iframe would show the public page or a `404` for a draft.
+
+A response that shows a preview carries these headers, so the page can be framed and isn't cached or indexed:
+
+```
+Cache-Control: no-store
+X-Robots-Tag: noindex, nofollow
+X-Skriveri-Preview: 1
+Content-Security-Policy: frame-ancestors 'self'
+```
+
+`frame-ancestors 'self'` lets only the panel's own origin frame the page; `X-Frame-Options` is removed from these responses. No markup is added to the page, so the client can't read the preview from the page itself: `X-Skriveri-Preview` is there for tests and tools. A site whose public pages are on another origin than the panel can't be framed. Opening the preview in a new tab is a plain link to `url`.
+
+When the entry's slug changes in the form, the entry's stored address stops showing the preview (the new address does). The preview shows the entry in its stored place in lists, with the previewed values; it never lists an entry that was never saved anywhere but on its own page.
 
 ## Globals
 

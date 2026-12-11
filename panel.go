@@ -68,6 +68,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	c.globalRoutes(panel)
 	c.revisionRoutes(panel)
 	c.formRoutes(panel)
+	c.previewRoutes(panel)
 	for _, h := range hooks[PanelRoutes](c) {
 		h.PanelRoutes(panel)
 	}
