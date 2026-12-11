@@ -72,3 +72,62 @@ describe('History value rendering', () => {
         expect(screen.getByText('On')).toBeInTheDocument();
     });
 });
+
+describe('History list items compared by content', () => {
+    const item = (extra: Partial<FieldChange>): FieldChange => ({ field: 'blocks.0', change: 'changed', old: { type: 'text' }, new: { type: 'text' }, label: '1st set (Text)', type: 'set', ...extra });
+    const list = (children: FieldChange[]) => change({ old: [], new: [], children, summary: { old: '3 sets', new: '2 sets' } });
+
+    it('words a removed block with where it was, and calls it a block', async () => {
+        await open([list([item({ field: 'blocks.2', change: 'removed', new: null, label: '3rd set (Text)', position: 2, old_position: 2, new_position: null })])]);
+        expect(screen.getByText('Removed (was 3rd)')).toBeInTheDocument();
+        expect(screen.getByText('3rd block (Text)')).toBeInTheDocument();
+        expect(screen.queryByText(/\bset\b/)).not.toBeInTheDocument();
+    });
+
+    it('words an added block with its position', async () => {
+        await open([list([item({ field: 'blocks.3', change: 'added', old: null, label: '4th set (Text)', position: 3, old_position: null, new_position: 3 })])]);
+        expect(screen.getByText('Added as 4th')).toBeInTheDocument();
+    });
+
+    it('words a moved block, once, with where it was and where it is', async () => {
+        const moved = { type: 'quote', quote: 'Q' };
+        await open([list([item({ field: 'blocks.1', change: 'moved', old: moved, new: moved, label: '2nd set (Quote)', position: 1, old_position: 4, new_position: 1 })])]);
+        expect(screen.getByText('Moved from 5th to 2nd')).toBeInTheDocument();
+        // No before and after: it did not change.
+        expect(screen.queryByText('Before')).not.toBeInTheDocument();
+    });
+
+    it('shows a changed block with before and after, and where it was when it shifted', async () => {
+        await open([list([item({ field: 'blocks.1', old: { type: 'text', body: 'old' }, new: { type: 'text', body: 'new' }, label: '2nd set (Text)', position: 1, old_position: 3, new_position: 1 })])]);
+        expect(screen.getByText('Changed (was 4th)')).toBeInTheDocument();
+        expect(screen.getByText('Before')).toBeInTheDocument();
+        expect(screen.getByText('After')).toBeInTheDocument();
+    });
+
+    it('lists a removed and an added item that share a field, each once, and no longer says lists are compared by position', async () => {
+        const removed = item({ field: 'blocks.1', change: 'removed', new: null, label: '2nd set (Text)', position: 1, old_position: 1, new_position: null });
+        const added = item({ field: 'blocks.1', change: 'added', old: null, label: '2nd set (Text)', position: 1, old_position: null, new_position: 1 });
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await open([list([removed, added])]);
+        expect(screen.getByText('Removed (was 2nd)')).toBeInTheDocument();
+        expect(screen.getByText('Added as 2nd')).toBeInTheDocument();
+        expect(screen.queryByText(/compared by position/)).not.toBeInTheDocument();
+        // Two children with the same key would make React warn.
+        expect(errors).not.toHaveBeenCalled();
+        errors.mockRestore();
+    });
+
+    it('shows a kept block, whose set is null, with its raw values', async () => {
+        await open([list([item({ field: 'blocks.1', change: 'removed', old: { type: 'video', url: 'x' }, new: null, label: '2nd set', set: null, position: 1, old_position: 1, new_position: null })])]);
+        expect(screen.getByText('2nd block')).toBeInTheDocument();
+        expect(screen.getByText('x')).toBeInTheDocument();
+    });
+
+    it('keeps the nested changes of a changed block', async () => {
+        const caption: FieldChange = { field: 'blocks.1.caption', change: 'changed', old: 'a', new: 'b', label: 'Caption', type: 'text', path_label: 'Blocks › 2nd set (Image) › Caption' };
+        await open([list([item({ field: 'blocks.1', label: '2nd set (Image)', position: 1, old_position: 1, new_position: 1, old: {}, new: {}, children: [caption], path_label: 'Blocks › 2nd set (Image)' })])]);
+        expect(screen.getByText('Caption')).toBeInTheDocument();
+        expect(screen.getByText('b')).toBeInTheDocument();
+    });
+});
+

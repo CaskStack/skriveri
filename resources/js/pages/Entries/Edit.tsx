@@ -66,6 +66,7 @@ function errorTarget(key: string): string {
 
 function EntryForm() {
     const { skriveri, collection, blueprint, entry, options, versions, live_url: ownUrl, switcher } = usePage<EntriesEditProps>().props;
+    const keptSets = usePage<EntriesEditProps>().props.kept_sets;
     // The context the panel works in, such as a site, beside the title.
     const context = switcher?.options.find((o) => o.value === switcher.current);
     const base = skriveri.path;
@@ -282,7 +283,7 @@ function EntryForm() {
                                 The <code className="font-mono text-xs">{blueprint.handle}</code> blueprint has no fields yet.
                             </p>
                         ) : (
-                            <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void}>
+                            <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void} keptSets={keptSets} scope={entry ? `entry:${collection.handle}:${entry.id}` : null}>
                                 {blueprint.fields.map((field) => (
                                     <FieldShell
                                         key={field.handle}

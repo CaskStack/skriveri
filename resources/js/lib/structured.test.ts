@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { field, set } from '../test/fixtures';
-import { asList, asObject, hasContent, isCompound, isEmptyValue, newRow, newSet, ordinal, pathId, previewOf, setByHandle, shapeOf } from './structured';
+import { asList, asObject, blockWording, hasContent, isCompound, isEmptyValue, newRow, newSet, ordinal, pathId, previewOf, setByHandle, shapeOf } from './structured';
 
 describe('pathId', () => {
     it('keeps the value path, so paths that differ never share an id', () => {
@@ -29,7 +29,7 @@ describe('shapeOf and isCompound', () => {
     });
 
     it('is undefined for any other field', () => {
-        for (const type of ['text', 'entries', 'links']) {
+        for (const type of ['text', 'entries', 'links', 'constructor', 'toString', '__proto__', 'hasOwnProperty']) {
             expect(shapeOf(field('a', type))).toBeUndefined();
             expect(isCompound(field('a', type))).toBe(false);
         }
@@ -134,5 +134,16 @@ describe('ordinal and setByHandle', () => {
         expect(setByHandle(f, 'video')).toBeUndefined();
         expect(setByHandle(f, undefined)).toBeUndefined();
         expect(setByHandle(f, 3)).toBeUndefined();
+    });
+});
+
+describe('blockWording', () => {
+    it('says block for the server\'s set in labels, trails, and counts, and leaves other words alone', () => {
+        expect(blockWording('Blocks › 2nd set (Image) › Caption')).toBe('Blocks › 2nd block (Image) › Caption');
+        expect(blockWording('3rd set')).toBe('3rd block');
+        expect(blockWording('1 set')).toBe('1 block');
+        expect(blockWording('4 sets')).toBe('4 blocks');
+        expect(blockWording('Settings › 11th set')).toBe('Settings › 11th block');
+        expect(blockWording('2 rows')).toBe('2 rows');
     });
 });

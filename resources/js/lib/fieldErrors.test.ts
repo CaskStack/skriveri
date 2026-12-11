@@ -54,7 +54,7 @@ describe('errorLabel', () => {
     const fallback = (key: string) => `fallback:${key}`;
 
     it('uses the server trail for a nested key', () => {
-        expect(errorLabel('data.blocks.1.caption', errors, fields, fallback)).toBe('Blocks › 2nd set (Image) › Caption');
+        expect(errorLabel('data.blocks.1.caption', errors, fields, fallback)).toBe('Blocks › 2nd block (Image) › Caption');
     });
 
     it('uses the top-level field display without a trail, and the fallback for an unknown key', () => {

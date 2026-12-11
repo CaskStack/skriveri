@@ -12,20 +12,48 @@ export default function Dashboard() {
     const { skriveri, collections = [], problems = [], forms = [] } = usePage<DashboardProps & { forms?: DashboardForm[] }>().props;
     const base = skriveri.path;
     const can = useCan();
+    // Warnings are not problems: nothing is lost or broken. They come after the errors, counted apart.
+    const errors = problems.filter((problem) => problem.kind !== 'warning');
+    const warnings = problems.filter((problem) => problem.kind === 'warning');
 
     return (
         <Layout title="Dashboard" breadcrumbs={[{ label: 'Dashboard' }]}>
-            {can.problems && problems.length > 0 && (
+            {can.problems && errors.length > 0 && (
                 <section aria-labelledby="problems-title" className="mb-8 rounded-xl border border-warning/30 bg-warning-soft p-4 sm:p-5">
                     <div className="flex items-start gap-3">
                         <Icon name="alert" className="mt-0.5 size-5 text-warning" />
                         <div className="min-w-0 flex-1">
                             <h2 id="problems-title" className="font-semibold text-ink">
-                                Content problems <span className="font-normal text-muted tabular-nums">({problems.length})</span>
+                                Content problems <span className="font-normal text-muted tabular-nums">({errors.length})</span>
                             </h2>
                             <p className="mt-0.5 text-sm text-muted">Fix these files, then reload the page.</p>
                             <ul className="mt-3 divide-y divide-warning/20 overflow-hidden rounded-lg border border-warning/25 bg-surface">
-                                {problems.map((problem, i) => (
+                                {errors.map((problem, i) => (
+                                    <li key={i} className="px-3 py-2.5">
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                            <ProblemKindBadge kind={problem.kind} />
+                                            <code className="font-mono text-xs break-all text-ink">{problem.path}</code>
+                                        </div>
+                                        <p className="mt-1 text-sm text-muted">{problem.message}</p>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    </div>
+                </section>
+            )}
+
+            {can.problems && warnings.length > 0 && (
+                <section aria-labelledby="warnings-title" className="mb-8 rounded-xl border border-line bg-sunken/50 p-4 sm:p-5">
+                    <div className="flex items-start gap-3">
+                        <Icon name="info" className="mt-0.5 size-5 text-muted" />
+                        <div className="min-w-0 flex-1">
+                            <h2 id="warnings-title" className="font-semibold text-ink">
+                                Content warnings <span className="font-normal text-muted tabular-nums">({warnings.length})</span>
+                            </h2>
+                            <p className="mt-0.5 text-sm text-muted">Nothing is lost or broken. A developer should look at these when convenient.</p>
+                            <ul className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+                                {warnings.map((problem, i) => (
                                     <li key={i} className="px-3 py-2.5">
                                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                             <ProblemKindBadge kind={problem.kind} />
@@ -158,6 +186,17 @@ export default function Dashboard() {
 
 /** Says what a problem did: the file was skipped, or it is still in use. */
 function ProblemKindBadge({ kind }: { kind: ProblemKind }) {
+    if (kind === 'warning') {
+        return (
+            <span
+                className="inline-flex shrink-0 items-center rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line-strong ring-inset"
+                title="Nothing is lost or broken: the content is kept and shown as it is."
+            >
+                Warning · nothing lost
+            </span>
+        );
+    }
+
     if (kind === 'invalid') {
         return (
             <span

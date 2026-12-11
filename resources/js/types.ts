@@ -227,7 +227,8 @@ export type EntrySearchResult = { entries: EntryOption[]; has_more: boolean };
  * invalid: it was read and is still shown, but has values that break its blueprint.
  * missing: the content directory wasn't found, so there is no content at all.
  */
-export type ProblemKind = 'unreadable' | 'invalid' | 'missing';
+/** `warning`: nothing is lost or broken, but a developer should look (a kept block whose type left the blueprint). */
+export type ProblemKind = 'unreadable' | 'invalid' | 'missing' | 'warning';
 
 export type Problem = { path: string; message: string; kind: ProblemKind };
 
@@ -247,6 +248,17 @@ export type EntriesIndexProps = SharedProps & {
     pagination: Pagination;
 };
 
+/** A replicator set whose type left the blueprint, which the server keeps as it is. */
+export type KeptSet = {
+    /** The set's value path in the data: "blocks.1". */
+    path: string;
+    /** The definition path of the replicator that holds it: "blocks", "blocks.image.credits.notes". */
+    field: string;
+    type: string;
+    /** The sentence to show, written for people. */
+    message: string;
+};
+
 export type EntriesEditProps = SharedProps & {
     collection: Collection;
     blueprint: Blueprint;
@@ -256,6 +268,7 @@ export type EntriesEditProps = SharedProps & {
     versions?: Versions;
     /** The entry's page on the public site, when an extension says where it is; otherwise the panel works it out from the collection's route. */
     live_url?: string | null;
+    kept_sets: KeptSet[];
 };
 
 export type Taxonomy = {
@@ -310,6 +323,7 @@ export type TermsEditProps = SharedProps & {
     /** The first entries that use the term, of the collections the user may view. */
     entries: (EntryOption & { collection: string })[];
     options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions>; forms?: Record<string, FormFieldOptions> };
+    kept_sets: KeptSet[];
 };
 
 /** The JSON body of POST /taxonomies/{taxonomy} and PUT /taxonomies/{taxonomy}/{term}. */
@@ -471,6 +485,7 @@ export type GlobalsEditProps = SharedProps & {
     readonly_reason?: string;
     /** More rows for the page's details, such as the site the values are in. */
     details?: { label: string; value: string }[];
+    kept_sets: KeptSet[];
 };
 
 /**
@@ -511,7 +526,8 @@ export type DiffLine = { op: 'equal' | 'delete' | 'insert'; text: string };
 /** How one field differs between two versions. */
 export type FieldChange = {
     field: string;
-    change: 'added' | 'removed' | 'changed';
+    /** `moved` is for a list item only: an item both versions have, equal, at another position. */
+    change: 'added' | 'removed' | 'changed' | 'moved';
     old: unknown;
     new: unknown;
     label: string;
@@ -526,11 +542,15 @@ export type FieldChange = {
     path_label?: string;
     /** Compound fields only: a one-line description of each value, such as "3 rows". */
     summary?: { old: string | null; new: string | null };
-    /** List items only: the item's position, from 0. */
+    /** List items only: the item's position, from 0: its new position, or its old one when it was removed. */
     position?: number;
+    /** List items only: where the item was in the older list; null when it was added. */
+    old_position?: number | null;
+    /** List items only: where the item is in the newer list; null when it was removed. */
+    new_position?: number | null;
     /** Set items only: its kind; null when the blueprint has no such set. */
     set?: { handle: string; display: string } | null;
-    /** Set items only: when a set's kind changed in place, the older kind. */
+    /** No longer sent: items of different kinds are never paired. */
     previous_set?: { handle: string; display: string };
 };
 

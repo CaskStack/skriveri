@@ -1,5 +1,7 @@
-import { memo, useCallback, useId, useMemo, useRef } from 'react';
-import { asList, MAX_ITEMS, newRow, pathId, type Obj } from '../lib/structured';
+import { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { Icon } from '../components/Icon';
+import { copyToClipboard, droppedNotice, rowFor, useClipboardItem } from '../lib/clipboard';
+import { asList, cloneValue, MAX_ITEMS, newRow, pathId, type Obj } from '../lib/structured';
 import type { EntriesFieldOptions, Field, FormFieldOptions, TermsFieldOptions } from '../types';
 import { ChildField } from './ChildField';
 import { hasErrorsUnder, useFieldErrors } from './FieldErrors';
@@ -30,6 +32,7 @@ type RowProps = {
     termOptions?: Record<string, TermsFieldOptions>;
     formOptions?: Record<string, FormFieldOptions>;
     full: boolean;
+    onCopy: (key: string) => void;
 };
 
 /** Writes one child's value into a row, by a function that stays the same while the row is the same. */
@@ -58,9 +61,37 @@ export function GridField({ field, id, path, definitionPath, value, onChange, en
     const width = useElementWidth(wrapper);
     const noteId = useId();
     const full = items.length >= max;
-    const table = fields.length > 0 && fields.length <= 4 && fields.every(isSimple) && width >= fields.length * 110 + 190;
+    const table = fields.length > 0 && fields.length <= 4 && fields.every(isSimple) && width >= fields.length * 110 + 230;
+
+    const [notice, setNotice] = useState('');
+    const clip = useClipboardItem();
+    const pasting = useMemo(() => rowFor(clip, fields), [clip, fields]);
+    const paste = () => {
+        if (!pasting || items.length >= max) return;
+        const said = `Pasted a row. ${droppedNotice(pasting.dropped, 'row')}`.trim();
+        setNotice(said);
+        list.ops.add(cloneValue(pasting.value));
+        list.announce(said);
+    };
+    const itemsRef = useRef(items);
+    itemsRef.current = items;
+    const keysRef = useRef(list.keys);
+    keysRef.current = list.keys;
+    const copy = useCallback(
+        (key: string) => {
+            const at = keysRef.current.indexOf(key);
+            const row = itemsRef.current[at];
+            if (row === undefined) return;
+            copyToClipboard({ kind: 'row', handles: fields.map((f) => f.handle), value: cloneValue(row) });
+            const said = `Copied ${label} row ${at + 1}. Paste it with the Paste row button of a grid with the same fields.`;
+            setNotice(said);
+            list.announce(said);
+        },
+        [fields, label, list.announce],
+    );
 
     const rowProps = (index: number): RowProps => ({
+        onCopy: copy,
         fields,
         item: items[index],
         itemKey: list.keys[index],
@@ -107,7 +138,7 @@ export function GridField({ field, id, path, definitionPath, value, onChange, en
                                             {child.instructions && <span className="mt-0.5 block text-xs font-normal text-subtle">{child.instructions}</span>}
                                         </th>
                                     ))}
-                                    <th scope="col" className="w-36 px-2 py-2">
+                                    <th scope="col" className="w-44 px-2 py-2">
                                         <span className="sr-only">Row actions</span>
                                     </th>
                                 </tr>
@@ -133,13 +164,22 @@ export function GridField({ field, id, path, definitionPath, value, onChange, en
                         className="sk-btn sk-btn-secondary"
                         disabled={full}
                         aria-describedby={noteId}
-                        onClick={() => list.ops.add(newRow(fields))}
+                        onClick={() => {
+                            setNotice('');
+                            list.ops.add(newRow(fields));
+                        }}
                     >
                         Add row
                     </button>
+                    {pasting && (
+                        <button type="button" data-action="paste" className="sk-btn sk-btn-secondary" disabled={full} aria-describedby={noteId} onClick={paste}>
+                            <Icon name="clipboard" />
+                            Paste row
+                        </button>
+                    )}
                     <Note id={noteId}>
                         {full
-                            ? `The maximum of ${max} ${max === 1 ? 'row is' : 'rows are'} reached. Remove one to add another.`
+                            ? `The maximum of ${max} ${max === 1 ? 'row is' : 'rows are'} reached. Remove one to add another${pasting ? ', or to paste the copied row' : ''}.`
                             : min !== undefined && min > 1
                               ? `Needs at least ${min} rows once it has any.`
                               : max < MAX_ITEMS
@@ -147,6 +187,11 @@ export function GridField({ field, id, path, definitionPath, value, onChange, en
                                 : ''}
                     </Note>
                 </div>
+                {notice !== '' && (
+                    <p data-notice="" className="text-xs text-muted">
+                        {notice}
+                    </p>
+                )}
             </div>
             <ConfirmRemove name={list.confirming?.name ?? null} onConfirm={list.confirmRemove} onCancel={list.cancelRemove} />
         </div>
@@ -159,19 +204,20 @@ const edgeShadow: Record<'before' | 'after', string> = {
 };
 
 /** The buttons of a row. */
-function RowActions({ itemKey, name, index, count, ops, full }: { itemKey: string; name: string; index: number; count: number; ops: ListOps; full: boolean }) {
+function RowActions({ itemKey, name, index, count, ops, full, onCopy }: { itemKey: string; name: string; index: number; count: number; ops: ListOps; full: boolean; onCopy: (key: string) => void }) {
     return (
         <div className="flex items-center justify-end gap-0.5">
             <IconButton action="up" label={`Move ${name} up`} icon="arrowUp" disabled={index === 0} onClick={() => ops.move(itemKey, -1)} />
             <IconButton action="down" label={`Move ${name} down`} icon="arrowDown" disabled={index === count - 1} onClick={() => ops.move(itemKey, 1)} />
             <IconButton action="duplicate" label={`Duplicate ${name}`} icon="copy" disabled={full} onClick={() => ops.duplicate(itemKey)} />
+            <IconButton action="copy" label={`Copy ${name} to the clipboard`} icon="clipboard" onClick={() => onCopy(itemKey)} />
             <IconButton action="remove" label={`Remove ${name}`} icon="trash" danger onClick={() => ops.remove(itemKey)} />
         </div>
     );
 }
 
 /** One row of a grid in table mode: each field in a cell, named by its column header and the row's number. */
-const GridTableRow = memo(function GridTableRow({ fields, item, itemKey, index, count, label, path, definitionPath, ops, edge, dragging, entryOptions, termOptions, formOptions, full }: RowProps) {
+const GridTableRow = memo(function GridTableRow({ fields, item, itemKey, index, count, label, path, definitionPath, ops, edge, dragging, entryOptions, termOptions, formOptions, full, onCopy }: RowProps) {
     const errors = useFieldErrors();
     const write = useRowWriter(item, ops, itemKey);
     const rowPath = `${path}.${index}`;
@@ -214,14 +260,14 @@ const GridTableRow = memo(function GridTableRow({ fields, item, itemKey, index, 
                 </td>
             ))}
             <td className={`px-2 py-2 align-top ${shadow}`}>
-                <RowActions itemKey={itemKey} name={name} index={index} count={count} ops={ops} full={full} />
+                <RowActions itemKey={itemKey} name={name} index={index} count={count} ops={ops} full={full} onCopy={onCopy} />
             </td>
         </tr>
     );
 });
 
 /** One row of a grid in stacked mode: a card with the row's fields one under the other. */
-const GridCardRow = memo(function GridCardRow({ fields, item, itemKey, index, count, label, path, definitionPath, ops, edge, dragging, entryOptions, termOptions, formOptions, full }: RowProps) {
+const GridCardRow = memo(function GridCardRow({ fields, item, itemKey, index, count, label, path, definitionPath, ops, edge, dragging, entryOptions, termOptions, formOptions, full, onCopy }: RowProps) {
     const errors = useFieldErrors();
     const write = useRowWriter(item, ops, itemKey);
     const rowPath = `${path}.${index}`;
@@ -242,7 +288,7 @@ const GridCardRow = memo(function GridCardRow({ fields, item, itemKey, index, co
                 <DragGrip label={name} onDragStart={(event) => ops.dragStart(itemKey, event)} onDragEnd={ops.dragEnd} />
                 <h3 className="min-w-0 flex-1 truncate text-sm font-medium text-ink">Row {index + 1}</h3>
                 {failing && <ErrorBadge />}
-                <RowActions itemKey={itemKey} name={name} index={index} count={count} ops={ops} full={full} />
+                <RowActions itemKey={itemKey} name={name} index={index} count={count} ops={ops} full={full} onCopy={onCopy} />
             </div>
             <div data-item-body="" className="space-y-4 p-4">
                 {fields.map((child) => (

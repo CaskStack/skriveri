@@ -48,6 +48,7 @@ export default function GlobalsEdit() {
 
 function GlobalForm() {
     const { skriveri, global, blueprint, values, options, fallback, readonly_reason: readonlyReason, details = [] } = usePage<GlobalsEditProps>().props;
+    const keptSets = usePage<GlobalsEditProps>().props.kept_sets;
     const base = skriveri.path;
     const href = cpUrl(base, 'globals', global.handle);
     // With a fallback, such as to another site's values, a field without a
@@ -240,7 +241,7 @@ function GlobalForm() {
                                     The <code className="font-mono text-xs">{blueprint.handle}</code> blueprint has no fields yet.
                                 </p>
                             ) : (
-                                <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void}>
+                                <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void} keptSets={keptSets} scope={`global:${global.handle}`}>
                                 {blueprint.fields.map((field) => {
                                     const shell = (
                                         <FieldShell
