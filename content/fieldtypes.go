@@ -46,7 +46,7 @@ type FieldTypes struct {
 
 // NewFieldTypes returns a registry holding the built-in field types: text,
 // textarea, email, markdown, toggle, select, date, integer, slug, entries,
-// assets, and terms.
+// assets, terms, and form.
 func NewFieldTypes() *FieldTypes {
 	r := &FieldTypes{types: map[string]FieldType{}}
 	for _, t := range []FieldType{
@@ -62,6 +62,7 @@ func NewFieldTypes() *FieldTypes {
 		entriesType{},
 		assetsType{},
 		termsType{},
+		formType{},
 	} {
 		r.Register(t)
 	}

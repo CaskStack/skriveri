@@ -275,8 +275,8 @@ func (c *CMS) termPage(r *web.Request, tax *content.Taxonomy, t *content.Term) *
 }
 
 // fieldOptions returns the edit form's options prop for a blueprint's
-// fields holding data: what its relationship fields (entries) and terms
-// fields (terms) show of the values they hold. owner is the collection
+// fields holding data: what its relationship fields (entries), terms
+// fields (terms), and form fields (forms) show of the values they hold. owner is the collection
 // whose entries an entries field without a collection links to.
 func (c *CMS) fieldOptions(r *web.Request, bp *content.Blueprint, owner *content.Collection, data map[string]any) (map[string]any, error) {
 	related := map[string]any{}
@@ -298,7 +298,12 @@ func (c *CMS) fieldOptions(r *web.Request, bp *content.Blueprint, owner *content
 		}
 	}
 
-	return map[string]any{"entries": related, "terms": terms}, nil
+	forms, err := c.formFieldsOptions(r, bp, data)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{"entries": related, "terms": terms, "forms": forms}, nil
 }
 
 // termsFieldOptions returns what a terms field shows of the terms it

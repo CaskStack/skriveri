@@ -119,6 +119,7 @@ A `SiteEntry` has:
 | `.HTML "handle"` | A markdown field rendered to HTML; any other field escaped as text. |
 | `.Content` | `.HTML "content"`. |
 | `.Related "handle"` | The public entries an `entries` field links to, in order, skipping ones that are gone or not public. |
+| `.Form "handle"` | The form a `form` field names, ready for `{{template "skriveri::form" .}}`, or nothing, so `with` skips it, when the field is empty or the form is gone; see [Forms](#forms). |
 | `.Terms "handle"` | The terms a `terms` field holds, in order, as `SiteTerm` values with `Slug`, `Title`, and `URL`; see [Taxonomies](#taxonomies). |
 
 The views below share a layout, as the framework's templates guide describes. A new application has no `layout` view, and a view that renders one that doesn't exist fails with `500` ("no such template \"layout\""), so create `resources/views/layout.html` first:
@@ -259,6 +260,7 @@ It returns a `*skriveri.SiteGlobal`, whose methods match `SiteEntry`'s:
 | `.HTML "field"` | A `markdown` field rendered to HTML, with the same safety setting and cache as an entry's (keyed by set, field, and update time); any other field's value escaped as text. |
 | `.Assets "field"`, `.Asset "field"` | An `assets` field's assets with their public URLs, as on an entry. |
 | `.Related "field"` | The public entries an `entries` field links to, in order, leaving out drafts, scheduled entries, and entries that no longer exist. |
+| `.Form "field"` | The form a `form` field names, or nothing, as on an entry. |
 
 A set with no values yet renders as empty, so a layout works before anyone has saved one. An unknown set fails the render, so a typo shows up in your tests.
 
@@ -359,7 +361,16 @@ A form is drawn by one partial, from a form file (see [Forms](forms.md)):
 {{template "skriveri::form" (skriveriForm "contact")}}
 ```
 
-`skriveriForm "contact"` returns a `*skriveri.SiteForm` for the form and for this request. An unknown handle fails the render, so a typo shows up in your tests. The partial draws the fields, the visitor's earlier answers, and the errors, and posts to Skriveri's own route: you write no handler. Put the form on any page, as often as you like, even several forms on one.
+`skriveriForm "contact"` returns a `*skriveri.SiteForm` for the form and for this request. An unknown handle fails the render, so a typo shows up in your tests. An empty handle (nil or `""`) returns nil, so `{{with}}` draws nothing.
+
+To let an editor choose the form, give the blueprint a `form` field (see [Putting a form on a page](forms.md#putting-a-form-on-a-page)) and draw its value with the entry's or global set's `Form` method:
+
+```html
+{{with .Entry.Form "form"}}{{template "skriveri::form" .}}{{end}}
+{{with (skriveriGlobal "site").Form "contact_form"}}{{template "skriveri::form" .}}{{end}}
+```
+
+`Form` returns nil, so nothing is drawn and the page is no error page, when the field is empty, forms are turned off (`SKRIVERI_FORMS_ENABLED=false`), or the form it names was deleted. A deleted form is logged as a warning and reported by `skriveri:doctor`. A form the visitor may not use now (closed, full, or sign-in only) draws its message, as it does anywhere. The partial draws the fields, the visitor's earlier answers, and the errors, and posts to Skriveri's own route: you write no handler. Put the form on any page, as often as you like, even several forms on one.
 
 The partial carries the CSRF token, a hidden `_form` input, and the honeypot, and loads `form.js` once per page. The script only adds things: it shows and hides fields by their conditions, gives ranking move buttons and rating stars, and moves focus to the error summary. Without it the form still works, and the server decides every condition.
 

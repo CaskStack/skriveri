@@ -272,6 +272,7 @@ function TermForm() {
                                     values={form.data.data}
                                     entryOptions={options?.entries ?? {}}
                                     termOptions={options?.terms ?? {}}
+                                    formOptions={options?.forms ?? {}}
                                 />
                             ))}
                         </section>

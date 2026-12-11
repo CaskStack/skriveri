@@ -86,11 +86,16 @@ func (c *CMS) globalsEdit(r *web.Request) *web.Response {
 		}
 	}
 
+	forms, err := c.formFieldsOptions(r, g.Blueprint, g.Data)
+	if err != nil {
+		return c.unavailable(r, err)
+	}
+
 	props := inertia.Props{
 		"global":    c.presentGlobal(r, SurfacePanel, g, globalJSON(g)),
 		"blueprint": blueprintJSON(g.Blueprint, nil),
 		"values":    dataJSON(g.Data, g.Blueprint),
-		"options":   map[string]any{"entries": related, "terms": terms},
+		"options":   map[string]any{"entries": related, "terms": terms, "forms": forms},
 	}
 
 	return c.render(r, &PanelPage{Component: "Globals/Edit", Props: props, Global: g})

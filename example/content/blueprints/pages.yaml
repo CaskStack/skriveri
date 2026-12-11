@@ -7,3 +7,7 @@ fields:
   - handle: content
     type: markdown
     display: Content
+  - handle: form
+    type: form
+    display: Form
+    instructions: Shown below the page's text. Choose one of the forms made under Forms, or none.

@@ -188,6 +188,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	}
 	out = append(out, c.taxonomyProblems(ctx, s, configPath, cols, taxonomies)...)
 	out = append(out, c.globalProblems(ctx, s, configPath)...)
+	out = append(out, c.formReferenceProblems(ctx, s, cols)...)
 
 	if c.usesDatabase() && len(cols) > 0 {
 		// One count shows whether the database is reachable and migrated.

@@ -230,7 +230,7 @@ export type EntriesEditProps = SharedProps & {
     collection: Collection;
     blueprint: Blueprint;
     entry: Entry | null;
-    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions>; forms?: Record<string, FormFieldOptions> };
     /** The entry's related versions, when an extension lists them. */
     versions?: Versions;
     /** The entry's page on the public site, when an extension says where it is; otherwise the panel works it out from the collection's route. */
@@ -288,7 +288,7 @@ export type TermsEditProps = SharedProps & {
     term: Term | null;
     /** The first entries that use the term, of the collections the user may view. */
     entries: (EntryOption & { collection: string })[];
-    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions>; forms?: Record<string, FormFieldOptions> };
 };
 
 /** The JSON body of POST /taxonomies/{taxonomy} and PUT /taxonomies/{taxonomy}/{term}. */
@@ -306,6 +306,17 @@ export type TermsFieldOptions = {
     taxonomy: { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing' };
     /** The terms the field holds, by slug. */
     selected: Record<string, TermOption>;
+};
+
+/**
+ * What the edit page sends for one form field: the forms the user may view
+ * (limited to config.forms), and the form the field holds. access is
+ * "forbidden" when it exists but the user may not view it, and "missing"
+ * when there is no such form; configure says the user may open its builder.
+ */
+export type FormFieldOptions = {
+    choices: { handle: string; title: string }[];
+    selected: { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing'; configure: boolean } | null;
 };
 
 /** GET {cp}/taxonomies/{taxonomy}/terms/search. */
@@ -420,7 +431,7 @@ export type GlobalsEditProps = SharedProps & {
     blueprint: Blueprint;
     /** The values by field handle; empty before they are first saved. */
     values: Record<string, unknown>;
-    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions>; forms?: Record<string, FormFieldOptions> };
     /** When the values fall back to values elsewhere; absent otherwise. */
     fallback?: Fallback;
     /** Why the values can't be changed here, when an extension says so. */

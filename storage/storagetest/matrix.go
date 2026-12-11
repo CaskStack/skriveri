@@ -30,6 +30,7 @@ func MatrixBlueprint() *content.Blueprint {
 			{Handle: "refs", Type: "entries"},
 			{Handle: "files", Type: "assets"},
 			{Handle: "topics", Type: "terms", Config: map[string]any{"taxonomy": "topics"}},
+			{Handle: "form", Type: "form"},
 		},
 	}
 }
@@ -52,14 +53,14 @@ func matrixDay(m time.Month, d, h int) time.Time { return time.Date(2024, m, d, 
 // that SQL compares as Go does.
 func matrixRows() []matrixRow {
 	return []matrixRow{
-		{"alpha", "", matrixDay(1, 10, 0), map[string]any{"title": "Alpha", "notes": "first\nline", "body": "# Alpha\n\nBody", "flag": true, "kind": "a", "tags": []string{"go", "cms"}, "day": matrixDay(1, 10, 0), "at": matrixDay(1, 10, 9), "count": int64(12), "handle": "alpha-one", "topics": []string{"go", "laravel-go"}, "extra": "a", "other": int64(1)}},
-		{"beta", content.StatusDraft, matrixDay(2, 20, 0), map[string]any{"title": "beta", "body": "beta body", "flag": false, "kind": "b", "tags": []string{"a"}, "day": matrixDay(2, 20, 0), "at": matrixDay(2, 20, 0), "count": int64(5), "topics": []string{"go"}, "extra": int64(12), "other": "1"}},
+		{"alpha", "", matrixDay(1, 10, 0), map[string]any{"title": "Alpha", "notes": "first\nline", "body": "# Alpha\n\nBody", "flag": true, "kind": "a", "tags": []string{"go", "cms"}, "day": matrixDay(1, 10, 0), "at": matrixDay(1, 10, 9), "count": int64(12), "handle": "alpha-one", "form": "contact", "topics": []string{"go", "laravel-go"}, "extra": "a", "other": int64(1)}},
+		{"beta", content.StatusDraft, matrixDay(2, 20, 0), map[string]any{"title": "beta", "body": "beta body", "flag": false, "kind": "b", "tags": []string{"a"}, "day": matrixDay(2, 20, 0), "at": matrixDay(2, 20, 0), "count": int64(5), "form": "contact", "topics": []string{"go"}, "extra": int64(12), "other": "1"}},
 		{"gamma", "", time.Time{}, map[string]any{"title": "50% off_sale", "kind": "B", "tags": []string{}, "topics": []string{}, "day": matrixDay(2, 20, 0), "count": int64(-3), "extra": true, "other": []string{"a", "b"}}},
 		{"delta", "", matrixDay(3, 1, 0), map[string]any{"title": `Back\slash "quoted" 'single'`, "flag": true, "tags": []string{"%", "b"}, "at": matrixDay(3, 1, 12), "count": int64(12), "extra": []string{"a", "b"}, "other": map[string]any{"k": "v"}}},
 		{"epsilon", content.StatusDraft, matrixDay(1, 10, 0), map[string]any{"title": "ÆRLIG Ærlig æble", "notes": "Æ", "kind": "c", "count": int64(0), "extra": []string{}, "other": false}},
 		{"zeta", "", matrixDay(5, 5, 0), map[string]any{"title": "Straße İstanbul 🎉", "body": "ß", "flag": false, "kind": "a", "tags": []string{"go"}, "day": matrixDay(5, 5, 0), "at": matrixDay(5, 5, 23), "count": int64(9007199254740992), "extra": "B", "other": "a"}},
 		{"eta", "", matrixDay(1, 10, 0), map[string]any{"title": "", "flag": true, "kind": "b", "count": int64(5), "handle": "x", "extra": "", "other": int64(-7)}},
-		{"theta", "", matrixDay(6, 1, 0), map[string]any{"title": "a ", "notes": "a", "tags": []string{"b", "a"}, "day": matrixDay(6, 1, 0), "count": int64(12), "refs": []string{"01ARZ3NDEKTSV4RRFFQ69G5FAV"}, "files": []string{"a.jpg", "b/c.png"}, "topics": []string{"cms", "go"}, "extra": "a ", "other": int64(1)}},
+		{"theta", "", matrixDay(6, 1, 0), map[string]any{"title": "a ", "notes": "a", "tags": []string{"b", "a"}, "day": matrixDay(6, 1, 0), "count": int64(12), "refs": []string{"01ARZ3NDEKTSV4RRFFQ69G5FAV"}, "files": []string{"a.jpg", "b/c.png"}, "form": "survey_2", "topics": []string{"cms", "go"}, "extra": "a ", "other": int64(1)}},
 		{"iota", "", time.Time{}, map[string]any{"extra": "alpha", "other": true}},
 	}
 }
@@ -97,7 +98,7 @@ func matrixValues() []any {
 // collection: one of each field type, fields the blueprint does not define
 // (holding values of every kind, or none), and attributes.
 func matrixFields() []string {
-	return []string{"title", "body", "flag", "kind", "tags", "day", "at", "count", "files", "topics", "extra", "other", "missing", "slug", "date"}
+	return []string{"title", "body", "flag", "kind", "tags", "day", "at", "count", "files", "topics", "form", "extra", "other", "missing", "slug", "date"}
 }
 
 // matrixOddFields are the fields the matrix filters on in the "odd"
@@ -117,7 +118,7 @@ func matrixSearches() []string {
 // matrixOrders are the orders the matrix tries.
 func matrixOrders() [][]content.Order {
 	var out [][]content.Order
-	for _, f := range []string{"title", "flag", "kind", "day", "at", "count", "extra", "other", "tags", "topics", "missing", "body"} {
+	for _, f := range []string{"title", "flag", "kind", "day", "at", "count", "extra", "other", "tags", "topics", "form", "missing", "body"} {
 		out = append(out, []content.Order{{Field: f}}, []content.Order{{Field: f, Dir: content.Desc}})
 	}
 	return append(out,

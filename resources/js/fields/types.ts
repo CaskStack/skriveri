@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { EntriesFieldOptions, Field, TermsFieldOptions } from '../types';
+import type { EntriesFieldOptions, Field, FormFieldOptions, TermsFieldOptions } from '../types';
 
 /** What the edit page passes to every field component. */
 export type FieldProps<V = unknown> = {
@@ -18,6 +18,8 @@ export type FieldProps<V = unknown> = {
     entryOptions: Record<string, EntriesFieldOptions>;
     /** options.terms from the page: each terms field's taxonomy and the titles of its terms. */
     termOptions?: Record<string, TermsFieldOptions>;
+    /** options.forms from the page: each form field's choices and its selected form. */
+    formOptions?: Record<string, FormFieldOptions>;
 };
 
 export type FieldComponent = ComponentType<FieldProps<any>>;

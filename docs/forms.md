@@ -5,6 +5,7 @@ A form is a YAML file with its fields inline. Visitors post it to a route Skrive
 This page is the reference. To draw a form on a page, see [Rendering your site](rendering.md#forms). For the console and agent tools, see [Console commands](#console-commands) and [Agents](agents.md#forms).
 
 - [A contact form in two minutes](#a-contact-form-in-two-minutes)
+- [Putting a form on a page](#putting-a-form-on-a-page)
 - [The form file](#the-form-file)
 - [Field types](#field-types)
 - [Conditions](#conditions)
@@ -34,6 +35,29 @@ writes `content/forms/contact.yaml` with a name, an email, and a message field, 
 ```
 
 The form posts to `/skriveri/forms/contact`. Every submission is kept under `storage/skriveri/submissions`, and sent as an email through the application's mail settings.
+
+## Putting a form on a page
+
+A developer draws a form with one template line naming its handle, as above. To let an editor choose which form a page shows, give the blueprint a `form` field and draw the field's form instead:
+
+```yaml
+# content/blueprints/page.yaml
+fields:
+  - handle: form
+    type: form
+    display: Form
+    instructions: Shown below the page's text.
+```
+
+```html
+{{with .Entry.Form "form"}}{{template "skriveri::form" .}}{{end}}
+```
+
+The same works for a global set's field (`{{with (skriveriGlobal "site").Form "contact_form"}}`). The editor sees a select of the forms they may view, with an empty choice (a required field has none), and a link to the chosen form's builder if they may configure it. Create the form in the control panel first, so a contact form is an ordinary form that an editor makes, changes, and places like any other. A field can offer only some forms with `config: {forms: [contact, survey]}`.
+
+`.Entry.Form` is nil when the field is empty, forms are turned off, or the chosen form was deleted since, so `{{with}}` draws nothing and the page still renders. A deleted form is reported by `skriveri:doctor` and the dashboard: the entry or global set, the field, and the forms there are. Saving does not refuse a handle that names no form, so deleting a form never blocks an editor from saving other changes to a page that names it. The agent tools and the JSON Schema describe the field as a handle string, with the allowed handles when `forms` is set.
+
+`skriveriForm .Entry.Data.form` also takes the field's value, and draws nothing when it is empty, but a form that no longer exists is an error there, as for any handle written in a template.
 
 ## The form file
 

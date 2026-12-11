@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"mime"
@@ -79,18 +80,35 @@ func (c *CMS) registerFormsSite(app *laravel.Registrar) {
 // formViewFuncs returns the view functions of forms:
 //
 //	{{template "skriveri::form" (skriveriForm "contact")}}
+//	{{with .Entry.Form "form"}}{{template "skriveri::form" .}}{{end}}
 //	{{range skriveriSubmissions "guestbook" 10}}<p>{{.Get "message"}}</p>{{end}}
 //
 // skriveriForm returns the form as a *[SiteForm], with the success message,
-// errors, and old input of the last submission to it. skriveriSubmissions
+// errors, and old input of the last submission to it, or nil, so {{with}}
+// draws nothing, for an empty value. skriveriSubmissions
 // returns the newest submitted submissions, not those marked as spam, as
 // []*[SiteSubmission]; it publishes what visitors typed, so use it only for
 // a form whose answers are meant to be public, such as a guestbook. Both
 // read through the render's context.
 func (c *CMS) formViewFuncs(ctx context.Context) template.FuncMap {
 	return template.FuncMap{
-		"skriveriForm": func(handle string) (*SiteForm, error) {
-			return c.siteForm(ctx, handle)
+		"skriveriForm": func(handle any) (*SiteForm, error) {
+			// An empty value, such as a form field the entry leaves
+			// empty, names no form: nil, so {{with}} draws nothing. A
+			// handle that names no form is an error, so a typo shows up
+			// in tests; a form field uses .Entry.Form, which draws nothing
+			// for a form that was deleted.
+			switch h := handle.(type) {
+			case nil:
+				return nil, nil
+			case string:
+				if h == "" {
+					return nil, nil
+				}
+				return c.siteForm(ctx, h)
+			default:
+				return nil, fmt.Errorf("skriveri: skriveriForm takes a form handle, such as \"contact\"; got %T", handle)
+			}
 		},
 		"skriveriSubmissions": func(handle string, limit ...int) ([]*SiteSubmission, error) {
 			n := 0

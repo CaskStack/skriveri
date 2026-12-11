@@ -51,13 +51,14 @@ transfer*.go         skriveri:export and skriveri:import; transfer_revisions.go:
 forms*.go            Forms: the service layer (forms.go, forms_submit.go, forms_submissions.go,
                      forms_export.go), connectors (forms_connector.go, _connectors, _email,
                      _webhook), uploads (forms_files.go, _uploads), and _panel, _commands,
-                     _mcp, _site, _site_route (the submit route), _present, _schema, _problems.
+                     _mcp, _site, _site_route (the submit route), _present, _schema, _problems, and
+                     _field (the `form` content field: panel options, Problems, .Form).
 
 internal/markdown/   Markdown rendering for the public site, with its cache.
 mcp/                 The MCP server: tools, resources, errors.
 content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules,
                      actions and ForbiddenError, the revision diff, Form, Submission, and the form
-                     field types (forms*.go).
+                     field types (forms*.go; forms_reference.go is the `form` content field type).
 storage/             Repository interfaces, Compose, Copy; storage/storagetest holds the contract tests.
 storage/flatfile/    Flat-file driver.
 storage/database/    Database driver; migrations/ holds its migration.

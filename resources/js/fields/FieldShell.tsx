@@ -1,4 +1,4 @@
-import type { Field, EntriesFieldOptions, TermsFieldOptions } from '../types';
+import type { Field, EntriesFieldOptions, FormFieldOptions, TermsFieldOptions } from '../types';
 import { fieldType } from './registry';
 import { UnsupportedField } from './UnsupportedField';
 
@@ -10,6 +10,7 @@ type FieldShellProps = {
     values: Record<string, unknown>;
     entryOptions: Record<string, EntriesFieldOptions>;
     termOptions?: Record<string, TermsFieldOptions>;
+    formOptions?: Record<string, FormFieldOptions>;
 };
 
 /** The id of a blueprint field's control, used by labels and the error summary. */
@@ -19,7 +20,7 @@ export const fieldId = (handle: string) => `field-${handle}`;
  * Renders one blueprint field: its label, required marker, instructions,
  * the registered component for its type, and its validation error.
  */
-export function FieldShell({ field, value, onChange, error, values, entryOptions, termOptions }: FieldShellProps) {
+export function FieldShell({ field, value, onChange, error, values, entryOptions, termOptions, formOptions }: FieldShellProps) {
     const id = fieldId(field.handle);
     const labelId = `${id}-label`;
     const helpId = `${id}-help`;
@@ -66,6 +67,7 @@ export function FieldShell({ field, value, onChange, error, values, entryOptions
                     values={values}
                     entryOptions={entryOptions}
                     termOptions={termOptions}
+                    formOptions={formOptions}
                 />
             ) : (
                 <UnsupportedField field={field} value={value} />

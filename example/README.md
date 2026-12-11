@@ -34,6 +34,7 @@ go build -o app .
 | `/tags` | Every tag a published post uses, with its count | `skriveri.TermIndex("tags", "tags.index")` |
 | `/tags/{slug}` | A tag's published posts, five to a page | `skriveri.ShowTerm("tags", "tags.show")` |
 | `/about` | A page from the `pages` collection | `skriveri.Show("pages", "pages.show")` on `/{slug}` |
+| `/contact` | A page with a contact form: its `form` field names the form, chosen in the control panel | `{{with .Entry.Form "form"}}` in `resources/views/pages/show.html`, and `content/forms/contact.yaml` |
 | `/cp` | Skriveri's control panel | Added by the package |
 | anything else | The site's 404 page | `resources/views/errors/404.html` |
 
@@ -41,13 +42,14 @@ The content is in `content/`:
 
 ```text
 content/
-├── blueprints/blog.yaml, pages.yaml     the fields of each collection's entries
+├── blueprints/blog.yaml, pages.yaml     the fields of each collection's entries (a page has a `form` field)
 ├── blueprints/site.yaml                 the fields of the site global set
 ├── blueprints/tag.yaml                  the fields of a tag (a description)
 ├── collections/
 │   ├── blog.yaml, pages.yaml            each collection's settings (route, dated)
 │   ├── blog/*.md                        one post per file; the file name is the slug
-│   └── pages/about.md
+│   └── pages/about.md, contact.md
+├── forms/contact.yaml                   a form: its fields (submissions go to storage/skriveri/submissions)
 ├── taxonomies/
 │   ├── tags.yaml                        the tags taxonomy (its route and blueprint)
 │   └── tags/*.md                        tags with a title or description of their own

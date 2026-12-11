@@ -3,6 +3,7 @@ import { AssetsField } from './AssetsField';
 import { DateField } from './DateField';
 import { EmailField } from './EmailField';
 import { EntriesField } from './EntriesField';
+import { FormField } from './FormField';
 import { IntegerField } from './IntegerField';
 import { MarkdownField } from './MarkdownField';
 import { registerFieldType } from './registry';
@@ -29,6 +30,7 @@ registerFieldType('slug', { component: SlugField, empty: () => '' });
 registerFieldType('entries', { component: EntriesField, empty: () => [] });
 registerFieldType('assets', { component: AssetsField, labelling: 'group', empty: () => [] });
 registerFieldType('terms', { component: TermsField, empty: () => [] });
+registerFieldType('form', { component: FormField, empty: () => '' });
 
 export { emptyValue, fieldType, registerFieldType } from './registry';
 export type { FieldComponent, FieldProps, FieldTypeDefinition } from './types';

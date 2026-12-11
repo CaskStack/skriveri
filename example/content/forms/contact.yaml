@@ -1,0 +1,16 @@
+title: Contact
+submit_label: Send message
+success: Thanks, your message is on its way to us.
+fields:
+  - handle: name
+    type: name
+    display: Name
+    required: true
+  - handle: email
+    type: email
+    display: Email
+    required: true
+  - handle: message
+    type: textarea
+    display: Message
+    required: true

@@ -48,7 +48,7 @@ type Collection = { handle: string; title: string; dated: boolean; route: string
 
 type Field = {
   handle: string
-  type: 'text' | 'textarea' | 'markdown' | 'toggle' | 'select' | 'date' | 'integer' | 'slug' | 'entries' | 'assets' | 'terms'
+  type: 'text' | 'textarea' | 'markdown' | 'toggle' | 'select' | 'date' | 'integer' | 'slug' | 'entries' | 'assets' | 'terms' | 'form'
   display: string
   instructions: string
   required: boolean
@@ -66,7 +66,7 @@ Dates are RFC 3339 strings in UTC. An entry date at midnight UTC is a calendar d
 
 A problem's `path` is relative to the application's base path when the file is inside it. Its `kind` is `unreadable` when the file was skipped and is not on the site, `invalid` when the file was loaded and is still shown but has values its blueprint doesn't allow, and `missing` when the content directory was not found, so there is no content at all.
 
-Field values in `Entry.data`: text, textarea, markdown, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs.
+Field values in `Entry.data`: text, textarea, markdown, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs; form is a form's handle (a string, `""` for none).
 
 Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit integers), but the browser holds a number exactly only up to 2^53 (`Number.MAX_SAFE_INTEGER`), so a larger integer is not preserved by a round trip through the panel.
 
@@ -84,6 +84,7 @@ Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit 
 | entries | `collection: string`, `max_items?: number` (a blueprint may leave `collection` out; the backend then sends the current collection's handle, so the field picks from its own collection) |
 | assets | `max_items?: number` |
 | terms | `taxonomy: string`, `max_items?: number` |
+| form | `forms?: string[]` (the handles of the forms the field offers; every form when absent) |
 
 ## Empty values
 
@@ -103,7 +104,7 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 
 `{entry}` is the entry's ID. When the content can't be read (the store can't open, or the database isn't migrated), the collection and entry pages redirect to the dashboard with an `error` flash instead of failing; the dashboard lists what to fix. The index reads `search`, `status`, and `page` from the query string.
 
-`options` on the edit page describes the relationship (`entries`) fields: `options.entries[fieldHandle]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those. `options.terms[fieldHandle]` is a `TermsFieldOptions` for each `terms` field (see [Taxonomies](#taxonomies)).
+`options` on the edit page describes the relationship (`entries`) fields: `options.entries[fieldHandle]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those. `options.terms[fieldHandle]` is a `TermsFieldOptions` for each `terms` field (see [Taxonomies](#taxonomies)). `options.forms[fieldHandle]` is a `FormFieldOptions` for each `form` field (see [The form field](#the-form-field)). Global set pages carry the same `options`.
 
 ## Relationship fields
 
@@ -155,6 +156,24 @@ Errors are `{ message, code, errors? }`, as on the asset endpoints:
 | 403 | `forbidden` | No `view <collection> entries`; the body also has `permission` (see [Forbidden](#forbidden)) | — |
 | 422 | `invalid_arguments` | `limit` not a whole number from 1 to 50, or more than 100 IDs | `limit`, `id` |
 
+## The form field
+
+A `form` field's value is a form's handle, `""` for none. Its UI is a select, so the page sends everything it offers and the field asks for nothing:
+
+```ts
+type FormFieldOptions = {
+  choices: { handle: string; title: string }[]   // the forms the user may view (`view <form> submissions`), limited to config.forms when the field has it, by title
+  selected: null | {                              // null when the field is empty
+    handle: string
+    title: string                                 // the form's title; its handle made readable when access isn't "ok"
+    access: 'ok' | 'forbidden' | 'missing'        // forbidden: the form exists but the user may not view it; missing: no such form
+    configure: boolean                            // the user may configure it (always false unless access is "ok")
+  }
+}
+```
+
+The select lists each choice as its title with the handle in parentheses, and an empty choice ("No form", or "Choose a form…" when the field is required). A selected form that is not among the choices (`forbidden` or `missing`) is listed as the stored handle and marked, so saving keeps it until the user chooses another; a short note says why. When `selected.configure` is true the field links to the form's builder, `{cp}/forms/{handle}/build`, in a new tab, so unsaved changes to the page are not lost. Saving never checks that the form exists: a form deleted later leaves the handle in place, the public site draws nothing for it, and the dashboard's problems list reports it.
+
 ## Saving an entry
 
 `POST` and `PUT` send JSON:
@@ -189,7 +208,7 @@ type GlobalSet = {
 
 | Method | Path | Page or response | Props or body |
 |---|---|---|---|
-| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>}` |
+| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}` |
 | PUT | `/globals/{global}` | redirect back, with a `success` flash | `{data: Record<string, unknown>, message?: string}`: every value; a value left out or empty has no value afterwards. `message` is kept with the revision when the set has revisions on |
 
 Route names are `skriveri.globals.edit` and `skriveri.globals.update`. An unknown set answers `404`; a set the user may not view answers the `Forbidden` page (`view <set> globals`), and a save they may not make answers it with `edit <set> globals`. A failed save goes back with errors keyed `data.<field>`, worded for people as an entry's are, and a JSON client gets a `422`. Empty values mean "no value", as on entries. An `entries` field of a global set must name its `collection` in its config: a set has no collection of its own to fall back on, so one without links to a collection that doesn't exist (`access: "missing"`).

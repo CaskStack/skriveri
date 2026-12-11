@@ -8,5 +8,10 @@
     <div class="prose">
         {{.Entry.Content}}
     </div>
+    {{with .Entry.Form "form"}}
+    <div class="page-form">
+        {{template "skriveri::form" .}}
+    </div>
+    {{end}}
 </article>
 {{end}}
