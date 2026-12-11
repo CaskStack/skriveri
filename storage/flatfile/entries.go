@@ -107,6 +107,27 @@ func (r entryRepo) Count(ctx context.Context, q content.EntryQuery) (int, error)
 	return len(found), err
 }
 
+// Reindex implements [storage.EntryReindexer]. The flat-file driver keeps
+// no search index, so it has nothing to rebuild and reports zero; an
+// unknown collection is still a *storage.NotFoundError.
+func (r entryRepo) Reindex(ctx context.Context, collection string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if collection == "" {
+		return 0, nil
+	}
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	if _, ok := r.s.idx.collections[collection]; !ok {
+		return 0, &storage.NotFoundError{Kind: "collection", Key: collection}
+	}
+
+	return 0, nil
+}
+
+var _ storage.EntryReindexer = entryRepo{}
+
 func (r entryRepo) CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

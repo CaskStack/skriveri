@@ -87,6 +87,15 @@ type PreviewInput struct {
 	// Date is the entry's date, or the zero time for none. A new entry of
 	// a dated collection without one is dated now, as saving dates it.
 	Date time.Time
+
+	// KeepSlug, KeepStatus, and KeepDate are for [CMS.UpdatePreview]: each
+	// leaves the preview's own slug, status, or date as it is, and ignores
+	// Slug, Status, or Date, for a caller that was not given the attribute
+	// (an agent or a command that changes only the values). A caller that
+	// always has all three, such as the control panel, leaves them false,
+	// and an empty Slug, Status, or Date then means what it does for
+	// [CMS.StartPreview]. [CMS.StartPreview] ignores them.
+	KeepSlug, KeepStatus, KeepDate bool
 }
 
 // Preview is a preview that has been started or updated.
@@ -126,7 +135,9 @@ func (e *PreviewNotFoundError) Code() string { return CodePreviewNotFound }
 
 // PreviewUnavailableError is returned when an entry cannot be previewed:
 // its collection has no route, its collection's route cannot give it a
-// URL, or the control panel is turned off. The message says what to fix.
+// URL, or the control panel is turned off. The message says what to fix, for
+// a developer; Reason says it for an editor, and is the one wording the
+// control panel uses, in its answers and in the edit page's preview prop.
 type PreviewUnavailableError struct {
 	// Kind is one of the CodePreview constants: [CodePreviewNoRoute],
 	// [CodePreviewNoURL], or [CodePreviewPanelOff].
@@ -135,8 +146,11 @@ type PreviewUnavailableError struct {
 	Collection string
 	// Entry is the entry's ID, or its slug when it has never been saved.
 	Entry string
-	// Message says why and what to change.
+	// Message says why and what to change, for a developer.
 	Message string
+	// Reason says why the entry cannot be previewed, for the people using
+	// the control panel, who cannot change a route or the configuration.
+	Reason string
 }
 
 // Error implements error.
@@ -144,6 +158,40 @@ func (e *PreviewUnavailableError) Error() string { return e.Message }
 
 // Code returns the error's Kind.
 func (e *PreviewUnavailableError) Code() string { return e.Kind }
+
+// EditorReason returns Reason, or the message as a sentence when the error
+// has no reason of its own.
+func (e *PreviewUnavailableError) EditorReason() string {
+	if e.Reason != "" {
+		return e.Reason
+	}
+
+	return sentence(strings.TrimPrefix(e.Message, "skriveri: "))
+}
+
+// previewNoRoute is the error for a collection without a route.
+func previewNoRoute(col *content.Collection, entry string) *PreviewUnavailableError {
+	return &PreviewUnavailableError{Kind: CodePreviewNoRoute, Collection: col.Handle, Entry: entry,
+		Message: fmt.Sprintf("skriveri: collection %q has no route, so its entries have no public page to preview: give the collection a route with {slug}, such as \"route: /%s/{slug}\" in content/collections/%s.yaml", col.Handle, col.Handle, col.Handle),
+		Reason:  "This collection has no public page, so there is nothing to preview. A developer can give it one by adding a route to its collection file."}
+}
+
+// previewNoURL is the error for an entry whose collection's route gives it
+// no URL.
+func previewNoURL(col *content.Collection, e *content.Entry) *PreviewUnavailableError {
+	entry := cmp.Or(e.ID, e.Slug)
+
+	return &PreviewUnavailableError{Kind: CodePreviewNoURL, Collection: col.Handle, Entry: entry,
+		Message: fmt.Sprintf("skriveri: the route %q of collection %q gives %s no URL: the route names a value the entry does not have (such as {id} before its first save, a date for {year}, or a field that is empty); save the entry first, or give it that value", col.Route, col.Handle, describeEntry(entry)),
+		Reason:  "This entry has no public address yet, so it can't be previewed. Its address is built from a value the entry doesn't have, such as its date: fill that in, or save the entry first."}
+}
+
+// previewPanelOff is the error when the control panel is turned off.
+func previewPanelOff(collection, entry string) *PreviewUnavailableError {
+	return &PreviewUnavailableError{Kind: CodePreviewPanelOff, Collection: collection, Entry: entry,
+		Message: "skriveri: previews are shown only to people who may use the control panel, and the control panel is turned off: set SKRIVERI_CP_ENABLED=true (Config.ControlPanel) to preview entries",
+		Reason:  "Previews are off because the control panel is turned off."}
+}
 
 // storedPreview is a preview as the cache keeps it, as JSON. The values
 // are kept as they were given, and normalised each time they are read.
@@ -192,8 +240,9 @@ func (c *CMS) StartPreview(ctx context.Context, in PreviewInput) (*Preview, erro
 // keeps it for [PreviewLifetime] from now. in's collection and entry may be
 // empty; when given, they must be the preview's. The actor in ctx must be
 // the one who started the preview, or may save the entry; and, as for
-// [CMS.StartPreview], may save it with in's status. An unknown or expired
-// token is a *PreviewNotFoundError.
+// [CMS.StartPreview], may save it with in's status. in's KeepSlug,
+// KeepStatus, and KeepDate leave the preview's slug, status, and date as
+// they are. An unknown or expired token is a *PreviewNotFoundError.
 func (c *CMS) UpdatePreview(ctx context.Context, token string, in PreviewInput) (*Preview, error) {
 	sp, err := c.loadPreview(ctx, token)
 	if err != nil {
@@ -225,8 +274,7 @@ func (c *CMS) EndPreview(ctx context.Context, token string) error {
 // empty); previous is the preview it replaces, or nil.
 func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPreview, in PreviewInput) (*Preview, error) {
 	if !c.cfg.ControlPanel {
-		return nil, &PreviewUnavailableError{Kind: CodePreviewPanelOff, Collection: in.Collection, Entry: cmp.Or(in.Entry, in.Slug),
-			Message: "skriveri: previews are shown only to people who may use the control panel, and the control panel is turned off: set SKRIVERI_CP_ENABLED=true (Config.ControlPanel) to preview entries"}
+		return nil, previewPanelOff(in.Collection, cmp.Or(in.Entry, in.Slug))
 	}
 	if previous != nil {
 		verr := &content.ValidationError{Collection: previous.Collection, Entry: cmp.Or(previous.Entry, previous.Slug)}
@@ -240,6 +288,15 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 			return nil, verr
 		}
 		in.Collection, in.Entry = previous.Collection, previous.Entry
+		if in.KeepSlug {
+			in.Slug = previous.Slug
+		}
+		if in.KeepStatus {
+			in.Status = content.Status(previous.Status)
+		}
+		if in.KeepDate {
+			in.Date = previous.Date
+		}
 	}
 	s, err := c.Store()
 	if err != nil {
@@ -301,8 +358,7 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 		}
 	}
 	if col.Route == "" {
-		return nil, &PreviewUnavailableError{Kind: CodePreviewNoRoute, Collection: col.Handle, Entry: cmp.Or(sp.Entry, sp.Slug),
-			Message: fmt.Sprintf("skriveri: collection %q has no route, so its entries have no public page to preview: give the collection a route with {slug}, such as \"route: /%s/{slug}\" in content/collections/%s.yaml", col.Handle, col.Handle, col.Handle)}
+		return nil, previewNoRoute(col, cmp.Or(sp.Entry, sp.Slug))
 	}
 	values := in.Values
 	if values == nil {
@@ -344,8 +400,7 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 	}
 	link := c.entryURLIn(ctx, col, e)
 	if link == "" {
-		return nil, &PreviewUnavailableError{Kind: CodePreviewNoURL, Collection: col.Handle, Entry: cmp.Or(e.ID, e.Slug),
-			Message: fmt.Sprintf("skriveri: the route %q of collection %q gives %s no URL: the route names a value the entry does not have (such as {id} before its first save, a date for {year}, or a field that is empty); save the entry first, or give it that value", col.Route, col.Handle, describeEntry(cmp.Or(e.ID, e.Slug)))}
+		return nil, previewNoURL(col, e)
 	}
 	if token == "" {
 		if token, err = newPreviewToken(); err != nil {
@@ -417,7 +472,14 @@ func (c *CMS) previewEntry(ctx context.Context, s storage.Store, sp *storedPrevi
 	if err != nil {
 		return nil, nil, fmt.Errorf("skriveri: a preview's values in the cache cannot be read: %w", err)
 	}
-	data, left := c.previewData(bp, values)
+	// A set of a type the blueprint dropped that the stored entry holds,
+	// sent back as read, is not a problem: it is kept as a save keeps it,
+	// and the site shows nothing of it.
+	var held *content.HeldSets
+	if stored != nil {
+		held = content.HeldSetsOf(c.types, bp.Fields, stored.Data)
+	}
+	data, left := c.previewData(bp, values, held)
 	e.Data = data
 	var problems *content.ValidationError
 	if len(left) > 0 {
@@ -433,14 +495,15 @@ const maxPreviewPasses = 8
 
 // previewData normalises plain values with a blueprint as saving does, but
 // leniently: required fields and a grid's min_rows are not enforced, and a
-// value its field refuses is left out, at whatever depth, and listed. It
-// never fails.
-func (c *CMS) previewData(bp *content.Blueprint, values map[string]any) (map[string]any, []content.FieldError) {
+// value its field refuses is left out, at whatever depth, and listed. A set
+// of an unknown type that held holds (the stored entry's) is kept as saving
+// keeps it. It never fails.
+func (c *CMS) previewData(bp *content.Blueprint, values map[string]any, held *content.HeldSets) (map[string]any, []content.FieldError) {
 	relaxed := &content.Blueprint{Handle: bp.Handle, Title: bp.Title, Fields: relaxedFields(bp.Fields)}
 	data, _ := plainCopy(values).(map[string]any)
 	var left []content.FieldError
 	for range maxPreviewPasses {
-		out, err := relaxed.Validate(c.types, withoutEmpty(data))
+		out, err := relaxed.ValidateKeeping(c.types, withoutEmpty(data), held)
 		if err == nil {
 			return withoutEmpty(out), left
 		}

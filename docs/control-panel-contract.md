@@ -382,7 +382,7 @@ preview: {
 }
 ```
 
-`available` is false when the collection has no route (`reason` says it has no public page) or the user may not create (new entry) or edit (stored entry) in the collection (`reason` says they lack permission). The prop is always present, and the URLs always are, so a page can show the reason without building anything. An extension's `Authorizer` that refuses a status the entry is saved with (publish) makes the start route answer `403` even when `available` is true; handle it as below.
+`available` is false when the collection has no route (`reason` says it has no public page) or the user may not create (new entry) or edit (stored entry) in the collection (`reason` says they lack permission). It is also false for a stored entry that is published when the user may edit but not publish in the collection, because saving a published entry needs both and the start route would answer `403` (a draft, and a new entry, which starts as a draft, stay available). The prop is always present, and the URLs always are, so a page can show the reason without building anything. An extension's `Authorizer` that refuses a status the entry is saved with (publish) makes the start route answer `403` even when `available` is true (for instance when the form changes a draft to published); handle it as below.
 
 ### Routes
 

@@ -127,3 +127,10 @@ func (r reloadingEntries) CountItems(ctx context.Context, q content.EntryQuery, 
 	}
 	return r.s.Entries().CountItems(ctx, q, field)
 }
+
+func (r reloadingEntries) Reindex(ctx context.Context, collection string) (int, error) {
+	if err := r.s.Reload(); err != nil {
+		return 0, err
+	}
+	return r.s.Entries().(storage.EntryReindexer).Reindex(ctx, collection)
+}

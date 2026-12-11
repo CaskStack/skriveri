@@ -455,7 +455,10 @@ func (c *CMS) globalProblems(ctx context.Context, s storage.Store, configPath st
 		if len(values.Data) == 0 {
 			continue
 		}
-		if _, err := bp.Validate(c.types, withoutEmpty(values.Data)); err != nil {
+		// Sets of a type the blueprint dropped are warned about on their own
+		// (see keptSetProblems), not invalid.
+		held := content.HeldSetsOf(c.types, bp.Fields, values.Data)
+		if _, err := bp.ValidateKeeping(c.types, withoutEmpty(values.Data), held); err != nil {
 			var verr *content.ValidationError
 			if errors.As(err, &verr) {
 				verr.Global = set.Handle

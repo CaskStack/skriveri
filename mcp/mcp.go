@@ -106,8 +106,10 @@ type Problem struct {
 	// Kind is "unreadable" when the file was skipped (an entry file with
 	// this problem is not on the site), "invalid" when it was read and is
 	// in use, such as an entry still shown on the site although some of its
-	// values break its blueprint, or "missing" when the content directory
-	// was not found, so there is no content at all.
+	// values break its blueprint, "missing" when the content directory
+	// was not found, so there is no content at all, or "warning" when
+	// nothing is lost but a developer should look, such as a kept set
+	// whose type left the blueprint.
 	Kind string `json:"kind"`
 }
 
@@ -239,7 +241,7 @@ A tool that fails returns isError with structured content {code, message, ...}: 
 
 A tool may also fail with forbidden when this server may not make the call: permission names what it needs. Don't retry it; tell the person you are working for.
 
-Call content_problems to see what is wrong with the content: each problem's kind is "unreadable" (the file was skipped, so its entry is not on the site), "invalid" (it is read and still shown, but has values that break its blueprint), or "missing" (the content directory was not found, so there is no content: a person must start the server from the application's directory or set APP_BASE_PATH).`)
+Call content_problems to see what is wrong with the content: each problem's kind is "unreadable" (the file was skipped, so its entry is not on the site), "invalid" (it is read and still shown, but has values that break its blueprint), "missing" (the content directory was not found, so there is no content: a person must start the server from the application's directory or set APP_BASE_PATH), or "warning" (nothing is lost, but a developer should look: a kept set whose type left the blueprint, which the site never shows).`)
 
 	return b.String()
 }
