@@ -137,6 +137,18 @@ func keptPriced() map[string]any {
 	return map[string]any{"type": "video", "alpha": "2026-03-01", "price": json.Number("1.50"), "nested": map[string]any{"at": "2026-03-01T10:00:00Z", "n": json.Number("2.0")}}
 }
 
+// isKeptPriced reports whether got is keptPriced exactly. On MySQL it
+// compares the values instead: MySQL's JSON column rewrites a number's
+// text ("1.50" as 1.5), so there the number keeps its value but not its
+// text (see Storage in docs/architecture.md).
+func isKeptPriced(got any) bool {
+	if strings.HasPrefix(os.Getenv("SKRIVERI_TEST_DATABASE_URL"), "mysql://") {
+		set, ok := got.(map[string]any)
+		return ok && content.SameData(set, keptPriced())
+	}
+	return reflect.DeepEqual(got, keptPriced())
+}
+
 func TestAKeptSetKeepsItsValuesThroughThePanel(t *testing.T) {
 	t.Parallel()
 	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
@@ -170,7 +182,7 @@ func TestAKeptSetKeepsItsValuesThroughThePanel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := before.Data["blocks"].([]any)[1]; !reflect.DeepEqual(got, keptPriced()) {
+		if got := before.Data["blocks"].([]any)[1]; !isKeptPriced(got) {
 			t.Fatalf("the kept set reads as %#v, want %#v", got, keptPriced())
 		}
 
@@ -194,7 +206,7 @@ func TestAKeptSetKeepsItsValuesThroughThePanel(t *testing.T) {
 		if blocks[0].(map[string]any)["body"] != "Before, changed" {
 			t.Errorf("the neighbouring block was not saved: %#v", blocks[0])
 		}
-		if !reflect.DeepEqual(blocks[1], keptPriced()) {
+		if !isKeptPriced(blocks[1]) {
 			t.Errorf("the kept set changed in storage:\ngot  %#v\nwant %#v", blocks[1], keptPriced())
 		}
 		if s.cms.Config().Driver != skriveri.DriverDatabase {
@@ -249,7 +261,7 @@ func TestRestoringARevisionKeepsAKeptSetAsStored(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(stored.Data["blocks"].([]any)[0], keptPriced()) {
+		if !isKeptPriced(stored.Data["blocks"].([]any)[0]) {
 			t.Errorf("after the restore the kept set is %#v", stored.Data["blocks"])
 		}
 	})
