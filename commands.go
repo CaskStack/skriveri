@@ -35,7 +35,7 @@ func (c *CMS) commands() []laravel.Command {
 		&assetsCommand{cms: c},
 		&assetAddCommand{cms: c},
 		&assetDeleteCommand{cms: c},
-	}, append(append(c.taxonomyCommands(), c.globalCommands()...), c.revisionCommands()...)...))
+	}, append(append(append(c.taxonomyCommands(), c.globalCommands()...), c.revisionCommands()...), c.formCommands()...)...))
 }
 
 // WriteJSON writes v to a command's standard output as indented JSON,
