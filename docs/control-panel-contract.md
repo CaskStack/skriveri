@@ -64,12 +64,12 @@ type Blueprint = { handle: string; title: string; fields: Field[] }
 type EntrySummary = { id: string; slug: string; title: string; status: 'draft' | 'published'; scheduled: boolean; date: string | null; updated_at: string }
 type Entry = { id: string; slug: string; status: 'draft' | 'published'; scheduled: boolean; date: string | null; data: Record<string, unknown> }
 
-type Problem = { path: string; message: string; kind: 'unreadable' | 'invalid' | 'missing' }
+type Problem = { path: string; message: string; kind: 'unreadable' | 'invalid' | 'missing' | 'warning' }
 ```
 
 Dates are RFC 3339 strings in UTC. An entry date at midnight UTC is a calendar date without a time of day: the panel shows and edits it as that date in every time zone (a date input, sent back as `YYYY-MM-DDT00:00:00Z`). A date with a time of day is edited in the browser's local time and sent back with its offset. A new entry in a dated collection starts at today's date, date-only: the browser's local date, or the UTC date when that is earlier, so that a new published entry is never scheduled. `EntrySummary.title` is the entry's `title` field, or its slug when it has none. `scheduled` is true for a published entry whose date is in the future, by the application's clock: the site shows it once its date passes.
 
-A problem's `path` is relative to the application's base path when the file is inside it. Its `kind` is `unreadable` when the file was skipped and is not on the site, `invalid` when the file was loaded and is still shown but has values its blueprint doesn't allow, and `missing` when the content directory was not found, so there is no content at all.
+A problem's `path` is relative to the application's base path when the file is inside it. Its `kind` is `unreadable` when the file was skipped and is not on the site, `invalid` when the file was loaded and is still shown but has values its blueprint doesn't allow, `missing` when the content directory was not found, so there is no content at all, and `warning` when nothing is lost or broken but a developer should look: a replicator set whose type is no longer in the blueprint (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)). A client shows a warning as less serious than a problem and, if it counts problems, does not count warnings.
 
 Field values in `Entry.data` (compound values: see [Structured fields](#structured-fields)): text, textarea, markdown, email, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs; form is a form's handle (a string, `""` for none).
 
@@ -104,9 +104,9 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 | --- | --- | --- |
 | `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` (empty unless the user may view problems), `forms: DashboardForm[]` (see [Forms](#forms)) |
 | `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
-| `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options` |
+| `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options`, `kept_sets: []` |
 | `POST /collections/{collection}` | redirect to the edit page | |
-| `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `options` |
+| `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `options`, `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
 | `PUT /collections/{collection}/{entry}` | redirect back | |
 | `DELETE /collections/{collection}/{entry}` | redirect to the index | |
 
@@ -294,7 +294,7 @@ with the data `{cast: [{actor: [A], role: "Lead"}, {actor: [B]}], blocks: [{type
 
 ### Errors of nested fields
 
-A failed save's errors are keyed by the **value path** of each failing value: `data.` and the path of handles, with a row's or set's position (from 0) between a list's handle and the field: `data.seo.description`, `data.cast.0.role`, `data.blocks.1.caption`, `data.blocks.3.people.0.born`. Every failing value is reported, one message per key (the first). The errors of a list itself have the list's own path: `data.cast` for too many rows (`max_rows`, `min_rows`) or a required grid with none, `data.blocks` for `max_sets`, and `data.blocks.2.type` for a set whose `type` names no set of the field. A group or list that is `required` and empty is reported on its own path (`data.seo`: "Fill in at least one field in this group."; `data.cast`: "Add at least one row."; `data.blocks`: "Add at least one set."). The component of a compound field shows an error for its own path above its children, and each child shows the error of its own path; a path no component shows (a key no field defines) is still in the errors, so the page's summary lists it.
+A failed save's errors are keyed by the **value path** of each failing value: `data.` and the path of handles, with a row's or set's position (from 0) between a list's handle and the field: `data.seo.description`, `data.cast.0.role`, `data.blocks.1.caption`, `data.blocks.3.people.0.born`. Every failing value is reported, one message per key (the first). The errors of a list itself have the list's own path: `data.cast` for too many rows (`max_rows`, `min_rows`) or a required grid with none, `data.blocks` for `max_sets`, and `data.blocks.2.type` for a set whose `type` names no set of the field (unless the set is one the stored entry already holds unchanged: see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)). A group or list that is `required` and empty is reported on its own path (`data.seo`: "Fill in at least one field in this group."; `data.cast`: "Add at least one row."; `data.blocks`: "Add at least one set."). The component of a compound field shows an error for its own path above its children, and each child shows the error of its own path; a path no component shows (a key no field defines) is still in the errors, so the page's summary lists it.
 
 Where an error summary names each failing value, it needs a label for people. For every nested key (a path of more than one segment) the errors also hold `label.<key>`, the whole trail as the server words it:
 
@@ -316,12 +316,47 @@ Where an error summary names each failing value, it needs a label for people. Fo
 
 That is the response to saving a page with a 20-character limit on `seo.description` and a `max_rows` of 3 on `cast`, whose first cast row has no role, whose second block is an image with no caption, whose third block names an unknown set, and whose fourth is a quote with a date of "never". A label is the fields' `display`s from the top down, each row as "<ordinal> row", each set as "<ordinal> set (<set display>)" (without the parenthesis when the set is unknown). A top-level key (`data.title`) has no `label.` key: the field's own `display` is its label. Build the summary from the keys that start with `data.`, in the order of the page's fields, and look up `label.<key>` for each (falling back to the field's `display`). Keys starting with `label.` are never shown as errors under a field, and they are present in a JSON client's `422` `errors` too (`Record<string, string[]>`, one message each). The same keys and labels are used for term pages and global set pages, and for a restore's `422` (`validation_failed`).
 
+### Sets whose type left the blueprint
+
+A developer who removes or renames a set of a replicator leaves sets of the old type in stored entries, global sets, and terms. They must not block saving, so the server **keeps** such a set when the stored version already holds it unchanged: its keys and values are untouched and it stays in its position. A kept set is never shown on the public site, and it is not an error. The page's `entry.data` (or `values`, or `term.data`) holds it exactly as stored, and the page says which sets are kept in a prop of its own:
+
+```ts
+type KeptSet = {
+  path: string      // the set's value path in the data: "blocks.1", "blocks.0.credits.2.notes.0"
+  field: string     // the definition path of the replicator that holds it: "blocks", "blocks.image.credits.notes"
+  type: string      // the set's type, a handle no set of that field has any more
+  message: string   // the sentence to show, written for people
+}
+```
+
+`kept_sets` is on `Entries/Edit`, `Globals/Edit`, and `Terms/Edit`, always an array (empty for a new entry and when nothing is kept), in the order of the data. A set is kept when its `type` is a non-empty string that names no set of its replicator; a set with a missing, empty, or non-string `type` is not one of these, and a save refuses it as before (`data.blocks.2.type`).
+
+What a client does:
+
+- **Show it read-only**, in its position among the other sets of the list, as a card with the `message` ("Kept as it is and not shown on the site: its type "video" is no longer in the blueprint. Remove it, or ask a developer to add the set "video" back."), its `type` as a title, and its raw keys and values (every key but `type`, including `enabled`) in a plain read-only listing: no inputs, since no blueprint field describes them. Find it by looking `path` up among the list's items; match on `path`, not on position alone, since an editor may have added or reordered sets above it since the page loaded.
+- **Let the editor remove it**, with the same control as any set. Removing it is the only way to change it. The "Add set" menu never offers it.
+- **Let the editor move it** with the reorder controls of the list, if it has them. Moving a kept set is a change of position only, and saves.
+- **Send it back untouched.** Keep the set's object in the list exactly as `entry.data` has it (do not drop its keys, rename them, or reformat numbers or dates); a save that changes nothing changes nothing. A set that is sent back with any other key or value is refused with `set_type` on `data.<path>.type`, as is a new set of an unknown type.
+- **Count it** as an item of the list for `max_sets` (the server does), and in the list's `summary`.
+
+An error on a kept set's path (`data.blocks.1.type`) can only mean the client changed it; show it on the card.
+
+The History view shows a kept set as any other item (its raw values, since no field describes them), and restoring a revision keeps a set of an unknown type only when the current version still holds it unchanged; otherwise it is dropped, and the restore's `dropped` lists it (`blocks.1`).
+
+`Problems` reports each kept set as a `warning` (see [Shapes](#shapes)), naming the entry, global set, or term, the value path, and the type.
+
 ### Revisions of structured fields
 
-A changed compound field's `FieldChange` has `children`, in the order of the blueprint (a group's fields; a list's items by position), with the same shape: each child has `field` (the value path), `label` (its own: a field's `display`, an item's "2nd set (Image)"), `path_label` (the labels from the top-level field down, joined by " › ": "Blocks › 2nd set (Image) › Taken"), `type`, `change`, `old`, `new`, and, where they apply, `lines`, `items`, `summary`, and `children`.
+A changed compound field's `FieldChange` has `children`, in the order of the blueprint (a group's fields; a list's items in the order of the newer list), with the same shape: each child has `field` (the value path), `label` (its own: a field's `display`, an item's "2nd set (Image)"), `path_label` (the labels from the top-level field down, joined by " › ": "Blocks › 2nd set (Image) › Taken"), `type`, `change`, `old`, `new`, and, where they apply, `lines`, `items`, `summary`, and `children`.
 
 - A **group** change has children for the fields that changed (a field added, removed, or changed in the group).
-- A **grid** or **replicator** change has one child for each item that differs, by position: `change: 'added'` for an item past the older list's end (`old: null`), `'removed'` for one past the newer list's end (`new: null`), `'changed'` for one at the same position with another value. An item child has `type: 'row'` or `'set'`, `position`, and `label` ("1st row", "3rd set (Quote)"); a set item has `set: { handle, display }` and, when its kind changed in place, `previous_set`. A changed item whose kind did not change has `children`: the changes of its fields. A set whose kind changed has none: show its old and new values. Items are compared by position, so removing the first of three rows shows as the first two changed and the last removed; the History view says so when a list shrinks (the `summary` counts help).
+- A **grid** or **replicator** change has one child for each item that differs. Items are compared **by content**, not by position, so removing the second of ten blocks is one removed item, not eight changed ones. The server finds the longest run of equal items that stayed in order (these have no child), and then reports what is left:
+  - `change: 'moved'`: an item that is equal in both versions but is somewhere else (`old` and `new` are the same item; no `children`);
+  - `change: 'changed'`: a left-over item of the older list paired, in order, with a left-over item of the newer list of the same set type (any row, for a grid): `old` and `new` are the two items, and `children` the changes of its fields;
+  - `change: 'added'` (`old: null`) and `'removed'` (`new: null`): the rest.
+
+  An item child has `type: 'row'` or `'set'`, `label` ("1st row", "3rd set (Quote)", counted from its `position`), and three positions, counting from 0: `old_position` (where it was in the older list; `null` when `added`), `new_position` (where it is in the newer list; `null` when `removed`), and `position`, the `new_position`, or the `old_position` of a removed item. Its `field` is `<list>.<position>`, so a `removed` and an `added` item can have the same `field`: tell items apart by `change`, `old_position`, and `new_position`, never by `field` alone. The children of a changed item use its `new_position` in their paths (`blocks.1.caption`). A set item has `set: { handle, display }`; a changed set always has the same kind in `old` and `new` (items of different kinds are never paired, so `previous_set` is no longer sent). The children come in the order of the newer list; what a run of changes removed follows the run's other children.
+  A client shows a `moved` item as "moved from 3rd to 1st", a `changed` item whose positions differ as changed (and "was 4th" where it helps), and needs no note that lists are compared by position: they are not.
 - A child that is itself a compound field has its own `children`, to any depth.
 - `old` and `new` of a compound field and of its items are the whole values, with dates formatted as everywhere else, so a collapsed view can show them whole. The order of an object's keys in them is meaningful and the same in every response (as is the console's `--json` and the MCP tools'): a group's and a row's fields in the blueprint's order; a set's `type` first, `enabled` second (when present), then its fields in the blueprint's order; then any keys the blueprint does not define, sorted by name. A client lists them in the order received (`Object.entries` does) and does not sort them; a handle made only of digits would be reordered by JavaScript, so the blueprint's own order is also available from the field definitions. `summary` is `{ old, new }`, a one-line description of each value (`"3 rows"`, `"2 sets"`, `"4 fields"`; `null` for an absent value) for a collapsed view.
 
@@ -347,7 +382,7 @@ type GlobalSet = {
 
 | Method | Path | Page or response | Props or body |
 |---|---|---|---|
-| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}`, each keyed by definition path |
+| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}`, each keyed by definition path, `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
 | PUT | `/globals/{global}` | redirect back, with a `success` flash | `{data: Record<string, unknown>, message?: string}`: every value; a value left out or empty has no value afterwards. `message` is kept with the revision when the set has revisions on |
 
 Route names are `skriveri.globals.edit` and `skriveri.globals.update`. An unknown set answers `404`; a set the user may not view answers the `Forbidden` page (`view <set> globals`), and a save they may not make answers it with `edit <set> globals`. A failed save goes back with errors keyed `data.<value path>` (see [Errors of nested fields](#errors-of-nested-fields)), worded for people as an entry's are, and a JSON client gets a `422`. Empty values mean "no value", as on entries. An `entries` field of a global set must name its `collection` in its config: a set has no collection of its own to fall back on, so one without links to a collection that doesn't exist (`access: "missing"`).
@@ -385,7 +420,7 @@ type DiffLine = { op: 'equal' | 'delete' | 'insert'; text: string }
 
 type FieldChange = {
   field: string                    // "slug", "status", "date", a data field's handle, or for a change inside a compound field its value path ("seo.title", "blocks.2", "blocks.2.caption")
-  change: 'added' | 'removed' | 'changed'
+  change: 'added' | 'removed' | 'changed' | 'moved'   // 'moved' only for a list item: an item both versions have, equal, at another position
   old: unknown                     // plain values: dates as RFC 3339 (YYYY-MM-DD for a date field without time), at every depth
   new: unknown
   label: string                    // the field's display name; for a list item, "2nd set (Image)" (see Revisions of structured fields)
@@ -396,7 +431,9 @@ type FieldChange = {
   children?: FieldChange[]         // a changed compound field: the changes inside it; see Revisions of structured fields
   path_label?: string              // children only: the labels from the top-level field down, joined by " › "
   summary?: { old: string | null; new: string | null }  // compound fields only: "3 rows", "2 sets", "4 fields"
-  position?: number                // list items only: the item's position, from 0
+  position?: number                // list items only: the item's position, from 0: its new position, or its old one when it was removed
+  old_position?: number | null     // list items only: where the item was in the older list; null when it was added
+  new_position?: number | null     // list items only: where it is in the newer list; null when it was removed
   set?: { handle: string; display: string } | null      // set items only: its kind (null when the blueprint has no such set)
   previous_set?: { handle: string; display: string }    // set items only: when a set's kind changed in place, the older kind
 }
@@ -629,9 +666,9 @@ type TermsFieldOptions = {
 | Method and path | Name | Page or response | Props or body |
 | --- | --- | --- | --- |
 | `GET /taxonomies/{taxonomy}` | `skriveri.terms.index` | `Taxonomies/Index` | `taxonomy`, `terms: TermSummary[]`, `filters: { search: string; sort: 'title' \| 'slug' \| 'count'; direction: 'asc' \| 'desc' }`, `pagination` (50 a page) |
-| `GET /taxonomies/{taxonomy}/terms/create` | `skriveri.terms.create` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: null`, `entries: []`, `options` |
+| `GET /taxonomies/{taxonomy}/terms/create` | `skriveri.terms.create` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: null`, `entries: []`, `options`, `kept_sets: []` |
 | `POST /taxonomies/{taxonomy}` | `skriveri.terms.store` | redirect to the term's page | `{ slug: string; title: string; data: Record<string, unknown> }` |
-| `GET /taxonomies/{taxonomy}/{term}` | `skriveri.terms.edit` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: Term`, `entries: (EntryOption & { collection: string })[]` (the first 10 that use it, of the collections the user may view), `options` |
+| `GET /taxonomies/{taxonomy}/{term}` | `skriveri.terms.edit` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: Term`, `entries: (EntryOption & { collection: string })[]` (the first 10 that use it, of the collections the user may view), `options`, `kept_sets: KeptSet[]` |
 | `PUT /taxonomies/{taxonomy}/{term}` | `skriveri.terms.update` | redirect to the term's page | `{ title: string; data: Record<string, unknown> }` |
 | `POST /taxonomies/{taxonomy}/{term}/rename` | `skriveri.terms.rename` | redirect to the renamed term's page | `{ slug: string; merge?: boolean }` |
 | `DELETE /taxonomies/{taxonomy}/{term}` | `skriveri.terms.destroy` | redirect to the index | |

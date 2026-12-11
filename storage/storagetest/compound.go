@@ -621,6 +621,81 @@ func testCompoundAfterBlueprintChange(t *testing.T, s *suite) {
 	}
 }
 
+// testCompoundKeptSets stores a replicator set whose type the blueprint
+// does not have, with every kind of value in it, as a save keeps one that
+// the stored entry already holds (see content.Blueprint.ValidateKeeping):
+// both drivers return it exactly as it was written, in its position, and
+// saving what they return changes nothing.
+func testCompoundKeptSets(t *testing.T, s *suite) {
+	s.setupCompound(t)
+	video := func() map[string]any {
+		return map[string]any{
+			"type": "video", "enabled": false,
+			"url": "https://example.com/v", "zeta": []any{int64(1), "two", true},
+			"alpha": map[string]any{"b": int64(2), "a": "x", "list": []any{map[string]any{"k": "v"}}},
+			"seats": int64(3), "ratio": 1.5, "yes": "yes", "day": "2024-05-01", "none": "",
+		}
+	}
+	data := func() map[string]any {
+		return map[string]any{"title": "Kept", "blocks": []any{
+			map[string]any{"type": "text", "body": "Before"},
+			video(),
+			map[string]any{"type": "text", "body": "After"},
+		}}
+	}
+	// What the service layer stores for the data: the kept set as stored.
+	bp := CompoundBlueprint()
+	stored := s.saveStructured(t, "kept", data())
+	got := s.find(t, stored.ID)
+	if d := sameValues(data(), got.Data); d != "" {
+		t.Fatalf("the kept set came back changed:\n%s", d)
+	}
+	held := content.HeldSetsOf(s.types, bp.Fields, got.Data)
+	if held.Len() != 1 {
+		t.Fatalf("held sets = %d, want 1", held.Len())
+	}
+	// Saving what was read validates, keeps the set, and changes nothing.
+	again, err := bp.ValidateKeeping(s.types, got.Data, held)
+	if err != nil {
+		t.Fatalf("a held set was refused: %v", err)
+	}
+	if d := sameValues(got.Data, again); d != "" {
+		t.Errorf("validating changed the data:\n%s", d)
+	}
+	// The same set is refused where nothing holds it, and the error says
+	// which sets exist.
+	if _, err := bp.Validate(s.types, got.Data); err == nil || !strings.Contains(err.Error(), "set_type") && !strings.Contains(err.Error(), "names no set") {
+		t.Errorf("an unknown set without a stored copy: %v", err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	saved := s.find(t, stored.ID)
+	if err := s.entries().Save(s.ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.UpdatedAt.Equal(got.UpdatedAt) {
+		t.Errorf("saving the kept set as read changed UpdatedAt from %v to %v", got.UpdatedAt, saved.UpdatedAt)
+	}
+	// Another change keeps the set as it was, in both drivers.
+	changed := s.find(t, stored.ID)
+	changed.Data["title"] = "Kept, retitled"
+	if err := s.entries().Save(s.ctx, changed); err != nil {
+		t.Fatal(err)
+	}
+	want := data()
+	want["title"] = "Kept, retitled"
+	if d := sameValues(want, s.find(t, stored.ID).Data); d != "" {
+		t.Errorf("after another change:\n%s", d)
+	}
+	// Queries still read it.
+	found, err := s.entries().Query(s.ctx, content.NewQuery("structured").Where("title", content.Eq, "Kept, retitled"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("Query = %v, %v", found, err)
+	}
+	if d := sameValues(want, found[0].Data); d != "" {
+		t.Errorf("Query:\n%s", d)
+	}
+}
+
 // testCompoundLimits stores values at the limits: compound fields four
 // deep, and a grid of content.MaxListItems rows. A longer grid, which
 // normalisation refuses, is kept as decoded.

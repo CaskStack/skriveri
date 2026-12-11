@@ -290,6 +290,8 @@ func problemKindText(kind string) string {
 		return "invalid (still in use)"
 	case ProblemMissing:
 		return "missing (no content)"
+	case ProblemWarning:
+		return "warning (nothing lost)"
 	}
 
 	return kind
@@ -459,11 +461,11 @@ type doctorCommand struct {
 
 func (*doctorCommand) Name() string { return "skriveri:doctor" }
 func (*doctorCommand) Description() string {
-	return "Check the content for problems; exits with status 1 when there are any (--json for machine-readable output)"
+	return "Check the content for problems; exits with status 1 when there are any besides warnings (--json for machine-readable output)"
 }
 
 func (cmd *doctorCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {path, message, kind}, empty when all is well; kind is unreadable (the file was skipped), invalid (it is in use, with values that break its blueprint), or missing (the content directory was not found)`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {path, message, kind}, empty when all is well; kind is unreadable (the file was skipped), invalid (it is in use, with values that break its blueprint), missing (the content directory was not found), or warning (nothing is lost, but a developer should look, such as a block whose type left the blueprint)`)
 }
 
 func (cmd *doctorCommand) Run(ctx context.Context, con *console.Console) error {
@@ -482,16 +484,26 @@ func (cmd *doctorCommand) Run(ctx context.Context, con *console.Console) error {
 		}
 		con.Table([]string{"Path", "Kind", "Problem"}, rows)
 	}
-	if len(problems) > 0 {
-		if len(problems) == 1 {
+	warnings := 0
+	for _, p := range problems {
+		if p.Kind == ProblemWarning {
+			warnings++
+		}
+	}
+	if n := len(problems) - warnings; n > 0 {
+		if n == 1 {
 			con.Error("Found 1 problem.")
 		} else {
-			con.Errorf("Found %d problems.", len(problems))
+			con.Errorf("Found %d problems.", n)
 		}
 		return console.Exit(1)
 	}
 	if !cmd.json {
-		con.Success("No problems found.")
+		if warnings > 0 {
+			con.Infof("Found %d warning(s), which do not fail the check.", warnings)
+		} else {
+			con.Success("No problems found.")
+		}
 	}
 
 	return nil

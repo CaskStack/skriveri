@@ -24,7 +24,7 @@
       "type": "object"
     },
     "blocks": {
-      "description": "Must be a list of at most 50 sets, each an object whose \"type\" is one of \"text\", \"image\", \"signup\", with that set's fields, and \"enabled\": false to hide it.",
+      "description": "Must be a list of at most 50 sets, each an object whose \"type\" is one of \"text\", \"image\", \"signup\", with that set's fields, and \"enabled\": false to hide it; a set of another type is refused unless the stored entry already holds it unchanged.",
       "items": {
         "oneOf": [
           {

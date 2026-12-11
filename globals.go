@@ -320,7 +320,13 @@ func (c *CMS) checkGlobal(ctx context.Context, handle, key string, data map[stri
 			check[k] = v
 		}
 	}
-	clean, err := bp.Validate(c.types, check)
+	// A set of a type the blueprint dropped that is stored already, in these
+	// values or in those they inherit, does not block the save.
+	storedData := []map[string]any{base}
+	if stored, err := s.Globals().FindInSite(ctx, set.Handle, place.Site); err == nil {
+		storedData = append(storedData, stored.Data)
+	}
+	clean, err := bp.ValidateKeeping(c.types, check, content.HeldSetsOf(c.types, bp.Fields, storedData...))
 	if err != nil {
 		var dataErr *content.ValidationError
 		if !errors.As(err, &dataErr) {

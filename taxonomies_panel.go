@@ -271,6 +271,7 @@ func (c *CMS) termPage(r *web.Request, tax *content.Taxonomy, t *content.Term) *
 		"term":      term,
 		"entries":   entries,
 		"options":   options,
+		"kept_sets": c.keptSetsJSON(bp.Fields, data),
 	})
 }
 

@@ -265,20 +265,31 @@ func FindValues(types *FieldTypes, fields []Field, data map[string]any, match fu
 // removed from the blueprint can still be restored; an ordinary save
 // refuses values the blueprint does not define.
 func PruneData(types *FieldTypes, fields []Field, data map[string]any) (map[string]any, []string) {
-	p := pruner{types: types}
-	out, _ := p.object(fields, data, "", false)
+	return PruneDataKeeping(types, fields, data, nil)
+}
+
+// PruneDataKeeping prunes data as [PruneData] does, except that a
+// replicator set whose type the field no longer has stays, as it is, when
+// held holds it (see [HeldSets]): restoring a revision keeps a set of an
+// unknown type that the current version still holds, and drops the
+// others. With nil held it is PruneData.
+func PruneDataKeeping(types *FieldTypes, fields []Field, data map[string]any, held *HeldSets) (map[string]any, []string) {
+	p := pruner{types: types, held: held}
+	out, _ := p.object(fields, data, "", "", false)
 
 	return out, p.dropped
 }
 
 type pruner struct {
 	types   *FieldTypes
+	held    *HeldSets
 	dropped []string
 }
 
 // object prunes one object: the keys fields do not define (but a set's
 // reserved keys when inSet), then, with the walker, its compound values.
-func (p *pruner) object(fields []Field, obj map[string]any, path string, inSet bool) (map[string]any, bool) {
+// def is the object's definition path.
+func (p *pruner) object(fields []Field, obj map[string]any, path, def string, inSet bool) (map[string]any, bool) {
 	out, changed := obj, false
 	var extra []string
 	for k := range obj {
@@ -301,7 +312,7 @@ func (p *pruner) object(fields []Field, obj map[string]any, path string, inSet b
 		if !n.Compound || len(n.Parents) > 0 {
 			return nil, false
 		}
-		return p.compound(n.Field, n.Value, JoinPath(path, n.Path))
+		return p.compound(n.Field, n.Value, JoinPath(path, n.Path), JoinPath(def, n.DefinitionPath))
 	})
 
 	return pruned, changed || !sameMap(pruned, out)
@@ -309,14 +320,14 @@ func (p *pruner) object(fields []Field, obj map[string]any, path string, inSet b
 
 // compound prunes a compound value's items or fields, and reports whether
 // it changed.
-func (p *pruner) compound(f Field, v any, path string) (any, bool) {
+func (p *pruner) compound(f Field, v any, path, def string) (any, bool) {
 	shape, _ := shapeOf(p.types, f, v)
 	if shape == ShapeGroup {
 		obj, ok := asObject(v)
 		if !ok {
 			return nil, false
 		}
-		return p.object(f.Fields, obj, path, false)
+		return p.object(f.Fields, obj, path, def, false)
 	}
 	if listLen(v) <= 0 {
 		return nil, false
@@ -331,10 +342,14 @@ func (p *pruner) compound(f Field, v any, path string) (any, bool) {
 			continue
 		}
 		ip := JoinPath(path, strconv.Itoa(i))
-		fields, inSet := f.Fields, false
+		fields, inSet, itemDef := f.Fields, false, def
 		if shape == ShapeReplicator {
 			t, isString := obj[SetTypeKey].(string)
 			s, known := setIn(f.Sets, t)
+			if isString && !known && t != "" && p.held.Holds(def, obj) {
+				out = append(out, item)
+				continue
+			}
 			if isString && !known {
 				p.dropped = append(p.dropped, ip)
 				changed = true
@@ -344,9 +359,9 @@ func (p *pruner) compound(f Field, v any, path string) (any, bool) {
 				out = append(out, item)
 				continue
 			}
-			fields, inSet = s.Fields, true
+			fields, inSet, itemDef = s.Fields, true, JoinPath(def, s.Handle)
 		}
-		row, rowChanged := p.object(fields, obj, ip, inSet)
+		row, rowChanged := p.object(fields, obj, ip, itemDef, inSet)
 		if rowChanged {
 			changed = true
 			out = append(out, row)

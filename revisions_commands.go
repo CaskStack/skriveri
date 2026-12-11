@@ -295,10 +295,38 @@ func (cmd *revisionCommand) run(ctx context.Context, con *console.Console) error
 				con.Line("+ " + valueText(ch["new"]))
 			}
 		}
+		// What happened to a list's rows and sets, by content.
+		if kids, ok := ch["children"].([]map[string]any); ok {
+			for _, kid := range kids {
+				if line := itemChangeText(kid); line != "" {
+					con.Line("  " + line)
+				}
+			}
+		}
 		con.NewLine()
 	}
 
 	return nil
+}
+
+// itemChangeText describes the change of a list's row or set in a revision
+// diff in one line, such as "moved 3rd set (Image): position 2 to 0", or ""
+// for a change that is not a list item's.
+func itemChangeText(kid map[string]any) string {
+	_, hasOld := kid["old_position"]
+	_, hasNew := kid["new_position"]
+	if !hasOld || !hasNew {
+		return ""
+	}
+	line := fmt.Sprintf("%v %v", kid["change"], kid["label"])
+	switch {
+	case kid["old_position"] != nil && kid["new_position"] != nil && kid["old_position"] != kid["new_position"]:
+		line += fmt.Sprintf(": position %v to %v", kid["old_position"], kid["new_position"])
+	case kid["old_position"] != nil && kid["new_position"] == nil:
+		line += fmt.Sprintf(": was at position %v", kid["old_position"])
+	}
+
+	return line
 }
 
 // revisionRestoreCommand restores a revision.
