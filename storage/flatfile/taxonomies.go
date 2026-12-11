@@ -338,7 +338,6 @@ func parseTerm(raw []byte, taxonomy, slug string, bp *content.Blueprint, types *
 		nv, ok, err := normalizeField(types, f, v)
 		if err != nil {
 			p.warnings = append(p.warnings, err)
-			continue
 		}
 		if ok {
 			t.Data[f.Handle] = nv

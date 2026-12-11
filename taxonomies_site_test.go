@@ -44,6 +44,13 @@ func termSite(t *testing.T, routes func(route *routing.Router, cms *skriveri.CMS
 	dir := t.TempDir()
 	writeConfig(t, dir)
 	writeTaxonomyConfig(t, dir)
+
+	return termSiteIn(t, dir, routes, with...)
+}
+
+// termSiteIn is termSite on the content in dir.
+func termSiteIn(t *testing.T, dir string, routes func(route *routing.Router, cms *skriveri.CMS), with ...laraveltest.Option) *site {
+	t.Helper()
 	cms := skriveri.New()
 	t.Cleanup(func() { _ = cms.Close() })
 	with = append([]laraveltest.Option{laraveltest.Env(map[string]string{
@@ -137,6 +144,59 @@ func TestTermPagesFromRoutes(t *testing.T) {
 		// Time passes: the scheduled post counts.
 		s.TravelTo(day.AddDate(0, 0, 2))
 		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 4).AssertSeeHTML(`<ul><li>[soon]</li><li>[second]</li></ul>`)
+	})
+}
+
+// A term held only inside a disabled set is not public: no page, no
+// count, and no place in the view functions, as for a term only a draft
+// uses. The panel's lists still see it there.
+func TestTermsInDisabledSetsAreNotPublic(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		dir := t.TempDir()
+		writeConfig(t, dir)
+		writeTaxonomyConfig(t, dir)
+		writeFile(t, dir, "blueprints/blog.yaml", nestedBlogYAML)
+		s := termSiteIn(t, dir, func(route *routing.Router, cms *skriveri.CMS) { cms.Routes(route) }, driver...)
+		s.TravelTo(day)
+		s.save(t, &content.Entry{Collection: "blog", Slug: "post", Date: day.AddDate(0, 0, -1), Data: obj{
+			"title": "Post",
+			"blocks": []any{
+				obj{"type": "text", "enabled": false, "topics": []any{"secret"}, "body": "Hidden"},
+				obj{"type": "text", "topics": []any{"go"}},
+			},
+			"rows": []any{obj{"label": "Row", "topics": []any{"go"}}},
+		}})
+
+		s.Get("/tags/secret").AssertNotFound()
+		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 2).AssertSeeHTML(`<ul><li>[post]</li></ul>`)
+		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (2)</li></ul>`)
+		s.Get("/").AssertOK().
+			AssertSeeHTML(`<ul class="all"><li>go=2</li></ul>`).
+			AssertSeeHTML(`<p class="go">Go: 2 at /tags/go</p>`).
+			AssertDontSee("never")
+
+		// The panel's lists see terms in disabled sets.
+		ctx := s.ctx()
+		list, _, err := s.cms.Terms(ctx, "tags", skriveri.TermsOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := summaries(list); got != "go=2 secret=1" {
+			t.Errorf("Terms = %s, want go=2 secret=1", got)
+		}
+		entries, n, err := s.cms.TermEntries(ctx, "tags", "secret", content.EntryQuery{})
+		if err != nil || n != 1 || len(entries) != 1 {
+			t.Errorf("TermEntries(secret) = %d entries (%d), %v; want the post", len(entries), n, err)
+		}
+
+		// A stored term has a page, without the entries that hold it only
+		// in a disabled set.
+		if _, err := s.cms.SaveTerm(ctx, &content.Term{Taxonomy: "tags", Slug: "secret", Title: "Secret"}); err != nil {
+			t.Fatal(err)
+		}
+		s.Get("/tags/secret").AssertOK().AssertViewHas("Term.Count", 0).
+			AssertSeeHTML("page 1 of 1, 0 in all").AssertDontSee("[post]")
 	})
 }
 

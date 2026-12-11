@@ -571,6 +571,56 @@ func testCompoundHandEdited(t *testing.T, s *suite) {
 	}
 }
 
+// testCompoundAfterBlueprintChange stores compound values that fit the
+// blueprint only in part, as a removed set or child field leaves them: each
+// value the blueprint still accepts is read back in canonical form, at
+// every depth, and only what fails (a set of a type the field no longer
+// has, a key it no longer defines, a leaf its type refuses) as decoded.
+func testCompoundAfterBlueprintChange(t *testing.T, s *suite) {
+	s.setupCompound(t)
+	day := time.Date(2024, 2, 3, 0, 0, 0, 0, time.UTC)
+	at := time.Date(2024, 2, 3, 18, 30, 0, 0, time.UTC)
+	data := map[string]any{
+		"title": "Changed",
+		"cast": []any{
+			map[string]any{"actor": "A", "since": int64(1999)},
+			map[string]any{"actor": "B"},
+		},
+		"blocks": []any{
+			map[string]any{"type": "quote", "cite": "Q", "enabled": false},
+			map[string]any{"type": "event", "name": "N", "starts_on": day, "seats": "many", "sessions": []any{
+				map[string]any{"title": "Opening", "at": at, "minutes": int64(90), "room": "B12"},
+			}, "venue": map[string]any{"name": "Hall", "opened_on": day}},
+		},
+		"seo": map[string]any{"title": "T", "noindex": true, "canonical": "/x"},
+	}
+	want := map[string]any{
+		"title": "Changed",
+		"cast": []any{
+			map[string]any{"actor": "A", "since": int64(1999)},
+			map[string]any{"actor": "B"},
+		},
+		"blocks": []any{
+			map[string]any{"type": "quote", "cite": "Q", "enabled": false},
+			map[string]any{"type": "event", "name": "N", "starts_on": day, "seats": "many", "sessions": []any{
+				map[string]any{"title": "Opening", "at": at, "minutes": int64(90), "room": "B12"},
+			}, "venue": map[string]any{"name": "Hall", "opened_on": day}},
+		},
+		"seo": map[string]any{"title": "T", "noindex": true, "canonical": "/x"},
+	}
+	e := s.saveStructured(t, "changed", data)
+	if d := sameValues(want, s.find(t, e.ID).Data); d != "" {
+		t.Errorf("Find:\n%s", d)
+	}
+	found, err := s.entries().Query(s.ctx, content.NewQuery("structured").Where(content.AttrSlug, content.Eq, "changed"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("Query = %v, %v", found, err)
+	}
+	if d := sameValues(want, found[0].Data); d != "" {
+		t.Errorf("Query:\n%s", d)
+	}
+}
+
 // testCompoundLimits stores values at the limits: compound fields four
 // deep, and a grid of content.MaxListItems rows. A longer grid, which
 // normalisation refuses, is kept as decoded.

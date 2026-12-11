@@ -3,6 +3,8 @@ package content
 import (
 	"errors"
 	"maps"
+	"reflect"
+	"sort"
 	"strconv"
 )
 
@@ -101,6 +103,12 @@ type ValueNode struct {
 	// Set is the handle of the replicator set the value is directly in,
 	// or "" when it is not in a set.
 	Set string
+	// Disabled is true when the value is inside a replicator set that is
+	// hidden from the site ("enabled": false), directly or at any depth
+	// below it. The public site leaves such values out; the control
+	// panel, problems, and renaming or deleting what they reference do
+	// not.
+	Disabled bool
 	// Parents are the compound fields the value is inside, outermost
 	// first. The walk reuses no slice, so a callback may keep it.
 	Parents []Field
@@ -128,7 +136,7 @@ type ValueVisitor func(n ValueNode) (replacement any, replace bool)
 // do not define are skipped. It never panics on stored data.
 func WalkValues(types *FieldTypes, fields []Field, data map[string]any, fn ValueVisitor) map[string]any {
 	w := valueWalker{types: types, fn: fn}
-	out, _ := w.object(fields, data, "", "", "", nil)
+	out, _ := w.object(fields, data, "", "", "", false, nil)
 
 	return out
 }
@@ -138,7 +146,7 @@ type valueWalker struct {
 	fn    ValueVisitor
 }
 
-func (w valueWalker) object(fields []Field, obj map[string]any, defPath, path, set string, parents []Field) (map[string]any, bool) {
+func (w valueWalker) object(fields []Field, obj map[string]any, defPath, path, set string, disabled bool, parents []Field) (map[string]any, bool) {
 	out, changed := obj, false
 	for _, f := range fields {
 		v, ok := obj[f.Handle]
@@ -147,9 +155,9 @@ func (w valueWalker) object(fields []Field, obj map[string]any, defPath, path, s
 		}
 		dp, p := JoinPath(defPath, f.Handle), JoinPath(path, f.Handle)
 		shape, compound := shapeOf(w.types, f, v)
-		nv, replace := w.fn(ValueNode{Field: f, DefinitionPath: dp, Path: p, Value: v, Compound: compound, Set: set, Parents: parents})
+		nv, replace := w.fn(ValueNode{Field: f, DefinitionPath: dp, Path: p, Value: v, Compound: compound, Set: set, Disabled: disabled, Parents: parents})
 		if !replace && compound {
-			nv, replace = w.compound(shape, f, v, dp, p, append(parents[:len(parents):len(parents)], f))
+			nv, replace = w.compound(shape, f, v, dp, p, disabled, append(parents[:len(parents):len(parents)], f))
 		}
 		if !replace {
 			continue
@@ -168,14 +176,15 @@ func (w valueWalker) object(fields []Field, obj map[string]any, defPath, path, s
 }
 
 // compound walks a compound value's children and returns the value with
-// their replacements, and whether there were any.
-func (w valueWalker) compound(shape CompoundShape, f Field, v any, defPath, path string, parents []Field) (any, bool) {
+// their replacements, and whether there were any. disabled is true inside
+// a disabled set.
+func (w valueWalker) compound(shape CompoundShape, f Field, v any, defPath, path string, disabled bool, parents []Field) (any, bool) {
 	if shape == ShapeGroup {
 		obj, ok := asObject(v)
 		if !ok {
 			return nil, false
 		}
-		return w.object(f.Fields, obj, defPath, path, "", parents)
+		return w.object(f.Fields, obj, defPath, path, "", disabled, parents)
 	}
 	row := func(i int, item any) (map[string]any, bool) {
 		obj, ok := asObject(item)
@@ -184,14 +193,15 @@ func (w valueWalker) compound(shape CompoundShape, f Field, v any, defPath, path
 		}
 		p := JoinPath(path, strconv.Itoa(i))
 		if shape == ShapeGrid {
-			return w.object(f.Fields, obj, defPath, p, "", parents)
+			return w.object(f.Fields, obj, defPath, p, "", disabled, parents)
 		}
 		t, _ := obj[SetTypeKey].(string)
 		s, ok := setIn(f.Sets, t)
 		if !ok {
 			return nil, false
 		}
-		return w.object(s.Fields, obj, JoinPath(defPath, s.Handle), p, s.Handle, parents)
+		off := disabled || obj[SetEnabledKey] == false
+		return w.object(s.Fields, obj, JoinPath(defPath, s.Handle), p, s.Handle, off, parents)
 	}
 	switch list := v.(type) {
 	case []map[string]any:
@@ -237,6 +247,123 @@ func FindValues(types *FieldTypes, fields []Field, data map[string]any, match fu
 	})
 
 	return out
+}
+
+// PruneData returns data without the values fields no longer define, at
+// every depth, and the value paths of what it left out: keys of data, of
+// a group, of a grid's row, or of a set that the fields do not define
+// (such as "summary" or "cast.1.since"), and replicator sets whose "type"
+// names a set the field no longer has (such as "blocks.0"). A set's
+// "type" and "enabled" are kept, and so is a set with no "type" or one
+// that is not a string, and a value of the wrong kind, which validation
+// reports. The paths are those of data: for each object, its keys sorted,
+// then its children in the order [WalkValues] visits them.
+//
+// It never modifies data: it returns data itself when nothing is left
+// out, and otherwise a copy that shares what it did not change. Restoring
+// a revision uses it, so a snapshot taken before a field or set was
+// removed from the blueprint can still be restored; an ordinary save
+// refuses values the blueprint does not define.
+func PruneData(types *FieldTypes, fields []Field, data map[string]any) (map[string]any, []string) {
+	p := pruner{types: types}
+	out, _ := p.object(fields, data, "", false)
+
+	return out, p.dropped
+}
+
+type pruner struct {
+	types   *FieldTypes
+	dropped []string
+}
+
+// object prunes one object: the keys fields do not define (but a set's
+// reserved keys when inSet), then, with the walker, its compound values.
+func (p *pruner) object(fields []Field, obj map[string]any, path string, inSet bool) (map[string]any, bool) {
+	out, changed := obj, false
+	var extra []string
+	for k := range obj {
+		if inSet && (k == SetTypeKey || k == SetEnabledKey) {
+			continue
+		}
+		if _, ok := fieldIn(fields, k); !ok {
+			extra = append(extra, k)
+		}
+	}
+	if len(extra) > 0 {
+		sort.Strings(extra)
+		out, changed = maps.Clone(obj), true
+		for _, k := range extra {
+			delete(out, k)
+			p.dropped = append(p.dropped, JoinPath(path, k))
+		}
+	}
+	pruned := WalkValues(p.types, fields, out, func(n ValueNode) (any, bool) {
+		if !n.Compound || len(n.Parents) > 0 {
+			return nil, false
+		}
+		return p.compound(n.Field, n.Value, JoinPath(path, n.Path))
+	})
+
+	return pruned, changed || !sameMap(pruned, out)
+}
+
+// compound prunes a compound value's items or fields, and reports whether
+// it changed.
+func (p *pruner) compound(f Field, v any, path string) (any, bool) {
+	shape, _ := shapeOf(p.types, f, v)
+	if shape == ShapeGroup {
+		obj, ok := asObject(v)
+		if !ok {
+			return nil, false
+		}
+		return p.object(f.Fields, obj, path, false)
+	}
+	if listLen(v) <= 0 {
+		return nil, false
+	}
+	items := asList(v)
+	out := make([]any, 0, len(items))
+	changed := false
+	for i, item := range items {
+		obj, ok := asObject(item)
+		if !ok {
+			out = append(out, item)
+			continue
+		}
+		ip := JoinPath(path, strconv.Itoa(i))
+		fields, inSet := f.Fields, false
+		if shape == ShapeReplicator {
+			t, isString := obj[SetTypeKey].(string)
+			s, known := setIn(f.Sets, t)
+			if isString && !known {
+				p.dropped = append(p.dropped, ip)
+				changed = true
+				continue
+			}
+			if !known {
+				out = append(out, item)
+				continue
+			}
+			fields, inSet = s.Fields, true
+		}
+		row, rowChanged := p.object(fields, obj, ip, inSet)
+		if rowChanged {
+			changed = true
+			out = append(out, row)
+		} else {
+			out = append(out, item)
+		}
+	}
+	if !changed {
+		return nil, false
+	}
+
+	return out, true
+}
+
+// sameMap reports whether a and b are the same map.
+func sameMap(a, b map[string]any) bool {
+	return reflect.ValueOf(a).UnsafePointer() == reflect.ValueOf(b).UnsafePointer()
 }
 
 // ValueAt returns the value at a value path in data, such as

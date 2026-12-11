@@ -2,6 +2,7 @@ package content_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -298,6 +299,86 @@ func TestFindValues(t *testing.T) {
 	}
 	if !content.NestsType(bp.Fields, "terms") || content.NestsType(bp.Fields[:1], "terms") {
 		t.Error("NestsType")
+	}
+}
+
+// A value inside a disabled set, at any depth below it, is marked
+// Disabled; the walk still visits it.
+func TestWalkValuesMarksDisabledSets(t *testing.T) {
+	types := content.NewFieldTypes()
+	tags := content.Field{Handle: "tags", Type: "terms", Config: map[string]any{"taxonomy": "tags"}}
+	inner := content.Field{Handle: "inner", Type: "replicator", Sets: []content.FieldSet{{Handle: "i", Fields: []content.Field{tags}}}}
+	fields := []content.Field{
+		tags,
+		{Handle: "blocks", Type: "replicator", Sets: []content.FieldSet{
+			{Handle: "a", Fields: []content.Field{tags, {Handle: "rows", Type: "grid", Fields: []content.Field{tags}}, inner}},
+		}},
+	}
+	data := map[string]any{
+		"tags": []string{"top"},
+		"blocks": []any{
+			map[string]any{"type": "a", "tags": []string{"on"}, "inner": []any{map[string]any{"type": "i", "enabled": false, "tags": []string{"inner-off"}}}},
+			map[string]any{"type": "a", "enabled": false, "tags": []string{"off"}, "rows": []any{map[string]any{"tags": []string{"row-off"}}},
+				"inner": []any{map[string]any{"type": "i", "tags": []string{"deep-off"}}}},
+			map[string]any{"type": "a", "enabled": true, "tags": []string{"on-again"}},
+		},
+	}
+	var got []string
+	for _, n := range content.FindValues(types, fields, data, func(f content.Field) bool { return f.Type == "terms" }) {
+		got = append(got, fmt.Sprintf("%s=%v", n.Value.([]string)[0], n.Disabled))
+	}
+	want := "top=false on=false inner-off=true off=true row-off=true deep-off=true on-again=false"
+	if strings.Join(got, " ") != want {
+		t.Errorf("Disabled = %s\nwant %s", strings.Join(got, " "), want)
+	}
+}
+
+func TestPruneData(t *testing.T) {
+	types := content.NewFieldTypes()
+	fields := []content.Field{
+		{Handle: "title", Type: "text"},
+		{Handle: "seo", Type: "group", Fields: []content.Field{{Handle: "title", Type: "text"}}},
+		{Handle: "cast", Type: "grid", Fields: []content.Field{{Handle: "role", Type: "text"}}},
+		{Handle: "blocks", Type: "replicator", Sets: []content.FieldSet{
+			{Handle: "text", Fields: []content.Field{{Handle: "body", Type: "markdown"},
+				{Handle: "inner", Type: "replicator", Sets: []content.FieldSet{{Handle: "q", Fields: []content.Field{{Handle: "s", Type: "text"}}}}}}},
+		}},
+	}
+	data := map[string]any{
+		"title":   "T",
+		"summary": "gone",
+		"seo":     map[string]any{"title": "S", "canonical": "/x"},
+		"cast":    []any{map[string]any{"role": "R"}, map[string]any{"role": "S", "since": "2024"}, "not a row"},
+		"blocks": []any{
+			map[string]any{"type": "quote", "cite": "Q"},
+			map[string]any{"type": "text", "enabled": false, "body": "B", "inner": []any{map[string]any{"type": "q", "s": "x", "z": 1}, map[string]any{"type": "gone"}}},
+			map[string]any{"body": "no type"},
+		},
+	}
+	before := content.CloneData(data)
+	got, dropped := content.PruneData(types, fields, data)
+	want := map[string]any{
+		"title": "T",
+		"seo":   map[string]any{"title": "S"},
+		"cast":  []any{map[string]any{"role": "R"}, map[string]any{"role": "S"}, "not a row"},
+		"blocks": []any{
+			map[string]any{"type": "text", "enabled": false, "body": "B", "inner": []any{map[string]any{"type": "q", "s": "x"}}},
+			map[string]any{"body": "no type"},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("PruneData = %#v\nwant %#v", got, want)
+	}
+	if w := []string{"summary", "seo.canonical", "cast.1.since", "blocks.0", "blocks.1.inner.0.z", "blocks.1.inner.1"}; !reflect.DeepEqual(dropped, w) {
+		t.Errorf("dropped = %v, want %v", dropped, w)
+	}
+	if !reflect.DeepEqual(data, before) {
+		t.Error("PruneData modified its data")
+	}
+	// Nothing to prune: data itself.
+	clean := map[string]any{"title": "T", "cast": []any{map[string]any{"role": "R"}}}
+	if got, dropped := content.PruneData(types, fields, clean); dropped != nil || !sameMap(got, clean) {
+		t.Errorf("PruneData of clean data = %#v, %v", got, dropped)
 	}
 }
 

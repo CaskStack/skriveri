@@ -306,6 +306,75 @@ func TestRestoringAfterTheBlueprintChanged(t *testing.T) {
 	})
 }
 
+// Restoring a revision taken before a set or a child field left the
+// blueprint drops them at every depth, and says which; an ordinary save
+// with an unknown set is still refused.
+func TestRestoringAfterNestedFieldsLeftTheBlueprint(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := structuredSite(t, driver...)
+		e := s.save(t, &content.Entry{Collection: "docs", Slug: "x", Data: obj{
+			"title":   "X",
+			"address": obj{"city": "Oslo"},
+			"cast":    []any{obj{"role": "R", "since": "2024-01-01"}, obj{"role": "S"}},
+			"blocks": []any{
+				obj{"type": "quote", "cite": "Q"},
+				obj{"type": "text", "body": "B"},
+				obj{"type": "image", "caption": "C", "taken": "2024-02-03"},
+			},
+		}})
+		e.Data = obj{"title": "X2", "cast": []any{obj{"role": "R"}}}
+		s.save(t, e)
+		revs := s.revisions(t, content.EntrySubject("docs", e.ID))
+		first := revs[len(revs)-1]
+
+		// The quote set, the cast's since, the image's taken, and the
+		// address field leave the blueprint.
+		bp := docsBlueprint()
+		bp.Fields = slices.DeleteFunc(bp.Fields, func(f content.Field) bool { return f.Handle == "address" })
+		for i := range bp.Fields {
+			f := &bp.Fields[i]
+			switch f.Handle {
+			case "cast":
+				f.Fields = slices.DeleteFunc(f.Fields, func(c content.Field) bool { return c.Handle == "since" })
+			case "blocks":
+				f.Sets = slices.DeleteFunc(f.Sets, func(set content.FieldSet) bool { return set.Handle == "quote" })
+				for j := range f.Sets {
+					f.Sets[j].Fields = slices.DeleteFunc(f.Sets[j].Fields, func(c content.Field) bool { return c.Handle == "taken" })
+				}
+			}
+		}
+		if err := saveBlueprint(s, bp); err != nil {
+			t.Fatal(err)
+		}
+
+		res, err := s.cms.RestoreRevision(s.ctx(), first.ID)
+		if err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+		if want := []string{"address", "cast.0.since", "blocks.0", "blocks.2.taken"}; !slices.Equal(res.Dropped, want) {
+			t.Errorf("dropped %v, want %v", res.Dropped, want)
+		}
+		wantData(t, "the restored entry", s.entryData(t, e.ID), obj{
+			"title":  "X",
+			"cast":   []any{obj{"role": "R"}, obj{"role": "S"}},
+			"blocks": []any{obj{"type": "text", "body": "B"}, obj{"type": "image", "caption": "C"}},
+		})
+
+		// A save is not a restore: an unknown set is refused.
+		again, err := s.cms.Entry(s.ctx(), e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again.Data["blocks"] = []any{obj{"type": "quote", "cite": "Q"}}
+		_, err = s.cms.SaveEntry(s.ctx(), again)
+		var verr *content.ValidationError
+		if !errors.As(err, &verr) || len(verr.Errors) != 1 || verr.Errors[0].Field != "blocks.0.type" || verr.Errors[0].Rule != "set_type" {
+			t.Errorf("saving an unknown set = %v, want a set_type error on blocks.0.type", err)
+		}
+	})
+}
+
 func TestRestoringADeletedEntry(t *testing.T) {
 	t.Parallel()
 	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {

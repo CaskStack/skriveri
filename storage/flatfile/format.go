@@ -480,7 +480,6 @@ func parse(raw []byte, collection, site, slug string, bp *content.Blueprint, typ
 		nv, ok, err := normalizeField(types, f, v)
 		if err != nil {
 			p.warnings = append(p.warnings, err)
-			continue
 		}
 		if ok {
 			e.Data[f.Handle] = nv
@@ -566,13 +565,15 @@ func insertKeys(raw []byte, lines []string) []byte {
 // normalizeField puts a stored value of field f in canonical form with the
 // field's type from types, at every depth for a compound field. ok is
 // false when the type is not registered, so the value stays as decoded. A
-// value the type refuses stays as decoded too, and err says why, naming
-// the path of each value that failed, such as field "blocks.2.caption".
+// value the type refuses stays as decoded too, and in a compound value
+// only the values that fail do (see content.FieldTypes.NormalizeStored):
+// nv holds the value to keep, and err says why, naming the path of each
+// value that failed, such as field "blocks.2.caption".
 func normalizeField(types *content.FieldTypes, f content.Field, v any) (nv any, ok bool, err error) {
 	if _, known := types.Get(f.Type); !known {
 		return nil, false, nil
 	}
-	nv, err = types.Normalize(f, v)
+	nv, err = types.NormalizeStored(f, v)
 	if err == nil {
 		return nv, true, nil
 	}
@@ -582,7 +583,7 @@ func normalizeField(types *content.FieldTypes, f content.Field, v any) (nv any, 
 		for i, fe := range ve.Errors {
 			msgs[i] = fmt.Sprintf("field %q: %s (rule %s)", content.JoinPath(f.Handle, fe.Field), fe.Message, fe.Rule)
 		}
-		return nil, false, errors.New(strings.Join(msgs, "; "))
+		return nv, true, errors.New(strings.Join(msgs, "; "))
 	}
-	return nil, false, fmt.Errorf("field %q: %v", f.Handle, err)
+	return nv, true, fmt.Errorf("field %q: %v", f.Handle, err)
 }
