@@ -321,9 +321,9 @@ const maxEmailLength = 254
 // ValidEmailAddress reports whether s is a single email address as an email
 // field accepts it: at most 254 characters on one line, a bare address (no
 // display name, angle brackets, or comment) that net/mail parses, with a
-// dot in its domain. It does not trim s.
+// dot in its domain (not first, not last, never doubled). It does not trim s.
 func ValidEmailAddress(s string) bool {
-	if s == "" || len(s) > maxEmailLength || strings.ContainsAny(s, "\r\n") {
+	if s == "" || utf8.RuneCountInString(s) > maxEmailLength || strings.ContainsAny(s, "\r\n") {
 		return false
 	}
 	a, err := mail.ParseAddress(s)
@@ -333,7 +333,7 @@ func ValidEmailAddress(s string) bool {
 	at := strings.LastIndexByte(s, '@')
 	domain := s[at+1:]
 
-	return at > 0 && strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
+	return at > 0 && strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".") && !strings.Contains(domain, "..")
 }
 
 type emailType struct{}
@@ -355,6 +355,10 @@ func (t emailType) Normalize(f Field, v any) (any, error) {
 	}
 	if n := utf8.RuneCountInString(s); n > maxEmailLength {
 		return nil, Invalid("max_length", "must be at most %d characters; got %d", maxEmailLength, n).With("max", maxEmailLength)
+	}
+	if s == "" {
+		// No value, as for the other text types: a required field refuses it.
+		return s, nil
 	}
 	if !ValidEmailAddress(s) {
 		return nil, Invalid("email", "must be %s; got %q", t.Describe(f), s)

@@ -24,6 +24,13 @@ const (
 	// changing entries that are published. Creating or changing an entry
 	// needs create or edit as well.
 	ActionPublish EntryAction = "publish"
+	// ActionSubmit allows submitting a form: the public site's call, asked
+	// of the visitor, who is usually no actor. It is not one of
+	// [EntryActions].
+	ActionSubmit EntryAction = "submit"
+	// ActionConfigure allows changing a form's definition: its fields,
+	// connections, and settings. It is not one of [EntryActions].
+	ActionConfigure EntryAction = "configure"
 )
 
 // EntryActions lists the entry actions in the order they are listed to

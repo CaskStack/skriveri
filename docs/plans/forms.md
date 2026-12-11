@@ -82,7 +82,7 @@ sections:
       - handle: topic
         type: select
         display: Topic
-        config: {options: {sales: Sales, support: Support}}
+        config: {options: [{value: sales, label: Sales}, {value: support, label: Support}]}
       - handle: company
         type: text
         display: Company
@@ -104,7 +104,7 @@ config:
 - A form with one section and no section text may be written with a top-level `fields:` instead of `sections:`; it is written back the way it was read.
 - Key order when written: as above (`title`, `submit_label`, `store`, `honeypot`, `honeypot_behavior`, `success`, `redirect`, `retention_days`, `access`, `sections` or `fields`, `connections`, `config`); a field's keys: `handle`, `type`, `display`, `instructions`, `required`, `config`, `if`, `fields` (a group's). Decoded strictly.
 - Conditions (`if:` on a field, a section, or a connection): `match` is `all` (default) or `any`; a rule's `is` is `equals`, `not`, `contains`, `not_contains`, `empty`, `not_empty`, `greater_than`, `less_than`, or `one_of`. A field whose condition isn't met is not validated, not stored, and absent from emails. A rule may only name a field defined earlier in the form (no cycles).
-- `Form.Check` (`*content.ConfigError`, kind `form`), each message saying what a valid value looks like: handles; duplicate field handles across the whole form; an unknown field type or bad field config; a field named like the honeypot or a reserved key (`_token`, `_form`); a condition naming an unknown or later field or an unknown operator; `honeypot_behavior: spam` without `store`; `retention_days < 0`, `limit < 0`, an unknown `limit_period`; a `redirect` that isn't a local path (starts with one `/`, no `//`, no scheme: no open redirect); a connection without an `id`, with a duplicate `id`, or under a connector handle that isn't a handle. A connection's own settings are checked by its connector, in the service layer (`Problems`, and on save).
+- `Form.Check` (`*content.ConfigError`, kind `form`), each message saying what a valid value looks like: handles; duplicate field handles across the whole form; an unknown field type or bad field config; a field named like the honeypot or a reserved key (`_token`, `_form`, `id`, `date`); a condition naming an unknown or later field or an unknown operator; `honeypot_behavior: spam` without `store`; `retention_days < 0`, `limit < 0`, an unknown `limit_period`; a `redirect` that isn't a local path (starts with one `/`, no `//`, no scheme: no open redirect); a connection without an `id`, with a duplicate `id`, or under a connector handle that isn't a handle. A connection's own settings are checked by its connector, in the service layer (`Problems`, and on save).
 
 A stored submission, flat-file driver, `<submissions path>/<form>/<id>.yaml` (another site's in `<form>/<site>/<id>.yaml`), written atomically, keys in this order, `data` keys sorted:
 
@@ -134,7 +134,7 @@ type FormFieldType interface {
     Input() bool                                   // false for layout types: no value, no validation
     Coerce(f Field, raw []string) any              // an HTML form's strings to the value Normalize takes; nil for none
     Display(f Field, v any) string                 // the value in words: emails, CSV, tables ("Yes", "Sales", "4 of 5")
-    Fake(f Field, r *rand.Rand) any                // a plausible value, for fake submissions
+    Fake(f Field, r *rand.Rand) any                // a plausible value, for fake submissions (math/rand/v2)
 }
 func NewFormFieldTypes() *FormFieldTypes           // the built-ins; Register, Get, Names as FieldTypes has
 ```
@@ -169,7 +169,7 @@ Every field: `display`, `instructions`, `required`, `if`. Config every input may
 | `ranking` | Ranking | list of every option value, in the visitor's order | `options` | a numbered `<select>` per option without the script; move buttons with it |
 | `upload` | Upload | list of `{name, size, type, path}` (see section 7) | `max_files` (default 1), `max_size`, `extensions`, `store`, `folder` | `<input type="file">` |
 
-`options` is written as the content `select` type writes it (a map of value to label, or a list). Errors use `content.Invalid(rule, …)` with params, so messages for people can be built from the rule (`required`, `max_length`, `email`, `url`, `phone`, `min`, `max`, `options`, `min_items`, `max_items`, `date`, `time`, `ranking`, `max_files`, `file_type`, `file_size`).
+`options` is a list of values, or of `{value, label}` (and `image`) objects, in the order shown; a map of value to label is read too, sorted by value. Errors use `content.Invalid(rule, …)` with params, so messages for people can be built from the rule (`required`, `max_length`, `email`, `url`, `phone`, `min`, `max`, `options`, `min_items`, `max_items`, `date`, `time`, `ranking`, `max_files`, `file_type`, `file_size`).
 
 ## 5. Go API
 
