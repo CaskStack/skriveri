@@ -94,22 +94,22 @@ func TestUpdatingAPreviewWithTheCommandKeepsWhatItLeavesOut(t *testing.T) {
 			t.Fatalf("url = %q", url)
 		}
 
-		got = run("--token", token, "--data", `{"title": "Custom again", "summary": "Two"}`)
+		got = run("--token="+token, "--data", `{"title": "Custom again", "summary": "Two"}`)
 		if got["url"] != url {
 			t.Errorf("an update changed the url to %v", got["url"])
 		}
 		cp.Get(url).AssertOK().AssertSeeHTML(`<h1>Custom again</h1>`).AssertSeeHTML(`<p class="status">published</p>`)
 
-		got = run("--token", token, "--status", "draft", "--data", `{"title": "Custom again"}`)
+		got = run("--token="+token, "--status", "draft", "--data", `{"title": "Custom again"}`)
 		cp.Get(got["url"].(string)).AssertOK().AssertSeeHTML(`<p class="status">draft</p>`)
 
 		// The date, on a collection whose address needs one; "none" clears it.
 		got = run("archive", "--status", "draft", "--date", "2023-02-03", "--data", `{"title": "Old"}`)
 		archive, aurl := got["token"].(string), got["url"].(string)
-		if got = run("--token", archive, "--data", `{"title": "Older"}`); got["url"] != aurl {
+		if got = run("--token="+archive, "--data", `{"title": "Older"}`); got["url"] != aurl {
 			t.Errorf("an update that leaves the date out: url = %v, want %s", got["url"], aurl)
 		}
-		failure := decode[map[string]map[string]any](t, s.CommandArgs([]string{"skriveri:entry:preview", "--json", "--token", archive, "--date", "none", "--data", `{"title": "Older"}`}).AssertExitCode(1))["error"]
+		failure := decode[map[string]map[string]any](t, s.CommandArgs([]string{"skriveri:entry:preview", "--json", "--token=" + archive, "--date", "none", "--data", `{"title": "Older"}`}).AssertExitCode(1))["error"]
 		if failure["code"] != skriveri.CodePreviewNoURL {
 			t.Errorf("an update with --date none = %v", failure)
 		}

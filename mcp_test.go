@@ -237,6 +237,10 @@ const stdioHelperDir = "SKRIVERI_TEST_MCP_STDIO_DIR"
 // that URL.
 const stdioHelperDatabase = "SKRIVERI_TEST_MCP_STDIO_DATABASE"
 
+// stdioHelperWritable names the environment variable that makes
+// TestMCPCommandHelperProcess serve the tools that change content too.
+const stdioHelperWritable = "SKRIVERI_TEST_MCP_STDIO_WRITABLE"
+
 // TestMCPCommandHelperProcess is the agent's side of
 // TestTheMCPCommandServesOverStdio, which runs this test binary as the
 // command an MCP client launches.
@@ -250,7 +254,11 @@ func TestMCPCommandHelperProcess(t *testing.T) {
 		with = append(with, withSQLite, laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": url}))
 	}
 	client, _ := newCMS(t, dir, nil, with...)
-	res := client.Command("skriveri:mcp --read-only").AssertSuccessful()
+	flags := "skriveri:mcp --read-only"
+	if os.Getenv(stdioHelperWritable) != "" {
+		flags = "skriveri:mcp"
+	}
+	res := client.Command(flags).AssertSuccessful()
 	if _, err := os.Stat(dir); err != nil {
 		// The content directory is missing: the command warns on its
 		// standard error, and prints nothing else.

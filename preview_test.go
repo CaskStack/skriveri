@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -117,12 +118,33 @@ func previewSite(t *testing.T, configure func(cfg *skriveri.Config), with ...lar
 		"SKRIVERI_CONTENT_PATH":   dir,
 		"SKRIVERI_REVISIONS_PATH": filepath.Join(dir, "revisions"),
 		"SKRIVERI_WATCH":          "false",
+		// A cache the commands may start previews in: the failover store
+		// hides what it holds, and here holds one memory store, which the
+		// web server of the test shares.
+		"CACHE_STORE":           "failover",
+		"CACHE_FAILOVER_STORES": "memory",
 	})}, with...)
 	client := laraveltest.New(t, laravel.Options{
 		Packages: []laravel.Package{cms, fx},
 		Views:    previewViews(),
 		Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
 			route.Get("/", func(*web.Request) *web.Response { return web.View("home", nil) }).Middleware(skriveri.PreviewMiddleware{})
+			// Pages of the application's own that say something about
+			// framing, inside the preview middleware, as a handler or an
+			// inner middleware says it.
+			for path, headers := range map[string]http.Header{
+				"/framing/deny":       {"X-Frame-Options": {"DENY"}},
+				"/framing/sameorigin": {"X-Frame-Options": {"SAMEORIGIN"}},
+				"/framing/none":       {"Content-Security-Policy": {"frame-ancestors 'none'"}},
+			} {
+				route.Get(path, func(*web.Request) *web.Response {
+					res := web.View("home", nil)
+					for k, v := range headers {
+						res = res.WithHeader(k, v[0])
+					}
+					return res
+				}).Middleware(skriveri.PreviewMiddleware{})
+			}
 			route.Get("/i/news", skriveri.IndexPage("news", "News/Index"))
 			route.Get("/i/news/{slug}", skriveri.ShowPage("news", "News/Show"))
 			cms.Routes(route)
@@ -276,7 +298,7 @@ func TestAPreviewIsRefusedWhenItCannotBeShown(t *testing.T) {
 	}
 	// The ability saving needs: a drafter may preview a draft, not a
 	// published entry.
-	_, err = s.cms.StartPreview(s.editor("drafter"), skriveri.PreviewInput{Collection: "news", Values: map[string]any{"title": "x"}})
+	_, err = s.cms.StartPreview(s.editor("drafter"), skriveri.PreviewInput{Collection: "news", Status: content.StatusPublished, Values: map[string]any{"title": "x"}})
 	wantForbidden(t, "a drafter previewing a published entry", err, "publish news entries")
 	_, err = s.cms.StartPreview(s.editor("reader"), skriveri.PreviewInput{Collection: "news", Status: content.StatusDraft, Values: map[string]any{"title": "x"}})
 	wantForbidden(t, "a reader", err, "create news entries")

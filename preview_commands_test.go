@@ -34,7 +34,7 @@ func TestThePreviewCommand(t *testing.T) {
 		assertPreviewed(t, "the json link", cp.Get(url).AssertOK().AssertSeeHTML(`<h1>First, json</h1>`).AssertSeeHTML(`<p class="summary">Merged</p>`))
 
 		// --token updates that preview, keeping its link.
-		got = decode[map[string]any](t, s.CommandArgs([]string{"skriveri:entry:preview", first.ID, "--token", token, "--json",
+		got = decode[map[string]any](t, s.CommandArgs([]string{"skriveri:entry:preview", first.ID, "--token=" + token, "--json",
 			"--data", `{"title": "First, updated", "summary": "Again"}`}).AssertSuccessful())
 		if got["token"] != token || got["url"] != url {
 			t.Fatalf("an update = %v", got)
@@ -42,9 +42,9 @@ func TestThePreviewCommand(t *testing.T) {
 		assertPreviewed(t, "the updated link", cp.Get(url).AssertOK().AssertSeeHTML(`<h1>First, updated</h1>`))
 
 		// --end ends it, and a visitor's view is the stored page again.
-		s.CommandArgs([]string{"skriveri:entry:preview", "--token", token, "--end"}).AssertSuccessful()
+		s.CommandArgs([]string{"skriveri:entry:preview", "--token=" + token, "--end"}).AssertSuccessful()
 		cp.Get(url).AssertOK().AssertDontSee("First, updated")
-		failure := decode[map[string]map[string]any](t, s.CommandArgs([]string{"skriveri:entry:preview", "--token", token, "--end", "--json"}).AssertExitCode(1))["error"]
+		failure := decode[map[string]map[string]any](t, s.CommandArgs([]string{"skriveri:entry:preview", "--token=" + token, "--end", "--json"}).AssertExitCode(1))["error"]
 		if failure["code"] != "preview_not_found" {
 			t.Errorf("ending twice = %v", failure)
 		}

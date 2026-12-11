@@ -383,7 +383,7 @@ preview: {
 }
 ```
 
-`available` is false when the collection has no route (`reason` says it has no public page) or the user may not create (new entry) or edit (stored entry) in the collection (`reason` says they lack permission). It is also false for a stored entry that is published when the user may edit but not publish in the collection, because saving a published entry needs both and the start route would answer `403` (a draft, and a new entry, which starts as a draft, stay available). The prop is always present, and the URLs always are, so a page can show the reason without building anything. An extension's `Authorizer` that refuses a status the entry is saved with (publish) makes the start route answer `403` even when `available` is true (for instance when the form changes a draft to published); handle it as below.
+`available` and `reason` are the service's own answer (`CanPreview`), the one a start gives: `available` is false when the collection has no route (`reason` says it has no public page), when the user may not create (new entry) or edit (stored entry) in the collection (`reason` says they lack permission), when the user may not work in the entry's site (`reason` says so; with an extension that has several sites), and for a stored entry that is published when the user may edit but not publish in the collection, because saving a published entry needs both and the start route would answer `403` (a draft, and a new entry, which starts as a draft, stay available). The prop is always present, and the URLs always are, so a page can show the reason without building anything. An extension's `Authorizer` that refuses a status the entry is saved with (publish) makes the start route answer `403` even when `available` is true (for instance when the form changes a draft to published); handle it as below.
 
 ### Routes
 
@@ -402,7 +402,7 @@ All are JSON routes under the panel's gate, like the other JSON endpoints: send 
   collection: string                        // the collection's handle; required to start, may be left out on update
   entry?: string | null                     // the stored entry's ID; absent or null for an entry that was never saved
   slug: string                              // empty or null: derived from data.title, as saving derives it
-  status: 'draft' | 'published'             // empty or null: published
+  status: 'draft' | 'published'             // empty or null: the stored entry's status, or draft for an entry never saved (always send it)
   date: string | null                       // RFC 3339 or YYYY-MM-DD, or null
   data: Record<string, unknown>             // the form's values, exactly as a save would send them
   message?: string                          // ignored
@@ -441,6 +441,7 @@ A failed request answers a JSON error. The first four are shaped `{ message: str
 | 422 | `preview_no_route` | The collection has no route | Show `message`; `preview.available` would have been false. |
 | 422 | `preview_no_url` | The route can't give the entry an address: it needs a value the entry doesn't have (a date, or an empty field) | Show `message`, and retry on the next change: filling in the value fixes it. |
 | 422 | `preview_panel_off` | The control panel is turned off | Show `message`. |
+| 422 | `preview_too_large` | The form's values are more than 1 MiB as JSON (usually content pasted in whole, such as an image inside a text) | Show `message` as a quiet note beside the preview, and keep the last good one showing; the next change that shrinks the values fixes it. It never blocks saving. |
 | 422 | none | The body is invalid; `errors` is keyed `slug`, `status`, `date`, `collection`, or `id` | See below. |
 | 400 | none | The body isn't a JSON object | A bug in the client. |
 
@@ -468,7 +469,17 @@ X-Skriveri-Preview: 1
 Content-Security-Policy: frame-ancestors 'self'
 ```
 
-`frame-ancestors 'self'` lets only the panel's own origin frame the page; `X-Frame-Options` is removed from these responses. No markup is added to the page, so the client can't read the preview from the page itself: `X-Skriveri-Preview` is there for tests and tools. A site whose public pages are on another origin than the panel can't be framed. Opening the preview in a new tab is a plain link to `url`.
+`frame-ancestors 'self'` lets only the panel's own origin frame the page. An `X-Frame-Options` the application set is **never removed**, and an application that forbids framing (`X-Frame-Options: DENY`, or a `frame-ancestors 'none'`) keeps its headers untouched, with nothing added: such a response has no `frame-ancestors 'self'` and carries `X-Skriveri-Preview-Frame: blocked` instead, and the iframe stays blank. No markup is added to the page, so the client can't read the preview from the page itself: `X-Skriveri-Preview` is there for tests and tools. A site whose public pages are on another origin than the panel can't be framed. Opening the preview in a new tab is a plain link to `url`.
+
+### When the page cannot be framed
+
+A browser shows a blank frame (or its own error page) for a page that forbids framing, and the page's script cannot read why. Skriveri can't know at start time either: the response is the application's own. What the panel should do, so the editor learns why the split view is blank and has a way out:
+
+1. After a start (the first `POST` of a preview, not every update), make a same-origin request for the preview's `url` that reads the headers and ignores the body: `fetch(url, { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' })`. The panel and the site share an origin, so every header is readable. A `HEAD` of a preview URL is marked like the `GET`. Do it once per token, not per update.
+2. If the answer has the header `X-Skriveri-Preview-Frame: blocked`, or `X-Frame-Options: DENY`, or a `Content-Security-Policy` whose `frame-ancestors` is not `*`, does not list `'self'` and does not list the page's own origin, the iframe will be blank. Instead of an empty pane, show a note in the split view's place: "Your site doesn't allow its pages to be shown inside another page, so the preview can't appear beside the form. Open the preview in a new tab instead." with a link to `url` that opens in a new tab (`target="_blank"`, `rel="noopener"`; the page opened on its own isn't framed, so it shows). Keep updating the preview as the form changes, so a reload of that tab shows the latest values. The server's wording, for a developer, is in [rendering.md](rendering.md#frame-ancestors).
+3. As a fallback for what the headers don't tell (a proxy that adds `X-Frame-Options`, a policy the check doesn't understand), if the iframe's `load` event hasn't fired a few seconds after `src` is set, show the same note with a softer first line ("The preview didn't load. If your site forbids framing, open it in a new tab."). Browsers differ on whether a blocked frame fires `load`, so treat this as a hint, never an error, and drop it when `load` fires.
+
+The `HEAD` also costs one render of the page, which is why step 1 happens once.
 
 When the entry's slug changes in the form, the entry's stored address stops showing the preview (the new address does). The preview shows the entry in its stored place in lists, with the previewed values; it never lists an entry that was never saved anywhere but on its own page.
 
