@@ -65,6 +65,9 @@ type ValidationError struct {
 	// Global is the handle of the global set whose values failed, when
 	// the values are a global set's rather than an entry's data.
 	Global string
+	// Form is the handle of the form whose submission failed, when the
+	// data is a form submission's rather than an entry's.
+	Form string
 	// Errors holds one item per failed rule, in field order.
 	Errors []FieldError
 }
@@ -96,6 +99,9 @@ func (e *ValidationError) Error() string {
 	}
 	if e.Global != "" {
 		subject = append(subject, fmt.Sprintf("global set %q", e.Global))
+	}
+	if e.Form != "" {
+		subject = append(subject, fmt.Sprintf("form %q", e.Form))
 	}
 	if e.Entry != "" {
 		subject = append(subject, fmt.Sprintf("entry %q", e.Entry))
@@ -130,7 +136,7 @@ func (e *ValidationError) Error() string {
 // ConfigError reports a problem with a collection or blueprint definition:
 // a malformed YAML file, an invalid handle, or invalid fields.
 type ConfigError struct {
-	// Kind is "collection", "blueprint", or "global set".
+	// Kind is "collection", "blueprint", "global set", or "form".
 	Kind string
 	// Handle is the collection or blueprint handle.
 	Handle string

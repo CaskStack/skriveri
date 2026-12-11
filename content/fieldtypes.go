@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/mail"
 	"reflect"
 	"sort"
 	"strconv"
@@ -44,7 +45,7 @@ type FieldTypes struct {
 }
 
 // NewFieldTypes returns a registry holding the built-in field types: text,
-// textarea, markdown, toggle, select, date, integer, slug, entries,
+// textarea, email, markdown, toggle, select, date, integer, slug, entries,
 // assets, and terms.
 func NewFieldTypes() *FieldTypes {
 	r := &FieldTypes{types: map[string]FieldType{}}
@@ -52,6 +53,7 @@ func NewFieldTypes() *FieldTypes {
 		textType{name: "text"},
 		textType{name: "textarea", multiline: true},
 		textType{name: "markdown", multiline: true, markdown: true},
+		emailType{},
 		toggleType{},
 		selectType{},
 		dateType{},
@@ -309,6 +311,61 @@ func (t textType) Schema(f Field) map[string]any {
 }
 
 func (t textType) CheckConfig(f Field) error { return checkConfigInt(f, "max_length", true) }
+
+// --- email ---
+
+// maxEmailLength is the longest email address an email field accepts: the
+// limit of an address in a mail path (RFC 5321).
+const maxEmailLength = 254
+
+// ValidEmailAddress reports whether s is a single email address as an email
+// field accepts it: at most 254 characters on one line, a bare address (no
+// display name, angle brackets, or comment) that net/mail parses, with a
+// dot in its domain. It does not trim s.
+func ValidEmailAddress(s string) bool {
+	if s == "" || len(s) > maxEmailLength || strings.ContainsAny(s, "\r\n") {
+		return false
+	}
+	a, err := mail.ParseAddress(s)
+	if err != nil || a.Name != "" || a.Address != s {
+		return false
+	}
+	at := strings.LastIndexByte(s, '@')
+	domain := s[at+1:]
+
+	return at > 0 && strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
+}
+
+type emailType struct{}
+
+func (emailType) Name() string { return "email" }
+
+func (emailType) Describe(f Field) string {
+	return `a single email address of at most 254 characters, such as "ada@example.com"`
+}
+
+func (t emailType) Normalize(f Field, v any) (any, error) {
+	s, ok := v.(string)
+	if !ok {
+		return nil, Invalid("type", "must be %s; got %s", t.Describe(f), got(v))
+	}
+	s = strings.TrimSpace(s)
+	if strings.ContainsAny(s, "\r\n") {
+		return nil, Invalid("single_line", "must be a single line without line breaks: %s", t.Describe(f))
+	}
+	if n := utf8.RuneCountInString(s); n > maxEmailLength {
+		return nil, Invalid("max_length", "must be at most %d characters; got %d", maxEmailLength, n).With("max", maxEmailLength)
+	}
+	if !ValidEmailAddress(s) {
+		return nil, Invalid("email", "must be %s; got %q", t.Describe(f), s)
+	}
+
+	return s, nil
+}
+
+func (emailType) Schema(f Field) map[string]any {
+	return map[string]any{"type": "string", "format": "email"}
+}
 
 // --- toggle ---
 

@@ -63,6 +63,9 @@ type ForbiddenError struct {
 	Collection string
 	// Taxonomy is the taxonomy the call was about, or "".
 	Taxonomy string
+	// Form is the form the call was about, for a refusal to view,
+	// submit to, or delete submissions of a form, or "".
+	Form string
 	// Site is the site the call was about, for a refusal to work in a site,
 	// or "".
 	Site string
