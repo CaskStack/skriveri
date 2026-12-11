@@ -46,7 +46,7 @@ func WithTerms(terms TermRepository) ComposeOption {
 //     repository's to refuse: give it config's repositories (the database
 //     driver takes them for that reason).
 //
-// Global set definitions come from config too. Their values come from the
+// Global set and form definitions come from config too. Global set values come from the
 // repository [WithGlobals] gives, or else from config.
 //
 // Close closes config, then entries and terms if they implement
@@ -107,6 +107,8 @@ func (s *composed) Globals() GlobalRepository {
 
 	return s.config.Globals()
 }
+
+func (s *composed) Forms() FormRepository { return s.config.Forms() }
 
 func (s *composed) Close() error {
 	err := s.config.Close()

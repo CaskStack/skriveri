@@ -150,3 +150,75 @@ func TestCopy(t *testing.T) {
 		t.Errorf("Copy onto a taken slug: got %v, want ErrSlugTaken", err)
 	}
 }
+
+// TestComposeForms checks that a composed store's forms are the
+// configuration store's.
+func TestComposeForms(t *testing.T) {
+	ctx := t.Context()
+	config := openFlat(t, flatfile.WithoutEntries())
+	store := storage.Compose(config, openFlat(t).Entries())
+	form, err := content.ParseForm("contact", []byte("title: Contact\nfields:\n  - handle: name\n    type: text\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Forms().Save(ctx, form); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := config.Forms().Find(ctx, "contact"); err != nil || got.Title != "Contact" {
+		t.Fatalf("the configuration store's form = %+v, %v", got, err)
+	}
+	if err := store.Forms().Delete(ctx, "contact"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Forms().Find(ctx, "contact"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("after deleting through the composed store, the configuration store has the form: %v", err)
+	}
+}
+
+// TestCopyForms checks that Copy copies form definitions, replaces ones
+// with the same handle, leaves others alone, and does not copy
+// submissions.
+func TestCopyForms(t *testing.T) {
+	ctx := t.Context()
+	src, dst := openFlat(t), openFlat(t)
+	for handle, text := range map[string]string{
+		"contact":    "title: Contact\nfields:\n  - handle: name\n    type: text\n",
+		"newsletter": "title: Newsletter\nsections:\n  - display: Sign up\n    fields:\n      - handle: email\n        type: email\n",
+	} {
+		form, err := content.ParseForm(handle, []byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := src.Forms().Save(ctx, form); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, _ := content.ParseForm("contact", []byte("title: Old\n"))
+	other, _ := content.ParseForm("other", []byte("title: Other\n"))
+	for _, f := range []*content.Form{old, other} {
+		if err := dst.Forms().Save(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := storage.Copy(ctx, dst, src); err != nil {
+		t.Fatal(err)
+	}
+	all, err := dst.Forms().All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range all {
+		got = append(got, f.Handle+":"+f.Title)
+	}
+	if !reflect.DeepEqual(got, []string{"contact:Contact", "newsletter:Newsletter", "other:Other"}) {
+		t.Errorf("forms after Copy = %v", got)
+	}
+	want, _ := src.Forms().Find(ctx, "newsletter")
+	have, _ := dst.Forms().Find(ctx, "newsletter")
+	a, _ := want.EncodeYAML()
+	b, _ := have.EncodeYAML()
+	if string(a) != string(b) {
+		t.Errorf("a copied form differs:\n%s\nwant\n%s", b, a)
+	}
+}

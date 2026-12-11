@@ -10,14 +10,15 @@ import (
 // copyPage is how many entries Copy reads from the source at a time.
 const copyPage = 500
 
-// Copy copies every blueprint, collection, taxonomy, global set, entry,
-// and term from src to dst, in every site,
+// Copy copies every blueprint, collection, taxonomy, global set, form
+// definition, entry, and term from src to dst, in every site,
 // through the repository interfaces only, so it moves content between any
 // two drivers (for example, flat files to a database and back). It returns
 // the number of entries copied.
 //
-// Blueprints, collections, taxonomies, and global set definitions are saved
-// first, replacing definitions with the same handles in dst; then the stored
+// Blueprints, collections, taxonomies, global set definitions, and form
+// definitions are saved first, replacing definitions with the same handles
+// in dst; then the stored
 // values of each global set, which an unchanged value in dst leaves as it
 // is. Entries are saved collection by collection in ID
 // order and keep their IDs, sites, origins, slugs, statuses, dates, data,
@@ -30,7 +31,8 @@ const copyPage = 500
 // Copy stops at the first error, which names the entry or definition that
 // failed; what it copied before stays in dst. Entries in dst that src does
 // not have are left alone. An entry whose slug another entry already uses
-// in dst fails with a *SlugTakenError.
+// in dst fails with a *SlugTakenError. Form submissions and revisions are
+// runtime data, not content, and are not copied (see [CopyRevisions]).
 //
 // The stored data of terms is copied after the entries, taxonomy by
 // taxonomy, keeping each term's title, data, and CreatedAt; as with
@@ -65,6 +67,9 @@ func Copy(ctx context.Context, dst, src Store) (int, error) {
 		}
 	}
 	if err := copyGlobals(ctx, dst, src); err != nil {
+		return 0, err
+	}
+	if err := copyForms(ctx, dst, src); err != nil {
 		return 0, err
 	}
 	n := 0
@@ -120,6 +125,22 @@ func copyGlobals(ctx context.Context, dst, src Store) error {
 				return fmt.Errorf("skriveri: copy: cannot save the values of global set %q in site %q: %w", v.Handle, v.Site, err)
 			}
 			return fmt.Errorf("skriveri: copy: cannot save the values of global set %q: %w", v.Handle, err)
+		}
+	}
+
+	return nil
+}
+
+// copyForms copies the form definitions. Submissions are runtime data, not
+// content, and are not copied.
+func copyForms(ctx context.Context, dst, src Store) error {
+	forms, err := src.Forms().All(ctx)
+	if err != nil {
+		return fmt.Errorf("skriveri: copy: cannot list forms: %w", err)
+	}
+	for _, f := range forms {
+		if err := dst.Forms().Save(ctx, f); err != nil {
+			return fmt.Errorf("skriveri: copy: cannot save form %q: %w", f.Handle, err)
 		}
 	}
 

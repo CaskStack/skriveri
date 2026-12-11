@@ -778,7 +778,7 @@ func ParseForm(handle string, data []byte) (*Form, error) {
 			}
 			conns := make([]map[string]any, len(list))
 			for i, c := range list {
-				conns[i] = map[string]any(c)
+				conns[i] = plainConnection(c)
 			}
 			f.Connections[k] = conns
 		}
@@ -799,6 +799,36 @@ func ParseForm(handle string, data []byte) (*Form, error) {
 	}
 
 	return f, nil
+}
+
+// plainConnection returns a connection's settings as plain maps and lists.
+// The YAML decoder gives the maps nested in a connection the connection
+// type, which nothing that reads Connections (conditions, cloning, JSON)
+// expects.
+func plainConnection(c connection) map[string]any {
+	out := make(map[string]any, len(c))
+	for k, v := range c {
+		out[k] = plainConnectionValue(v)
+	}
+
+	return out
+}
+
+func plainConnectionValue(v any) any {
+	switch x := v.(type) {
+	case connection:
+		return plainConnection(x)
+	case map[string]any:
+		return plainConnection(connection(x))
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = plainConnectionValue(item)
+		}
+		return out
+	}
+
+	return v
 }
 
 // EncodeYAML returns the form's YAML definition, its keys in a fixed order

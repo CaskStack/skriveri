@@ -1,9 +1,10 @@
 // Package database is Skriveri's database storage driver for content. It
-// stores entries, the stored data of terms, the values of global sets, and
-// revisions in the application's own database through Laravel Go's
+// stores entries, the stored data of terms, the values of global sets,
+// revisions, and form submissions in the application's own database through Laravel Go's
 // database layer (package go.laravel.com/db), in the tables
-// skriveri_entries, skriveri_terms, skriveri_globals (see [Globals]), and
-// skriveri_revisions (see [Revisions]), which the migrations in
+// skriveri_entries, skriveri_terms, skriveri_globals (see [Globals]),
+// skriveri_revisions (see [Revisions]), and skriveri_submissions (see
+// [Submissions]), which the migrations in
 // storage/database/migrations create when the application runs migrate.
 // Collections, blueprints, taxonomies, and global set definitions are
 // configuration, which always stays in YAML files: open a flat-file store
