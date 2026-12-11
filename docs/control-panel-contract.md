@@ -49,11 +49,15 @@ type Collection = { handle: string; title: string; dated: boolean; route: string
 type Field = {
   handle: string
   type: 'text' | 'textarea' | 'markdown' | 'email' | 'toggle' | 'select' | 'date' | 'integer' | 'slug' | 'entries' | 'assets' | 'terms' | 'form'
-  display: string
+      | 'group' | 'grid' | 'replicator'     // see "Structured fields"
+  display: string                           // the label; the handle made readable when the blueprint gives none
   instructions: string
   required: boolean
   config: Record<string, unknown>           // see "Field config" below
+  fields?: Field[]                          // group and grid only: the child fields, in order
+  sets?: FieldSet[]                         // replicator only: the kinds of set it may hold, in order
 }
+type FieldSet = { handle: string; display: string; instructions: string; fields: Field[] }  // display: the handle made readable when the blueprint gives none
 type Blueprint = { handle: string; title: string; fields: Field[] }
 
 type EntrySummary = { id: string; slug: string; title: string; status: 'draft' | 'published'; scheduled: boolean; date: string | null; updated_at: string }
@@ -66,7 +70,7 @@ Dates are RFC 3339 strings in UTC. An entry date at midnight UTC is a calendar d
 
 A problem's `path` is relative to the application's base path when the file is inside it. Its `kind` is `unreadable` when the file was skipped and is not on the site, `invalid` when the file was loaded and is still shown but has values its blueprint doesn't allow, and `missing` when the content directory was not found, so there is no content at all.
 
-Field values in `Entry.data`: text, textarea, markdown, email, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs; form is a form's handle (a string, `""` for none).
+Field values in `Entry.data` (compound values: see [Structured fields](#structured-fields)): text, textarea, markdown, email, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs; form is a form's handle (a string, `""` for none).
 
 Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit integers), but the browser holds a number exactly only up to 2^53 (`Number.MAX_SAFE_INTEGER`), so a larger integer is not preserved by a round trip through the panel.
 
@@ -85,6 +89,9 @@ Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit 
 | assets | `max_items?: number` |
 | terms | `taxonomy: string`, `max_items?: number` |
 | form | `forms?: string[]` (the handles of the forms the field offers; every form when absent) |
+| group | none |
+| grid | `min_rows?: number`, `max_rows?: number` (see [Limits](#limits)) |
+| replicator | `max_sets?: number` (see [Limits](#limits)) |
 
 ## Empty values
 
@@ -104,7 +111,7 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 
 `{entry}` is the entry's ID. When the content can't be read (the store can't open, or the database isn't migrated), the collection and entry pages redirect to the dashboard with an `error` flash instead of failing; the dashboard lists what to fix. The index reads `search`, `status`, and `page` from the query string.
 
-`options` on the edit page describes the relationship (`entries`) fields: `options.entries[fieldHandle]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those. `options.terms[fieldHandle]` is a `TermsFieldOptions` for each `terms` field (see [Taxonomies](#taxonomies)). `options.forms[fieldHandle]` is a `FormFieldOptions` for each `form` field (see [The form field](#the-form-field)). Global set pages carry the same `options`.
+`options` on the edit page describes the relationship (`entries`) fields: `options.entries[path]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those. `options.terms[path]` is a `TermsFieldOptions` for each `terms` field (see [Taxonomies](#taxonomies)). `options.forms[path]` is a `FormFieldOptions` for each `form` field (see [The form field](#the-form-field)). `path` is the field's **definition path**: the handle for a top-level field, and for a field inside a compound field the path through the handles (see [Options of nested fields](#options-of-nested-fields)). Global set and term pages carry the same `options`.
 
 ## Relationship fields
 
@@ -172,6 +179,8 @@ type FormFieldOptions = {
 }
 ```
 
+A `form` field inside a grid or a replicator (see [Options of nested fields](#options-of-nested-fields)) has no single selection, as its rows may hold different forms: its options have `selected: null` and add `known: Record<string, FormSelection>`, the `selected` object above for each distinct handle held in any row (an empty object when none holds a form). A top-level field has no `known`.
+
 The select lists each choice as its title with the handle in parentheses, and an empty choice ("No form", or "Choose a form…" when the field is required). A selected form that is not among the choices (`forbidden` or `missing`) is listed as the stored handle and marked, so saving keeps it until the user chooses another; a short note says why. When `selected.configure` is true the field links to the form's builder, `{cp}/forms/{handle}/build`, in a new tab, so unsaved changes to the page are not lost. Saving never checks that the form exists: a form deleted later leaves the handle in place, the public site draws nothing for it, and the dashboard's problems list reports it.
 
 ## Saving an entry
@@ -184,9 +193,134 @@ The select lists each choice as its title with the handle in parentheses, and an
 
 `date` is an RFC 3339 string or `null`. `message` (optional) says what changed and why; when the collection has revisions on, it is kept with the change's revision (see [Revisions](#revisions)). A `DELETE` may send `{message}` too.
 
-A failed save redirects back with Inertia validation errors keyed `slug`, `status`, `date`, or `data.<field handle>`. Each message is written for a person, from the failed rule and the field's config (such as "Must be 80 characters or fewer." or "Choose one of: Draft, Review."). The MCP server, the console commands, and the Go API keep the precise messages, which say what a valid value looks like.
+A failed save redirects back with Inertia validation errors keyed `slug`, `status`, `date`, or `data.<value path>` (for a top-level field, `data.<field handle>`; for a value inside a compound field, see [Errors of nested fields](#errors-of-nested-fields)). Each message is written for a person, from the failed rule and the field's config (such as "Must be 80 characters or fewer." or "Choose one of: Draft, Review."). The MCP server, the console commands, and the Go API keep the precise messages, which say what a valid value looks like.
 
 A save that changes nothing leaves the entry as it is: its file stays byte-identical and `updated_at` doesn't move. The panel sends `null` for an optional field the entry has no value for and the editor left untouched, so an untouched toggle isn't saved as `false`. A successful save flashes a `success` message.
+
+## Structured fields
+
+Three field types hold other fields. `group` holds one value for each of its `fields`; `grid` holds a list of rows, each with a value for each of its `fields`; `replicator` holds a list of sets, each of one of its `sets`' kinds. Their children are ordinary fields of any type, including `entries`, `terms`, `assets`, `form`, and other structured fields, nested at most 4 deep. The same shapes serve entries, global sets, and terms.
+
+### Values
+
+```ts
+type GroupValue = Record<string, unknown>          // handle -> the child's value; a child with no value is left out
+type GridValue = Record<string, unknown>[]         // one object per row, in order
+type ReplicatorValue = ({ type: string; enabled?: false } & Record<string, unknown>)[]
+// a set: type is the handle of one of the field's sets; enabled is present only as false (a hidden set);
+// the other keys are the values of that set's fields
+```
+
+Children's values are as their types' elsewhere (dates as `YYYY-MM-DD` or RFC 3339 strings, integers as numbers, `entries` as arrays of IDs, and so on, at every depth). The page's `entry.data`, `values`, and `term.data` format dates in every row and set as they do at the top level, and what the page holds can be sent back unchanged: a save that changes nothing changes nothing.
+
+**A missing key is empty.** The server drops empty values at every depth, so a stored group may lack keys, a row may lack any of its fields, and a field with no value anywhere is missing from `data` altogether. A field component reads a missing (or `null`) key as empty, and writes an empty value as it does at the top level (see [Empty values](#empty-values)): the server treats `null`, `""`, `[]`, `{}`, and a group or list of only empty values as no value. A group with no value at all is `{}` or missing. A grid or replicator with no rows is `[]` or missing. Rows that are entirely empty are dropped on save; a set is never dropped for being empty, since its `type` is a value.
+
+**A new row or set** is built by the client with no help from the server:
+
+- a grid row is `{}`;
+- a set is `{ type: <set.handle> }`, with no `enabled` key (a new set is enabled);
+- a child with `config.default` set takes that value in the new row; every other child is left out, so it starts empty.
+
+A row does not need its keys filled in to be sent: `{}` is a row the server drops, and `{ type: 'image' }` is a set with an empty image.
+
+Positions identify rows and sets: they have no ids, so a reorder sends the list in its new order.
+
+### Limits
+
+Given in the field's `config`, and checked on save:
+
+| Config | Field | Meaning |
+| --- | --- | --- |
+| `min_rows` | grid | At least this many rows once the grid has any row that is not empty (an empty grid is only refused when `required`) |
+| `max_rows` | grid | At most this many rows |
+| `max_sets` | replicator | At most this many sets |
+
+No list holds more than 500 rows or sets, whatever the config says (a `max_rows` or `max_sets` above 500 is refused in the blueprint, so when absent the limit is 500). Fields nest at most 4 deep, which the blueprint guarantees: a compound field at the top is depth 1. The component disables "Add" at the maximum and shows a short note for `min_rows`; the server enforces both.
+
+### Options of nested fields
+
+`options.entries`, `options.terms`, and `options.forms` are keyed by the field's **definition path**:
+
+- a top-level field: its handle (`cast`, `topics`), as before;
+- a field in a group: `<group>.<field>` (`address.contact`);
+- a field in a grid: `<grid>.<field>` (no segment for the row: `cast.actor`);
+- a field in a replicator's set: `<replicator>.<set handle>.<field>` (`blocks.image.photo`);
+- deeper: the same rule again (`blocks.quote.people.person`: the `person` field of the `people` grid in the `quote` set of `blocks`).
+
+Every relationship field of the blueprint has an entry, at any depth, even when no row or set holds a value; a new entry's options say so with empty `selected` values. A field the user may not view is described as a top-level one is (`access: 'forbidden'`, forms the user may not view left out of `choices`). All rows and sets that share a definition share its options, and the `selected` of a nested field holds the union of what every row and set holds: the entries, terms, or forms named anywhere under that path. A component looks up its own value in the shared `selected` (or `known`), and for anything not there (a row just added, a new term) it uses the same endpoints as a top-level field.
+
+A key contains dots, so read it by the path you build (`options.entries[path]`), never by splitting a key.
+
+Worked example. A blueprint:
+
+```yaml
+fields:
+  - {handle: cast, type: grid, fields: [{handle: actor, type: entries, config: {collection: people}}, {handle: role, type: text}]}
+  - handle: blocks
+    type: replicator
+    sets:
+      - {handle: image, fields: [{handle: photo, type: assets}, {handle: signup, type: form}]}
+      - {handle: quote, fields: [{handle: people, type: grid, fields: [{handle: person, type: entries, config: {collection: people}}]}]}
+```
+
+with the data `{cast: [{actor: [A], role: "Lead"}, {actor: [B]}], blocks: [{type: image, signup: contact}, {type: quote, people: [{person: [B]}]}, {type: image, signup: survey}]}` gives
+
+```json
+{
+  "entries": {
+    "cast.actor": { "collections": [{ "handle": "people", "title": "People", "access": "ok" }], "selected": { "A": { "id": "A", "title": "Ann" }, "B": { "id": "B", "title": "Bob" } } },
+    "blocks.quote.people.person": { "collections": [{ "handle": "people", "title": "People", "access": "ok" }], "selected": { "B": { "id": "B", "title": "Bob" } } }
+  },
+  "terms": {},
+  "forms": {
+    "blocks.image.signup": {
+      "choices": [{ "handle": "contact", "title": "Contact" }, { "handle": "survey", "title": "Survey" }],
+      "selected": null,
+      "known": {
+        "contact": { "handle": "contact", "title": "Contact", "access": "ok", "configure": true },
+        "survey": { "handle": "survey", "title": "Survey", "access": "ok", "configure": true }
+      }
+    }
+  }
+}
+```
+
+(Each `EntryOption` is abbreviated.) `blocks.image.photo` is an `assets` field, which has no options.
+
+### Errors of nested fields
+
+A failed save's errors are keyed by the **value path** of each failing value: `data.` and the path of handles, with a row's or set's position (from 0) between a list's handle and the field: `data.seo.description`, `data.cast.0.role`, `data.blocks.1.caption`, `data.blocks.3.people.0.born`. Every failing value is reported, one message per key (the first). The errors of a list itself have the list's own path: `data.cast` for too many rows (`max_rows`, `min_rows`) or a required grid with none, `data.blocks` for `max_sets`, and `data.blocks.2.type` for a set whose `type` names no set of the field. A group or list that is `required` and empty is reported on its own path (`data.seo`: "Fill in at least one field in this group."; `data.cast`: "Add at least one row."; `data.blocks`: "Add at least one set."). The component of a compound field shows an error for its own path above its children, and each child shows the error of its own path; a path no component shows (a key no field defines) is still in the errors, so the page's summary lists it.
+
+Where an error summary names each failing value, it needs a label for people. For every nested key (a path of more than one segment) the errors also hold `label.<key>`, the whole trail as the server words it:
+
+```json
+{
+  "data.seo.description": "Must be 20 characters or fewer.",
+  "label.data.seo.description": "SEO › Description",
+  "data.cast": "Use 3 rows or fewer.",
+  "data.cast.0.role": "This field is required.",
+  "label.data.cast.0.role": "Cast › 1st row › Role",
+  "data.blocks.1.caption": "This field is required.",
+  "label.data.blocks.1.caption": "Blocks › 2nd set (Image) › Caption",
+  "data.blocks.2.type": "Choose one of the sets: Text, Image, Quote.",
+  "label.data.blocks.2.type": "Blocks › 3rd set › Type",
+  "data.blocks.3.people.0.born": "Enter a valid date, without a time of day.",
+  "label.data.blocks.3.people.0.born": "Blocks › 4th set (Quote) › People › 1st row › Born"
+}
+```
+
+That is the response to saving a page with a 20-character limit on `seo.description` and a `max_rows` of 3 on `cast`, whose first cast row has no role, whose second block is an image with no caption, whose third block names an unknown set, and whose fourth is a quote with a date of "never". A label is the fields' `display`s from the top down, each row as "<ordinal> row", each set as "<ordinal> set (<set display>)" (without the parenthesis when the set is unknown). A top-level key (`data.title`) has no `label.` key: the field's own `display` is its label. Build the summary from the keys that start with `data.`, in the order of the page's fields, and look up `label.<key>` for each (falling back to the field's `display`). Keys starting with `label.` are never shown as errors under a field, and they are present in a JSON client's `422` `errors` too (`Record<string, string[]>`, one message each). The same keys and labels are used for term pages and global set pages, and for a restore's `422` (`validation_failed`).
+
+### Revisions of structured fields
+
+A changed compound field's `FieldChange` has `children`, in the order of the blueprint (a group's fields; a list's items by position), with the same shape: each child has `field` (the value path), `label` (its own: a field's `display`, an item's "2nd set (Image)"), `path_label` (the labels from the top-level field down, joined by " › ": "Blocks › 2nd set (Image) › Taken"), `type`, `change`, `old`, `new`, and, where they apply, `lines`, `items`, `summary`, and `children`.
+
+- A **group** change has children for the fields that changed (a field added, removed, or changed in the group).
+- A **grid** or **replicator** change has one child for each item that differs, by position: `change: 'added'` for an item past the older list's end (`old: null`), `'removed'` for one past the newer list's end (`new: null`), `'changed'` for one at the same position with another value. An item child has `type: 'row'` or `'set'`, `position`, and `label` ("1st row", "3rd set (Quote)"); a set item has `set: { handle, display }` and, when its kind changed in place, `previous_set`. A changed item whose kind did not change has `children`: the changes of its fields. A set whose kind changed has none: show its old and new values. Items are compared by position, so removing the first of three rows shows as the first two changed and the last removed; the History view says so when a list shrinks (the `summary` counts help).
+- A child that is itself a compound field has its own `children`, to any depth.
+- `old` and `new` of a compound field and of its items are the whole values, with dates formatted as everywhere else, so a collapsed view can show them whole. `summary` is `{ old, new }`, a one-line description of each value (`"3 rows"`, `"2 sets"`, `"4 fields"`; `null` for an absent value) for a collapsed view.
+
+A snapshot (`RevisionDetail.snapshot.data`) is presented as `Entry.data` is, at every depth. A field the blueprint has dropped since has `type: null` and a `label` made from its handle, at any depth.
 
 ## Globals
 
@@ -208,10 +342,10 @@ type GlobalSet = {
 
 | Method | Path | Page or response | Props or body |
 |---|---|---|---|
-| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}` |
+| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}`, each keyed by definition path |
 | PUT | `/globals/{global}` | redirect back, with a `success` flash | `{data: Record<string, unknown>, message?: string}`: every value; a value left out or empty has no value afterwards. `message` is kept with the revision when the set has revisions on |
 
-Route names are `skriveri.globals.edit` and `skriveri.globals.update`. An unknown set answers `404`; a set the user may not view answers the `Forbidden` page (`view <set> globals`), and a save they may not make answers it with `edit <set> globals`. A failed save goes back with errors keyed `data.<field>`, worded for people as an entry's are, and a JSON client gets a `422`. Empty values mean "no value", as on entries. An `entries` field of a global set must name its `collection` in its config: a set has no collection of its own to fall back on, so one without links to a collection that doesn't exist (`access: "missing"`).
+Route names are `skriveri.globals.edit` and `skriveri.globals.update`. An unknown set answers `404`; a set the user may not view answers the `Forbidden` page (`view <set> globals`), and a save they may not make answers it with `edit <set> globals`. A failed save goes back with errors keyed `data.<value path>` (see [Errors of nested fields](#errors-of-nested-fields)), worded for people as an entry's are, and a JSON client gets a `422`. Empty values mean "no value", as on entries. An `entries` field of a global set must name its `collection` in its config: a set has no collection of its own to fall back on, so one without links to a collection that doesn't exist (`access: "missing"`).
 
 ### Shared prop
 
@@ -245,15 +379,21 @@ type RevisionDetail = Revision & {
 type DiffLine = { op: 'equal' | 'delete' | 'insert'; text: string }
 
 type FieldChange = {
-  field: string                    // "slug", "status", "date", or a data field's handle
+  field: string                    // "slug", "status", "date", a data field's handle, or for a change inside a compound field its value path ("seo.title", "blocks.2", "blocks.2.caption")
   change: 'added' | 'removed' | 'changed'
-  old: unknown                     // plain values: dates as RFC 3339 (YYYY-MM-DD for a date field without time)
+  old: unknown                     // plain values: dates as RFC 3339 (YYYY-MM-DD for a date field without time), at every depth
   new: unknown
-  label: string                    // the field's display name
-  type: string | null              // the field type; "attribute" for slug, status, and date; null for a field the blueprint no longer has
+  label: string                    // the field's display name; for a list item, "2nd set (Image)" (see Revisions of structured fields)
+  type: string | null              // the field type; "attribute" for slug, status, and date; "row" or "set" for an item of a grid or replicator; null for a field the blueprint no longer has
   lines?: DiffLine[]               // for markdown and textarea fields, and any text of more than one line
   items?: { added: string[]; removed: string[] }  // for lists of strings, such as a terms field's slugs: the items only in
                                    // the newer version and only in the older; both empty when only the order changed
+  children?: FieldChange[]         // a changed compound field: the changes inside it; see Revisions of structured fields
+  path_label?: string              // children only: the labels from the top-level field down, joined by " › "
+  summary?: { old: string | null; new: string | null }  // compound fields only: "3 rows", "2 sets", "4 fields"
+  position?: number                // list items only: the item's position, from 0
+  set?: { handle: string; display: string } | null      // set items only: its kind (null when the blueprint has no such set)
+  previous_set?: { handle: string; display: string }    // set items only: when a set's kind changed in place, the older kind
 }
 
 type DiffVersion = { id: string | null; current: boolean; created_at: string | null; action?: RevisionAction } | null
@@ -291,7 +431,7 @@ All under the panel's path, behind the same gate. The JSON routes are registered
 | 404 | `revision_not_found` | No such revision (it may have been pruned) | — |
 | 404 | `collection_not_found`, `global_not_found`, `entry_not_found` | No such collection, set, or entry | — |
 | 409 | `slug_taken` | Restoring a deleted entry whose slug another entry has now | `entry: { id, title, edit_url }`, the entry that has it |
-| 422 | `validation_failed` | The snapshot no longer fits the blueprint; `message` lists each field, worded for people | `errors` keyed `data.<field>` or `slug` |
+| 422 | `validation_failed` | The snapshot no longer fits the blueprint; `message` lists each field, worded for people | `errors` keyed `data.<value path>` (and `label.data.<value path>` for a nested one) or `slug` |
 | 422 | `invalid_arguments` | A bad `page`, or `against` a revision of another subject | `errors.page` |
 
 ## Assets
@@ -492,7 +632,7 @@ type TermsFieldOptions = {
 
 - `{term}` is the term's slug. Creating lives under `terms/`, one segment deeper than a term, so every slug, even `create` or `search`, has a page.
 - The index reads `search`, `sort`, `direction`, and `page` from the query string; an unknown sort is `title`, an unknown direction `asc`.
-- A failed save redirects back with errors keyed `slug` (create only), `title`, or `data.<field handle>`, worded for people. Creating a slug that already has stored data is refused with an error on `slug`; a slug entries use but without data gets the data.
+- A failed save redirects back with errors keyed `slug` (create only), `title`, or `data.<value path>` (see [Errors of nested fields](#errors-of-nested-fields)), worded for people. Creating a slug that already has stored data is refused with an error on `slug`; a slug entries use but without data gets the data.
 - Rename replaces the slug in every entry that uses it and moves the stored data. An invalid slug is an error on `slug` that suggests a valid one. A slug another term has already is an error on `slug` and `merge`; sending `merge: true` makes the two one term, which keeps the existing term's data. The flash says how many entries changed.
 - Delete removes the term from every entry that uses it, then deletes its data; the flash says how many entries changed. The page's confirmation states that count first.
 - `search` lists terms whose title or slug contains `q`, ignoring case, the most used first, then by title. `limit` is 10 unless given, from 1 to 50.

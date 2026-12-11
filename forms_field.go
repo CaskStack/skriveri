@@ -32,14 +32,23 @@ func formFields(bp *content.Blueprint) []content.Field {
 }
 
 // formFieldOptions returns what a form field shows, for the edit page's
-// options.forms[fieldHandle]: {choices: [{handle, title}], selected:
-// {handle, title, access, configure} | null}. choices are the forms the
-// user may view, limited to config.forms when the field has it, in the
-// order of their titles. access of the selected form is "ok", "forbidden"
-// when it exists but the user may not view it (the field then keeps the
-// handle and offers no link), or "missing" when there is no such form (the
-// field marks it, and saving keeps it until the user chooses another).
+// options.forms[definitionPath]: {choices: [{handle, title}], selected:
+// {handle, title, access, configure} | null}.
+// choices are the forms the user may view, limited to config.forms when
+// the field has it, in the order of their titles. access of the selected
+// form is "ok", "forbidden" when it exists but the user may not view it
+// (the field then keeps the handle and offers no link), or "missing" when
+// there is no such form (the field marks it, and saving keeps it until the
+// user chooses another).
 func (c *CMS) formFieldOptions(r *web.Request, f content.Field, selected string) (map[string]any, error) {
+	return c.formOptions(r, f, []string{selected}, true)
+}
+
+// formOptions is formFieldOptions for a field that holds several values,
+// as a form field inside a grid or a replicator does: known describes each
+// of handles, and selected is null unless single is set, as it is for a
+// top-level field, which has no known.
+func (c *CMS) formOptions(r *web.Request, f content.Field, handles []string, single bool) (map[string]any, error) {
 	all, err := c.Forms(r)
 	if err != nil {
 		return nil, err
@@ -55,39 +64,56 @@ func (c *CMS) formFieldOptions(r *web.Request, f content.Field, selected string)
 	slices.SortStableFunc(choices, func(a, b map[string]any) int {
 		return strings.Compare(strings.ToLower(a["title"].(string)), strings.ToLower(b["title"].(string)))
 	})
+	known := map[string]any{}
 	out := map[string]any{"choices": choices, "selected": nil}
-	if selected == "" {
-		return out, nil
+	if !single {
+		out["known"] = known
 	}
-	sel := map[string]any{"handle": selected, "title": titleize(selected), "access": accessOK, "configure": false}
-	form, err := c.findForm(r, selected)
-	switch {
-	case errors.Is(err, storage.ErrNotFound):
-		sel["access"] = accessMissing
-	case err != nil:
-		return nil, err
-	case !slices.ContainsFunc(all, func(x *content.Form) bool { return x.Handle == selected }):
-		sel["access"] = accessForbidden
-	default:
-		sel["title"] = formTitle(form)
-		sel["configure"] = c.Can(r, FormAbility(content.ActionConfigure, selected))
+	for _, handle := range handles {
+		if handle == "" || known[handle] != nil {
+			continue
+		}
+		sel := map[string]any{"handle": handle, "title": titleize(handle), "access": accessOK, "configure": false}
+		form, err := c.findForm(r, handle)
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+			sel["access"] = accessMissing
+		case err != nil:
+			return nil, err
+		case !slices.ContainsFunc(all, func(x *content.Form) bool { return x.Handle == handle }):
+			sel["access"] = accessForbidden
+		default:
+			sel["title"] = formTitle(form)
+			sel["configure"] = c.Can(r, FormAbility(content.ActionConfigure, handle))
+		}
+		known[handle] = sel
+		if single {
+			out["selected"] = sel
+		}
 	}
-	out["selected"] = sel
 
 	return out, nil
 }
 
-// formFieldsOptions returns options.forms for a blueprint's form fields
-// holding data.
-func (c *CMS) formFieldsOptions(r *web.Request, bp *content.Blueprint, data map[string]any) (map[string]any, error) {
+// formFieldsOptions returns options.forms for the form fields of fields
+// holding data, keyed by definition path: the handle for a top-level
+// field, "blocks.signup.form" for one inside a set. The forms a nested
+// field holds are those of every row and set.
+func (c *CMS) formFieldsOptions(r *web.Request, fields []content.Field, data map[string]any) (map[string]any, error) {
 	out := map[string]any{}
-	for _, f := range formFields(bp) {
-		handle, _ := data[f.Handle].(string)
-		opts, err := c.formFieldOptions(r, f, handle)
+	held := fieldValues(c.FieldTypes(), fields, data, content.FormReferenceFieldType)
+	for _, n := range fieldsOfType(fields, content.FormReferenceFieldType) {
+		var handles []string
+		for _, v := range held[n.Path] {
+			if handle, _ := v.(string); handle != "" && !slices.Contains(handles, handle) {
+				handles = append(handles, handle)
+			}
+		}
+		opts, err := c.formOptions(r, n.Field, handles, len(n.Parents) == 0)
 		if err != nil {
 			return nil, err
 		}
-		out[f.Handle] = opts
+		out[n.Path] = opts
 	}
 
 	return out, nil
