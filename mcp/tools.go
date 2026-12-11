@@ -206,6 +206,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	t.registerTaxonomies(add, readOnly)
 	t.registerGlobals(add, readOnly)
 	t.registerRevisions(add, readOnly)
+	t.registerForms(add, readOnly)
 	for _, x := range t.exts {
 		for _, tool := range x.Tools {
 			if tool.Writes && readOnly {

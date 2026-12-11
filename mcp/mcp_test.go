@@ -198,7 +198,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	a := connect(t, mcp.Options{Version: "test"})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "delete_term", "get_collection", "get_entry", "get_global", "get_revision", "list_assets", "list_collections", "list_entries", "list_globals", "list_revisions", "list_taxonomies", "list_terms", "rename_term", "restore_revision", "save_term", "update_entry", "update_global", "upload_asset"}
+	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "delete_form", "delete_submission", "delete_term", "get_collection", "get_entry", "get_form", "get_global", "get_revision", "get_submission", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "rename_term", "restore_revision", "save_form", "save_term", "update_entry", "update_global", "upload_asset"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -218,7 +218,7 @@ func TestReadOnlyLeavesOutTheWriteTools(t *testing.T) {
 	a := connect(t, mcp.Options{ReadOnly: true})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "get_collection", "get_entry", "get_global", "get_revision", "list_assets", "list_collections", "list_entries", "list_globals", "list_revisions", "list_taxonomies", "list_terms"}
+	want := []string{"content_problems", "get_collection", "get_entry", "get_form", "get_global", "get_revision", "get_submission", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_revisions", "list_submissions", "list_taxonomies", "list_terms"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
