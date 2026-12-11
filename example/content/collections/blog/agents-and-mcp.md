@@ -1,9 +1,9 @@
 ---
 id: 01M96QA4GMS53DY9R9YWW60PDZ
-created_at: 2026-12-06T22:22:33Z
-updated_at: 2026-12-06T22:22:33Z
 status: published
 date: 2026-11-26
+created_at: 2026-12-06T22:22:33Z
+updated_at: 2026-12-06T22:22:33Z
 title: Let agents write the first draft
 excerpt: Skriveri's MCP server lets an agent list collections, read the schema, and create or update entries, held to exactly the same rules as the control panel.
 category: agents

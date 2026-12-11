@@ -1,10 +1,10 @@
 ---
 id: 01M96QA4GR298VHABFYGY5DE50
-created_at: 2026-12-06T22:22:33Z
-updated_at: 2026-12-06T22:22:33Z
 status: published
 date: 2027-01-14
-title: "Coming soon: the database driver"
+created_at: 2026-12-06T22:22:33Z
+updated_at: 2026-12-06T22:22:33Z
+title: 'Coming soon: the database driver'
 excerpt: Some sites outgrow a folder of files. The database driver keeps the same blueprints and the same API, with entries stored in PostgreSQL or SQLite.
 category: product
 tags:
