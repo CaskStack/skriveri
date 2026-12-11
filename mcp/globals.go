@@ -79,7 +79,7 @@ func (t *tools) registerGlobals(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolUpdateGlobal,
 		Title:       "Update a global set",
-		Description: "Change some of a global set's values: only the fields you pass in data change, and a field set to null is cleared. The values are validated with the set's blueprint, as get_global's schema describes; if any is invalid, nothing changes and validation_failed lists every problem. These values are used across the whole site, so change only what you are asked to.",
+		Description: "Change some of a global set's values: only the fields you pass in data change, and a field set to null is cleared. A group, grid, or replicator field is replaced whole: to change one row, send the field's full value. The values are validated with the set's blueprint, as get_global's schema describes; if any is invalid, nothing changes and validation_failed lists every problem, and names a nested field by its path, such as blocks.2.caption. These values are used across the whole site, so change only what you are asked to.",
 		InputSchema: objectSchema(map[string]any{
 			"handle": prop("string", "The global set's handle, such as \"site\"."),
 			"data": map[string]any{

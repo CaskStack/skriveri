@@ -87,6 +87,9 @@ func fieldErrors(errs []content.FieldError) ([]map[string]any, []string) {
 	lines := make([]string, len(errs))
 	for i, fe := range errs {
 		list[i] = map[string]any{"field": fe.Field, "rule": fe.Rule, "message": fe.Message}
+		if segments := content.SplitPath(fe.Field); len(segments) > 1 {
+			list[i]["path"] = segments
+		}
 		if len(fe.Params) > 0 {
 			list[i]["params"] = fe.Params
 		}

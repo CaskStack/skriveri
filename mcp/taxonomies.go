@@ -107,7 +107,7 @@ func (t *tools) registerTaxonomies(add func(*sdk.Tool, handler), readOnly bool) 
 	add(&sdk.Tool{
 		Name:        ToolSaveTerm,
 		Title:       "Create or update a term",
-		Description: "Give a term a title and field values, creating its stored data when it has none, and return it. Entries need no stored term to use one; save a term to give it a title (\"Laravel Go\" rather than the slug made readable) or the fields of its taxonomy's blueprint (see list_taxonomies' schema). Only what you pass changes: title replaces the title, data keys replace those fields, a data key set to null removes it. A failed validation lists every problem at once.",
+		Description: "Give a term a title and field values, creating its stored data when it has none, and return it. Entries need no stored term to use one; save a term to give it a title (\"Laravel Go\" rather than the slug made readable) or the fields of its taxonomy's blueprint (see list_taxonomies' schema). Only what you pass changes: title replaces the title, data keys replace those fields, a data key set to null removes it. A group, grid, or replicator field is replaced whole: to change one row, send the field's full value. A failed validation lists every problem at once, and names a nested field by its path, such as blocks.2.caption.",
 		InputSchema: objectSchema(map[string]any{
 			"taxonomy": prop("string", "The taxonomy's handle, such as \"tags\"."),
 			"slug":     prop("string", "The term's slug: lowercase letters and digits separated by single hyphens, such as \"laravel-go\". Derived from title when omitted: "+SlugRule+"."),

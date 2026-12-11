@@ -230,13 +230,16 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 	}
 	sort.Strings(rest)
 	var rows [][]string
-	var long []string
+	var long, nested []string
 	for _, k := range append(keys, rest...) {
 		if s, ok := data[k].(string); ok && strings.Contains(s, "\n") {
 			long = append(long, k)
 			continue
 		}
-		rows = append(rows, []string{k, valueText(data[k])})
+		if _, ok := compoundSummary(data[k]); ok {
+			nested = append(nested, k)
+		}
+		rows = append(rows, []string{k, tableValue(data[k])})
 	}
 	if len(rows) > 0 {
 		con.NewLine()
@@ -246,6 +249,10 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 		con.NewLine()
 		con.Line(k + ":")
 		con.Line(data[k].(string))
+	}
+	for _, k := range nested {
+		con.NewLine()
+		printCompound(con, k, data[k])
 	}
 
 	return nil

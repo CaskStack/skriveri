@@ -187,13 +187,16 @@ func printGlobal(con *console.Console, g *Global, data map[string]any) {
 	}
 	sort.Strings(rest)
 	var rows [][]string
-	var long []string
+	var long, nested []string
 	for _, k := range append(keys, rest...) {
 		if s, ok := data[k].(string); ok && strings.Contains(s, "\n") {
 			long = append(long, k)
 			continue
 		}
-		rows = append(rows, []string{k, valueText(data[k])})
+		if _, ok := compoundSummary(data[k]); ok {
+			nested = append(nested, k)
+		}
+		rows = append(rows, []string{k, tableValue(data[k])})
 	}
 	if len(rows) == 0 && len(long) == 0 {
 		con.NewLine()
@@ -208,6 +211,10 @@ func printGlobal(con *console.Console, g *Global, data map[string]any) {
 		con.NewLine()
 		con.Line(k + ":")
 		con.Line(data[k].(string))
+	}
+	for _, k := range nested {
+		con.NewLine()
+		printCompound(con, k, data[k])
 	}
 }
 

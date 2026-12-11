@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -664,6 +665,43 @@ func TestEntriesAreDatedAndScheduled(t *testing.T) {
 	draft := a.ok("update_entry", map[string]any{"id": later["id"], "status": "draft"})["entry"].(map[string]any)
 	if draft["scheduled"] != false {
 		t.Fatalf("a draft is scheduled: %v", draft)
+	}
+}
+
+// A nested field's error names it by its dotted path, and carries the path
+// as its segments too.
+func TestANestedFieldErrorNamesItsPath(t *testing.T) {
+	t.Parallel()
+	cms, ctx := newCMS(t)
+	st, err := cms.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bp, err := content.ParseBlueprint("article", []byte("title: Article\nfields:\n  - {handle: title, type: text, required: true}\n  - handle: blocks\n    type: replicator\n    sets:\n      - handle: text\n        fields:\n          - {handle: body, type: text, required: true}\n      - handle: image\n        fields:\n          - {handle: caption, type: text}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bp.Check(content.NewFieldTypes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Blueprints().Save(ctx, bp); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Collections().Save(ctx, &content.Collection{Handle: "articles", Title: "Articles", Blueprint: "article"}); err != nil {
+		t.Fatal(err)
+	}
+	a := connectTo(t, cms, ctx, mcp.Options{})
+
+	out := a.fail("create_entry", map[string]any{"collection": "articles", "data": map[string]any{
+		"title": "Hello",
+		"blocks": []any{
+			map[string]any{"type": "text", "body": "Fine."},
+			map[string]any{"type": "image", "caption": "two\nlines"},
+		},
+	}}, mcp.CodeValidationFailed)
+	fe := fieldErr(t, out, "blocks.1.caption")
+	if fe["rule"] != "single_line" || !reflect.DeepEqual(fe["path"], []any{"blocks", "1", "caption"}) {
+		t.Fatalf("error = %v", fe)
 	}
 }
 
