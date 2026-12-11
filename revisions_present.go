@@ -155,7 +155,7 @@ func changeJSON(types *content.FieldTypes, ch content.FieldChange, siblings []co
 	out["label"] = label
 	out["type"] = f.Type
 	addTrail(out, append(trail[:len(trail):len(trail)], label))
-	out["old"], out["new"] = plainField(f, ch.Old), plainField(f, ch.New)
+	out["old"], out["new"] = orderedValue(types, f, plainField(f, ch.Old)), orderedValue(types, f, plainField(f, ch.New))
 	if _, compound := compoundShape(types, f); compound || f.Nests() {
 		out["summary"] = map[string]any{"old": summaryOrNil(types, f, ch.Old), "new": summaryOrNil(types, f, ch.New)}
 		if len(ch.Children) > 0 {
@@ -223,7 +223,7 @@ func itemChangeJSON(types *content.FieldTypes, ch content.FieldChange, list cont
 	}
 	out["label"] = label
 	addTrail(out, append(trail[:len(trail):len(trail)], label))
-	out["old"], out["new"] = plainItem(fields, ch.Old), plainItem(fields, ch.New)
+	out["old"], out["new"] = orderedItem(types, list, plainItem(fields, ch.Old)), orderedItem(types, list, plainItem(fields, ch.New))
 	if len(ch.Children) > 0 {
 		kids := make([]map[string]any, len(ch.Children))
 		for i, c := range ch.Children {
@@ -240,8 +240,8 @@ func changeValues(ch content.FieldChange) map[string]any {
 	out := map[string]any{
 		"field":  ch.Field,
 		"change": ch.Change,
-		"old":    ch.Old,
-		"new":    ch.New,
+		"old":    sortedValue(ch.Old),
+		"new":    sortedValue(ch.New),
 	}
 	if ch.Lines != nil {
 		out["lines"] = ch.Lines
