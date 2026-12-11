@@ -38,9 +38,9 @@ func (*entryPreviewCommand) Description() string {
 
 func (cmd *entryPreviewCommand) Flags(flags *flag.FlagSet) {
 	flags.Var(&cmd.data, "data", `The entry's field values as a JSON object, such as {"title": "Hello"}; repeatable, and the objects are merged in order. The whole set the preview shows; omitted with an existing entry, its stored values`)
-	flags.StringVar(&cmd.slug, "slug", "", "The entry's `slug`; omitted with an existing entry, its stored slug, otherwise derived from data.title")
-	flags.StringVar(&cmd.status, "status", "", "The entry's `status`: draft or published; omitted with an existing entry, its stored status, otherwise draft")
-	flags.StringVar(&cmd.date, "date", "", "The entry's `date`, RFC 3339 or YYYY-MM-DD; omitted with an existing entry, its stored date")
+	flags.StringVar(&cmd.slug, "slug", "", "The entry's `slug`; omitted with an existing entry, its stored slug, otherwise derived from data.title; with --token, omitted keeps the preview's slug")
+	flags.StringVar(&cmd.status, "status", "", "The entry's `status`: draft or published; omitted with an existing entry, its stored status, otherwise draft; with --token, omitted keeps the preview's status")
+	flags.StringVar(&cmd.date, "date", "", "The entry's `date`, RFC 3339 or YYYY-MM-DD, or none for no date; omitted with an existing entry, its stored date; with --token, omitted keeps the preview's date")
 	flags.StringVar(&cmd.token, "token", "", "Update the preview with this `token`, from an earlier run, instead of starting one")
 	flags.BoolVar(&cmd.end, "end", false, "With --token, end the preview: its link then shows the page as visitors see it")
 	flags.BoolVar(&cmd.json, "json", false, "Print {token, url, expires_at, problems} as the preview_entry tool returns it")
@@ -85,6 +85,10 @@ func (cmd *entryPreviewCommand) run(ctx context.Context, con *console.Console) e
 		return err
 	}
 	in := PreviewInput{Collection: collection, Values: values, Slug: cmd.slug, Status: content.Status(cmd.status)}
+	if cmd.token != "" {
+		// An update changes what it is given: the preview keeps the rest.
+		in.KeepSlug, in.KeepStatus, in.KeepDate = cmd.slug == "", cmd.status == "", cmd.date == ""
+	}
 	if stored != nil {
 		in.Entry, in.Collection = stored.ID, stored.Collection
 		if in.Values == nil {
@@ -99,7 +103,9 @@ func (cmd *entryPreviewCommand) run(ctx context.Context, con *console.Console) e
 	} else if in.Status == "" {
 		in.Status = content.StatusDraft
 	}
-	if cmd.date != "" {
+	if cmd.date == "none" {
+		in.Date = time.Time{}
+	} else if cmd.date != "" {
 		d, err := parsePreviewDate(cmd.date)
 		if err != nil {
 			return err

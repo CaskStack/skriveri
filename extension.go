@@ -144,6 +144,8 @@ const (
 	AbilityTaxonomies = "taxonomies"
 	// AbilityRevisions is pruning revisions.
 	AbilityRevisions = "revisions"
+	// AbilitySearch is maintaining the search index: reindex.
+	AbilitySearch = "search"
 	// AbilityForms is an action on forms: create, and with a form as its
 	// handle, configure (change its definition, delete it).
 	AbilityForms = "forms"
@@ -167,6 +169,7 @@ const (
 //   - assets: view, upload, and delete; asset folders: manage;
 //   - problems: view;
 //   - collections, global sets, and taxonomies: create; revisions: prune;
+//     search: reindex;
 //   - forms: create, and configure on a form; submissions, with the form
 //     as the handle: view (reading a form, its submissions, and exporting
 //     them), edit (marking as spam, making fake ones), delete, and submit,

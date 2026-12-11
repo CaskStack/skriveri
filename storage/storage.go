@@ -73,6 +73,20 @@ type EntryRepository interface {
 	CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error)
 }
 
+// EntryReindexer is implemented by entry repositories that keep a search
+// index that can fall behind the entries it covers (the database driver's
+// search column, after an upgrade or a blueprint change). Reaching it is
+// optional: a repository without one, or without a stale index, has
+// nothing to do.
+type EntryReindexer interface {
+	// Reindex brings the search index of a collection's entries, or of
+	// every collection's when collection is empty, up to date with their
+	// data and the collection's current blueprint, and returns how many
+	// entries it changed. Searches are correct without it, only slower.
+	// An unknown collection is a *NotFoundError.
+	Reindex(ctx context.Context, collection string) (int, error)
+}
+
 // CollectionRepository reads and writes collection definitions.
 type CollectionRepository interface {
 	// All returns every collection, sorted by handle.

@@ -1,11 +1,13 @@
 package storagetest
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // SearchBlueprint returns the blueprint of the "searchable" collection,
@@ -180,4 +182,134 @@ func reverseWords(words string) string {
 		f[i], f[j] = f[j], f[i]
 	}
 	return strings.Join(f, " ")
+}
+
+// testSearchReindex checks the optional storage.EntryReindexer: a driver
+// that has one brings its index up to date without changing what any
+// search finds, and reports an unknown collection.
+func testSearchReindex(t *testing.T, s *suite) {
+	re, ok := s.entries().(storage.EntryReindexer)
+	if !ok {
+		t.Fatalf("%T does not implement storage.EntryReindexer", s.entries())
+	}
+	if err := s.store.Blueprints().Save(s.ctx, SearchBlueprint()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Collections().Save(s.ctx, &content.Collection{Handle: "searchable", Blueprint: "searchable"}); err != nil {
+		t.Fatal(err)
+	}
+	rows := searchRows()
+	for _, slug := range []string{"hero", "blocks", "hidden"} {
+		if err := s.entries().Save(s.ctx, &content.Entry{Collection: "searchable", Slug: slug, Data: rows[slug]}); err != nil {
+			t.Fatalf("saving searchable/%s: %v", slug, err)
+		}
+	}
+	find := func(text string) string {
+		q := content.NewQuery("searchable").WithSearch(text, "hero", "blocks").WithSearchHidden(true).OrderBy(content.AttrSlug, content.Asc)
+		got, err := s.entries().Query(s.ctx, q)
+		if err != nil {
+			t.Fatalf("search %q: %v", text, err)
+		}
+		return strings.Join(slugs(got), " ")
+	}
+	check := func(when string) {
+		t.Helper()
+		for text, want := range map[string]string{"ærøskøbing": "hero", "third level": "blocks", "deep secret": "hidden", "absent": ""} {
+			if got := find(text); got != want {
+				t.Errorf("%s: search %q found [%s], want [%s]", when, text, got, want)
+			}
+		}
+	}
+	check("before")
+	if n, err := re.Reindex(s.ctx, "searchable"); err != nil || n != 0 {
+		t.Errorf("Reindex of an up-to-date collection = %d, %v; want 0 changed, no error", n, err)
+	}
+	if n, err := re.Reindex(s.ctx, ""); err != nil || n != 0 {
+		t.Errorf("Reindex of every collection = %d, %v; want 0 changed, no error", n, err)
+	}
+	check("after")
+
+	// A blueprint that changes a compound field leaves older rows stale
+	// for a driver with an index; Reindex catches it up and nothing a
+	// search finds changes.
+	bp := SearchBlueprint()
+	bp.Fields[1].Fields = append(bp.Fields[1].Fields, content.Field{Handle: "extra", Type: "text"})
+	if err := s.store.Blueprints().Save(s.ctx, bp); err != nil {
+		t.Fatal(err)
+	}
+	check("blueprint changed")
+	if n, err := re.Reindex(s.ctx, "searchable"); err != nil || n < 0 {
+		t.Errorf("Reindex after a blueprint change = %d, %v", n, err)
+	}
+	check("reindexed")
+	if n, err := re.Reindex(s.ctx, "searchable"); err != nil || n != 0 {
+		t.Errorf("a second Reindex = %d, %v; want 0 changed", n, err)
+	}
+
+	var nf *storage.NotFoundError
+	if _, err := re.Reindex(s.ctx, "nowhere"); !errors.As(err, &nf) {
+		t.Errorf("Reindex of an unknown collection = %v, want a *storage.NotFoundError", err)
+	}
+}
+
+// testSearchKeptSet checks an entry that holds a set whose type left the
+// blueprint (see content.Blueprint.ValidateKeeping): the entry is found by
+// the text of its known sets, and the unknown set, which the blueprint no
+// longer describes and the site never shows, is never matched, hidden or
+// not, in a memory search or an index.
+func testSearchKeptSet(t *testing.T, s *suite) {
+	if err := s.store.Blueprints().Save(s.ctx, SearchBlueprint()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Collections().Save(s.ctx, &content.Collection{Handle: "searchable", Blueprint: "searchable"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.entries().Save(s.ctx, &content.Entry{Collection: "searchable", Slug: "kept", Data: map[string]any{
+		"title": "Kept",
+		"blocks": []any{
+			map[string]any{"type": "text", "body": "Known words"},
+			map[string]any{"type": "video", "url": "https://phantom.example/v", "caption": "Phantom caption", "meta": map[string]any{"note": "phantomnested"}},
+			map[string]any{"type": "video", "enabled": false, "caption": "Hidden phantom"},
+			map[string]any{"type": "text", "enabled": false, "body": "Hidden known"},
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.entries().Save(s.ctx, &content.Entry{Collection: "searchable", Slug: "other", Data: map[string]any{"title": "Other"}}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.entries().Query(s.ctx, content.NewQuery("searchable"))
+	if err != nil || len(all) != 2 {
+		t.Fatalf("Query = %d entries, %v", len(all), err)
+	}
+	for _, tc := range []struct {
+		text   string
+		hidden bool
+		want   string
+	}{
+		{"known words", false, "kept"},
+		{"known words", true, "kept"},
+		{"hidden known", false, ""},
+		{"hidden known", true, "kept"},
+		{"phantom", false, ""},
+		{"phantom", true, ""},
+		{"phantomnested", true, ""},
+		{"example", true, ""},
+		{"video", true, ""},
+	} {
+		q := content.NewQuery("searchable").WithSearch(tc.text, "title", "blocks").WithSearchHidden(tc.hidden)
+		got, err := s.entries().Query(s.ctx, q)
+		if err != nil {
+			t.Fatalf("%s: %v", describeQuery(q), err)
+		}
+		if strings.Join(slugs(got), " ") != tc.want {
+			t.Errorf("%s: got %v, want [%s]", describeQuery(q), slugs(got), tc.want)
+		}
+		s.checkQuery(t, all, q)
+	}
+	if re, ok := s.entries().(storage.EntryReindexer); ok {
+		if n, err := re.Reindex(s.ctx, "searchable"); err != nil || n != 0 {
+			t.Errorf("Reindex = %d, %v; the index already held what a search reads", n, err)
+		}
+	}
 }

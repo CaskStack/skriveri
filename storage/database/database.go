@@ -172,7 +172,10 @@ type Entries struct {
 	planned func(inSQL bool)
 }
 
-var _ storage.EntryRepository = (*Entries)(nil)
+var (
+	_ storage.EntryRepository = (*Entries)(nil)
+	_ storage.EntryReindexer  = (*Entries)(nil)
+)
 
 // NewEntries returns a database entry repository. It checks that an
 // entry's collection exists in collections before saving it, and reads

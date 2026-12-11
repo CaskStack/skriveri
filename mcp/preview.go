@@ -33,6 +33,10 @@ type PreviewInput struct {
 	Status content.Status
 	// Date is the entry's date, or the zero time for none.
 	Date time.Time
+	// KeepSlug, KeepStatus, and KeepDate are set when updating a preview
+	// whose caller left the attribute out: the preview keeps its own slug,
+	// status, or date, and Slug, Status, or Date is ignored.
+	KeepSlug, KeepStatus, KeepDate bool
 }
 
 // PreviewResult is a preview that has been started or updated.
@@ -103,7 +107,7 @@ func (t *tools) registerPreview(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolPreviewEntry,
 		Title:       "Preview an entry's change",
-		Description: "Show a proposed change to an entry on its public page before it is saved. It does not save anything: it returns a link that a person signed in to the control panel can open to see the entry's page with these values. The link expires 30 minutes after the last update. Pass token to update that preview instead of starting one, and end_preview to end it.",
+		Description: "Show a proposed change to an entry on its public page before it is saved. It does not save anything: it returns a link that a person signed in to the control panel can open to see the entry's page with these values. The link expires 30 minutes after the last update. Pass token to update that preview instead of starting one (slug, status, and date you leave out stay as the preview has them), and end_preview to end it.",
 		InputSchema: objectSchema(map[string]any{
 			"collection": prop("string", "The entry's collection handle, such as \"blog\"."),
 			"id":         prop("string", "The stored entry's ID, a 26-character ULID, when the change is to an existing entry. Leave it out for an entry that does not exist yet."),
@@ -111,10 +115,10 @@ func (t *tools) registerPreview(add func(*sdk.Tool, handler), readOnly bool) {
 				"type":        "object",
 				"description": "The entry's field values by handle, as create_entry takes them: the whole set the preview shows, not a merge. Omitted with id, the stored entry's values are shown.",
 			},
-			"slug":   prop("string", "The entry's slug. Omitted with id, the stored entry's slug; otherwise derived from data.title."),
-			"status": enumProp("The entry's status. Omitted with id, the stored entry's status; otherwise draft.", "draft", "published"),
-			"date":   prop("string", "The entry's publication date: RFC 3339, or YYYY-MM-DD. Omitted with id, the stored entry's date; \"\" for none."),
-			"token":  prop("string", "A preview's token from an earlier call: update that preview with this change instead of starting one. Without id, data is required."),
+			"slug":   prop("string", "The entry's slug. Omitted with id, the stored entry's slug; otherwise derived from data.title. With token, omitted keeps the preview's slug."),
+			"status": enumProp("The entry's status. Omitted with id, the stored entry's status; otherwise draft. With token, omitted keeps the preview's status.", "draft", "published"),
+			"date":   prop("string", "The entry's publication date: RFC 3339, or YYYY-MM-DD. Omitted with id, the stored entry's date; \"\" for none. With token, omitted keeps the preview's date."),
+			"token":  prop("string", "A preview's token from an earlier call: update that preview with this change instead of starting one. Without id, data is required. data replaces the preview's values; slug, status, and date you omit stay as the preview has them."),
 		}, "collection"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no},
 	}, t.previewEntry)
@@ -130,9 +134,10 @@ func (t *tools) registerPreview(add func(*sdk.Tool, handler), readOnly bool) {
 	}, t.endPreview)
 }
 
-// previewEntry starts a preview, or updates one when token is given. With
-// an entry's ID, the arguments left out are the stored entry's, as
-// update_entry leaves out what it does not change.
+// previewEntry starts a preview, or updates one when token is given. When
+// it starts one with an entry's ID, the arguments left out are the stored
+// entry's, as update_entry leaves out what it does not change; when it
+// updates one, the slug, status, and date left out are the preview's own.
 func (t *tools) previewEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
 		Collection string         `json:"collection"`
@@ -159,6 +164,9 @@ func (t *tools) previewEntry(ctx context.Context, raw json.RawMessage) (*sdk.Cal
 			return nil, &content.ValidationError{Collection: args.Collection, Entry: args.ID, Errors: []content.FieldError{*problem}}
 		}
 		in.Date = d
+	}
+	if args.Token != "" {
+		in.KeepSlug, in.KeepStatus, in.KeepDate = args.Slug == "", args.Status == nil, args.Date == nil
 	}
 	if args.ID != "" {
 		stored, err := t.svc.Entry(ctx, args.ID)

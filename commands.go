@@ -32,6 +32,7 @@ func (c *CMS) commands() []laravel.Command {
 		&entryPreviewCommand{cms: c},
 		&schemaCommand{cms: c},
 		&doctorCommand{cms: c},
+		&searchReindexCommand{cms: c},
 		&makeCollectionCommand{cms: c},
 		&exportCommand{cms: c},
 		&importCommand{cms: c},

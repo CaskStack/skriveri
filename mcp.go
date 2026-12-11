@@ -240,7 +240,8 @@ func (s mcpService) PreviewEnd(ctx context.Context, token string) error {
 
 // previewInputOf returns the service's input for an MCP preview's input.
 func previewInputOf(in mcp.PreviewInput) PreviewInput {
-	return PreviewInput{Collection: in.Collection, Entry: in.Entry, Values: in.Values, Slug: in.Slug, Status: in.Status, Date: in.Date}
+	return PreviewInput{Collection: in.Collection, Entry: in.Entry, Values: in.Values, Slug: in.Slug, Status: in.Status, Date: in.Date,
+		KeepSlug: in.KeepSlug, KeepStatus: in.KeepStatus, KeepDate: in.KeepDate}
 }
 
 // previewResultOf returns the MCP result of a preview.

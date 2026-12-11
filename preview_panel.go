@@ -3,7 +3,6 @@ package skriveri
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"go.laravel.com/routing"
@@ -134,7 +133,7 @@ func (c *CMS) previewFailure(r *web.Request, in PreviewInput, err error) *web.Re
 	case errors.As(err, &notFound):
 		return assetJSONError(http.StatusNotFound, CodePreviewNotFound, "This preview has ended or expired. Start a new one.", nil)
 	case errors.As(err, &unavailable):
-		return assetJSONError(http.StatusUnprocessableEntity, unavailable.Kind, previewReason(unavailable), nil)
+		return assetJSONError(http.StatusUnprocessableEntity, unavailable.Kind, unavailable.EditorReason(), nil)
 	case errors.As(err, &verr):
 		if fe := verr.For(content.AttrSlug); fe != nil && fe.Rule == RulePreviewNeedsSlug {
 			var invalid validation.Errors
@@ -151,24 +150,13 @@ func (c *CMS) previewFailure(r *web.Request, in PreviewInput, err error) *web.Re
 	return web.Fail(err)
 }
 
-// previewReason words why an entry cannot be previewed for the people using
-// the panel.
-func previewReason(e *PreviewUnavailableError) string {
-	switch e.Kind {
-	case CodePreviewNoRoute:
-		return "This collection has no public page, so there is nothing to preview. A developer can give it one by adding a route to its collection file."
-	case CodePreviewNoURL:
-		return "This entry has no public address yet, so it can't be previewed. Its address is built from a value the entry doesn't have, such as its date: fill that in, or save the entry first."
-	case CodePreviewPanelOff:
-		return "Previews are off because the control panel is turned off."
-	}
-
-	return sentence(strings.TrimPrefix(e.Message, "skriveri: "))
-}
-
 // previewProps returns the preview prop of the entry edit page: whether a
-// preview can be started, why not when it can't, and what the panel needs
-// to call the preview routes. e is nil for a new entry.
+// preview can be started for the entry as it is now, why not when it can't,
+// and what the panel needs to call the preview routes. e is nil for a new
+// entry, which starts as a draft: it needs create, and an entry that is
+// published needs edit and publish, as saving it does. The reasons are the
+// wording of [PreviewUnavailableError.Reason], so a refused call and this
+// prop say the same.
 func (c *CMS) previewProps(r *web.Request, col *content.Collection, e *content.Entry) map[string]any {
 	base := c.cfg.ControlPanelPath + "/preview"
 	props := map[string]any{
@@ -186,9 +174,11 @@ func (c *CMS) previewProps(r *web.Request, col *content.Collection, e *content.E
 	}
 	switch {
 	case col.Route == "":
-		props["reason"] = previewReason(&PreviewUnavailableError{Kind: CodePreviewNoRoute})
+		props["reason"] = previewNoRoute(col, "").EditorReason()
 	case c.allowEntries(r, action, col.Handle) != nil:
 		props["reason"] = "You don't have permission to save entries in this collection, so you can't preview them."
+	case e != nil && (e.Status == "" || e.Status == content.StatusPublished) && c.allowEntries(r, content.ActionPublish, col.Handle) != nil:
+		props["reason"] = "This entry is published, and you don't have permission to publish in this collection, so you can't preview it: a preview needs the permission to save the entry as it is."
 	default:
 		props["available"] = true
 	}

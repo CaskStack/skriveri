@@ -87,10 +87,10 @@ The service layer names what each call is about to do as an `Ability`, and asks 
 
 ```go
 type Ability struct {
-    Action string // view, create, edit, delete, publish, upload, manage, create, prune
+    Action string // view, create, edit, delete, publish, upload, manage, create, prune, reindex
     Kind   string // entries, terms, globals, assets, asset folders, problems,
                   // collections, global sets, taxonomies, revisions, forms,
-                  // submissions
+                  // submissions, search
     Handle string // the collection, taxonomy, global set, or form, or ""
 }
 ```
@@ -100,7 +100,7 @@ type Ability struct {
 - **Entries:** `view` (reading a collection, its blueprint, its entries), `create`, `edit`, `delete`, and `publish`, which every save that publishes, unpublishes, or changes a published entry asks as well as `create` or `edit`. So a context allowed `edit` but not `publish` writes drafts only.
 - **Terms:** `view`, `edit` (saving, renaming, merging), `delete`. **Global values:** `view`, `edit`.
 - **Assets:** `view`, `upload`, `delete`; **asset folders:** `manage`. **Problems:** `view`.
-- **Collections, global sets, taxonomies:** `create`. **Revisions:** `prune`. Restoring a revision asks what the equivalent save asks.
+- **Collections, global sets, taxonomies:** `create`. **Revisions:** `prune`. **Search:** `reindex` (`skriveri:search:reindex`). Restoring a revision asks what the equivalent save asks.
 - **Forms:** `create`, and `configure` on a form. **Submissions**, with the form as the handle: `view` (reading a form and its submissions, and exporting them), `edit` (marking as spam, making fake ones), `delete`, and `submit`, which the public route asks with no actor. See [Forms](#forms).
 
 Lists leave out what the context may not `view` (collections, global sets, taxonomies in the panel's nav and in `list_collections`) instead of failing.

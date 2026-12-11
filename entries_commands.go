@@ -73,6 +73,7 @@ type entriesCommand struct {
 	cms    *CMS
 	json   bool
 	status string
+	search string
 	limit  int
 }
 
@@ -84,6 +85,7 @@ func (*entriesCommand) Description() string {
 func (cmd *entriesCommand) Flags(flags *flag.FlagSet) {
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {id, slug, title, status, scheduled, date, updated_at}; dates are RFC 3339 or null`)
 	flags.StringVar(&cmd.status, "status", "", "Only list entries with this `status`: draft or published")
+	flags.StringVar(&cmd.search, "search", "", "Only list entries that contain this `text`, ignoring case, in the slug, the title, or any text inside a group, grid, or replicator field, hidden blocks included")
 	flags.IntVar(&cmd.limit, "limit", 0, "List at most this many `entries` (0 lists all)")
 }
 
@@ -113,11 +115,7 @@ func (cmd *entriesCommand) run(ctx context.Context, con *console.Console) error 
 	if cmd.limit < 0 {
 		return usageError("limit", "skriveri: the limit must be 0 (no limit) or more")
 	}
-	total, err := cmd.cms.CountEntries(ctx, q)
-	if err != nil {
-		return err
-	}
-	entries, err := cmd.cms.Entries(ctx, q.WithLimit(cmd.limit))
+	entries, total, err := cmd.cms.SearchEntries(ctx, q.WithLimit(cmd.limit), cmd.search)
 	if err != nil {
 		return err
 	}

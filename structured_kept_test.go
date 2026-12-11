@@ -179,6 +179,11 @@ func TestAGlobalSetAndATermKeepASetOfAnUnknownType(t *testing.T) {
 		if _, err := s.cms.SaveGlobal(s.ctx(), "settings", data); err != nil {
 			t.Fatalf("a global set holding an unknown set: %v", err)
 		}
+		for _, p := range s.cms.Problems(s.ctx()) {
+			if p.Kind != skriveri.ProblemWarning && strings.Contains(p.Path, "settings") {
+				t.Errorf("a global set holding a kept set is a problem: %+v", p)
+			}
+		}
 		g, _ = s.cms.Global(s.ctx(), "settings")
 		if got := g.Own()["blocks"].([]any); !reflect.DeepEqual(got[0], videoRead()) || got[1].(map[string]any)["body"] != "y" {
 			t.Errorf("blocks = %#v", got)
@@ -372,4 +377,63 @@ func TestTheHistoryComparesBlocksByContent(t *testing.T) {
 		!slices.Contains(got, "removed 2nd set (Text) 1->-") {
 		t.Errorf("children = %v", got)
 	}
+}
+
+func TestPatchingAnEntryThatHoldsAKeptSetKeepsTheSet(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := structuredSite(t, driver...)
+		doc := keptDoc(t, s)
+
+		// Patches that touch known values, around the kept set: it is
+		// saved back exactly as stored, in its place.
+		got, err := s.patchEntry(t, doc.ID, `[
+			{"op": "set", "path": "title", "value": "Patched"},
+			{"op": "set", "path": "blocks.2.body", "value": "Changed after"},
+			{"op": "insert", "path": "blocks", "index": 0, "value": {"type": "text", "body": "First of all"}}
+		]`)
+		if err != nil {
+			t.Fatalf("PatchEntry: %v", err)
+		}
+		want := []any{
+			map[string]any{"type": "text", "body": "First of all"},
+			map[string]any{"type": "text", "body": "Before"},
+			videoRead(),
+			map[string]any{"type": "text", "body": "Changed after"},
+		}
+		if got.Data["title"] != "Patched" || !reflect.DeepEqual(got.Data["blocks"], want) {
+			t.Errorf("after the patch:\n%#v", got.Data)
+		}
+		stored, err := s.cms.Entry(s.ctx(), doc.ID)
+		if err != nil || !reflect.DeepEqual(stored.Data["blocks"], want) {
+			t.Errorf("stored after the patch: %v\n%#v", err, stored.Data)
+		}
+
+		// The kept set stays in the entry's history and in the problems.
+		if n := len(s.cms.Problems(s.ctx())); n != 1 {
+			t.Errorf("Problems = %v, want the one warning for the kept set", s.cms.Problems(s.ctx()))
+		}
+
+		// Removing a neighbour, or moving the kept set, keeps it too; a
+		// patch cannot change inside it (nothing describes its values) or
+		// make a set of that type.
+		got, err = s.patchEntry(t, doc.ID, `[{"op": "remove", "path": "blocks.0"}, {"op": "move", "path": "blocks", "from": 1, "to": 0}]`)
+		if err != nil {
+			t.Fatalf("PatchEntry: %v", err)
+		}
+		blocks := got.Data["blocks"].([]any)
+		if len(blocks) != 3 || !reflect.DeepEqual(blocks[0], videoRead()) {
+			t.Errorf("after moving it: %#v", blocks)
+		}
+		if _, err := s.patchEntry(t, doc.ID, `[{"op": "set", "path": "blocks.0.url", "value": "https://example.com/hacked"}]`); err == nil {
+			t.Error("a patch changed a value inside a kept set")
+		}
+		if _, err := s.patchEntry(t, doc.ID, `[{"op": "insert", "path": "blocks", "value": {"type": "video", "url": "new"}}]`); err == nil {
+			t.Error("a patch added a set of a type the blueprint lacks")
+		}
+		again, err := s.cms.Entry(s.ctx(), doc.ID)
+		if err != nil || !reflect.DeepEqual(again.Data["blocks"], blocks) {
+			t.Errorf("a refused patch changed the entry: %v\n%#v", err, again.Data["blocks"])
+		}
+	})
 }
