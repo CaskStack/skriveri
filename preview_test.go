@@ -245,8 +245,18 @@ func TestAPreviewIsRefusedWhenItCannotBeShown(t *testing.T) {
 
 	var verr *content.ValidationError
 	_, err = s.cms.StartPreview(s.editor(), skriveri.PreviewInput{Collection: "news", Values: map[string]any{"summary": "No title"}})
-	if !errors.As(err, &verr) || verr.For(content.AttrSlug) == nil || verr.For(content.AttrSlug).Rule != "required" {
-		t.Errorf("no slug and no title: got %v, want a slug error", err)
+	if !errors.As(err, &verr) || verr.For(content.AttrSlug) == nil || verr.For(content.AttrSlug).Rule != skriveri.RulePreviewNeedsSlug {
+		t.Errorf("no slug and no title: got %v, want a slug error with rule %s", err, skriveri.RulePreviewNeedsSlug)
+	}
+	if err != nil && !strings.Contains(err.Error(), "title or a slug") && !strings.Contains(err.Error(), "slug, or a title") {
+		t.Errorf("error = %v, want it to say a title or a slug is needed", err)
+	}
+	_, err = s.cms.StartPreview(s.editor(), skriveri.PreviewInput{Collection: "news", Values: map[string]any{"title": "!!!"}})
+	if !errors.As(err, &verr) || verr.For(content.AttrSlug) == nil || verr.For(content.AttrSlug).Rule != skriveri.RulePreviewNeedsSlug {
+		t.Errorf("a title with no letter or digit: got %v, want the same error", err)
+	}
+	if _, err = s.cms.StartPreview(s.editor(), skriveri.PreviewInput{Collection: "news", Slug: "by-hand", Values: map[string]any{"title": ""}}); err != nil {
+		t.Errorf("a slug typed by hand with an empty title: %v, want a preview (required is not enforced)", err)
 	}
 	_, err = s.cms.StartPreview(s.editor(), skriveri.PreviewInput{Collection: "news", Slug: "Not A Slug", Values: map[string]any{"title": "x"}})
 	if !errors.As(err, &verr) || verr.For(content.AttrSlug) == nil {

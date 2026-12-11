@@ -663,3 +663,43 @@ func TestTheDocumentedStructuredContentExamplesWork(t *testing.T) {
 	mustContain(t, s.page(t, "onetemplate"), `<section class="text"><p>Hello <em>there</em></p>`, `<img src="http://example.com/storage/assets/images/a.png" alt="">`)
 	mustContain(t, s.page(t, "groups"), `<address>1 Main, Oslo</address>`, `<li>Ada<p>Wrote <em>code</em></p>`)
 }
+
+func TestAKeptSetIsSkippedWithoutALogAndAnUnexpectedShapeIsLogged(t *testing.T) {
+	t.Parallel()
+	s := structSite(t, structViews(nil), laraveltest.Env(map[string]string{"APP_ENV": "production"}))
+	var warnings []string
+	skriveri.SetWarn(s.cms, func(msg string) { warnings = append(warnings, msg) })
+	st, err := s.cms.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &content.Entry{Collection: "docs", Slug: "show", Status: content.StatusPublished, Data: map[string]any{
+		"title": "Kept",
+		"blocks": []any{
+			map[string]any{"type": "text", "body": "ok"},
+			map[string]any{"type": "video", "url": "https://example.com/v"},
+		},
+	}}
+	if err := st.Entries().Save(s.ctx(), e); err != nil {
+		t.Fatal(err)
+	}
+
+	body := s.page(t, "blocks")
+	mustContain(t, body, "<p>ok</p>")
+	mustNotContain(t, body, "video", "example.com")
+	mustContain(t, s.page(t, "range"), `<p class="t">`)
+	asInertia(s.Client).Get("/docs/show").AssertOK()
+	if len(warnings) != 0 {
+		t.Errorf("rendering a kept set logged %q, want nothing", warnings)
+	}
+
+	// A set with no type is not a kept set: it is logged.
+	e.Data["blocks"] = []any{map[string]any{"body": "typeless"}}
+	if err := st.Entries().Save(s.ctx(), e); err != nil {
+		t.Skipf("the store refuses mismatched data: %v", err)
+	}
+	s.page(t, "blocks")
+	if len(warnings) == 0 || !strings.Contains(warnings[0], "does not have") {
+		t.Errorf("warnings = %q, want the mismatch of a set with no type", warnings)
+	}
+}

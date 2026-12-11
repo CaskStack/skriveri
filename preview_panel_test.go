@@ -175,9 +175,19 @@ func TestAPreviewRefusesABadSlugStatusOrDate(t *testing.T) {
 	}
 	// No slug and no title.
 	body["date"], body["slug"], body["data"] = nil, nil, map[string]any{}
-	if _, errs = decodeErrors(t, cp.PostJSON("/cp/preview", body).AssertUnprocessable()); errs["slug"] == nil {
-		t.Errorf("errors = %v, want slug", errs)
+	if _, errs = decodeErrors(t, cp.PostJSON("/cp/preview", body).AssertUnprocessable()); len(errs["slug"]) != 1 || errs["slug"][0] != "Add a title or a slug to see a preview." {
+		t.Errorf("errors = %v, want the slug worded for an editor", errs)
 	}
+	for _, title := range []any{"", nil, "!!!"} {
+		body["data"] = map[string]any{"title": title}
+		if _, errs = decodeErrors(t, cp.PostJSON("/cp/preview", body).AssertUnprocessable()); len(errs["slug"]) != 1 || errs["slug"][0] != "Add a title or a slug to see a preview." {
+			t.Errorf("title %v: errors = %v, want the slug worded for an editor", title, errs)
+		}
+	}
+	// A slug typed by hand with an empty title previews: required is not enforced.
+	body["slug"], body["data"] = "by-hand", map[string]any{"title": ""}
+	cp.PostJSON("/cp/preview", body).AssertOK()
+	body["slug"] = nil
 	cp.PostBody("/cp/preview", "application/json", []byte(`[1`)).AssertStatus(400)
 }
 

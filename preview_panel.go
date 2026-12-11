@@ -136,6 +136,11 @@ func (c *CMS) previewFailure(r *web.Request, in PreviewInput, err error) *web.Re
 	case errors.As(err, &unavailable):
 		return assetJSONError(http.StatusUnprocessableEntity, unavailable.Kind, previewReason(unavailable), nil)
 	case errors.As(err, &verr):
+		if fe := verr.For(content.AttrSlug); fe != nil && fe.Rule == RulePreviewNeedsSlug {
+			var invalid validation.Errors
+			invalid.Add(content.AttrSlug, "Add a title or a slug to see a preview.")
+			return web.InvalidErrors(invalid)
+		}
 		return web.InvalidErrors(c.panelErrors(r, verr.Collection, in.Values, verr.Errors))
 	case errors.As(err, &missing) && missing.Kind == "collection":
 		return assetJSONError(http.StatusNotFound, codeCollectionNotFound, "That collection doesn't exist. It may have been renamed or removed.", nil)
