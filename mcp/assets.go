@@ -40,8 +40,10 @@ type AssetService interface {
 	// modified_at, width?, height?}.
 	UploadAssetJSON(ctx context.Context, dir, name string, data []byte) (map[string]any, error)
 	// DeleteAssetJSON deletes an asset and returns {deleted: path,
-	// references: [{collection, id, slug, title, field}]}, the entries
-	// that still name it.
+	// references: [{kind, collection, id, slug, title, field, site}]}, the
+	// entries, global sets' values (kind "global"; collection, id, and slug
+	// are the set's handle), and terms (kind "term"; collection is the
+	// taxonomy, id and slug the term's slug) that still name it.
 	DeleteAssetJSON(ctx context.Context, path string) (map[string]any, error)
 }
 
@@ -163,7 +165,14 @@ func (t *tools) deleteAsset(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	}
 	summary := fmt.Sprintf("Deleted %s.", args.Path)
 	if refs, _ := out["references"].([]map[string]any); len(refs) > 0 {
-		summary += fmt.Sprintf(" %s still name it: update them to remove it.", plural(len(refs), "entry", "entries"))
+		// Global sets and terms may name it too: call them documents then.
+		one, many := "entry", "entries"
+		for _, ref := range refs {
+			if kind, _ := ref["kind"].(string); kind != "" && kind != "entry" {
+				one, many = "document", "documents"
+			}
+		}
+		summary += fmt.Sprintf(" %s still name it: update them to remove it.", plural(len(refs), one, many))
 	}
 
 	return success(summary, out), nil

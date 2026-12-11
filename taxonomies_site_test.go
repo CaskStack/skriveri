@@ -33,6 +33,8 @@ func termViews() fstest.MapFS {
 <ul class="top">{{range skriveriTerms "tags" 1}}<li>{{.Slug}}</li>{{end}}</ul>
 {{with skriveriTerm "tags" "go"}}<p class="go">{{.Title}}: {{.Count}} at {{.URL}}</p>{{end}}
 {{with skriveriTerm "tags" "secret"}}<p>never</p>{{end}}{{end}}`)}
+	views["one.html"] = &fstest.MapFile{Data: []byte(`{{with skriveriTerm "tags" "go"}}go:{{.Count}}{{end}}`)}
+	views["many.html"] = &fstest.MapFile{Data: []byte(`{{with skriveriTerm "tags" "go"}}go:{{.Count}}{{end}}{{with skriveriTerm "tags" "cms"}} cms:{{.Count}}{{end}}{{with skriveriTerm "tags" "go"}}{{end}}{{with skriveriTerm "tags" "cms"}}{{end}}{{with skriveriTerm "tags" "go"}}{{end}}`)}
 
 	return views
 }

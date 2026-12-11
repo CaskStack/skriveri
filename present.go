@@ -377,7 +377,17 @@ func assetListingJSON(l *AssetListing) map[string]any {
 // assetReferenceJSON returns an AssetReference. cpPath is the control
 // panel's path, which the entry's edit URL starts with.
 func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {
+	edit := cpPath + "/collections/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID)
+	switch ref.Kind {
+	case ReferenceGlobal:
+		edit = cpPath + "/globals/" + url.PathEscape(ref.Collection)
+	case ReferenceTerm:
+		edit = cpPath + "/taxonomies/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID)
+	}
+
 	return map[string]any{
+		"kind":             cmp.Or(ref.Kind, ReferenceEntry),
+		"site":             ref.Site,
 		"collection":       ref.Collection,
 		"collection_title": ref.CollectionTitle,
 		"id":               ref.ID,
@@ -385,7 +395,7 @@ func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {
 		"title":            ref.Title,
 		"field":            ref.Field,
 		"field_display":    ref.FieldDisplay,
-		"edit_url":         cpPath + "/collections/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID),
+		"edit_url":         edit,
 	}
 }
 

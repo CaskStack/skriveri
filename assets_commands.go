@@ -1,6 +1,7 @@
 package skriveri
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -170,7 +171,7 @@ func (*assetDeleteCommand) Description() string {
 }
 
 func (cmd *assetDeleteCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print {deleted: path, references: [{collection, id, slug, title, field}]}, the entries that still name it`)
+	flags.BoolVar(&cmd.json, "json", false, `Print {deleted: path, references: [{kind, collection, id, slug, title, field, site}]}, the entries, global sets, and terms that still name it`)
 }
 
 func (*assetDeleteCommand) Arguments() []laravel.Argument {
@@ -196,17 +197,40 @@ func (cmd *assetDeleteCommand) run(ctx context.Context, con *console.Console) er
 	if cmd.json {
 		list := make([]map[string]any, len(refs))
 		for i, ref := range refs {
-			list[i] = map[string]any{"collection": ref.Collection, "id": ref.ID, "slug": ref.Slug, "title": ref.Title, "field": ref.Field}
+			list[i] = map[string]any{"kind": cmp.Or(ref.Kind, ReferenceEntry), "collection": ref.Collection, "id": ref.ID, "slug": ref.Slug, "title": ref.Title, "field": ref.Field, "site": ref.Site}
 		}
 		return writeJSON(con, map[string]any{"deleted": p, "references": list})
 	}
 	con.Successf("Deleted %s.", p)
 	if len(refs) > 0 {
-		con.Warn(fmt.Sprintf("%s still name it; edit them to remove it:", plural(len(refs), "entry", "entries")))
+		one, many := "entry", "entries"
 		for _, ref := range refs {
-			con.Line(fmt.Sprintf("  %s/%s (%s), field %s", ref.Collection, ref.Slug, ref.ID, ref.Field))
+			if ref.Kind != "" && ref.Kind != ReferenceEntry {
+				one, many = "document", "documents"
+			}
+		}
+		con.Warn(fmt.Sprintf("%s still name it; edit them to remove it:", plural(len(refs), one, many)))
+		for _, ref := range refs {
+			switch ref.Kind {
+			case ReferenceGlobal:
+				con.Line(fmt.Sprintf("  global set %s%s, field %s", ref.Collection, siteSuffix(ref.Site), ref.Field))
+			case ReferenceTerm:
+				con.Line(fmt.Sprintf("  term %s/%s, field %s", ref.Collection, ref.Slug, ref.Field))
+			default:
+				con.Line(fmt.Sprintf("  %s/%s (%s), field %s", ref.Collection, ref.Slug, ref.ID, ref.Field))
+			}
 		}
 	}
 
 	return nil
+}
+
+// siteSuffix returns " (site handle)" for a document in a site other than
+// the default, and "" for the default.
+func siteSuffix(site string) string {
+	if site == "" {
+		return ""
+	}
+
+	return " (site " + site + ")"
 }

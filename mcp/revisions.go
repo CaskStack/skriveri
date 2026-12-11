@@ -213,7 +213,7 @@ func (t *tools) restoreRevision(ctx context.Context, raw json.RawMessage) (*sdk.
 		summary = fmt.Sprintf("Revision %s is the same as the current version, so nothing changed.", args.ID)
 	}
 	if dropped, ok := out["dropped"].([]string); ok && len(dropped) > 0 {
-		summary += " Not restored, because the blueprint no longer has them: " + strings.Join(dropped, ", ") + "."
+		summary += " Not restored, because the blueprint no longer defines these values (a number is the position of a row or set, counting from 0): " + strings.Join(dropped, ", ") + "."
 	}
 
 	return success(summary, out), nil

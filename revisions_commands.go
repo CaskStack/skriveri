@@ -356,7 +356,7 @@ func (cmd *revisionRestoreCommand) run(ctx context.Context, con *console.Console
 		con.Successf("Restored %s to the version of %s.", res.Revision.Subject, res.Revision.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	if len(res.Dropped) > 0 {
-		con.Warn("Not restored, because the blueprint no longer has them: " + strings.Join(res.Dropped, ", "))
+		con.Warn(droppedNote(res.Dropped))
 	}
 
 	return nil

@@ -406,6 +406,11 @@ export type AssetListing = {
 };
 
 export type AssetReference = {
+    /** What holds the file: an entry, a global set's values, or a term. Absent means an entry. */
+    kind?: 'entry' | 'global' | 'term';
+    /** The site of an entry or global values; empty for the default site. */
+    site?: string;
+    /** The entry's collection, the global set, or the term's taxonomy. */
     collection: string;
     collection_title: string;
     id: string;

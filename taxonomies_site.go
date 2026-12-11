@@ -168,6 +168,9 @@ type termCache struct {
 	taxes  map[string]*content.Taxonomy
 	bps    map[string]*content.Blueprint
 	stored map[string]map[string]*content.Term
+	// counts are the public counts of each taxonomy's terms, read once per
+	// presenter (a presenter serves one request or render).
+	counts map[string]map[string]int
 }
 
 // taxonomy returns a taxonomy and its terms' blueprint.
@@ -258,6 +261,36 @@ func (p *presenter) publicTerms(taxonomy string, byCount bool, limit int) ([]*Si
 	return out, nil
 }
 
+// publicCounts returns the public count of each of a taxonomy's terms. It
+// reads them once for the presenter, which serves one request or render,
+// so a view that asks for many terms scans the entries once; nothing
+// outlives the presenter, so no content write needs to invalidate it.
+func (p *presenter) publicCounts(s storage.Store, taxonomy string) (map[string]int, error) {
+	tc := &p.terms
+	tc.mu.Lock()
+	counts, ok := tc.counts[taxonomy]
+	tc.mu.Unlock()
+	if ok {
+		return counts, nil
+	}
+	scope := publicEntries
+	if p.includeFuture {
+		scope = publishedEntries
+	}
+	counts, err := p.cms.termCounts(p.ctx, s, taxonomy, scope)
+	if err != nil {
+		return nil, err
+	}
+	tc.mu.Lock()
+	if tc.counts == nil {
+		tc.counts = map[string]map[string]int{}
+	}
+	tc.counts[taxonomy] = counts
+	tc.mu.Unlock()
+
+	return counts, nil
+}
+
 // publicTerm returns a term with its public count, or nil when it has
 // neither stored data nor a public entry that uses it.
 func (p *presenter) publicTerm(taxonomy, slug string) (*SiteTerm, error) {
@@ -271,11 +304,7 @@ func (p *presenter) publicTerm(taxonomy, slug string) (*SiteTerm, error) {
 	if err != nil {
 		return nil, err
 	}
-	scope := publicEntries
-	if p.includeFuture {
-		scope = publishedEntries
-	}
-	counts, err := p.cms.termCounts(p.ctx, s, taxonomy, scope)
+	counts, err := p.publicCounts(s, taxonomy)
 	if err != nil {
 		return nil, err
 	}
@@ -399,6 +428,8 @@ func termPage(r *web.Request, taxonomy string, o siteOptions) (TermData, paginat
 	q := amend(content.EntryQuery{}, o).WithLimit(o.perPage).WithOffset(page.Offset())
 	list, total, err := p.cms.termEntries(r, taxonomy, term.Slug, q, true, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
 		return p.cms.published(ctx, q, o.includeFuture)
+	}, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
+		return p.cms.publishedAll(ctx, q, o.includeFuture)
 	})
 	if err != nil {
 		return TermData{}, page, 0, web.Fail(err)
@@ -575,12 +606,33 @@ func (c *CMS) termSiteRoutes(route *routing.Router, name string, opts []SiteOpti
 //	{{range skriveriTerms "tags" 10}}...the ten most used...{{end}}
 //	{{with skriveriTerm "tags" "go"}}<h2>{{.Title}}</h2>{{.Content}}{{end}}
 func (c *CMS) termViewFuncs(ctx context.Context) template.FuncMap {
+	// One presenter serves every call of this render, so its public term
+	// counts are read once however many terms a view asks for.
+	var (
+		mu sync.Mutex
+		pr *presenter
+	)
+	shared := func() (*presenter, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if pr != nil {
+			return pr, nil
+		}
+		p, err := c.presenter(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		pr = p
+
+		return p, nil
+	}
+
 	return template.FuncMap{
 		// skriveriTerms returns a taxonomy's terms that public entries
 		// use, by title, each with its count; with a limit, the most used
 		// that many, the most used first.
 		"skriveriTerms": func(taxonomy string, limit ...int) ([]*SiteTerm, error) {
-			p, err := c.presenter(ctx, false)
+			p, err := shared()
 			if err != nil {
 				return nil, err
 			}
@@ -594,7 +646,7 @@ func (c *CMS) termViewFuncs(ctx context.Context) template.FuncMap {
 		// has no stored data and no public entry uses it, so {{with}}
 		// skips it.
 		"skriveriTerm": func(taxonomy, slug string) (*SiteTerm, error) {
-			p, err := c.presenter(ctx, false)
+			p, err := shared()
 			if err != nil {
 				return nil, err
 			}

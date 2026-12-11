@@ -924,3 +924,11 @@ func (c *CMS) revisionProblems(ctx context.Context, s storage.Store) []Problem {
 
 	return out
 }
+
+// droppedNote words the values a restore left out for a person: the paths
+// are those of [RestoreResult.Dropped], so they may name a field, a child
+// field of a group or row, or a set, and a number is a row's or set's
+// position counting from 0.
+func droppedNote(paths []string) string {
+	return "Not restored, because the blueprint no longer defines these values (a number is the position of a row or set, counting from 0): " + strings.Join(paths, ", ")
+}

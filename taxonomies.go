@@ -668,10 +668,12 @@ func (c *CMS) checkTerm(ctx context.Context, t *content.Term) (storage.Store, *c
 // nor entries is an error matching [storage.ErrNotFound]. An actor in ctx
 // needs delete on the taxonomy's terms.
 //
-// The entries, then the global sets whose values hold the term, are
-// changed one by one, before the data is deleted; if one fails, the error
-// says so and calling DeleteTerm again finishes the job. The count is of
-// entries only.
+// The entries, then the global sets whose values hold the term, then the
+// data of the terms that hold it in a terms field of their own taxonomy's
+// blueprint, are changed one by one, before the data is deleted; each is
+// read again just before it is changed, so an edit saved since is kept. If
+// one fails, the error says so and calling DeleteTerm again finishes the
+// job. The count is of entries only.
 func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromEntries bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermDelete, taxonomy); err != nil {
 		return 0, err
@@ -706,16 +708,25 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 		rctx := termChange(ctx, slug, "")
 		for _, e := range using {
 			ref := refFor(fields, e.Collection)
-			err := c.saveTermRewrite(rctx, s, e, func() {
-				e.Data, _ = c.rewriteEntryTerm(ref.bp, e.Data, taxonomy, slug, "")
-				e.Data = withoutEmpty(e.Data)
+			did, err := c.saveTermRewrite(rctx, s, e.ID, func(fresh *content.Entry) bool {
+				data, dirty := c.rewriteEntryTerm(ref.bp, fresh.Data, taxonomy, slug, "")
+				if dirty {
+					fresh.Data = withoutEmpty(data)
+				}
+
+				return dirty
 			})
 			if err != nil {
 				return changed, fmt.Errorf("skriveri: removed term %q of taxonomy %q from %d entries, but could not save entry %q in collection %q: %w; delete the term again to finish", slug, taxonomy, changed, e.Slug, e.Collection, err)
 			}
-			changed++
+			if did {
+				changed++
+			}
 		}
 		if _, err := c.rewriteGlobalTerms(rctx, s, taxonomy, slug, ""); err != nil {
+			return changed, fmt.Errorf("%w; delete the term again to finish", err)
+		}
+		if _, err := c.rewriteTermData(rctx, s, taxonomy, slug, ""); err != nil {
 			return changed, fmt.Errorf("%w; delete the term again to finish", err)
 		}
 	}
@@ -742,9 +753,11 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 // terms.
 //
 // The data moves first, then the entries change one by one, then the
-// global sets whose values hold the term. If saving one fails, the error
-// says so: renaming again with merge set finishes the job. The count is of
-// entries only.
+// global sets whose values hold the term, then the data of the terms that
+// hold it in a terms field of their own taxonomy's blueprint; each is read
+// again just before it is changed, so an edit saved since is kept. If
+// saving one fails, the error says so: renaming again with merge set
+// finishes the job. The count is of entries only.
 func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermEdit, taxonomy); err != nil {
 		return 0, err
@@ -815,15 +828,25 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	rctx := termChange(ctx, from, to)
 	for _, e := range using {
 		ref := refFor(fields, e.Collection)
-		err := c.saveTermRewrite(rctx, s, e, func() {
-			e.Data, _ = c.rewriteEntryTerm(ref.bp, e.Data, taxonomy, from, to)
+		did, err := c.saveTermRewrite(rctx, s, e.ID, func(fresh *content.Entry) bool {
+			data, dirty := c.rewriteEntryTerm(ref.bp, fresh.Data, taxonomy, from, to)
+			if dirty {
+				fresh.Data = data
+			}
+
+			return dirty
 		})
 		if err != nil {
 			return changed, fmt.Errorf("skriveri: renamed term %q of taxonomy %q to %q in %d entries, but could not save entry %q in collection %q: %w; rename it again with merge to finish", from, taxonomy, to, changed, e.Slug, e.Collection, err)
 		}
-		changed++
+		if did {
+			changed++
+		}
 	}
 	if _, err := c.rewriteGlobalTerms(rctx, s, taxonomy, from, to); err != nil {
+		return changed, fmt.Errorf("%w; rename it again with merge to finish", err)
+	}
+	if _, err := c.rewriteTermData(rctx, s, taxonomy, from, to); err != nil {
 		return changed, fmt.Errorf("%w; rename it again with merge to finish", err)
 	}
 
@@ -872,14 +895,17 @@ func (c *CMS) TermEntries(ctx context.Context, taxonomy, slug string, q content.
 		entries, err := c.Entries(ctx, q)
 
 		return entries, n, err
-	})
+	}, nil)
 }
 
 // termEntries is TermEntries with the query of one collection's entries
 // run by find, which returns a page and the total. public leaves out
 // entries that hold the term only inside a disabled set, as the public
-// site does not show it there.
-func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.EntryQuery, public bool, find func(context.Context, content.EntryQuery) ([]*content.Entry, int, error)) ([]*content.Entry, int, error) {
+// site does not show it there. all, when set, returns every entry a query
+// selects in one read; it replaces the page-by-page scan of a collection
+// that nests its terms field, whose pages would each cost a full read where
+// find has to filter in memory (the public site's, with a scheduled entry).
+func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.EntryQuery, public bool, find func(context.Context, content.EntryQuery) ([]*content.Entry, int, error), all entryFinder) ([]*content.Entry, int, error) {
 	s, err := c.Store()
 	if err != nil {
 		return nil, 0, err
@@ -897,7 +923,7 @@ func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.
 	if len(q.Orders) == 0 {
 		q.Orders = []content.Order{{Field: content.AttrDate, Dir: content.Desc}, {Field: content.AttrCreatedAt, Dir: content.Desc}}
 	}
-	var all []*content.Entry
+	var list []*content.Entry
 	total := 0
 	for _, ref := range fields {
 		if q.Collection != "" && ref.collection != q.Collection {
@@ -917,7 +943,7 @@ func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.
 			if err != nil {
 				return nil, 0, err
 			}
-			all = append(all, found...)
+			list = append(list, found...)
 			total += n
 			continue
 		}
@@ -928,17 +954,28 @@ func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.
 			// hold the term at any depth.
 			spec := ref.spec(slug)
 			spec.public = public
-			err := scanEntries(ctx, cq.WithOffset(0).WithLimit(0), func(ctx context.Context, pq content.EntryQuery) ([]*content.Entry, error) {
-				page, _, err := find(ctx, pq)
-				return page, err
-			}, func(e *content.Entry) error {
+			keep := func(e *content.Entry) error {
 				if len(spec.nodes(c.types, ref.bp.Fields, e.Data)) > 0 && !seen[e.ID] {
 					seen[e.ID] = true
-					all = append(all, e)
+					list = append(list, e)
 					total++
 				}
 				return nil
-			})
+			}
+			var err error
+			if all != nil {
+				var entries []*content.Entry
+				if entries, err = all(ctx, cq.WithOffset(0).WithLimit(0)); err == nil {
+					for _, e := range entries {
+						_ = keep(e)
+					}
+				}
+			} else {
+				err = scanEntries(ctx, cq.WithOffset(0).WithLimit(0), func(ctx context.Context, pq content.EntryQuery) ([]*content.Entry, error) {
+					page, _, err := find(ctx, pq)
+					return page, err
+				}, keep)
+			}
 			if err != nil {
 				return nil, 0, err
 			}
@@ -953,13 +990,13 @@ func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.
 			for _, e := range found {
 				if !seen[e.ID] {
 					seen[e.ID] = true
-					all = append(all, e)
+					list = append(list, e)
 					total++
 				}
 			}
 		}
 	}
-	q.Sort(all)
+	q.Sort(list)
 
-	return q.Paginate(all), total, nil
+	return q.Paginate(list), total, nil
 }

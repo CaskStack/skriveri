@@ -476,11 +476,13 @@ type AssetListing = {
   problem?: string       // why, worded for people, only when available is false
 }
 type AssetReference = {
-  collection: string; collection_title: string
+  kind?: 'entry' | 'global' | 'term'  // what holds the file; an entry when absent
+  site?: string          // the entry's or global values' site; empty for the default site
+  collection: string; collection_title: string   // for a global set or a term: the set, or the taxonomy
   id: string; slug: string; title: string
   field: string          // the assets field's handle
   field_display: string  // the field's display name from the blueprint, or its handle when it has none
-  edit_url: string       // the entry's edit page, a path such as "/cp/collections/blog/01HZY..."
+  edit_url: string       // the edit page, a path such as "/cp/collections/blog/01HZY...", "/cp/globals/banner", or "/cp/taxonomies/tags/go"
 }
 ```
 
@@ -499,7 +501,7 @@ All under the panel's path, behind the same gate as the rest of the panel. Route
 | `GET /assets/lookup?path=a&path=b` | `skriveri.assets.lookup` | Details for selected paths | `{ assets: Record<string, Asset \| null> }`, `null` when there is no such file (or the path is not a valid asset path); at most 100 paths |
 | `POST /assets` multipart: `dir`, `files[]` | `skriveri.assets.store` | Upload one or more files into `dir` | `201 { assets: Asset[] }`, in the order sent; nothing is stored unless every file passes |
 | `POST /assets/folders` JSON `{ dir, name }` | `skriveri.assets.folders.store` | Create a folder in `dir` | `201 { folder: AssetFolder }` |
-| `GET /assets/references?path=` | `skriveri.assets.references` | Entries whose assets fields use an asset | `{ references: AssetReference[] }`, sorted by collection then title; works whether or not the file exists |
+| `GET /assets/references?path=` | `skriveri.assets.references` | Entries, global sets, and terms whose assets fields use an asset | `{ references: AssetReference[] }`: entries sorted by collection then title, then global sets, then terms; works whether or not the file exists |
 | `DELETE /assets?path=` | `skriveri.assets.destroy` | Delete an asset | `200 { deleted: string }` (the path) |
 | `DELETE /assets/folders?path=` | `skriveri.assets.folders.destroy` | Delete an empty folder | `200 { deleted: string }` (the path) |
 

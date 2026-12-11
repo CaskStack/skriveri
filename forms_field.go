@@ -119,9 +119,9 @@ func (c *CMS) formFieldsOptions(r *web.Request, fields []content.Field, data map
 	return out, nil
 }
 
-// formReferenceProblems lists the entries and global sets whose form field
-// names a form that does not exist, for [CMS.Problems]. Each is
-// [ProblemInvalid] and says which entry or set, which field, and how to
+// formReferenceProblems lists the entries, global sets, and terms whose form
+// field names a form that does not exist, for [CMS.Problems]. Each is
+// [ProblemInvalid] and says which entry, set, or term, which field, and how to
 // mend it.
 func (c *CMS) formReferenceProblems(ctx context.Context, s storage.Store, cols []*content.Collection) []Problem {
 	forms, err := s.Forms().All(ctx)
@@ -159,24 +159,17 @@ func (c *CMS) formReferenceProblems(ctx context.Context, s storage.Store, cols [
 			return nil
 		})
 	}
-	sets, err := s.GlobalSets().All(ctx)
+	// Global sets' values and terms' data hold form fields as entries do.
+	held, err := c.holders(ctx, s, isForm)
 	if err != nil {
 		return out
 	}
-	values, err := s.Globals().All(ctx)
-	if err != nil {
-		return out
-	}
-	for _, set := range sets {
-		bp, err := s.Blueprints().Find(ctx, set.BlueprintHandle())
-		if err != nil {
-			continue
+	for _, h := range held {
+		what := fmt.Sprintf("global set %q", h.owner)
+		if h.kind == holderTerm {
+			what = fmt.Sprintf("term %q of taxonomy %q", h.key, h.owner)
 		}
-		for _, v := range values {
-			if v.Handle == set.Handle {
-				dangling(c.GlobalValuesPath(set.Handle, v.Site), fmt.Sprintf("global set %q", set.Handle), bp.Fields, v.Data)
-			}
-		}
+		dangling(h.path, what, h.bp.Fields, h.data)
 	}
 
 	return out

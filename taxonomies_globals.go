@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
 )
 
@@ -41,20 +42,83 @@ func (c *CMS) rewriteGlobalTerms(ctx context.Context, s storage.Store, taxonomy,
 				continue
 			}
 			// Global values are one small document per site: always walk
-			// them, at every depth.
-			data, dirty := c.rewriteEntryTerm(bp, values.Data, taxonomy, from, to)
-			if !dirty {
-				continue
-			}
-			err = c.saveGlobalTermRewrite(ctx, s, values, func() {
-				values.Data = withoutEmpty(data)
+			// them, at every depth. The values are read again just before
+			// the change, so one saved since is kept.
+			did, err := c.saveGlobalTermRewrite(ctx, s, set.Handle, values.Site, func(fresh *content.GlobalValues) bool {
+				data, dirty := c.rewriteEntryTerm(bp, fresh.Data, taxonomy, from, to)
+				if dirty {
+					fresh.Data = withoutEmpty(data)
+				}
+
+				return dirty
 			})
 			if err != nil {
 				return changed, fmt.Errorf("skriveri: could not save the values of global set %q after changing term %q of taxonomy %q: %w", set.Handle, from, taxonomy, err)
 			}
+			if did {
+				changed++
+			}
+		}
+	}
+
+	return changed, nil
+}
+
+// rewriteTermData replaces the term from with to in the terms fields of
+// taxonomy in the stored data of every term, of any taxonomy, whose
+// blueprint holds such a field, or removes it when to is "", so a rename or
+// delete reaches the terms that point at the term as it reaches entries. It
+// returns how many terms' data it changed. The term that is being renamed or
+// deleted (slug from of taxonomy) is left alone. Each term is read again
+// just before it is changed, so an edit saved since is kept.
+func (c *CMS) rewriteTermData(ctx context.Context, s storage.Store, taxonomy, from, to string) (int, error) {
+	match := isTermsOf(taxonomy)
+	holders, err := c.holders(ctx, s, match)
+	if err != nil {
+		return 0, err
+	}
+	changed := 0
+	for _, h := range holders {
+		if h.kind != holderTerm || h.owner == taxonomy && h.key == from {
+			continue
+		}
+		did, err := c.saveTermDataRewrite(ctx, s, h.owner, h.key, func(fresh *content.Term) bool {
+			data, dirty := c.rewriteEntryTerm(h.bp, fresh.Data, taxonomy, from, to)
+			if dirty {
+				fresh.Data = withoutEmpty(data)
+			}
+
+			return dirty
+		})
+		if err != nil {
+			return changed, fmt.Errorf("skriveri: could not save term %q of taxonomy %q after changing term %q of taxonomy %q: %w", h.key, h.owner, from, taxonomy, err)
+		}
+		if did {
 			changed++
 		}
 	}
 
 	return changed, nil
+}
+
+// saveTermDataRewrite rewrites one term's stored data: it reads the term
+// again, lets change apply the rewrite and say whether the term still held
+// what it changes, and saves it when it did. A term deleted since is left
+// alone.
+func (c *CMS) saveTermDataRewrite(ctx context.Context, s storage.Store, taxonomy, slug string, change func(*content.Term) bool) (bool, error) {
+	t, err := s.Terms().Find(ctx, taxonomy, slug)
+	if errors.Is(err, storage.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !change(t) {
+		return false, nil
+	}
+	if err := s.Terms().Save(ctx, t); err != nil {
+		return false, err
+	}
+
+	return true, nil
 }

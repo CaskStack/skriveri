@@ -225,7 +225,7 @@ func (c *CMS) revisionsRestore(r *web.Request) *web.Response {
 		msg = "That version is the same as the current one, so nothing changed."
 	}
 	if len(res.Dropped) > 0 {
-		msg += fmt.Sprintf(" Not restored, because the blueprint no longer has them: %s.", strings.Join(res.Dropped, ", "))
+		msg += " " + droppedNote(res.Dropped) + "."
 	}
 	if r.HasSession() {
 		inertia.Flash(r, "success", msg)

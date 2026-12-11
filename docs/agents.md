@@ -159,7 +159,7 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `delete_entry` | `id`, and optionally `message` | `{deleted: {id, collection, slug, title}}` |
 | `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
 | `upload_asset` | `name` (with its extension, such as `cover.jpg`), `content` (the file's bytes, base64, at most 5 MiB decoded), and optionally `dir` | `{asset}`, as `list_assets` shows one |
-| `delete_asset` | `path` | `{deleted, references: [{collection, id, slug, title, field}]}`: the entries that still name it |
+| `delete_asset` | `path` | `{deleted, references: [{kind, collection, id, slug, title, field, site}]}`: the entries (`kind` `entry`), global sets' values (`global`; `collection`, `id`, and `slug` are the set's handle), and terms (`term`; `collection` is the taxonomy, `id` and `slug` the term's slug) that still name it |
 | `list_taxonomies` | none | `{taxonomies: [{handle, title, route, blueprint, terms, schema}]}`: `terms` counts them, and `schema` is the JSON Schema of a term's `data` |
 | `list_terms` | `taxonomy`, and optionally `search` (slug or title, ignoring case), `limit` (1 to 100, 25 unless set), `offset` | `{taxonomy, total, terms: [{slug, title, count, stored, updated_at}]}`, the most used first |
 | `save_term` | `taxonomy`, `slug` or `title` (the slug is derived from it), and optionally `data` | `{term: {taxonomy, slug, title, data, count, created_at, updated_at}}` |

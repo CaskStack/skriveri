@@ -7,7 +7,22 @@ import (
 	"time"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
+
+// WrapStore opens c's content store and replaces it with wrap's result, so
+// a test can count or interleave the reads and writes the CMS makes.
+func WrapStore(c *CMS, wrap func(storage.Store) storage.Store) error {
+	s, err := c.Store()
+	if err != nil {
+		return err
+	}
+	c.storeMu.Lock()
+	c.store = wrap(s)
+	c.storeMu.Unlock()
+
+	return nil
+}
 
 // SetWarn makes c send the warnings it would log to warn.
 func SetWarn(c *CMS, warn func(msg string)) { c.warn = warn }

@@ -31,8 +31,8 @@ func TestAssetReferencesAreFoundWithEitherDriver(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []skriveri.AssetReference{
-			{Collection: "blog", CollectionTitle: "Blog", ID: two.ID, Slug: "two", Title: "Apple", Field: "images", FieldDisplay: "images"},
-			{Collection: "blog", CollectionTitle: "Blog", ID: one.ID, Slug: "one", Title: "Zebra", Field: "images", FieldDisplay: "images"},
+			{Kind: skriveri.ReferenceEntry, Collection: "blog", CollectionTitle: "Blog", ID: two.ID, Slug: "two", Title: "Apple", Field: "images", FieldDisplay: "images"},
+			{Kind: skriveri.ReferenceEntry, Collection: "blog", CollectionTitle: "Blog", ID: one.ID, Slug: "one", Title: "Zebra", Field: "images", FieldDisplay: "images"},
 		}
 		if len(refs) != len(want) || refs[0] != want[0] || refs[1] != want[1] {
 			t.Fatalf("references = %+v, want %+v", refs, want)
@@ -40,7 +40,7 @@ func TestAssetReferencesAreFoundWithEitherDriver(t *testing.T) {
 		// The file needn't exist; the panel answers in its shape.
 		asJSON(s.Client).Get("/cp/assets/references?path=images/a.png").AssertOK().
 			AssertJSONPath("references.0", map[string]any{
-				"collection": "blog", "collection_title": "Blog", "id": two.ID, "slug": "two", "title": "Apple", "field": "images", "field_display": "images",
+				"kind": "entry", "site": "", "collection": "blog", "collection_title": "Blog", "id": two.ID, "slug": "two", "title": "Apple", "field": "images", "field_display": "images",
 				"edit_url": "/cp/collections/blog/" + two.ID,
 			}).
 			AssertJSONCount("references", 2)

@@ -2,9 +2,13 @@ package skriveri
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
 	"slices"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
+	"github.com/caskstack/skriveri/storage/database"
 )
 
 // Finding what references what, through the field types that point at
@@ -12,6 +16,13 @@ import (
 // at the top of a blueprint or inside a group, grid, or replicator; this
 // file is the one place that knows how to find both, so terms, assets, and
 // forms do not each write their own search.
+//
+// Entries are not the only documents that hold references. A global set's
+// values, and a term's data (the fields of its taxonomy's blueprint), may
+// hold terms, assets, entries, and forms too, at any depth. [CMS.holders]
+// lists them, read through the repository interfaces, so every search that
+// reaches entries reaches them as well. They are few and small, so they are
+// always walked, never queried.
 //
 // Cost. A blueprint whose reference fields are all at the top level is
 // searched with the repository's own queries, as before: a "contains"
@@ -102,13 +113,14 @@ func nestsMatch(fields []content.Field, match func(content.Field) bool) bool {
 type entryFinder func(context.Context, content.EntryQuery) ([]*content.Entry, error)
 
 // scanEntries calls each for every entry q selects, reading them in pages
-// of scanPage ordered by ID, so a changing page size or equal sort keys
-// never skip or repeat an entry. q should have no limit, offset, or
-// orders.
+// of scanPage ordered by ID, each page starting after the last ID of the
+// one before, so an entry saved or deleted while the scan runs never makes
+// it skip or repeat another. q should have no limit, offset, or orders.
 func scanEntries(ctx context.Context, q content.EntryQuery, find entryFinder, each func(*content.Entry) error) error {
-	q = q.OrderBy(content.AttrID, content.Asc).WithLimit(scanPage)
-	for offset := 0; ; offset += scanPage {
-		page, err := find(ctx, q.WithOffset(offset))
+	q = q.OrderBy(content.AttrID, content.Asc).WithLimit(scanPage).WithOffset(0)
+	base := q.Conditions
+	for {
+		page, err := find(ctx, q)
 		if err != nil {
 			return err
 		}
@@ -120,6 +132,8 @@ func scanEntries(ctx context.Context, q content.EntryQuery, find entryFinder, ea
 		if len(page) < scanPage {
 			return nil
 		}
+		last := page[len(page)-1].ID
+		q.Conditions = append(slices.Clone(base), content.Condition{Field: content.AttrID, Op: content.Gt, Value: last})
 	}
 }
 
@@ -187,10 +201,135 @@ func (c *CMS) rewriteReferences(fields []content.Field, data map[string]any, mat
 		if !ok {
 			continue
 		}
-		if nv, err := c.types.Normalize(f, v); err == nil {
-			out[f.Handle] = nv
-		}
+		// The data was read from storage, so a part that no longer fits its
+		// field is kept as stored.
+		nv, _ := c.types.NormalizeStored(f, v)
+		out[f.Handle] = nv
 	}
 
 	return out, true
+}
+
+// The kinds of document, besides entries, that hold references.
+const (
+	// holderGlobal is a global set's values in one site.
+	holderGlobal = "global"
+	// holderTerm is a term's stored data.
+	holderTerm = "term"
+)
+
+// holder is a document other than an entry that holds data a blueprint
+// describes: a global set's values in one site, or a term's data.
+type holder struct {
+	// kind is holderGlobal or holderTerm.
+	kind string
+	// owner is the handle of the global set or taxonomy, and ownerTitle
+	// its title.
+	owner, ownerTitle string
+	// key is the global set's handle, or the term's slug; title is the
+	// document's name for people.
+	key, title string
+	// site is the global values' site in storage form; it is empty for a
+	// term, which every site shares.
+	site string
+	// path is where the document is stored, for a Problem.
+	path string
+	// bp is the blueprint that describes data.
+	bp *content.Blueprint
+	// data is the document's values as stored.
+	data map[string]any
+}
+
+// hasField reports whether fields has a field match accepts, at any depth.
+func hasField(fields []content.Field, match func(content.Field) bool) bool {
+	found := false
+	_ = content.WalkFields(fields, func(n content.FieldNode) error {
+		if match(n.Field) {
+			found = true
+		}
+		return nil
+	})
+
+	return found
+}
+
+// holders returns the global sets' values and the terms whose blueprint has
+// a field match accepts, at any depth, in the order global sets by handle
+// and site, then taxonomies by handle and terms by slug. A set or taxonomy
+// whose blueprint is missing holds nothing that can be read: Problems
+// reports it. It reads through the repositories and does not check what an
+// actor may view; the caller does.
+func (c *CMS) holders(ctx context.Context, s storage.Store, match func(content.Field) bool) ([]holder, error) {
+	var out []holder
+	sets, err := s.GlobalSets().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var values []*content.GlobalValues
+	for _, set := range sets {
+		bp, err := s.Blueprints().Find(ctx, set.BlueprintHandle())
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !hasField(bp.Fields, match) {
+			continue
+		}
+		if values == nil {
+			if values, err = s.Globals().All(ctx); err != nil {
+				return nil, err
+			}
+		}
+		for _, v := range values {
+			if v.Handle == set.Handle {
+				out = append(out, holder{kind: holderGlobal, owner: set.Handle, ownerTitle: globalTitle(set), key: set.Handle, title: globalTitle(set), site: v.Site,
+					path: c.GlobalValuesPath(set.Handle, v.Site), bp: bp, data: v.Data})
+			}
+		}
+	}
+	taxes, err := s.Taxonomies().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, tax := range taxes {
+		if tax.Blueprint == "" {
+			continue
+		}
+		bp, err := s.Blueprints().Find(ctx, tax.Blueprint)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !hasField(bp.Fields, match) {
+			continue
+		}
+		terms, err := s.Terms().All(ctx, tax.Handle)
+		if err != nil {
+			return nil, err
+		}
+		title := tax.Title
+		if title == "" {
+			title = titleize(tax.Handle)
+		}
+		for _, t := range terms {
+			out = append(out, holder{kind: holderTerm, owner: tax.Handle, ownerTitle: title, key: t.Slug, title: t.DisplayTitle(),
+				path: c.TermPath(tax.Handle, t.Slug), bp: bp, data: t.Data})
+		}
+	}
+
+	return out, nil
+}
+
+// TermPath returns where a term's stored data is, for a [Problem]'s Path:
+// its file, or with the database driver its row.
+func (c *CMS) TermPath(taxonomy, slug string) string {
+	if c.usesDatabase() {
+		return c.databaseWhere() + ", table " + database.TermTable + ", taxonomy " + taxonomy + ", term " + slug
+	}
+
+	return filepath.Join(c.contentRoot(), "taxonomies", taxonomy, slug+".md")
 }
