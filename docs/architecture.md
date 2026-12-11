@@ -172,7 +172,7 @@ Consequences to keep in mind:
 - **Collection**: a named set of entries (`blog`, `pages`), with a route pattern, a default sort, and a blueprint.
 - **Blueprint**: the fields an entry has, defined in YAML under the application's `content/blueprints/`.
 - **Entry**: an id (ULID), collection, slug, status, date, and a map of field values.
-- **Field type**: validates, stores, and presents one kind of value: text, textarea, markdown, toggle, select, date, integer, slug, entries (relationship), assets (paths), terms (term slugs), and form (a form's handle). Applications add more through `Config.FieldTypes`.
+- **Field type**: validates, stores, and presents one kind of value: text, textarea, markdown, email, toggle, select, date, integer, slug, entries (relationship), assets (paths), terms (term slugs), and form (a form's handle). Applications add more through `Config.FieldTypes`.
 - **Taxonomy** and **term**: see [Taxonomies](#taxonomies).
 
 ## Storage

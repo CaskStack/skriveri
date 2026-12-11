@@ -48,7 +48,7 @@ type Collection = { handle: string; title: string; dated: boolean; route: string
 
 type Field = {
   handle: string
-  type: 'text' | 'textarea' | 'markdown' | 'toggle' | 'select' | 'date' | 'integer' | 'slug' | 'entries' | 'assets' | 'terms' | 'form'
+  type: 'text' | 'textarea' | 'markdown' | 'email' | 'toggle' | 'select' | 'date' | 'integer' | 'slug' | 'entries' | 'assets' | 'terms' | 'form'
   display: string
   instructions: string
   required: boolean
@@ -66,7 +66,7 @@ Dates are RFC 3339 strings in UTC. An entry date at midnight UTC is a calendar d
 
 A problem's `path` is relative to the application's base path when the file is inside it. Its `kind` is `unreadable` when the file was skipped and is not on the site, `invalid` when the file was loaded and is still shown but has values its blueprint doesn't allow, and `missing` when the content directory was not found, so there is no content at all.
 
-Field values in `Entry.data`: text, textarea, markdown, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs; form is a form's handle (a string, `""` for none).
+Field values in `Entry.data`: text, textarea, markdown, email, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs; form is a form's handle (a string, `""` for none).
 
 Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit integers), but the browser holds a number exactly only up to 2^53 (`Number.MAX_SAFE_INTEGER`), so a larger integer is not preserved by a round trip through the panel.
 

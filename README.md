@@ -190,7 +190,7 @@ route: /blog/{slug}
 dated: true
 ```
 
-A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), `assets` (file paths), `terms` (tags; see [Taxonomies](#taxonomies)), and `form` (the form a page shows; see [Putting a form on a page](docs/forms.md#putting-a-form-on-a-page)):
+A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `email`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), `assets` (file paths), `terms` (tags; see [Taxonomies](#taxonomies)), and `form` (the form a page shows; see [Putting a form on a page](docs/forms.md#putting-a-form-on-a-page)):
 
 ```yaml
 # content/blueprints/blog.yaml
