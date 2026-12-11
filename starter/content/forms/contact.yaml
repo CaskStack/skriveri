@@ -1,0 +1,31 @@
+title: Contact
+submit_label: Send message
+success: Thanks for your message. We'll reply by email soon.
+fields:
+  - handle: name
+    type: name
+    display: Name
+    required: true
+  - handle: email
+    type: email
+    display: Email
+    required: true
+  - handle: subject
+    type: select
+    display: Subject
+    instructions: Optional. It helps us route your message.
+    config:
+      options:
+        - label: A question
+          value: question
+        - label: Feedback
+          value: feedback
+        - label: Something else
+          value: other
+  - handle: message
+    type: textarea
+    display: Message
+    required: true
+    config:
+      max_length: 5000
+      rows: 6

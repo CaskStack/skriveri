@@ -3,6 +3,7 @@
 A ready-to-run [Laravel Go](https://laravel.com/go) application with [Skriveri](https://github.com/caskstack/skriveri), a CMS, installed. It's a blog and pages website with a theme, example content, a control panel you sign in to, and an MCP server for AI agents.
 
 - Posts at `/blog/{slug}`, a paginated blog index, pages at `/{slug}`, a home page, an Atom feed at `/feed.xml`, and `/sitemap.xml`.
+- A contact page at `/contact` with a form an editor can change in the control panel, and pages built from blocks (text, image, quote, form). Messages are kept, and can be emailed.
 - Content in Markdown files under `content/`, checked against blueprints, editable in the control panel, from the console, or by an agent.
 - A control panel at `/cp` that only signed-in users can open, in every environment.
 - Server-rendered Go templates and one CSS file. No JavaScript build, no external fonts or scripts. Light and dark themes follow the visitor's system.
@@ -70,6 +71,8 @@ gofmt -l . && go vet ./... && go test -race ./...
 | The look | `public/css/site.css`: colours and fonts are custom properties at the top |
 | The templates | `resources/views/`: `layout.html`, `home.html`, `blog/`, `pages/`, `auth/login.html`, `errors/` |
 | The home page's text | `resources/views/home.html` |
+| The contact form | `content/forms/contact.yaml`, or the control panel's Forms page. The contact page (`content/collections/pages/contact.md`) shows it through its Form field. |
+| Blocks | The `blocks` field of `content/blueprints/pages.yaml`, and one view for each block type in `resources/views/blocks/` |
 | The menu | Pages with "Show in the menu" switched on appear in it, ordered by "Menu position" |
 | Routes | `routes/web.go`, and the `route:` of each collection |
 | Description and social tags | `Head` in `bootstrap/app.go`, and `site/site.go` for posts and pages |
@@ -81,6 +84,27 @@ After editing content files by hand, check them:
 ```bash
 laravel skriveri:doctor
 ```
+
+## The contact form and blocks
+
+**The form.** `content/forms/contact.yaml` is an ordinary Skriveri form: a name, an email, an optional subject, and a message. The Contact page (`content/collections/pages/contact.md`) shows it because its **Form** field is `contact`; `resources/views/pages/show.html` draws whatever form a page picks with `{{with .Entry.Form "form"}}{{template "skriveri::form" .}}{{end}}`. Skriveri's own route takes the post (`/skriveri/forms/contact`), so there is no handler to write. Edit the form in the control panel (Forms), or the file. To show a different form on the page, pick another in the page's Form field; to remove the contact page, delete the `contact` entry (and the form, if you don't want it).
+
+Each message is kept as a file under `storage/skriveri/submissions` (outside `content/`, and ignored by Git) and shown in the control panel's Forms page. Nothing is emailed until you turn it on: add a connection to `content/forms/contact.yaml`, or use Forms, Contact, Connect in the panel.
+
+```yaml
+connections:
+  email:
+    - id: contact-email
+      reply_to:
+        - field:email
+      subject: New message from {{name}}
+      to:
+        - you@example.com
+```
+
+A form file names its recipients and doesn't read `.env`. Sending also needs a real `MAIL_MAILER` and `MAIL_FROM_ADDRESS` (`MAIL_MAILER=log` only writes to the log), and each email is a queued job: with `QUEUE_CONNECTION=database`, run `laravel queue:work` beside `laravel serve`, or use `QUEUE_CONNECTION=sync` while you try it. Messages are kept either way. The form has a honeypot and a limit of 10 posts a minute for each visitor. Its styles are the `.skriveri-form` rules in `public/css/site.css`. Skriveri's [forms guide](https://github.com/caskstack/skriveri/blob/main/docs/forms.md) has the rest.
+
+**Blocks.** Pages have a **Blocks** field: sections an editor adds, reorders, and switches off in the control panel, drawn below the page's text. The starter has four types, `text`, `image`, `quote`, and `form`, defined in `content/blueprints/pages.yaml`, each drawn by `resources/views/blocks/<type>.html`; `resources/views/pages/show.html` renders them with `{{skriveriBlocks (.Entry.Blocks "blocks")}}`. The Building blocks page (`/building-blocks`) uses them. To add a type, add a set to the blueprint and a view with its handle; to drop one, remove both. To stop using blocks, remove the `blocks` field and that line of the view. Skriveri's [rendering guide](https://github.com/caskstack/skriveri/blob/main/docs/rendering.md#structured-content) has the details.
 
 ## Storing entries in the database
 
@@ -133,7 +157,7 @@ Production checklist:
 - [ ] Tables created: `./app migrate --force`.
 - [ ] A user created: `./app user:create you@example.com`. Without one, nobody can open the control panel.
 - [ ] HTTPS in front of the application, usually from a reverse proxy or load balancer; if one sits in front, list it in `m.Proxies` in `bootstrap/app.go` so the application builds `https://` URLs.
-- [ ] `storage/` (the SQLite database) and, with flat files, `content/` backed up. Control panel edits change the files on the server, so decide whether content is edited in production or in Git and deployed.
+- [ ] `storage/` (the SQLite database, uploaded assets, and the contact form's submissions in `storage/skriveri/submissions`) and, with flat files, `content/` backed up. Control panel edits change the files on the server, so decide whether content is edited in production or in Git and deployed.
 - [ ] Health checks pointed at `/up`.
 - [ ] The `Sitemap:` line in `public/robots.txt` set to your domain.
 

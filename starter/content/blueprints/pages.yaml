@@ -23,5 +23,55 @@ fields:
     display: Menu position
     instructions: Pages in the menu are listed from the lowest number up.
     config:
-      min: 0
       max: 99
+      min: 0
+  - handle: form
+    type: form
+    display: Form
+    instructions: Shown below the page. Choose one of the forms made under Forms, or none.
+  - handle: blocks
+    type: replicator
+    display: Blocks
+    instructions: Sections shown below the page's text, in this order. Switch one off to hide it without deleting it.
+    config:
+      max_sets: 30
+    sets:
+      - handle: text
+        display: Text
+        fields:
+          - handle: body
+            type: markdown
+            display: Text
+            required: true
+      - handle: image
+        display: Image
+        fields:
+          - handle: photo
+            type: assets
+            display: Image
+            config:
+              max_items: 1
+          - handle: caption
+            type: text
+            display: Caption
+            instructions: Also the image's alternative text.
+      - handle: quote
+        display: Quote
+        fields:
+          - handle: text
+            type: textarea
+            display: Quote
+            required: true
+          - handle: cite
+            type: text
+            display: Who said it
+      - handle: form
+        display: Form
+        fields:
+          - handle: heading
+            type: text
+            display: Heading
+          - handle: form
+            type: form
+            display: Form
+            required: true
