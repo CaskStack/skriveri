@@ -483,6 +483,98 @@ func TestNormalizeCompoundEmpty(t *testing.T) {
 	})
 }
 
+// An empty row, or an empty group that is not required, is dropped before
+// its fields' required rules apply; a required group that is empty is
+// refused as a whole, and a set is never dropped for being empty.
+func TestNormalizeCompoundDropsEmptyBeforeRequired(t *testing.T) {
+	types := content.NewFieldTypes()
+	city := content.Field{Handle: "city", Type: "text", Required: true}
+	address := content.Field{Handle: "address", Type: "group", Fields: []content.Field{{Handle: "street", Type: "text"}, city}}
+	bp := &content.Blueprint{Handle: "p", Fields: []content.Field{
+		{Handle: "cast", Type: "grid", Fields: []content.Field{
+			{Handle: "role", Type: "text", Required: true},
+			{Handle: "character", Type: "text"},
+		}},
+		{Handle: "outer", Type: "group", Fields: []content.Field{{Handle: "name", Type: "text"}, address}},
+		{Handle: "blocks", Type: "replicator", Sets: []content.FieldSet{{Handle: "card", Fields: []content.Field{address}}}},
+	}}
+	got, err := bp.Validate(types, map[string]any{
+		"cast":   []any{map[string]any{"role": "R"}, map[string]any{"role": ""}, map[string]any{}, map[string]any{"character": "", "role": nil}},
+		"outer":  map[string]any{"name": "N", "address": map[string]any{"street": ""}},
+		"blocks": []any{map[string]any{"type": "card", "address": map[string]any{"street": "", "city": ""}}},
+	})
+	if err != nil {
+		t.Fatalf("empty rows and groups: %v", err)
+	}
+	want := map[string]any{
+		"cast":   []any{map[string]any{"role": "R"}},
+		"outer":  map[string]any{"name": "N"},
+		"blocks": []any{map[string]any{"type": "card"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+
+	// A group that holds a value still needs its required fields.
+	_, err = bp.Validate(types, map[string]any{"outer": map[string]any{"address": map[string]any{"street": "S"}}})
+	assertErrors(t, err, []string{"outer.address.city required is required: provide"})
+
+	// A required group that is empty is refused as a whole.
+	address.Required = true
+	req := &content.Blueprint{Handle: "r", Fields: []content.Field{
+		{Handle: "outer", Type: "group", Fields: []content.Field{{Handle: "name", Type: "text"}, address}},
+	}}
+	_, err = req.Validate(types, map[string]any{"outer": map[string]any{"name": "N", "address": map[string]any{"street": ""}}})
+	assertErrors(t, err, []string{"outer.address required is required and must not be empty"})
+}
+
+// NormalizeStored puts what still fits the blueprint in canonical form,
+// leaf by leaf, and keeps only what fails as given.
+func TestNormalizeStored(t *testing.T) {
+	types := content.NewFieldTypes()
+	day := time.Date(2024, 2, 3, 0, 0, 0, 0, time.UTC)
+	f := content.Field{Handle: "blocks", Type: "replicator", Sets: []content.FieldSet{
+		{Handle: "event", Fields: []content.Field{
+			{Handle: "on", Type: "date"},
+			{Handle: "seats", Type: "integer"},
+			{Handle: "rows", Type: "grid", Fields: []content.Field{{Handle: "n", Type: "integer"}, {Handle: "name", Type: "text", Required: true}}},
+		}},
+	}}
+	in := []any{
+		map[string]any{"type": "gone", "on": "2024-02-03"},
+		map[string]any{"type": "event", "on": "2024-02-03", "seats": "many", "extra": "x", "rows": []any{map[string]any{"n": 2.0}, "not a row"}},
+		map[string]any{"type": "event", "enabled": "no", "on": "2024-02-03"},
+	}
+	got, err := types.NormalizeStored(f, in)
+	want := []any{
+		map[string]any{"type": "gone", "on": "2024-02-03"},
+		map[string]any{"type": "event", "on": day, "seats": "many", "extra": "x", "rows": []any{map[string]any{"n": int64(2)}, "not a row"}},
+		map[string]any{"type": "event", "enabled": "no", "on": "2024-02-03"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NormalizeStored = %#v\nwant %#v", got, want)
+	}
+	assertErrors(t, err, []string{
+		`0.type set_type names no set of this field`,
+		`1.seats type must be a whole number`,
+		`1.rows.0.name required is required`,
+		`1.rows.1 type must be a row`,
+		`1.extra unknown is not a field of set "event"`,
+		`2.enabled type must be true or false`,
+	})
+
+	// A value Normalize accepts comes back as Normalize returns it.
+	ok := []any{map[string]any{"type": "event", "on": "2024-02-03", "enabled": true}}
+	got, err = types.NormalizeStored(f, ok)
+	if err != nil || !reflect.DeepEqual(got, []any{map[string]any{"type": "event", "on": day}}) {
+		t.Errorf("NormalizeStored of a valid value = %#v, %v", got, err)
+	}
+	// A leaf its type refuses is returned as given.
+	if got, err := types.NormalizeStored(content.Field{Handle: "n", Type: "integer"}, "many"); got != "many" || err == nil {
+		t.Errorf("NormalizeStored of a bad leaf = %#v, %v", got, err)
+	}
+}
+
 // assertErrors checks a *ValidationError's errors, each written as
 // "<field> <rule> <message prefix>", in order.
 func assertErrors(t *testing.T, err error, want []string) {

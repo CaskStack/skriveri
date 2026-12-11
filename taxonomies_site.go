@@ -397,7 +397,7 @@ func termPage(r *web.Request, taxonomy string, o siteOptions) (TermData, paginat
 		return TermData{}, page, 0, notFound(r)
 	}
 	q := amend(content.EntryQuery{}, o).WithLimit(o.perPage).WithOffset(page.Offset())
-	list, total, err := p.cms.termEntries(r, taxonomy, term.Slug, q, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
+	list, total, err := p.cms.termEntries(r, taxonomy, term.Slug, q, true, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
 		return p.cms.published(ctx, q, o.includeFuture)
 	})
 	if err != nil {

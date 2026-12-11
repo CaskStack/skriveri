@@ -38,6 +38,9 @@ type refSpec struct {
 	op content.Op
 	// value is the term slug, asset path, entry ID, or form handle.
 	value string
+	// public skips the values the public site does not show: those
+	// inside a disabled replicator set.
+	public bool
 }
 
 // holds reports whether a stored value is, or lists, the spec's value.
@@ -50,10 +53,14 @@ func (r refSpec) holds(v any) bool {
 }
 
 // nodes returns the values in data that hold the spec's value, in the
-// order the walker visits them: the fields of fields at every depth.
+// order the walker visits them: the fields of fields at every depth, but
+// for a public spec those inside a disabled set.
 func (r refSpec) nodes(types *content.FieldTypes, fields []content.Field, data map[string]any) []content.ValueNode {
 	var out []content.ValueNode
 	for _, n := range content.FindValues(types, fields, data, r.match) {
+		if r.public && n.Disabled {
+			continue
+		}
 		if r.holds(n.Value) {
 			out = append(out, n)
 		}

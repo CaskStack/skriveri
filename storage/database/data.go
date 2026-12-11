@@ -170,7 +170,8 @@ func genericValue(v any) any {
 // field types, so they come back with the types the field type gives them
 // (a date field's string becomes a time.Time). A value its field type
 // refuses, for example after the blueprint changed, is kept as decoded, as
-// the flat-file driver keeps it.
+// the flat-file driver keeps it; in a compound value only the values that
+// fail are (see content.FieldTypes.NormalizeStored).
 func normalise(data map[string]any, bp *content.Blueprint, types *content.FieldTypes) {
 	if bp == nil {
 		return
@@ -186,8 +187,6 @@ func normalise(data map[string]any, bp *content.Blueprint, types *content.FieldT
 		// Through the registry, so a compound value's children are
 		// normalised at every depth, an application's compound type's
 		// included.
-		if nv, err := types.Normalize(f, v); err == nil {
-			data[f.Handle] = nv
-		}
+		data[f.Handle], _ = types.NormalizeStored(f, v)
 	}
 }

@@ -327,10 +327,15 @@ func DescribeCompound(shape CompoundShape, f Field) string {
 //     and the set's non-empty normalised values; sets are never dropped.
 //
 // A value is empty as [IsEmpty] says, and empty values are left out at
-// every depth, as the service layer leaves them out at the top. A list
-// longer than [MaxListItems] is refused before its items are read. A
-// grid's min_rows applies once it has a row that is not empty: an empty
-// grid is no value, refused only when the field is required.
+// every depth, as the service layer leaves them out at the top. A grid's
+// row, or a group inside the value, that is empty as given is dropped
+// before its fields' rules apply, so a required child does not refuse a
+// row or group that holds nothing; a required group that is empty is
+// refused as a whole. A set is never empty, because its "type" is a
+// value. A list longer than [MaxListItems] is refused before its items
+// are read. A grid's min_rows applies once it has a row that is not
+// empty: an empty grid is no value, refused only when the field is
+// required.
 //
 // On failure it returns a *ValidationError listing every failing value in
 // definition order (rows in order, and in each row its fields in order,
@@ -346,9 +351,50 @@ func NormalizeCompound(types *FieldTypes, shape CompoundShape, f Field, v any) (
 	return out, nil
 }
 
+// NormalizeStored puts a stored value of field f, read back by a storage
+// driver, into canonical form as far as it can, with the field's type from
+// r. When [FieldTypes.Normalize] accepts the value, it returns what
+// Normalize returns and a nil error. Otherwise it normalises a compound
+// value leaf by leaf, so every value the blueprint still accepts comes
+// back in its type's form, and keeps as decoded only what fails: a leaf
+// its type refuses, a row that is not an object, a set whose type the
+// field no longer defines, and a key the fields do not define. Rules on
+// a whole object or list (required, min_rows, max_rows, max_sets) are
+// reported but remove nothing. It returns that value with an error
+// listing every problem, with paths as Normalize gives them (see
+// [CompoundType]). A leaf field's value its type refuses, and any value
+// of a type r does not have, is returned as given, with the error.
+//
+// Both storage drivers use it, so a value that no longer fits its
+// blueprint (a set removed, a field's type changed) reads back as the
+// same Go types from either.
+func (r *FieldTypes) NormalizeStored(f Field, v any) (any, error) {
+	nv, err := r.Normalize(f, v)
+	if err == nil {
+		return nv, nil
+	}
+	ct, ok := r.Compound(f.Type)
+	if !ok {
+		return v, err
+	}
+	n := normalizer{types: r, stored: true}
+	out := n.compound(ct.Shape(), f, v, "")
+	if len(n.errs) == 0 {
+		// The type's own rules refused the value: keep the error.
+		return out, err
+	}
+
+	return out, &ValidationError{Errors: n.errs}
+}
+
+// normalizer normalises compound values. With stored set it is lenient,
+// for values read back from storage (see [FieldTypes.NormalizeStored]):
+// it records every problem as usual, but keeps what fails as decoded
+// instead of leaving it out.
 type normalizer struct {
-	types *FieldTypes
-	errs  []FieldError
+	types  *FieldTypes
+	errs   []FieldError
+	stored bool
 }
 
 func (n *normalizer) fail(path, rule, message string, params map[string]any) {
@@ -360,14 +406,14 @@ func (n *normalizer) compound(shape CompoundShape, f Field, v any, path string) 
 		obj, ok := asObject(v)
 		if !ok {
 			n.fail(path, "type", "must be "+DescribeCompound(shape, f)+"; got "+got(v), nil)
-			return nil
+			return n.kept(v)
 		}
 		return n.object(f.Fields, obj, path, "this group", false)
 	}
 	size := listLen(v)
 	if size < 0 {
 		n.fail(path, "type", "must be "+DescribeCompound(shape, f)+"; got "+got(v), nil)
-		return nil
+		return n.kept(v)
 	}
 	noun := "rows"
 	if shape == ShapeReplicator {
@@ -375,7 +421,7 @@ func (n *normalizer) compound(shape CompoundShape, f Field, v any, path string) 
 	}
 	if size > MaxListItems {
 		n.fail(path, "max_items", fmt.Sprintf("must have at most %d %s; got %d: remove some", MaxListItems, noun, size), map[string]any{"max": int64(MaxListItems)})
-		return nil
+		return n.kept(v)
 	}
 	max, rule, min := listLimits(shape, f)
 	if rule != "" && int64(size) > max {
@@ -392,9 +438,17 @@ func (n *normalizer) compound(shape CompoundShape, f Field, v any, path string) 
 			} else {
 				n.fail(ip, "type", fmt.Sprintf(`must be a set: an object whose "type" is one of %s; got %s`, quoteList(setHandles(f)), got(item)), nil)
 			}
+			if n.stored && item != nil {
+				out = append(out, item)
+			}
 			continue
 		}
 		if shape == ShapeGrid {
+			if IsEmpty(obj) {
+				// An empty row is no row: drop it before its fields'
+				// rules apply, so a required field cannot refuse it.
+				continue
+			}
 			if row := n.object(f.Fields, obj, ip, "this row", false); len(row) > 0 {
 				out = append(out, row)
 			}
@@ -402,16 +456,24 @@ func (n *normalizer) compound(shape CompoundShape, f Field, v any, path string) 
 		}
 		if set, ok := n.set(f, obj, ip); ok {
 			out = append(out, set)
+		} else if n.stored {
+			out = append(out, item)
 		}
 	}
 	if shape == ShapeGrid && min > 0 && len(out) > 0 && int64(len(out)) < min {
 		n.fail(path, "min_rows", fmt.Sprintf("must have at least %d rows that are not empty; got %d", min, len(out)), map[string]any{"min": min})
 	}
+	if _, strs := v.([]string); strs && n.stored {
+		// A list of strings, as decoded: it holds no row or set, so it
+		// is kept as it is.
+		return v
+	}
 
 	return out
 }
 
-// set normalises one replicator set.
+// set normalises one replicator set. It returns false when the set's
+// "type" or "enabled" is wrong.
 func (n *normalizer) set(f Field, obj map[string]any, path string) (map[string]any, bool) {
 	ok := true
 	var def *FieldSet
@@ -466,6 +528,9 @@ func (n *normalizer) object(fields []Field, obj map[string]any, path, where stri
 		ft, known := n.types.Get(c.Type)
 		if !known {
 			n.fail(cp, "field_type", fmt.Sprintf("the blueprint uses field type %q, which is not registered; fix the blueprint", c.Type), nil)
+			if n.stored && v != nil {
+				out[c.Handle] = v
+			}
 			continue
 		}
 		if v == nil {
@@ -477,10 +542,30 @@ func (n *normalizer) object(fields []Field, obj map[string]any, path, where stri
 		var nv any
 		var err error
 		ct, compound := ft.(CompoundType)
+		if compound && ct.Shape() == ShapeGroup {
+			// An empty group is no value: left out before its fields'
+			// rules apply, or refused as a whole when it is required.
+			if obj, ok := asObject(v); ok && IsEmpty(obj) {
+				if c.Required {
+					n.fail(cp, "required", "is required and must not be empty: provide "+ft.Describe(c), nil)
+				}
+				continue
+			}
+		}
 		if compound {
 			nv, err = ct.NormalizeWith(n.types, c, v)
 		} else {
 			nv, err = ft.Normalize(c, v)
+		}
+		if err != nil && n.stored {
+			if compound {
+				// Leaf by leaf, keeping only what fails as decoded.
+				nv, err = n.compound(ct.Shape(), c, v, cp), nil
+			} else {
+				n.nested(cp, err, false)
+				out[c.Handle] = v
+				continue
+			}
 		}
 		if err != nil {
 			n.nested(cp, err, compound)
@@ -495,14 +580,28 @@ func (n *normalizer) object(fields []Field, obj map[string]any, path, where stri
 		out[c.Handle] = nv
 	}
 	if len(obj) > len(out) {
-		n.unknown(fields, obj, path, where, inSet)
+		for _, k := range n.unknown(fields, obj, path, where, inSet) {
+			if n.stored {
+				out[k] = obj[k]
+			}
+		}
 	}
 
 	return out
 }
 
-// unknown reports the keys of obj that fields do not define, sorted.
-func (n *normalizer) unknown(fields []Field, obj map[string]any, path, where string, inSet bool) {
+// kept returns v when the normalizer keeps what fails, and nil otherwise.
+func (n *normalizer) kept(v any) any {
+	if n.stored {
+		return v
+	}
+
+	return nil
+}
+
+// unknown reports the keys of obj that fields do not define, sorted, and
+// returns them.
+func (n *normalizer) unknown(fields []Field, obj map[string]any, path, where string, inSet bool) []string {
 	var extra []string
 	for k := range obj {
 		if inSet && (k == SetTypeKey || k == SetEnabledKey) {
@@ -527,6 +626,8 @@ func (n *normalizer) unknown(fields []Field, obj map[string]any, path, where str
 	for _, k := range extra {
 		n.fail(JoinPath(path, k), "unknown", fmt.Sprintf("is not a field of %s; remove it or use one of: %s", where, strings.Join(hs, ", ")), nil)
 	}
+
+	return extra
 }
 
 // nested records a child's error under its path. A compound child's errors

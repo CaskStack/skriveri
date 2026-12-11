@@ -227,7 +227,8 @@ const (
 
 // termCounts counts, for each slug, the entries in scope that hold it in
 // the taxonomy's terms fields. An entry with two terms fields naming the
-// taxonomy counts once in each that holds the slug. Values that are not
+// taxonomy counts once in each that holds the slug. The public scopes do
+// not count a term held only inside a disabled set. Values that are not
 // valid slugs are left out. Terms are shared by every site: every entry
 // counts every site's entries, and the public scopes only the entries of
 // the site ctx works in, as the public site shows them.
@@ -253,6 +254,8 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 			// Compound values cannot be counted by the store: scan, and
 			// count each entry once in each terms field, at any depth,
 			// that holds the slug.
+			// The public scopes leave out terms in disabled sets, which
+			// the public site does not show.
 			match := isTermsOf(taxonomy)
 			err := scanEntries(ctx, q, s.Entries().Query, func(e *content.Entry) error {
 				if scope == publicEntries && e.Date.After(now) {
@@ -260,6 +263,9 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 				}
 				perField := map[string]map[string]bool{}
 				for _, n := range content.FindValues(c.types, ref.bp.Fields, e.Data, match) {
+					if scope != everyEntry && n.Disabled {
+						continue
+					}
 					if perField[n.DefinitionPath] == nil {
 						perField[n.DefinitionPath] = map[string]bool{}
 					}
@@ -854,7 +860,7 @@ func (c *CMS) TermEntries(ctx context.Context, taxonomy, slug string, q content.
 		return nil, 0, err
 	}
 
-	return c.termEntries(ctx, taxonomy, slug, q, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
+	return c.termEntries(ctx, taxonomy, slug, q, false, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
 		ok, err := c.allowed(ctx, EntryAbility(content.ActionView, q.Collection))
 		if err != nil || !ok {
 			return nil, 0, err
@@ -870,8 +876,10 @@ func (c *CMS) TermEntries(ctx context.Context, taxonomy, slug string, q content.
 }
 
 // termEntries is TermEntries with the query of one collection's entries
-// run by find, which returns a page and the total.
-func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.EntryQuery, find func(context.Context, content.EntryQuery) ([]*content.Entry, int, error)) ([]*content.Entry, int, error) {
+// run by find, which returns a page and the total. public leaves out
+// entries that hold the term only inside a disabled set, as the public
+// site does not show it there.
+func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.EntryQuery, public bool, find func(context.Context, content.EntryQuery) ([]*content.Entry, int, error)) ([]*content.Entry, int, error) {
 	s, err := c.Store()
 	if err != nil {
 		return nil, 0, err
@@ -919,6 +927,7 @@ func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.
 			// collection's entries that q selects, and keep those that
 			// hold the term at any depth.
 			spec := ref.spec(slug)
+			spec.public = public
 			err := scanEntries(ctx, cq.WithOffset(0).WithLimit(0), func(ctx context.Context, pq content.EntryQuery) ([]*content.Entry, error) {
 				page, _, err := find(ctx, pq)
 				return page, err

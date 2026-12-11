@@ -392,8 +392,10 @@ func (c *CMS) subjectBlueprint(ctx context.Context, subject content.RevisionSubj
 
 // normaliseRevision passes a revision's values of the blueprint's fields
 // through their field types, as storage does when it reads an entry, so a
-// date field's value is a time again, at every depth of a compound value. A value its field type refuses,
-// after the blueprint changed, stays as stored.
+// date field's value is a time again, at every depth of a compound value.
+// A value its field type refuses, after the blueprint changed, stays as
+// stored; in a compound value only the values that fail do (see
+// content.FieldTypes.NormalizeStored).
 func (c *CMS) normaliseRevision(rev *content.Revision, bp *content.Blueprint) {
 	if bp == nil {
 		return
@@ -403,9 +405,7 @@ func (c *CMS) normaliseRevision(rev *content.Revision, bp *content.Blueprint) {
 		if !ok || v == nil {
 			continue
 		}
-		if nv, err := c.types.Normalize(f, v); err == nil {
-			rev.Data[f.Handle] = nv
-		}
+		rev.Data[f.Handle], _ = c.types.NormalizeStored(f, v)
 	}
 }
 
@@ -492,8 +492,12 @@ type RestoreResult struct {
 	// Global is the global set as stored after the restore, for a global
 	// set's revision.
 	Global *Global
-	// Dropped lists the fields the revision has values for that the
-	// blueprint no longer defines, sorted. Their values were not restored.
+	// Dropped lists the value paths of the revision's values that the
+	// blueprint no longer defines, at every depth: a field ("summary"), a
+	// child field ("cast.1.since"), or a set whose type the replicator no
+	// longer has ("blocks.0"). Top-level fields come first, sorted, then
+	// nested values in blueprint order (see [content.PruneData]). Their
+	// values were not restored.
 	Dropped []string
 	// Recreated is set when the restore created a deleted entry again.
 	Recreated bool
@@ -536,9 +540,11 @@ func (e *RestoreConflictError) Is(target error) bool { return target == storage.
 // longer passes (such as a field that became required), and the actor in
 // ctx needs what that save needs: edit on the collection, and publish when
 // the entry is published before or after, or edit on the global set.
-// Values of fields the blueprint no longer defines are dropped and listed
-// in the result. The restore is recorded as a revision with the action
-// "restored" and, unless ctx gives a message, one naming the revision.
+// Values the blueprint no longer defines, at any depth (a field, a child
+// field, or a set of a type the replicator no longer has), are dropped
+// and listed in the result. The restore is recorded as a revision with
+// the action "restored" and, unless ctx gives a message, one naming the
+// revision.
 //
 // Restoring the revision of a deleted entry creates the entry again with
 // its ID, slug, and creation time, which needs create on the collection.
@@ -550,15 +556,8 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 		return nil, err
 	}
 	res := &RestoreResult{Revision: rev}
-	data := map[string]any{}
-	for k, v := range rev.Data {
-		if _, ok := bp.Field(k); ok {
-			data[k] = v
-		} else {
-			res.Dropped = append(res.Dropped, k)
-		}
-	}
-	slices.Sort(res.Dropped)
+	data, dropped := content.PruneData(c.types, bp.Fields, rev.Data)
+	res.Dropped = dropped
 	ctx = context.WithValue(ctx, revisionActionKey{}, content.RevisionRestored)
 	if revisionMessage(ctx) == "" {
 		ctx = WithRevisionMessage(ctx, fmt.Sprintf("Restored the version of %s (revision %s)", revisionTime(rev.CreatedAt), rev.ID))
