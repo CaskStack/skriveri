@@ -1,0 +1,4 @@
+{{- if .Instructions}}<p class="skriveri-form__instructions" id="{{.ID}}-instructions">{{.Instructions}}</p>
+{{end -}}
+{{- if .Error}}<p class="skriveri-form__error" id="{{.ID}}-error"><span class="skriveri-form__error-prefix">Error:</span> {{.Error}}</p>
+{{end -}}

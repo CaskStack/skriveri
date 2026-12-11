@@ -1,0 +1,50 @@
+<div class="skriveri-form" id="{{.ID}}">
+{{- if .Submitted}}
+<p class="skriveri-form__success" role="status">{{.Success}}</p>
+{{- else if .Restricted}}
+<p class="skriveri-form__restricted">{{.RestrictionMessage}}</p>
+{{- else}}
+<form class="skriveri-form__form" method="post" action="{{.Action}}" novalidate{{if .Multipart}} enctype="multipart/form-data"{{end}} data-skriveri-form>
+{{csrfField}}
+<input type="hidden" name="_form" value="skriveri-{{.Handle}}">
+{{- if or .Errors .Problems}}
+<div class="skriveri-form__errors" role="alert" tabindex="-1" data-skriveri-errors>
+<p class="skriveri-form__errors-title">Please fix the following, then send the form again.</p>
+<ul class="skriveri-form__errors-list">
+{{- range .Errors}}
+<li>{{.}}</li>
+{{- end}}
+{{- range .Problems}}
+<li><a href="#{{.Anchor}}">{{.Label}}: {{.Message}}</a></li>
+{{- end}}
+</ul>
+</div>
+{{- end}}
+{{- range .Sections}}
+<div class="skriveri-form__section"{{if .Condition}} data-skriveri-if="{{.Condition}}"{{end}}>
+{{- if .Display}}
+<h3 class="skriveri-form__section-title">{{.Display}}</h3>
+{{- end}}
+{{- if .Instructions}}
+<p class="skriveri-form__section-instructions">{{.Instructions}}</p>
+{{- end}}
+{{- range .Fields}}
+{{.HTML}}
+{{- end}}
+</div>
+{{- end}}
+{{- if .Honeypot}}
+<div class="skriveri-form__trap" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden" aria-hidden="true">
+<label for="{{.ID}}-trap">Leave this field empty</label>
+<input type="text" id="{{.ID}}-trap" name="{{.Honeypot}}" value="" tabindex="-1" autocomplete="off">
+</div>
+{{- end}}
+<div class="skriveri-form__actions">
+<button type="submit" class="skriveri-form__submit">{{.SubmitLabel}}</button>
+</div>
+</form>
+{{- if .NeedsScript}}
+<script src="{{vendorAsset "skriveri" "form.js"}}" defer></script>
+{{- end}}
+{{- end}}
+</div>
