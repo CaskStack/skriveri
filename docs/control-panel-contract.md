@@ -493,7 +493,7 @@ A tag combobox: the terms as chips showing their titles, each with a remove butt
 
 ## Forms
 
-A form (`forms/<handle>.yaml`, or a database row) collects submissions from the public site, stores them (unless `store: false`), and sends them on through **connections** to connectors (email, webhooks, and what an application adds). The panel lists forms and their submissions, and has three tools for configuring one: the **builder** (fields and sections), **Connect** (connections), and **Settings**. Every capability here is in the service layer the console and the agent tools use as well; the pages only present it.
+A form (`forms/<handle>.yaml`, a file whichever storage driver is in use) collects submissions from the public site, stores them (unless `store: false`), and sends them on through **connections** to connectors (email, webhooks, and what an application adds). The panel lists forms and their submissions, and has three tools for configuring one: the **builder** (fields and sections), **Connect** (connections), and **Settings**. Every capability here is in the service layer the console and the agent tools use as well; the pages only present it.
 
 What the user may do is asked of the installed extensions, as for the rest of the panel (see [Extensions](extensions.md#abilities)):
 
