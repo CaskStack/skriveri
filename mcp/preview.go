@@ -29,14 +29,18 @@ type PreviewInput struct {
 	Values map[string]any
 	// Slug is the entry's slug, or empty to derive it from the title.
 	Slug string
-	// Status is the entry's status: draft or published.
+	// Status is the entry's status: draft or published; empty when the
+	// caller gave none (see KeepStatus).
 	Status content.Status
 	// Date is the entry's date, or the zero time for none.
 	Date time.Time
-	// KeepSlug, KeepStatus, and KeepDate are set when updating a preview
-	// whose caller left the attribute out: the preview keeps its own slug,
-	// status, or date, and Slug, Status, or Date is ignored.
-	KeepSlug, KeepStatus, KeepDate bool
+	// KeepSlug, KeepStatus, KeepDate, and KeepValues are set when the
+	// caller left the attribute out: Slug, Status, Date, or Values is
+	// ignored, and the service fills it in, the same for every surface:
+	// the stored entry's when Entry names one, a preview's own slug,
+	// status, and date when updating one, and otherwise a slug derived
+	// from the title, the status draft, no date, and no values.
+	KeepSlug, KeepStatus, KeepDate, KeepValues bool
 }
 
 // PreviewResult is a preview that has been started or updated.
@@ -134,10 +138,11 @@ func (t *tools) registerPreview(add func(*sdk.Tool, handler), readOnly bool) {
 	}, t.endPreview)
 }
 
-// previewEntry starts a preview, or updates one when token is given. When
-// it starts one with an entry's ID, the arguments left out are the stored
-// entry's, as update_entry leaves out what it does not change; when it
-// updates one, the slug, status, and date left out are the preview's own.
+// previewEntry starts a preview, or updates one when token is given. What
+// the arguments leave out, the service fills in: with an entry's ID, the
+// stored entry's, as update_entry leaves out what it does not change; when
+// it updates a preview, the slug, status, and date left out are the
+// preview's own; and a new entry is a draft.
 func (t *tools) previewEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
 		Collection string         `json:"collection"`
@@ -154,9 +159,13 @@ func (t *tools) previewEntry(ctx context.Context, raw json.RawMessage) (*sdk.Cal
 	if err := requireArg("collection", args.Collection, `"blog"`); err != nil {
 		return nil, err
 	}
-	in := PreviewInput{Collection: args.Collection, Entry: args.ID, Values: args.Data, Slug: args.Slug, Status: content.StatusDraft}
+	// What the call leaves out, the service fills in: the stored entry's,
+	// or the preview's own, the same for the console command.
+	in := PreviewInput{Collection: args.Collection, Entry: args.ID, Values: args.Data, Slug: args.Slug,
+		KeepSlug: args.Slug == "", KeepStatus: args.Status == nil, KeepDate: args.Date == nil, KeepValues: args.Data == nil}
 	if args.Status != nil {
 		in.Status = content.Status(*args.Status)
+		in.KeepStatus = in.Status == ""
 	}
 	if args.Date != nil && *args.Date != "" {
 		d, problem := parseDate(*args.Date)
@@ -165,28 +174,7 @@ func (t *tools) previewEntry(ctx context.Context, raw json.RawMessage) (*sdk.Cal
 		}
 		in.Date = d
 	}
-	if args.Token != "" {
-		in.KeepSlug, in.KeepStatus, in.KeepDate = args.Slug == "", args.Status == nil, args.Date == nil
-	}
-	if args.ID != "" {
-		stored, err := t.svc.Entry(ctx, args.ID)
-		if err != nil {
-			return nil, err
-		}
-		if args.Data == nil {
-			in.Values = stored.Data
-		}
-		if args.Slug == "" {
-			in.Slug = stored.Slug
-		}
-		if args.Status == nil {
-			in.Status = stored.Status
-		}
-		if args.Date == nil {
-			in.Date = stored.Date
-		}
-	}
-	if args.Token != "" && in.Values == nil {
+	if args.Token != "" && args.ID == "" && args.Data == nil {
 		return nil, invalidArgs("data", "Pass data: an update replaces the values the preview shows, and without id there is no stored entry to show instead.")
 	}
 

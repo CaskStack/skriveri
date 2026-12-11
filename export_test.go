@@ -7,6 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"go.laravel.com/cache"
+	"go.laravel.com/web"
+
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
 )
@@ -122,3 +125,22 @@ func MarkdownRenders(c *CMS) int64 { return c.site.markdown.Renders() }
 func OrderedJSONForTest(f content.Field, v any) ([]byte, error) {
 	return json.Marshal(orderedValue(nil, f, v))
 }
+
+// PreviewIndex returns the tokens an owner's index of previews holds,
+// expired ones included, as the cache keeps them.
+func PreviewIndex(ctx context.Context, owner string) ([]string, error) {
+	var out []string
+	err := withCache(func() error {
+		stored, _, err := cache.Get[[]previewIndexEntry](ctx, previewOwnerIndexKey(owner))
+		for _, e := range stored {
+			out = append(out, e.Token)
+		}
+
+		return err
+	})
+
+	return out, err
+}
+
+// MarkPreview marks res as markPreview marks a response a preview changed.
+func MarkPreview(res *web.Response) { markPreview(res) }

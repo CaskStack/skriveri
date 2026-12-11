@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 
 	"go.laravel.com/web"
@@ -177,9 +178,25 @@ func previewing(r *web.Request, h web.Handler) *web.Response {
 	return res
 }
 
+// PreviewFrameHeader is the response header that says the split view will
+// be blank: it is set, with the value "blocked", on a previewed response
+// whose own headers forbid framing, which the application set on purpose.
+const PreviewFrameHeader = "X-Skriveri-Preview-Frame"
+
 // markPreview marks a response a preview changed: no cache keeps it, no
 // search engine indexes it, and only the site's own pages may frame it,
 // which is how the control panel shows it.
+//
+// Framing follows one rule: a preview never loosens what the application
+// said about framing, and never removes a header it set. An application that
+// forbids framing (X-Frame-Options: DENY, or a Content-Security-Policy whose
+// frame-ancestors is 'none') said it on purpose, so its headers stay as
+// they are, nothing is added, and the response carries PreviewFrameHeader:
+// the split view is blank for that application until it lets its own pages
+// frame them. Otherwise (no header, or X-Frame-Options: SAMEORIGIN, which
+// already allows the panel's frame), a Content-Security-Policy of
+// frame-ancestors 'self' is added to the application's own policy, which
+// can only narrow it, and X-Frame-Options stays.
 func markPreview(res *web.Response) {
 	if res == nil {
 		return
@@ -190,11 +207,39 @@ func markPreview(res *web.Response) {
 	res.Header.Set("Cache-Control", "no-store")
 	res.Header.Set("X-Robots-Tag", "noindex, nofollow")
 	res.Header.Set("X-Skriveri-Preview", "1")
-	// frame-ancestors takes the place of X-Frame-Options. The policy is
-	// added to the application's own, if it has one, so it never loosens
-	// it.
-	res.Header.Del("X-Frame-Options")
+	if forbidsFraming(res.Header) {
+		res.Header.Set(PreviewFrameHeader, "blocked")
+		return
+	}
 	res.Header.Add("Content-Security-Policy", "frame-ancestors 'self'")
+}
+
+// forbidsFraming reports whether a response's headers forbid every frame:
+// X-Frame-Options: DENY, or a Content-Security-Policy with a frame-ancestors
+// directive that allows nothing ('none'). Browsers that read
+// frame-ancestors ignore X-Frame-Options, so adding a policy to a response
+// that says DENY would loosen it.
+func forbidsFraming(h http.Header) bool {
+	for _, v := range h.Values("X-Frame-Options") {
+		for _, part := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), "deny") {
+				return true
+			}
+		}
+	}
+	for _, policy := range h.Values("Content-Security-Policy") {
+		for _, directive := range strings.Split(policy, ";") {
+			fields := strings.Fields(directive)
+			if len(fields) < 2 || !strings.EqualFold(fields[0], "frame-ancestors") {
+				continue
+			}
+			if len(fields) == 2 && strings.EqualFold(fields[1], "'none'") {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // resolvePreview returns the entry a preview token shows to r, or nil when

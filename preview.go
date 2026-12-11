@@ -79,26 +79,40 @@ type PreviewInput struct {
 	// Values are the entry's field values by handle, in plain form, as a
 	// form or JSON gives them: text, numbers, booleans, lists, and maps
 	// (dates as text, such as "2024-05-01"). They are normalised with the
-	// blueprint whenever the preview is shown.
+	// blueprint whenever the preview is shown. Their JSON may hold at most
+	// [MaxPreviewBytes].
 	Values map[string]any
-	// Slug is the entry's slug. When it is empty, it is derived from the
-	// "title" value, as the control panel and the MCP server derive one.
+	// Slug is the entry's slug. When it is empty (and KeepSlug is not
+	// set), it is derived from the "title" value, as the control panel and
+	// the MCP server derive one.
 	Slug string
-	// Status is the entry's status: draft, published, or empty for
-	// published.
+	// Status is the entry's status: draft or published. An explicit status
+	// always wins. When it is empty (and KeepStatus is not set), it is the
+	// stored entry's status when Entry names one, and draft otherwise: the
+	// one rule every surface (the control panel, the MCP tools, and the
+	// console command) gets.
 	Status content.Status
 	// Date is the entry's date, or the zero time for none. A new entry of
 	// a dated collection without one is dated now, as saving dates it.
 	Date time.Time
 
-	// KeepSlug, KeepStatus, and KeepDate are for [CMS.UpdatePreview]: each
-	// leaves the preview's own slug, status, or date as it is, and ignores
-	// Slug, Status, or Date, for a caller that was not given the attribute
-	// (an agent or a command that changes only the values). A caller that
-	// always has all three, such as the control panel, leaves them false,
-	// and an empty Slug, Status, or Date then means what it does for
-	// [CMS.StartPreview]. [CMS.StartPreview] ignores them.
-	KeepSlug, KeepStatus, KeepDate bool
+	// KeepSlug, KeepStatus, KeepDate, and KeepValues say that the caller
+	// was not given the attribute (an agent or a command that changes only
+	// some), and ignore Slug, Status, Date, or Values. The service then
+	// fills the attribute in, so every surface fills it in alike:
+	//
+	//   - starting a preview of a stored entry (Entry is set), or updating
+	//     a preview of one for the values: the stored entry's;
+	//   - updating a preview, for a slug, status, or date: the preview's
+	//     own, as it is;
+	//   - starting a preview of an entry that has never been saved: a slug
+	//     derived from the title, the status draft, no date, and no
+	//     values.
+	//
+	// A caller that always has all four, such as the control panel, leaves
+	// them false, and an empty Slug, Status, or Date, or a nil Values,
+	// then means what its own documentation says.
+	KeepSlug, KeepStatus, KeepDate, KeepValues bool
 }
 
 // Preview is a preview that has been started or updated.
@@ -230,11 +244,20 @@ type storedPreview struct {
 // *content.ValidationError refuses the preview when one is invalid, or when
 // there is no slug and no title to derive one from. The values never refuse
 // it: a value its field refuses is left out of the preview and listed in
-// [Preview.Problems], and required fields are not enforced.
+// [Preview.Problems], and required fields are not enforced; but values
+// whose JSON is over [MaxPreviewBytes] are refused with a
+// *PreviewTooLargeError. An owner keeps at most [MaxPreviewsPerOwner]
+// previews: starting one more ends the owner's oldest.
+//
+// An entry's status is in's, or when in has none, the stored entry's, or
+// draft for an entry that has never been saved (see [PreviewInput]).
 //
 // Nothing is written to the content store. ctx must carry the application,
 // whose cache keeps the preview; with several processes, they need a
-// shared cache store.
+// shared cache store. The console command and the stdio MCP server, which
+// are such processes, refuse to start a preview with a
+// *PreviewUnavailableError of code [CodePreviewCacheNotShared] while the
+// store keeps values in each process's own memory.
 func (c *CMS) StartPreview(ctx context.Context, in PreviewInput) (*Preview, error) {
 	return c.keepPreview(ctx, "", nil, in)
 }
@@ -270,11 +293,50 @@ func (c *CMS) EndPreview(ctx context.Context, token string) error {
 		return err
 	}
 
-	return withCache(func() error { return cache.Forget(ctx, previewCacheKey+token) })
+	return c.forgetPreview(ctx, token, sp)
+}
+
+// CanPreview reports whether the actor in ctx may preview an entry of
+// collection col, and when not, why, in words for the people using the
+// control panel. e is the stored entry, or nil for one that has not been
+// saved, which is previewed as a draft. It asks what [CMS.StartPreview]
+// asks first: that the collection has a route, and that the actor may save
+// the entry (create or edit, publish when the entry is published, and work
+// in its site). The control panel's preview prop uses it, so what the edit
+// page offers is what a start would allow. It does not read the cache, and
+// does not check that the route gives the entry a URL.
+func (c *CMS) CanPreview(ctx context.Context, col *content.Collection, e *content.Entry) (ok bool, reason string) {
+	if !c.cfg.ControlPanel {
+		return false, previewPanelOff(col.Handle, "").EditorReason()
+	}
+	if col.Route == "" {
+		return false, previewNoRoute(col, "").EditorReason()
+	}
+	probe := &content.Entry{Collection: col.Handle, Status: content.StatusDraft}
+	if e != nil {
+		probe = &content.Entry{ID: e.ID, Collection: col.Handle, Site: e.Site, Status: e.Status}
+	}
+	err := c.allowSave(ctx, probe)
+	if err == nil {
+		return true, ""
+	}
+	var ferr *ForbiddenError
+	if !errors.As(err, &ferr) {
+		return false, "A preview can't be started right now. Try again, or ask a developer to look at the application's log."
+	}
+	switch {
+	case ferr.Site != "":
+		return false, "You don't have access to the site this entry is on, so you can't preview it."
+	case ferr.Action == string(content.ActionPublish):
+		return false, "This entry is published, and you don't have permission to publish in this collection, so you can't preview it: a preview needs the permission to save the entry as it is."
+	}
+
+	return false, "You don't have permission to save entries in this collection, so you can't preview them."
 }
 
 // keepPreview checks in and keeps it under token (a new one when token is
-// empty); previous is the preview it replaces, or nil.
+// empty); previous is the preview it replaces, or nil. It is the one place
+// that fills in what in's caller did not give (see [PreviewInput]).
 func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPreview, in PreviewInput) (*Preview, error) {
 	if !c.cfg.ControlPanel {
 		return nil, previewPanelOff(in.Collection, cmp.Or(in.Entry, in.Slug))
@@ -291,6 +353,14 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 			return nil, verr
 		}
 		in.Collection, in.Entry = previous.Collection, previous.Entry
+	}
+	if err := c.checkPreviewReachable(ctx, in.Collection, cmp.Or(in.Entry, in.Slug)); err != nil {
+		return nil, err
+	}
+	// What the caller did not give: a preview's own slug, status, and date
+	// on an update, which are known now; the rest waits for the stored
+	// entry, below.
+	if previous != nil {
 		if in.KeepSlug {
 			in.Slug = previous.Slug
 		}
@@ -301,29 +371,24 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 			in.Date = previous.Date
 		}
 	}
+	statusKnown := in.Status != "" && !in.KeepStatus || previous != nil && in.KeepStatus
 	s, err := c.Store()
 	if err != nil {
 		return nil, err
 	}
-	sp := &storedPreview{Kind: PreviewKindEntry, Collection: in.Collection, Entry: in.Entry, Status: string(in.Status), Date: in.Date}
+	sp := &storedPreview{Kind: PreviewKindEntry, Collection: in.Collection, Entry: in.Entry}
 	if previous != nil {
 		sp.Owner = previous.Owner
 	} else if a, ok := ActorFrom(ctx); ok {
 		sp.Owner = a.ID
 	}
-	sp.Slug = in.Slug
-	if sp.Slug == "" {
-		title, _ := in.Values["title"].(string)
-		sp.Slug = content.Slugify(title)
-	}
-	if sp.Slug == "" {
-		return nil, &content.ValidationError{Collection: in.Collection, Entry: in.Entry, Errors: []content.FieldError{{
-			Field: content.AttrSlug, Rule: RulePreviewNeedsSlug,
-			Message: `a preview needs the entry's slug, or a title to derive one from: give the entry a slug such as "hello-world", or a title with letters or digits`,
-		}}}
-	}
 	// The same check as saving, before anything about the entry is read.
+	// A status that is not known yet is the one a new entry gets, draft; a
+	// stored entry's own status counts in allowSave whatever is passed.
 	probe := &content.Entry{ID: sp.Entry, Collection: sp.Collection, Status: in.Status}
+	if !statusKnown {
+		probe.Status = content.StatusDraft
+	}
 	if err := c.allowSave(ctx, probe); err != nil {
 		return nil, err
 	}
@@ -346,6 +411,50 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 			}}}
 		}
 	}
+	// Fill in the rest: the stored entry's, or what a new entry gets.
+	values := in.Values
+	if previous == nil && in.KeepSlug {
+		in.Slug = ""
+		if stored != nil {
+			in.Slug = stored.Slug
+		}
+	}
+	if previous == nil && in.KeepDate {
+		in.Date = time.Time{}
+		if stored != nil {
+			in.Date = stored.Date
+		}
+	}
+	if !statusKnown {
+		in.Status = content.StatusDraft
+		if stored != nil {
+			in.Status = stored.Status
+		}
+	}
+	if in.KeepValues {
+		switch {
+		case stored != nil:
+			values = stored.Data
+		case previous != nil:
+			if values, err = decodePlain(previous.Values); err != nil {
+				return nil, fmt.Errorf("skriveri: a preview's values in the cache cannot be read: %w", err)
+			}
+		default:
+			values = nil
+		}
+	}
+	sp.Status, sp.Date = string(in.Status), in.Date
+	sp.Slug = in.Slug
+	if sp.Slug == "" {
+		title, _ := values["title"].(string)
+		sp.Slug = content.Slugify(title)
+	}
+	if sp.Slug == "" {
+		return nil, &content.ValidationError{Collection: in.Collection, Entry: in.Entry, Errors: []content.FieldError{{
+			Field: content.AttrSlug, Rule: RulePreviewNeedsSlug,
+			Message: `a preview needs the entry's slug, or a title to derive one from: give the entry a slug such as "hello-world", or a title with letters or digits`,
+		}}}
+	}
 	// The entry's attributes are checked as saving checks them: a preview
 	// cannot show a slug, status, or date the entry could not have.
 	attrs := &content.Entry{ID: sp.Entry, Collection: sp.Collection, Slug: sp.Slug, Status: in.Status}
@@ -363,13 +472,15 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 	if col.Route == "" {
 		return nil, previewNoRoute(col, cmp.Or(sp.Entry, sp.Slug))
 	}
-	values := in.Values
 	if values == nil {
 		values = map[string]any{}
 	}
 	raw, err := json.Marshal(values)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: the values to preview cannot be kept as JSON: %w; give plain values (text, numbers, booleans, lists, and maps)", err)
+	}
+	if len(raw) > MaxPreviewBytes {
+		return nil, &PreviewTooLargeError{Collection: col.Handle, Entry: cmp.Or(sp.Entry, sp.Slug), Size: len(raw), Limit: MaxPreviewBytes}
 	}
 	sp.Values = raw
 	now := clockNow(ctx).UTC()
@@ -410,7 +521,7 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 			return nil, err
 		}
 	}
-	if err := withCache(func() error { return cache.Put(ctx, previewCacheKey+token, sp, PreviewLifetime) }); err != nil {
+	if err := c.storePreview(ctx, token, sp); err != nil {
 		return nil, err
 	}
 

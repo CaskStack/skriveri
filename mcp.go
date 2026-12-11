@@ -202,7 +202,9 @@ func (cmd *mcpCommand) Run(ctx context.Context, con *console.Console) error {
 	// the process's own, even with -q, and diagnostics go to standard
 	// error. The console's input is nil when standard input is a pipe, as
 	// it is under an MCP client, so the server reads the process's own.
-	return mcp.ServeStdio(cmd.cms.MCPContext(ctx), cmd.cms.MCPService(), cmd.cms.mcpOptions(cfg, logger), os.Stdin, os.Stdout)
+	// A preview started here is kept in this process's cache, which the web
+	// server may not share, so the preview tool checks the cache store.
+	return mcp.ServeStdio(cmd.cms.MCPContext(outsideWeb(ctx)), cmd.cms.MCPService(), cmd.cms.mcpOptions(cfg, logger), os.Stdin, os.Stdout)
 }
 
 // The preview tools' service: the methods of CMS's live preview, with the
@@ -241,7 +243,7 @@ func (s mcpService) PreviewEnd(ctx context.Context, token string) error {
 // previewInputOf returns the service's input for an MCP preview's input.
 func previewInputOf(in mcp.PreviewInput) PreviewInput {
 	return PreviewInput{Collection: in.Collection, Entry: in.Entry, Values: in.Values, Slug: in.Slug, Status: in.Status, Date: in.Date,
-		KeepSlug: in.KeepSlug, KeepStatus: in.KeepStatus, KeepDate: in.KeepDate}
+		KeepSlug: in.KeepSlug, KeepStatus: in.KeepStatus, KeepDate: in.KeepDate, KeepValues: in.KeepValues}
 }
 
 // previewResultOf returns the MCP result of a preview.
@@ -250,15 +252,18 @@ func previewResultOf(p *Preview) *mcp.PreviewResult {
 }
 
 // previewCode returns the code and the message of a preview's failure: a
-// *PreviewUnavailableError or a *PreviewNotFoundError, which the tools and
-// the console commands report with their codes. ok is false for any other
+// *PreviewUnavailableError, *PreviewTooLargeError, or *PreviewNotFoundError,
+// which the tools and the console commands report with their codes. ok is false for any other
 // error.
 func previewCode(err error) (code, message string, ok bool) {
 	var unavailable *PreviewUnavailableError
 	var notFound *PreviewNotFoundError
+	var tooLarge *PreviewTooLargeError
 	switch {
 	case errors.As(err, &unavailable):
 		return unavailable.Kind, unavailable.Message, true
+	case errors.As(err, &tooLarge):
+		return CodePreviewTooLarge, tooLarge.Error(), true
 	case errors.As(err, &notFound):
 		return CodePreviewNotFound, notFound.Error(), true
 	}

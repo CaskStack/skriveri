@@ -118,12 +118,13 @@ func (c *CMS) previewAnswer(r *web.Request, in PreviewInput, p *Preview) *web.Re
 // previewFailure maps an error from the preview service to the JSON to
 // answer with: 403 forbidden; 404 preview_not_found, collection_not_found,
 // or entry_not_found; 422 with the preview_* code of why the entry cannot
-// be previewed, or with errors keyed slug, status, date, collection, or id
+// be previewed (preview_too_large among them), or with errors keyed slug, status, date, collection, or id
 // as a save's are. Anything else fails as usual.
 func (c *CMS) previewFailure(r *web.Request, in PreviewInput, err error) *web.Response {
 	var (
 		notFound    *PreviewNotFoundError
 		unavailable *PreviewUnavailableError
+		tooLarge    *PreviewTooLargeError
 		verr        *content.ValidationError
 		missing     *storage.NotFoundError
 	)
@@ -134,6 +135,8 @@ func (c *CMS) previewFailure(r *web.Request, in PreviewInput, err error) *web.Re
 		return assetJSONError(http.StatusNotFound, CodePreviewNotFound, "This preview has ended or expired. Start a new one.", nil)
 	case errors.As(err, &unavailable):
 		return assetJSONError(http.StatusUnprocessableEntity, unavailable.Kind, unavailable.EditorReason(), nil)
+	case errors.As(err, &tooLarge):
+		return assetJSONError(http.StatusUnprocessableEntity, CodePreviewTooLarge, tooLarge.EditorReason(), nil)
 	case errors.As(err, &verr):
 		if fe := verr.For(content.AttrSlug); fe != nil && fe.Rule == RulePreviewNeedsSlug {
 			var invalid validation.Errors
@@ -153,10 +156,8 @@ func (c *CMS) previewFailure(r *web.Request, in PreviewInput, err error) *web.Re
 // previewProps returns the preview prop of the entry edit page: whether a
 // preview can be started for the entry as it is now, why not when it can't,
 // and what the panel needs to call the preview routes. e is nil for a new
-// entry, which starts as a draft: it needs create, and an entry that is
-// published needs edit and publish, as saving it does. The reasons are the
-// wording of [PreviewUnavailableError.Reason], so a refused call and this
-// prop say the same.
+// entry, which starts as a draft. The answer is the service's
+// ([CMS.CanPreview]), so this prop and a refused call say the same.
 func (c *CMS) previewProps(r *web.Request, col *content.Collection, e *content.Entry) map[string]any {
 	base := c.cfg.ControlPanelPath + "/preview"
 	props := map[string]any{
@@ -168,19 +169,10 @@ func (c *CMS) previewProps(r *web.Request, col *content.Collection, e *content.E
 		"parameter":        PreviewParameter,
 		"lifetime_seconds": int(PreviewLifetime / time.Second),
 	}
-	action := content.ActionCreate
-	if e != nil {
-		action = content.ActionEdit
-	}
-	switch {
-	case col.Route == "":
-		props["reason"] = previewNoRoute(col, "").EditorReason()
-	case c.allowEntries(r, action, col.Handle) != nil:
-		props["reason"] = "You don't have permission to save entries in this collection, so you can't preview them."
-	case e != nil && (e.Status == "" || e.Status == content.StatusPublished) && c.allowEntries(r, content.ActionPublish, col.Handle) != nil:
-		props["reason"] = "This entry is published, and you don't have permission to publish in this collection, so you can't preview it: a preview needs the permission to save the entry as it is."
-	default:
+	if ok, reason := c.CanPreview(r, col, e); ok {
 		props["available"] = true
+	} else {
+		props["reason"] = reason
 	}
 
 	return props

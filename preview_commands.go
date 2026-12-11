@@ -76,6 +76,9 @@ func (cmd *entryPreviewCommand) run(ctx context.Context, con *console.Console) e
 	if cmd.token == "" && len(con.Args) == 0 {
 		return required(con, "id", example)
 	}
+	// The preview is kept in this process's cache: the service refuses it
+	// unless the web server can read the cache too.
+	ctx = outsideWeb(ctx)
 	values, err := previewValues(cmd.data)
 	if err != nil {
 		return err
@@ -84,24 +87,12 @@ func (cmd *entryPreviewCommand) run(ctx context.Context, con *console.Console) e
 	if err != nil {
 		return err
 	}
-	in := PreviewInput{Collection: collection, Values: values, Slug: cmd.slug, Status: content.Status(cmd.status)}
-	if cmd.token != "" {
-		// An update changes what it is given: the preview keeps the rest.
-		in.KeepSlug, in.KeepStatus, in.KeepDate = cmd.slug == "", cmd.status == "", cmd.date == ""
-	}
+	// What the command leaves out, the service fills in: the stored
+	// entry's, or the preview's own, the same for the preview_entry tool.
+	in := PreviewInput{Collection: collection, Values: values, Slug: cmd.slug, Status: content.Status(cmd.status),
+		KeepSlug: cmd.slug == "", KeepStatus: cmd.status == "", KeepDate: cmd.date == "", KeepValues: values == nil}
 	if stored != nil {
 		in.Entry, in.Collection = stored.ID, stored.Collection
-		if in.Values == nil {
-			in.Values = stored.Data
-		}
-		if in.Slug == "" {
-			in.Slug = stored.Slug
-		}
-		if in.Status == "" {
-			in.Status = stored.Status
-		}
-	} else if in.Status == "" {
-		in.Status = content.StatusDraft
 	}
 	if cmd.date == "none" {
 		in.Date = time.Time{}
@@ -111,10 +102,8 @@ func (cmd *entryPreviewCommand) run(ctx context.Context, con *console.Console) e
 			return err
 		}
 		in.Date = d
-	} else if stored != nil {
-		in.Date = stored.Date
 	}
-	if cmd.token != "" && in.Values == nil {
+	if cmd.token != "" && stored == nil && values == nil {
 		return usageError("data", "skriveri: give --data: an update replaces the values the preview shows, and without an entry there are no stored values to show instead")
 	}
 
