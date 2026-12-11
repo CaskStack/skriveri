@@ -3,11 +3,13 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { Layout } from '../components/Layout';
 import { useCan } from '../lib/can';
+import { formatRelative, formatDateTime } from '../lib/dates';
+import type { DashboardForm } from '../lib/forms';
 import { cpUrl } from '../lib/paths';
 import type { DashboardProps, ProblemKind } from '../types';
 
 export default function Dashboard() {
-    const { skriveri, collections = [], problems = [] } = usePage<DashboardProps>().props;
+    const { skriveri, collections = [], problems = [], forms = [] } = usePage<DashboardProps & { forms?: DashboardForm[] }>().props;
     const base = skriveri.path;
     const can = useCan();
 
@@ -101,6 +103,52 @@ export default function Dashboard() {
                                 </li>
                             );
                         })}
+                    </ul>
+                </section>
+            )}
+
+            {forms.length > 0 && (
+                <section aria-labelledby="forms-title" className="mt-8">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                        <h2 id="forms-title" className="text-sm font-medium text-muted">
+                            Forms
+                        </h2>
+                        <Link href={cpUrl(base, 'forms')} className="rounded text-sm font-medium text-accent hover:text-accent-hover">
+                            All forms
+                        </Link>
+                    </div>
+                    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {forms.map((form) => (
+                            <li key={form.handle} className="sk-card group relative flex flex-col p-5 transition-shadow hover:shadow-md hover:shadow-black/5 has-[h3_a:focus-visible]:outline-2 has-[h3_a:focus-visible]:outline-offset-2 has-[h3_a:focus-visible]:outline-accent">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <h3 className="truncate font-semibold text-ink">
+                                            <Link href={cpUrl(base, 'forms', form.handle)} className="rounded after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none">
+                                                {form.title}
+                                            </Link>
+                                        </h3>
+                                        <p className="mt-0.5 truncate font-mono text-xs text-subtle">{form.handle}</p>
+                                    </div>
+                                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                                        <Icon name="mail" />
+                                    </span>
+                                </div>
+                                <p className="mt-5 text-3xl font-semibold tracking-tight text-ink tabular-nums">{form.count}</p>
+                                <p className="text-sm text-muted">{form.count === 1 ? 'submission' : 'submissions'}</p>
+                                <p className="mt-5 border-t border-line pt-3 text-xs text-muted">
+                                    {form.latest ? (
+                                        <>
+                                            Latest{' '}
+                                            <time dateTime={form.latest} title={formatDateTime(form.latest)}>
+                                                {formatRelative(form.latest)}
+                                            </time>
+                                        </>
+                                    ) : (
+                                        'No submissions yet'
+                                    )}
+                                </p>
+                            </li>
+                        ))}
                     </ul>
                 </section>
             )}

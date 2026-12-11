@@ -1,6 +1,8 @@
 // Types for the control panel's pages. They mirror
 // docs/control-panel-contract.md; change both together.
 
+import type { FormCan } from './lib/forms';
+
 export type Status = 'draft' | 'published';
 
 /** What the user may do with one collection's entries. */
@@ -11,6 +13,9 @@ export type TaxonomyAbilities = { view: boolean; edit: boolean; delete: boolean 
 
 /** What the user may do with one global set's values. */
 export type GlobalAbilities = { view: boolean; edit: boolean };
+
+/** What the user may do with forms; the pages' `permissions` prop carries one form's. */
+export type FormsAbilities = { create: boolean; forms: Record<string, FormCan> };
 
 /** What the user may do with assets. */
 export type AssetAbilities = { view: boolean; upload: boolean; delete: boolean; folders: boolean };
@@ -28,6 +33,8 @@ export type Abilities = {
     problems: boolean;
     /** The taxonomies the user may view; absent from a backend that predates taxonomies. */
     taxonomies?: Record<string, TaxonomyAbilities>;
+    /** The forms the user may view; absent from a backend that predates forms. */
+    forms?: FormsAbilities;
 };
 
 /** One of the contexts a switcher offers. */
@@ -66,6 +73,8 @@ export type SharedProps = {
         assets?: { url: string };
         /** The taxonomies the user may view; absent from a backend that predates taxonomies. */
         taxonomies?: { handle: string; title: string }[];
+        /** The forms the user may view; absent from a backend that predates forms. */
+        forms?: { handle: string; title: string }[];
     };
     flash?: { success?: string; error?: string };
     errors: Record<string, string>;
