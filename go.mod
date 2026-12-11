@@ -2,6 +2,8 @@ module github.com/caskstack/skriveri
 
 go 1.27
 
+toolchain go1.27.4
+
 require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/modelcontextprotocol/go-sdk v1.9.0

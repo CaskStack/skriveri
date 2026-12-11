@@ -2,6 +2,8 @@ module app
 
 go 1.27
 
+toolchain go1.27.4
+
 require (
 	github.com/caskstack/skriveri v0.0.0
 	go.laravel.com v0.2.0
