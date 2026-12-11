@@ -1,13 +1,16 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { Fragment, useCallback, useEffect, useRef, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, type FormEvent } from 'react';
 import { ChangeMessage } from '../../components/ChangeMessage';
 import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { emptyValue } from '../../fields';
-import { FieldShell, fieldId } from '../../fields/FieldShell';
+import { FieldErrorsProvider } from '../../fields/FieldErrors';
+import { FieldShell } from '../../fields/FieldShell';
 import { globalPermission, useCan } from '../../lib/can';
+import { compareOrder, errorLabel, errorOrder, errorTargetId, summaryKeys, topLevelError, valuePathOf } from '../../lib/fieldErrors';
 import { cpUrl } from '../../lib/paths';
+import { focusValuePath } from '../../lib/structured';
 import { historyUrl } from '../../lib/revisions';
 import type { Blueprint, GlobalsEditProps } from '../../types';
 
@@ -43,10 +46,6 @@ export default function GlobalsEdit() {
     return <GlobalForm key={`${global.handle}:${switcher?.current ?? ''}`} />;
 }
 
-function fieldHandle(key: string): string {
-    return key.startsWith('data.') ? key.slice(5).split('.')[0] : key;
-}
-
 function GlobalForm() {
     const { skriveri, global, blueprint, values, options, fallback, readonly_reason: readonlyReason, details = [] } = usePage<GlobalsEditProps>().props;
     const base = skriveri.path;
@@ -75,26 +74,21 @@ function GlobalForm() {
             data: on ? prev.data : { ...prev.data, [handle]: fallback?.defaults[handle] ?? emptyValue(blueprint.fields.find((f) => f.handle === handle)!) },
         }));
     const errors = form.errors as Record<string, string>;
-    const order = (key: string) => {
-        const index = blueprint.fields.findIndex((f) => f.handle === fieldHandle(key));
-
-        return index === -1 ? blueprint.fields.length : index;
-    };
-    const errorKeys = Object.keys(errors).sort((a, b) => order(a) - order(b));
+    // List problems in the order the form shows them; a nested one sits with its field.
+    const errorKeys = useMemo(
+        () =>
+            summaryKeys(errors)
+                .map((key) => ({ key, order: errorOrder(key, blueprint.fields, form.data.data, () => blueprint.fields.length) }))
+                .sort((a, b) => compareOrder(a.order, b.order))
+                .map((e) => e.key),
+        [errors, blueprint.fields, form.data.data],
+    );
     const summaryRef = useRef<HTMLDivElement>(null);
 
     const setField = useCallback(
         (handle: string, value: unknown) => form.setData((prev) => ({ ...prev, data: { ...prev.data, [handle]: value } })),
         [form.setData],
     );
-
-    const fieldError = (handle: string): string | undefined => {
-        const key = `data.${handle}`;
-        if (errors[key]) return errors[key];
-        const nested = errorKeys.find((k) => k.startsWith(`${key}.`));
-
-        return nested ? errors[nested] : undefined;
-    };
 
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
@@ -207,24 +201,30 @@ function GlobalForm() {
                             </h2>
                             <ul className="mt-2 space-y-1 pl-6 text-sm">
                                 {errorKeys.map((key) => {
-                                    const handle = fieldHandle(key);
-                                    const field = blueprint.fields.find((f) => f.handle === handle);
+                                    const target = errorTargetId(key, (k) => k);
 
                                     return (
                                         <li key={key}>
                                             <a
-                                                href={`#${fieldId(handle)}`}
+                                                href={`#${target}`}
                                                 className="text-ink underline decoration-danger/40 underline-offset-2 hover:decoration-danger"
                                                 onClick={(event) => {
-                                                    const target = document.getElementById(fieldId(handle));
-                                                    if (target) {
+                                                    const path = valuePathOf(key);
+                                                    if (path !== null) {
+                                                        // A value inside a compound field may be hidden in a collapsed set.
+                                                        if (focusValuePath(path)) event.preventDefault();
+
+                                                        return;
+                                                    }
+                                                    const element = document.getElementById(target);
+                                                    if (element) {
                                                         event.preventDefault();
-                                                        target.scrollIntoView({ block: 'center' });
-                                                        target.focus({ preventScroll: true });
+                                                        element.scrollIntoView({ block: 'center' });
+                                                        element.focus({ preventScroll: true });
                                                     }
                                                 }}
                                             >
-                                                <span className="font-medium">{field ? field.display || field.handle : handle}:</span> {errors[key]}
+                                                <span className="font-medium">{errorLabel(key, errors, blueprint.fields, (k) => k)}:</span> {errors[key]}
                                             </a>
                                         </li>
                                     );
@@ -240,13 +240,14 @@ function GlobalForm() {
                                     The <code className="font-mono text-xs">{blueprint.handle}</code> blueprint has no fields yet.
                                 </p>
                             ) : (
-                                blueprint.fields.map((field) => {
+                                <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void}>
+                                {blueprint.fields.map((field) => {
                                     const shell = (
                                         <FieldShell
                                             field={field}
                                             value={form.data.data[field.handle]}
                                             onChange={(value) => setField(field.handle, value)}
-                                            error={fieldError(field.handle)}
+                                            error={topLevelError(field, errors)}
                                             values={form.data.data}
                                             entryOptions={options?.entries ?? {}}
                                             termOptions={options?.terms ?? {}}
@@ -284,7 +285,8 @@ function GlobalForm() {
                                             </div>
                                         </div>
                                     );
-                                })
+                                })}
+                                </FieldErrorsProvider>
                             )}
                         </section>
 

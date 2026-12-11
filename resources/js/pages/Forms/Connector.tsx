@@ -289,7 +289,7 @@ function Connector() {
                                             Enabled
                                             <span className="block text-xs font-normal text-muted">A connection that is off is kept but sends nothing.</span>
                                         </label>
-                                        <ToggleField field={enabledField} id={`${headingId}-enabled`} value={item.enabled} onChange={(on) => patch(item.key, { enabled: on === true })} values={{}} entryOptions={{}} error={own.enabled} />
+                                        <ToggleField field={enabledField} id={`${headingId}-enabled`} path="enabled" definitionPath="enabled" value={item.enabled} onChange={(on) => patch(item.key, { enabled: on === true })} values={{}} entryOptions={{}} error={own.enabled} />
                                     </div>
                                     {own.enabled && <FieldError id={`${headingId}-enabled-error`} message={own.enabled} />}
                                     {other.map(([key, message]) => (

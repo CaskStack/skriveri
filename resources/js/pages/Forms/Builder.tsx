@@ -1123,6 +1123,8 @@ function FieldSettings({ node, type, errors, reserved, submissions, operators, c
                     <ToggleField
                         field={requiredField}
                         id="fb-required"
+                        path="required"
+                        definitionPath="required"
                         value={def.required === true}
                         onChange={(on) =>
                             onDef((d) => {

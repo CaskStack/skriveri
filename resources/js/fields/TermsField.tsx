@@ -23,14 +23,14 @@ type Choice = { kind: 'term'; term: TermOption } | { kind: 'create'; slug: strin
  * used first, and adds whatever is typed as a new term. The value stays a
  * list of term slugs; the chips show titles.
  */
-export function TermsField({ field, id, value, onChange, termOptions, error, describedBy }: FieldProps) {
+export function TermsField({ field, id, definitionPath, value, onChange, termOptions, error, describedBy }: FieldProps) {
     const page = usePage<SharedProps>().props;
     const api = useMemo(() => termsApi(page.skriveri.path), [page.skriveri.path]);
     const label = field.display || field.handle;
     const slugs = asStrings(value);
     const max = configNumber(field.config, 'max_items');
     const full = max !== undefined && slugs.length >= max;
-    const options = termOptions?.[field.handle];
+    const options = termOptions?.[definitionPath];
     const taxonomy = options?.taxonomy ?? { handle: configString(field.config, 'taxonomy') ?? '', title: '', access: 'ok' as const };
     const searchable = taxonomy.access === 'ok' && taxonomy.handle !== '';
     const taxonomyName = taxonomy.title || termTitle(taxonomy.handle);
