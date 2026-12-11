@@ -62,7 +62,7 @@ func (s errorScope) message(fe content.FieldError) string {
 	if _, isItem := content.PathIndex(content.PathBase(fe.Field)); isItem && fe.Rule == "type" && f.Nests() {
 		return "This item can't be read. Remove it and add it again."
 	}
-	if msg := fieldMessage(fe, f); msg != "" {
+	if msg := fieldMessage(s.types, fe, f); msg != "" {
 		return msg
 	}
 
@@ -210,10 +210,10 @@ func (s errorScope) label(path string) string {
 		}
 		parts = append(parts, fieldDisplay(f))
 		fields = nil
-		switch {
-		case f.Type == content.GroupFieldType:
+		switch shape, _ := compoundShape(s.types, f); {
+		case shape == content.ShapeGroup:
 			fields = f.Fields
-		case f.Type == content.GridFieldType || f.Type == content.ReplicatorFieldType || len(f.Sets) > 0:
+		case shape == content.ShapeGrid || shape == content.ShapeReplicator || len(f.Sets) > 0:
 			list = &f
 		case f.Nests() && isListValue(value):
 			list = &f
@@ -269,15 +269,15 @@ func (s errorScope) addError(invalid *validation.Errors, key string, fe content.
 
 // fieldMessage words an error with a data field, or returns "" for a rule
 // it doesn't know.
-func fieldMessage(fe content.FieldError, f content.Field) string {
+func fieldMessage(types *content.FieldTypes, fe content.FieldError, f content.Field) string {
 	switch fe.Rule {
 	case "required":
-		switch f.Type {
-		case content.GridFieldType:
+		switch shape, _ := compoundShape(types, f); shape {
+		case content.ShapeGrid:
 			return "Add at least one row."
-		case content.ReplicatorFieldType:
+		case content.ShapeReplicator:
 			return "Add at least one set."
-		case content.GroupFieldType:
+		case content.ShapeGroup:
 			return "Fill in at least one field in this group."
 		}
 		return "This field is required."
@@ -312,10 +312,10 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 		return "Choose one of: " + strings.Join(labels, ", ") + "."
 	case "max_items":
 		n, ok := param(fe, f, "max", "max_items")
-		switch f.Type {
-		case content.GridFieldType, content.GroupFieldType:
+		switch shape, _ := compoundShape(types, f); shape {
+		case content.ShapeGrid, content.ShapeGroup:
 			return fmt.Sprintf("Use %s or fewer.", count(cmp.Or(n, content.MaxListItems), "row", "rows"))
-		case content.ReplicatorFieldType:
+		case content.ShapeReplicator:
 			return fmt.Sprintf("Use %s or fewer.", count(cmp.Or(n, content.MaxListItems), "set", "sets"))
 		}
 		if !ok {
@@ -329,7 +329,10 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 		}
 		return fmt.Sprintf("Choose %s or fewer.", count(n, "item", "items"))
 	case "unique":
-		return "Each item can be chosen only once."
+		switch f.Type {
+		case "select", "entries", "assets", content.TermsFieldType:
+			return "Each item can be chosen only once."
+		}
 	case "min", "max":
 		lo, hasLo := toInt(f.Config["min"])
 		hi, hasHi := toInt(f.Config["max"])
@@ -377,11 +380,13 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 			return "Must be a list of asset paths."
 		case content.TermsFieldType:
 			return "Must be a list of terms."
-		case content.GroupFieldType:
+		}
+		switch shape, _ := compoundShape(types, f); shape {
+		case content.ShapeGroup:
 			return "Must be a group of fields."
-		case content.GridFieldType:
+		case content.ShapeGrid:
 			return "Must be a list of rows."
-		case content.ReplicatorFieldType:
+		case content.ShapeReplicator:
 			return "Must be a list of sets."
 		}
 	}

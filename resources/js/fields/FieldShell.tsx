@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { pathId } from '../lib/structured';
 import type { Field, EntriesFieldOptions, FormFieldOptions, TermsFieldOptions } from '../types';
-import { fieldType } from './registry';
+import { fieldDefinition } from './registry';
 import type { Labelling } from './types';
 import { UnsupportedField } from './UnsupportedField';
 
@@ -55,7 +55,7 @@ export const FieldShell = memo(function FieldShell({
     const labelId = `${id}-label`;
     const helpId = `${id}-help`;
     const errorId = `${id}-error`;
-    const definition = fieldType(field.type);
+    const definition = fieldDefinition(field);
     const labelling: Labelling =
         typeof definition?.labelling === 'function' ? definition.labelling(field) : (definition?.labelling ?? 'control');
     const fieldset = labelling === 'fieldset';

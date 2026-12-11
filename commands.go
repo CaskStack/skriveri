@@ -7,12 +7,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
@@ -317,53 +317,138 @@ func valueText(v any) string {
 	return string(b)
 }
 
-// compoundSummary describes a compound value for a table cell: a group's
-// map as "N fields", a grid's or replicator's list as "N items". It reports
-// false for any other value, and for a list with no map in it.
-func compoundSummary(v any) (string, bool) {
-	isMap := func(e any) bool {
-		_, ok := e.(map[string]any)
-
-		return ok
+// compoundField returns the blueprint's field for key when its type is a
+// compound one, so a value is summarised and printed in full only where
+// the blueprint says it is structured.
+func compoundField(types *content.FieldTypes, bp *content.Blueprint, key string) (content.Field, bool) {
+	if bp == nil {
+		return content.Field{}, false
 	}
-	switch x := v.(type) {
-	case map[string]any:
-		return fmt.Sprintf("%d fields", len(x)), true
-	case []map[string]any:
-		return fmt.Sprintf("%d items", len(x)), len(x) > 0
-	case []any:
-		if slices.ContainsFunc(x, isMap) {
-			return fmt.Sprintf("%d items", len(x)), true
-		}
+	f, ok := bp.Field(key)
+	if !ok {
+		return content.Field{}, false
 	}
+	_, compound := compoundShape(types, f)
 
-	return "", false
+	return f, compound
 }
 
-// tableValue is valueText for a table cell: a compound value shows its
-// summary, and printCompound prints the value in full after the table.
-func tableValue(v any) string {
-	if s, ok := compoundSummary(v); ok {
-		return s
+// tableValue is valueText for a table cell: the value of a compound field
+// shows its summary ("3 rows", "1 set"), and printCompound prints the value
+// in full after the table.
+func tableValue(types *content.FieldTypes, bp *content.Blueprint, key string, v any) string {
+	if f, ok := compoundField(types, bp, key); ok {
+		if s := fieldSummary(types, f, v); s != "" {
+			return s
+		}
 	}
 
 	return valueText(v)
 }
 
-// printCompound prints a compound value after a table, under the field's
-// handle, as indented YAML with its dates in plain form, as --json shows
-// them. Control characters are replaced, as printable does.
-func printCompound(con *console.Console, handle string, v any) {
-	b, err := content.EncodeYAML(content.PlainValue(v))
+// printCompound prints the value of the compound field f after a table,
+// under its handle, as indented YAML with its dates in plain form, as
+// --json shows them. Keys come in blueprint order, a set's "type" first
+// and its "enabled" second, as the flat-file driver writes them. Control
+// characters are replaced, as printable does.
+func printCompound(con *console.Console, types *content.FieldTypes, f content.Field, v any) {
+	b, err := content.EncodeYAML(orderedNode(types, &f, content.PlainValue(v)))
 	if err != nil {
-		con.Line(handle + ": " + printable(valueText(v)))
+		con.Line(f.Handle + ": " + printable(valueText(v)))
 
 		return
 	}
-	con.Line(handle + ":")
+	con.Line(f.Handle + ":")
 	for line := range strings.SplitSeq(strings.TrimRight(printable(string(b)), "\n"), "\n") {
 		con.Line("  " + line)
 	}
+}
+
+// orderedNode returns the YAML node for v, the value of field f (nil for a
+// key the blueprint does not define), with the keys of every compound
+// value in blueprint order.
+func orderedNode(types *content.FieldTypes, f *content.Field, v any) *yaml.Node {
+	if f != nil {
+		if shape, ok := compoundShape(types, *f); ok {
+			switch obj, _ := v.(map[string]any); {
+			case shape == content.ShapeGroup && obj != nil:
+				return orderedObject(types, f.Fields, obj, false)
+			case shape != content.ShapeGroup:
+				if items, ok := listOfAny(v); ok {
+					seq := &yaml.Node{Kind: yaml.SequenceNode}
+					for _, item := range items {
+						row, isRow := item.(map[string]any)
+						switch {
+						case !isRow:
+							seq.Content = append(seq.Content, orderedNode(types, nil, item))
+						case shape == content.ShapeGrid:
+							seq.Content = append(seq.Content, orderedObject(types, f.Fields, row, false))
+						default:
+							var fields []content.Field
+							handle, _ := row[content.SetTypeKey].(string)
+							for _, set := range f.Sets {
+								if set.Handle == handle {
+									fields = set.Fields
+								}
+							}
+							seq.Content = append(seq.Content, orderedObject(types, fields, row, true))
+						}
+					}
+					return seq
+				}
+			}
+		}
+	}
+	n := &yaml.Node{}
+	if err := n.Encode(v); err != nil {
+		return &yaml.Node{Kind: yaml.ScalarNode, Value: valueText(v)}
+	}
+
+	return n
+}
+
+// orderedObject returns the mapping node of obj, whose values are those of
+// fields: a set's "type" and "enabled" first when isSet, then the fields in
+// order, then any other keys, sorted.
+func orderedObject(types *content.FieldTypes, fields []content.Field, obj map[string]any, isSet bool) *yaml.Node {
+	m := &yaml.Node{Kind: yaml.MappingNode}
+	done := map[string]bool{}
+	add := func(key string, f *content.Field) {
+		v, ok := obj[key]
+		if !ok || done[key] {
+			return
+		}
+		done[key] = true
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, orderedNode(types, f, v))
+	}
+	if isSet {
+		add(content.SetTypeKey, nil)
+		add(content.SetEnabledKey, nil)
+	}
+	for i := range fields {
+		add(fields[i].Handle, &fields[i])
+	}
+	for _, k := range content.SortedKeys(obj) {
+		add(k, nil)
+	}
+
+	return m
+}
+
+// listOfAny returns the items of a list value.
+func listOfAny(v any) ([]any, bool) {
+	switch list := v.(type) {
+	case []any:
+		return list, true
+	case []map[string]any:
+		out := make([]any, len(list))
+		for i, row := range list {
+			out[i] = row
+		}
+		return out, true
+	}
+
+	return nil, false
 }
 
 // doctorCommand reports content problems.

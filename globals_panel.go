@@ -22,7 +22,7 @@ import (
 // set, which shows and saves its values.
 func (c *CMS) globalRoutes(panel *routing.Router) {
 	panel.Get("/globals/{global}", c.globalsEdit).Name("globals.edit")
-	panel.Put("/globals/{global}", c.globalsUpdate).Name("globals.update")
+	panel.Put("/globals/{global}", c.globalsUpdate).Name("globals.update").Limits(panelContentLimits)
 }
 
 // globalsNav returns the shared prop nav.globals: the global sets the
@@ -74,7 +74,7 @@ func (c *CMS) globalsEdit(r *web.Request) *web.Response {
 
 	props := inertia.Props{
 		"global":    c.presentGlobal(r, SurfacePanel, g, globalJSON(g)),
-		"blueprint": blueprintJSON(g.Blueprint, nil),
+		"blueprint": blueprintJSON(c.FieldTypes(), g.Blueprint, nil),
 		"values":    dataJSON(g.Data, g.Blueprint),
 		"options":   options,
 	}

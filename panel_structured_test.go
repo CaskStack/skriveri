@@ -92,6 +92,13 @@ func settingsBlueprint() *content.Blueprint {
 // contact and survey forms, and structuredRoles.
 func structuredSite(t *testing.T, driver ...laraveltest.Option) *site {
 	t.Helper()
+
+	return structuredSiteWith(t, nil, driver...)
+}
+
+// structuredSiteWith is structuredSite with application field types.
+func structuredSiteWith(t *testing.T, types []content.FieldType, driver ...laraveltest.Option) *site {
+	t.Helper()
 	dir := t.TempDir()
 	writeConfig(t, dir)
 	tag := &content.Blueprint{Handle: "tag", Fields: []content.Field{
@@ -113,6 +120,7 @@ func structuredSite(t *testing.T, driver ...laraveltest.Option) *site {
 	writeFile(t, dir, "forms/survey.yaml", surveyYAML)
 
 	cms := skriveri.New(func(cfg *skriveri.Config) {
+		cfg.FieldTypes = types
 		cfg.User = func(r *web.Request) (skriveri.User, error) {
 			return skriveri.User{ID: "u1", Name: "Ada"}, nil
 		}

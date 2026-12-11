@@ -40,7 +40,7 @@ func (s mcpService) GlobalBlueprintJSON(ctx context.Context, handle string) (map
 		return nil, err
 	}
 
-	return blueprintJSON(g.Blueprint, nil), nil
+	return blueprintJSON(s.FieldTypes(), g.Blueprint, nil), nil
 }
 
 // UpdateGlobalJSON changes some of a global set's values.

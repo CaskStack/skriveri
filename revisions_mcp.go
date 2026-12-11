@@ -51,7 +51,7 @@ func (s mcpService) RevisionJSON(ctx context.Context, id, against string) (map[s
 
 	return map[string]any{
 		"revision": revisionDetailJSON(d.Revision, d.Blueprint, title),
-		"diff":     revisionDiffJSON(d, title),
+		"diff":     revisionDiffJSON(s.FieldTypes(), d, title),
 	}, nil
 }
 

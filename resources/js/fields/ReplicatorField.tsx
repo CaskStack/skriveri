@@ -330,23 +330,32 @@ const SetCard = memo(function SetCard({
                             ))}
                         </>
                     ) : (
-                        <UnknownSet field={field} item={item} type={type} error={errors[`data.${setPath}.type`]} errorId={`type-error-${pathId(setPath)}`} />
+                        <UnknownSet field={field} item={item} type={type} error={errors[`data.${setPath}.type`]} errorId={`type-error-${pathId(setPath)}`} onRemove={() => ops.remove(itemKey)} />
                     ))}
             </div>
         </section>
     );
 });
 
-/** A stored set whose kind the field doesn't have: kept as it is, not editable. */
-function UnknownSet({ field, item, type, error, errorId }: { field: Field; item: Obj; type: string; error?: string; errorId: string }) {
+/** A stored set whose kind the field no longer has: it can't be edited, and the server refuses to save the entry until it is removed. */
+function UnknownSet({ field, item, type, error, errorId, onRemove }: { field: Field; item: Obj; type: string; error?: string; errorId: string; onRemove: () => void }) {
     const kinds = (field.sets ?? []).map((s) => s.display || s.handle);
 
     return (
         <div className="space-y-2 text-sm">
             <p className="text-muted">
-                {type === '' ? 'This set has no kind' : <>This set’s kind, <code className="font-mono text-xs text-ink">{type}</code>, isn’t one of this field’s sets</>}
-                {kinds.length > 0 && <> ({kinds.join(', ')})</>}, so it can’t be edited here. It is kept exactly as it is when you save; remove it, or fix its type in the file.
+                {type === '' ? 'This set has no type' : <>This set’s type, <code className="font-mono text-xs text-ink">{type}</code>, is no longer in the blueprint</>}
+                {kinds.length > 0 && <> (the sets are {kinds.join(', ')})</>}, so it can’t be edited here. <strong className="font-medium text-ink">Remove it before you save</strong>: the entry can’t be saved while it is here.
             </p>
+            <button
+                type="button"
+                data-action="remove-unknown"
+                onClick={onRemove}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-danger/40 px-2.5 py-1 text-xs font-medium text-danger hover:bg-danger/10"
+            >
+                <Icon name="trash" className="size-3.5" />
+                Remove this set
+            </button>
             {error && (
                 <p id={errorId} className="flex items-start gap-1.5 text-xs font-medium text-danger">
                     <Icon name="alert" className="mt-px size-3.5" />

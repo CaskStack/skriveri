@@ -34,11 +34,12 @@ func collectionJSON(col *content.Collection) map[string]any {
 
 // blueprintJSON returns a Blueprint. col names the collection the
 // blueprint is shown for; an entries field without a collection picks from
-// it. col is nil for a global set's blueprint.
-func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any {
+// it. col is nil for a global set's blueprint. types is the registry that
+// tells a compound field's shape (see compoundShape); it may be nil.
+func blueprintJSON(types *content.FieldTypes, bp *content.Blueprint, col *content.Collection) map[string]any {
 	fields := make([]map[string]any, len(bp.Fields))
 	for i, f := range bp.Fields {
-		fields[i] = fieldJSON(f, col)
+		fields[i] = fieldJSON(types, f, col)
 	}
 	title := bp.Title
 	if title == "" && col != nil {
@@ -50,10 +51,38 @@ func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]an
 	return map[string]any{"handle": bp.Handle, "title": title, "fields": fields}
 }
 
-// fieldJSON returns a Field. A group's and a grid's field also has its
-// child fields under "fields", and a replicator its sets under "sets",
-// each child presented as a top-level field is, at every depth.
-func fieldJSON(f content.Field, col *content.Collection) map[string]any {
+// compoundShape returns the layout of the values of f's type, and whether
+// the type is a compound one. It asks the registry, so an application's own
+// compound type is described by its shape like the built-in ones. With a
+// nil registry, or a type it does not know, only the three built-in types
+// are recognised, by name.
+func compoundShape(types *content.FieldTypes, f content.Field) (content.CompoundShape, bool) {
+	if types != nil {
+		if ct, ok := types.Compound(f.Type); ok {
+			return ct.Shape(), true
+		}
+		if _, registered := types.Get(f.Type); registered {
+			return 0, false
+		}
+	}
+	switch f.Type {
+	case content.GroupFieldType:
+		return content.ShapeGroup, true
+	case content.GridFieldType:
+		return content.ShapeGrid, true
+	case content.ReplicatorFieldType:
+		return content.ShapeReplicator, true
+	}
+
+	return 0, false
+}
+
+// fieldJSON returns a Field. A compound field also has its "shape"
+// ("group", "grid", or "replicator"; see [content.CompoundShape]) and, by
+// shape, its child fields under "fields" (group, grid) or its sets under
+// "sets" (replicator), each child presented as a top-level field is, at
+// every depth.
+func fieldJSON(types *content.FieldTypes, f content.Field, col *content.Collection) map[string]any {
 	out := map[string]any{
 		"handle":       f.Handle,
 		"type":         f.Type,
@@ -62,17 +91,22 @@ func fieldJSON(f content.Field, col *content.Collection) map[string]any {
 		"required":     f.Required,
 		"config":       fieldConfig(f, col),
 	}
-	switch f.Type {
-	case content.GroupFieldType, content.GridFieldType:
-		out["fields"] = fieldsJSON(f.Fields, col)
-	case content.ReplicatorFieldType:
+	shape, ok := compoundShape(types, f)
+	if !ok {
+		return out
+	}
+	out["shape"] = shape.String()
+	switch shape {
+	case content.ShapeGroup, content.ShapeGrid:
+		out["fields"] = fieldsJSON(types, f.Fields, col)
+	case content.ShapeReplicator:
 		sets := make([]map[string]any, len(f.Sets))
 		for i, s := range f.Sets {
 			sets[i] = map[string]any{
 				"handle":       s.Handle,
 				"display":      cmp.Or(s.Display, titleize(s.Handle)),
 				"instructions": s.Instructions,
-				"fields":       fieldsJSON(s.Fields, col),
+				"fields":       fieldsJSON(types, s.Fields, col),
 			}
 		}
 		out["sets"] = sets
@@ -81,10 +115,10 @@ func fieldJSON(f content.Field, col *content.Collection) map[string]any {
 	return out
 }
 
-func fieldsJSON(fields []content.Field, col *content.Collection) []map[string]any {
+func fieldsJSON(types *content.FieldTypes, fields []content.Field, col *content.Collection) []map[string]any {
 	out := make([]map[string]any, len(fields))
 	for i, f := range fields {
-		out[i] = fieldJSON(f, col)
+		out[i] = fieldJSON(types, f, col)
 	}
 
 	return out
@@ -360,9 +394,13 @@ func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {
 // history entry: "3 rows", "2 sets", "4 fields". A value of any other
 // type, or one of the wrong shape, is described by its kind and never
 // shown whole.
-func fieldSummary(f content.Field, v any) string {
-	switch f.Type {
-	case content.GroupFieldType:
+func fieldSummary(types *content.FieldTypes, f content.Field, v any) string {
+	shape, ok := compoundShape(types, f)
+	if !ok {
+		return ""
+	}
+	switch shape {
+	case content.ShapeGroup:
 		obj, _ := v.(map[string]any)
 		n := 0
 		for _, child := range obj {
@@ -371,13 +409,10 @@ func fieldSummary(f content.Field, v any) string {
 			}
 		}
 		return count(int64(n), "field", "fields")
-	case content.GridFieldType:
+	case content.ShapeGrid:
 		return count(int64(listSize(v)), "row", "rows")
-	case content.ReplicatorFieldType:
+	case content.ShapeReplicator:
 		return count(int64(listSize(v)), "set", "sets")
-	}
-	if f.Nests() {
-		return count(int64(listSize(v)), "item", "items")
 	}
 
 	return ""

@@ -3,7 +3,7 @@
 // docs/control-panel-contract.md.
 
 import type { Field } from '../types';
-import { asList, asObject, isObject, pathId, setByHandle } from './structured';
+import { asList, asObject, isCompound, isObject, pathId, setByHandle, shapeOf } from './structured';
 
 const dataPrefix = 'data.';
 
@@ -59,12 +59,13 @@ export function errorOrder(key: string, fields: Field[], data: Record<string, un
     let field: Field | undefined;
     for (let i = 0; i < segments.length; i++) {
         const segment = segments[i];
-        if (field && (field.type === 'grid' || field.type === 'replicator')) {
+        const shape = field ? shapeOf(field) : undefined;
+        if (field && (shape === 'grid' || shape === 'replicator')) {
             // A position, then the item's own fields.
             const position = Number.parseInt(segment, 10);
             vector.push(Number.isNaN(position) ? 0 : position);
             const item = asList(value)[position] ?? {};
-            list = field.type === 'grid' ? (field.fields ?? []) : (setByHandle(field, item.type)?.fields ?? []);
+            list = shape === 'grid' ? (field.fields ?? []) : (setByHandle(field, item.type)?.fields ?? []);
             value = item;
             field = undefined;
             continue;
@@ -73,7 +74,7 @@ export function errorOrder(key: string, fields: Field[], data: Record<string, un
         vector.push(index === -1 ? list.length : index);
         field = index === -1 ? undefined : list[index];
         value = isObject(value) ? asObject(value)[segment] : undefined;
-        if (field?.type === 'group') {
+        if (field && shapeOf(field) === 'group') {
             list = field.fields ?? [];
             field = undefined;
         } else if (!field) {
@@ -102,7 +103,7 @@ export function compareOrder(a: number[], b: number[]): number {
 export function topLevelError(field: Field, errors: Record<string, string>): string | undefined {
     const key = `data.${field.handle}`;
     if (errors[key]) return errors[key];
-    if (field.type === 'group' || field.type === 'grid' || field.type === 'replicator') return undefined;
+    if (isCompound(field)) return undefined;
     const nested = Object.keys(errors).find((k) => k.startsWith(`${key}.`));
 
     return nested ? errors[nested] : undefined;

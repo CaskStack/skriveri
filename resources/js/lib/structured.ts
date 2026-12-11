@@ -3,14 +3,25 @@
 // fields" in docs/control-panel-contract.md.
 
 import { flushSync } from 'react-dom';
-import type { Field, FieldSet } from '../types';
+import type { Field, FieldSet, FieldShape } from '../types';
 
 export type Obj = Record<string, unknown>;
 
 /** No list holds more than this many rows or sets, whatever the config says. */
 export const MAX_ITEMS = 500;
 
-export const isCompound = (type: string): boolean => type === 'group' || type === 'grid' || type === 'replicator';
+const builtinShapes: Record<string, FieldShape> = { group: 'group', grid: 'grid', replicator: 'replicator' };
+
+/**
+ * The shape of a compound field's value, or undefined for any other field.
+ * The server says it in `shape`, which covers an application's own compound
+ * type; a field without it is a compound one only when its type is one of
+ * the three built-in names.
+ */
+export const shapeOf = (field: Pick<Field, 'type' | 'shape'>): FieldShape | undefined => field.shape ?? builtinShapes[field.type];
+
+/** Whether a field holds the values of other fields. */
+export const isCompound = (field: Pick<Field, 'type' | 'shape'>): boolean => shapeOf(field) !== undefined;
 
 export const isObject = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -22,8 +33,13 @@ export function asList(value: unknown): Obj[] {
     return Array.isArray(value) ? value.map(asObject) : [];
 }
 
-/** The id of the control of the field at a value path: `blocks.2.caption` is `field-blocks-2-caption`. */
-export const pathId = (path: string): string => `field-${path.split('.').join('-')}`;
+/**
+ * The id of the control of the field at a value path: `blocks.2.caption` is
+ * `field-blocks.2.caption`. The path is kept as it is, because a handle may
+ * hold "-" (and "_") but never ".", so two paths never share an id (joined
+ * with "-", `cast-0` and `cast.0` would both be `field-cast-0`).
+ */
+export const pathId = (path: string): string => `field-${path}`;
 
 /** The default of a field, when the blueprint gives one. */
 function defaultOf(field: Field): unknown {
@@ -93,6 +109,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** What a field holds, in a few words; '' when it holds nothing. */
 function describeValue(field: Field, value: unknown): string {
     if (isEmptyValue(value)) return '';
+    switch (shapeOf(field)) {
+        case 'grid':
+            return Array.isArray(value) ? plural(value.length, 'row', 'rows') : '';
+        case 'replicator':
+            return Array.isArray(value) ? plural(value.length, 'set', 'sets') : '';
+        case 'group':
+            return previewOf(field.fields ?? [], asObject(value));
+    }
     switch (field.type) {
         case 'assets':
             return Array.isArray(value) ? plural(value.length, 'file', 'files') : '';
@@ -100,12 +124,6 @@ function describeValue(field: Field, value: unknown): string {
             return Array.isArray(value) ? plural(value.length, 'entry', 'entries') : '';
         case 'terms':
             return Array.isArray(value) ? plural(value.length, 'term', 'terms') : '';
-        case 'grid':
-            return Array.isArray(value) ? plural(value.length, 'row', 'rows') : '';
-        case 'replicator':
-            return Array.isArray(value) ? plural(value.length, 'set', 'sets') : '';
-        case 'group':
-            return previewOf(field.fields ?? [], asObject(value));
         case 'toggle':
             return '';
         case 'date':

@@ -199,7 +199,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	out = append(out, c.revisionProblems(ctx, s)...)
 	out = append(out, c.formProblems(ctx, s)...)
 	out = append(out, c.assetProblems(ctx)...)
-	out = append(out, c.siteProblems()...)
+	out = append(out, c.siteProblems(ctx)...)
 
 	return append(out, c.extensionProblems(ctx)...)
 }

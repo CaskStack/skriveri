@@ -156,12 +156,30 @@ func TestTheEntryCommandShowsCompoundValues(t *testing.T) {
 		AssertSuccessful().
 		AssertOutputContains("address").
 		AssertOutputContains("2 fields").
-		AssertOutputContains("2 items").
+		AssertOutputContains("2 rows").
+		AssertOutputContains("2 sets").
+		AssertOutputMissing("items").
 		AssertOutputContains("address:").
-		AssertOutputContains("  street: 123 Main Street").
-		AssertOutputContains("  city: Oslo").
-		AssertOutputContains("actor: Mark Hamill").
+		// Keys come in the blueprint's order, a set's type first, as the
+		// flat-file driver writes them: not sorted.
+		AssertOutputContains("  street: 123 Main Street\n  city: Oslo").
+		AssertOutputContains("  - actor: Mark Hamill\n    character: Luke Skywalker").
+		AssertOutputContains("  - type: text\n    body: Let's talk about the show.").
 		AssertOutputContains("caption: The Night Manager")
+
+	// One row, one set: the singular.
+	one := s.save(t, &content.Entry{Collection: "articles", Slug: "one", Data: map[string]any{
+		"title":  "One",
+		"cast":   []any{map[string]any{"actor": "Mark Hamill"}},
+		"blocks": []any{map[string]any{"type": "text", "body": "Hi", "enabled": false}},
+	}})
+	s.Command("skriveri:entry " + one.ID).
+		AssertSuccessful().
+		AssertOutputContains("1 row").
+		AssertOutputContains("1 set").
+		AssertOutputMissing("1 rows").
+		AssertOutputMissing("1 sets").
+		AssertOutputContains("  - type: text\n    enabled: false\n    body: Hi")
 
 	// --json keeps the nested values as stored.
 	got := decode[map[string]any](t, s.Command("skriveri:entry "+e.ID+" --json").AssertSuccessful())

@@ -197,7 +197,7 @@ func instructions(readOnly bool) string {
 	if readOnly {
 		b.WriteString("\nThis server is read-only: it has no tools that change content.\n")
 	} else {
-		b.WriteString(`4. Create entries with create_entry, change them with update_entry (only the attributes and data keys you pass change; a data key set to null is removed), and remove them with delete_entry.
+		b.WriteString(`4. Create entries with create_entry, change them with update_entry (only the attributes and data keys you pass change; a data key set to null is removed; a group, grid, or replicator field is replaced whole, so send its full value), and remove them with delete_entry. A validation error names a nested value by its path, such as blocks.2.caption.
 
 New entries are drafts unless you pass status "published"; publish only when you are asked to.
 `)
@@ -217,7 +217,7 @@ Taxonomies, such as tags, group entries by terms: an entry's terms field holds t
 	b.WriteString(`
 Global sets hold site-wide values, such as the site's name or its footer. list_globals lists them; get_global returns a set's values with the JSON Schema they must satisfy.`)
 	if !readOnly {
-		b.WriteString(` update_global changes only the fields you pass; null clears one.`)
+		b.WriteString(` update_global changes only the fields you pass; null clears one, and a structured field is replaced whole. Its errors carry a path too.`)
 	}
 	b.WriteString("\n")
 	b.WriteString(`

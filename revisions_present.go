@@ -83,7 +83,7 @@ func revisionDetailJSON(rev *content.Revision, bp *content.Blueprint, title stri
 }
 
 // revisionDiffJSON returns a RevisionDiff.
-func revisionDiffJSON(d *RevisionDiff, title string) map[string]any {
+func revisionDiffJSON(types *content.FieldTypes, d *RevisionDiff, title string) map[string]any {
 	version := func(r *content.Revision) any {
 		if r == nil {
 			return nil
@@ -95,7 +95,7 @@ func revisionDiffJSON(d *RevisionDiff, title string) map[string]any {
 	}
 	changes := make([]map[string]any, len(d.Changes))
 	for i, ch := range d.Changes {
-		changes[i] = fieldChangeJSON(ch, d.Blueprint)
+		changes[i] = fieldChangeJSON(types, ch, d.Blueprint)
 	}
 
 	return map[string]any{
@@ -113,7 +113,7 @@ func revisionDiffJSON(d *RevisionDiff, title string) map[string]any {
 // lines for long text and items for lists of strings. A compound field's
 // change also carries children: the changes inside it, each shaped as
 // this is (see childChangeJSON).
-func fieldChangeJSON(ch content.FieldChange, bp *content.Blueprint) map[string]any {
+func fieldChangeJSON(types *content.FieldTypes, ch content.FieldChange, bp *content.Blueprint) map[string]any {
 	switch ch.Field {
 	case content.AttrSlug, content.AttrStatus, content.AttrDate:
 		out := changeValues(ch)
@@ -123,7 +123,7 @@ func fieldChangeJSON(ch content.FieldChange, bp *content.Blueprint) map[string]a
 		return out
 	}
 
-	return changeJSON(ch, bp.Fields, nil, nil)
+	return changeJSON(types, ch, bp.Fields, nil, nil)
 }
 
 // changeJSON returns a FieldChange of a field among siblings (the
@@ -131,9 +131,9 @@ func fieldChangeJSON(ch content.FieldChange, bp *content.Blueprint) map[string]a
 // list's item when list is the list's field. trail holds the labels of the
 // changes it is inside, outermost first; it adds "path_label" (the whole
 // trail, joined with " › ") when it is not empty.
-func changeJSON(ch content.FieldChange, siblings []content.Field, list *content.Field, trail []string) map[string]any {
+func changeJSON(types *content.FieldTypes, ch content.FieldChange, siblings []content.Field, list *content.Field, trail []string) map[string]any {
 	if _, isItem := content.PathIndex(content.PathBase(ch.Field)); isItem && list != nil {
-		return itemChangeJSON(ch, *list, trail)
+		return itemChangeJSON(types, ch, *list, trail)
 	}
 	out := changeValues(ch)
 	handle := content.PathBase(ch.Field)
@@ -156,10 +156,10 @@ func changeJSON(ch content.FieldChange, siblings []content.Field, list *content.
 	out["type"] = f.Type
 	addTrail(out, append(trail[:len(trail):len(trail)], label))
 	out["old"], out["new"] = plainField(f, ch.Old), plainField(f, ch.New)
-	if f.Nests() {
-		out["summary"] = map[string]any{"old": summaryOrNil(f, ch.Old), "new": summaryOrNil(f, ch.New)}
+	if _, compound := compoundShape(types, f); compound || f.Nests() {
+		out["summary"] = map[string]any{"old": summaryOrNil(types, f, ch.Old), "new": summaryOrNil(types, f, ch.New)}
 		if len(ch.Children) > 0 {
-			out["children"] = childChangesJSON(ch.Children, f, append(trail[:len(trail):len(trail)], label))
+			out["children"] = childChangesJSON(types, ch.Children, f, append(trail[:len(trail):len(trail)], label))
 		}
 	}
 
@@ -167,13 +167,13 @@ func changeJSON(ch content.FieldChange, siblings []content.Field, list *content.
 }
 
 // childChangesJSON presents the changes inside the compound field f.
-func childChangesJSON(children []content.FieldChange, f content.Field, trail []string) []map[string]any {
+func childChangesJSON(types *content.FieldTypes, children []content.FieldChange, f content.Field, trail []string) []map[string]any {
 	out := make([]map[string]any, len(children))
 	for i, c := range children {
-		if len(f.Sets) > 0 || f.Type == content.GridFieldType {
-			out[i] = changeJSON(c, nil, &f, trail)
+		if shape, _ := compoundShape(types, f); shape == content.ShapeReplicator || shape == content.ShapeGrid {
+			out[i] = changeJSON(types, c, nil, &f, trail)
 		} else {
-			out[i] = changeJSON(c, f.Fields, nil, trail)
+			out[i] = changeJSON(types, c, f.Fields, nil, trail)
 		}
 	}
 
@@ -185,14 +185,14 @@ func childChangesJSON(children []content.FieldChange, f content.Field, trail []s
 // "3rd set (Image)", and for a set its definition. old and new are the
 // whole item (null when it was added or removed), and children its fields'
 // changes when the item changed in place.
-func itemChangeJSON(ch content.FieldChange, list content.Field, trail []string) map[string]any {
+func itemChangeJSON(types *content.FieldTypes, ch content.FieldChange, list content.Field, trail []string) map[string]any {
 	idx, _ := content.PathIndex(content.PathBase(ch.Field))
 	out := changeValues(ch)
 	fields := list.Fields
 	label := ordinal(idx+1) + " row"
 	out["type"] = "row"
 	out["position"] = idx
-	if len(list.Sets) > 0 {
+	if shape, _ := compoundShape(types, list); shape == content.ShapeReplicator {
 		out["type"] = "set"
 		label = ordinal(idx+1) + " set"
 		setOf := func(v any) (content.FieldSet, bool) {
@@ -227,7 +227,7 @@ func itemChangeJSON(ch content.FieldChange, list content.Field, trail []string) 
 	if len(ch.Children) > 0 {
 		kids := make([]map[string]any, len(ch.Children))
 		for i, c := range ch.Children {
-			kids[i] = changeJSON(c, fields, nil, append(trail[:len(trail):len(trail)], label))
+			kids[i] = changeJSON(types, c, fields, nil, append(trail[:len(trail):len(trail)], label))
 		}
 		out["children"] = kids
 	}
@@ -303,12 +303,12 @@ func plainDateVisitor(n content.ValueNode) (any, bool) {
 }
 
 // summaryOrNil returns fieldSummary of a value, or nil when there is none.
-func summaryOrNil(f content.Field, v any) any {
+func summaryOrNil(types *content.FieldTypes, f content.Field, v any) any {
 	if v == nil {
 		return nil
 	}
 
-	return fieldSummary(f, v)
+	return fieldSummary(types, f, v)
 }
 
 // plainDate writes a date field's plain value as the panel does: a date

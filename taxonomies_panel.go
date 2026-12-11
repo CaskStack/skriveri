@@ -51,9 +51,9 @@ const (
 func (c *CMS) taxonomyRoutes(panel *routing.Router) {
 	panel.Get("/taxonomies/{taxonomy}", c.termsIndex).Name("terms.index")
 	panel.Get("/taxonomies/{taxonomy}/terms/create", c.termsCreate).Name("terms.create")
-	panel.Post("/taxonomies/{taxonomy}", c.termsStore).Name("terms.store")
+	panel.Post("/taxonomies/{taxonomy}", c.termsStore).Name("terms.store").Limits(panelContentLimits)
 	panel.Get("/taxonomies/{taxonomy}/{term}", c.termsEdit).Name("terms.edit")
-	panel.Put("/taxonomies/{taxonomy}/{term}", c.termsUpdate).Name("terms.update")
+	panel.Put("/taxonomies/{taxonomy}/{term}", c.termsUpdate).Name("terms.update").Limits(panelContentLimits)
 	panel.Delete("/taxonomies/{taxonomy}/{term}", c.termsDestroy).Name("terms.destroy")
 	panel.Post("/taxonomies/{taxonomy}/{term}/rename", c.termsRename).Name("terms.rename")
 	panel.JSON().Get("/taxonomies/{taxonomy}/terms/search", c.termsSearch).Name("terms.search")
@@ -267,7 +267,7 @@ func (c *CMS) termPage(r *web.Request, tax *content.Taxonomy, t *content.Term) *
 
 	return inertia.Render("Terms/Edit", inertia.Props{
 		"taxonomy":  taxonomyJSON(tax),
-		"blueprint": blueprintJSON(bp, owner),
+		"blueprint": blueprintJSON(c.FieldTypes(), bp, owner),
 		"term":      term,
 		"entries":   entries,
 		"options":   options,

@@ -54,8 +54,9 @@ type Field = {
   instructions: string
   required: boolean
   config: Record<string, unknown>           // see "Field config" below
-  fields?: Field[]                          // group and grid only: the child fields, in order
-  sets?: FieldSet[]                         // replicator only: the kinds of set it may hold, in order
+  shape?: 'group' | 'grid' | 'replicator'  // compound fields only (see "Structured fields"): how the value is laid out
+  fields?: Field[]                          // group and grid shapes only: the child fields, in order
+  sets?: FieldSet[]                         // replicator shape only: the kinds of set it may hold, in order
 }
 type FieldSet = { handle: string; display: string; instructions: string; fields: Field[] }  // display: the handle made readable when the blueprint gives none
 type Blueprint = { handle: string; title: string; fields: Field[] }
@@ -199,7 +200,11 @@ A save that changes nothing leaves the entry as it is: its file stays byte-ident
 
 ## Structured fields
 
-Three field types hold other fields. `group` holds one value for each of its `fields`; `grid` holds a list of rows, each with a value for each of its `fields`; `replicator` holds a list of sets, each of one of its `sets`' kinds. Their children are ordinary fields of any type, including `entries`, `terms`, `assets`, `form`, and other structured fields, nested at most 4 deep. The same shapes serve entries, global sets, and terms.
+Three field types hold other fields, and an application can register more (see [extensions.md](extensions.md#a-field-type-with-fields-of-its-own)). `group` holds one value for each of its `fields`; `grid` holds a list of rows, each with a value for each of its `fields`; `replicator` holds a list of sets, each of one of its `sets`' kinds. Their children are ordinary fields of any type, including `entries`, `terms`, `assets`, `form`, and other structured fields, nested at most 4 deep. The same shapes serve entries, global sets, and terms.
+
+**The shape.** A compound field's JSON has `shape`: `'group'`, `'grid'`, or `'replicator'`, the layout of its value, and `fields` or `sets` by that shape. It is the shape that tells a client how to read the field, not the type's name: a field of an application's own compound type, such as `links` built on a grid, has `type: 'links'`, `shape: 'grid'`, and `fields`. A client renders a field with the component registered for its type and, when there is none, the component of its shape, so the three built-in components edit any compound type. A field that is not compound has no `shape`. (The panel's own field components fall back to the three built-in names when `shape` is absent.)
+
+**Request limits.** The routes that save content data (entry create and update, global set update, term create and update) accept a JSON body of up to 8 MiB and 30000 members and elements, which the framework counts at every depth: enough for a full list of 500 sets with a few dozen values each. Other routes keep the framework's defaults.
 
 ### Values
 

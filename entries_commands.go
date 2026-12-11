@@ -236,10 +236,10 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 			long = append(long, k)
 			continue
 		}
-		if _, ok := compoundSummary(data[k]); ok {
+		if _, ok := compoundField(cmd.cms.FieldTypes(), bp, k); ok {
 			nested = append(nested, k)
 		}
-		rows = append(rows, []string{k, tableValue(data[k])})
+		rows = append(rows, []string{k, tableValue(cmd.cms.FieldTypes(), bp, k, data[k])})
 	}
 	if len(rows) > 0 {
 		con.NewLine()
@@ -252,7 +252,8 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 	}
 	for _, k := range nested {
 		con.NewLine()
-		printCompound(con, k, data[k])
+		f, _ := bp.Field(k)
+		printCompound(con, cmd.cms.FieldTypes(), f, data[k])
 	}
 
 	return nil
@@ -364,7 +365,7 @@ func (cmd *makeCollectionCommand) run(ctx context.Context, con *console.Console)
 		return err
 	}
 	if cmd.json {
-		return writeJSON(con, map[string]any{"collection": collectionJSON(col), "blueprint": blueprintJSON(bp, col)})
+		return writeJSON(con, map[string]any{"collection": collectionJSON(col), "blueprint": blueprintJSON(cmd.cms.FieldTypes(), bp, col)})
 	}
 	con.Successf("Created collection %q with blueprint %q.", handle, handle)
 	if col.Route != "" {

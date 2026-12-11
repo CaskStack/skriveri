@@ -110,7 +110,7 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 	var entry any
 	props := inertia.Props{
 		"collection": collectionJSON(col),
-		"blueprint":  blueprintJSON(bp, col),
+		"blueprint":  blueprintJSON(c.FieldTypes(), bp, col),
 		"options":    options,
 	}
 	if e != nil {

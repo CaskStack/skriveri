@@ -433,8 +433,9 @@ function ChangeView({ change, nested = false }: { change: FieldChange; nested?: 
 /** The changes inside a group, grid, or replicator, each shown as a change of its own. */
 function CompoundChanges({ change }: { change: FieldChange }) {
     const children = change.children ?? [];
-    const noun = change.type === 'replicator' ? 'sets' : 'rows';
-    const shrunk = (change.type === 'grid' || change.type === 'replicator') && children.some((c) => c.change === 'removed');
+    // A list's items are "row" or "set" changes, whatever the field's own type is called.
+    const noun = children.some((c) => c.type === 'set') ? 'sets' : 'rows';
+    const shrunk = children.some((c) => (c.type === 'row' || c.type === 'set') && c.change === 'removed');
 
     return (
         <div className="space-y-2 p-2">

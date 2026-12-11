@@ -67,7 +67,7 @@ func (t *tools) registerGlobals(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolGetGlobal,
 		Title:       "Get a global set",
-		Description: "Get a global set's values (data, by field handle; empty before they are first saved), its blueprint's fields, and the JSON Schema its values must satisfy. Date fields in data are YYYY-MM-DD, or RFC 3339 when the field has config time: true.",
+		Description: "Get a global set's values (data, by field handle; empty before they are first saved), its blueprint's fields (a group, grid, or replicator field also has fields, or sets for a replicator), and the JSON Schema its values must satisfy. Date fields in data are YYYY-MM-DD, or RFC 3339 when the field has config time: true.",
 		InputSchema: objectSchema(map[string]any{
 			"handle": prop("string", "The global set's handle, such as \"site\"; list_globals lists them."),
 		}, "handle"),

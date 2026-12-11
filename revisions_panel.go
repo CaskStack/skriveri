@@ -147,7 +147,7 @@ func (c *CMS) revisionsShow(r *web.Request) *web.Response {
 
 	return web.JSON(map[string]any{
 		"revision":    revisionDetailJSON(d.Revision, d.Blueprint, title),
-		"diff":        revisionDiffJSON(d, title),
+		"diff":        revisionDiffJSON(c.FieldTypes(), d, title),
 		"can_restore": c.canRestore(r, d.Revision),
 		"edit_url":    c.subjectURL(d.Revision.Subject),
 	})

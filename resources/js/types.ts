@@ -109,6 +109,9 @@ export type FieldType =
     | 'grid'
     | 'replicator';
 
+/** The layout of a compound field's value; see "Structured fields" in the control panel contract. */
+export type FieldShape = 'group' | 'grid' | 'replicator';
+
 export type Field = {
     handle: string;
     /** One of FieldType for the built-in types; add-ons may register more. */
@@ -117,9 +120,16 @@ export type Field = {
     instructions: string;
     required: boolean;
     config: Record<string, unknown>;
-    /** Group and grid only: the child fields, in order. */
+    /**
+     * Present on a compound field (a group, grid, replicator, or an
+     * application's own type built on one): how its value is laid out.
+     * Absent when the server predates it; shapeOf then goes by the built-in
+     * type names.
+     */
+    shape?: FieldShape;
+    /** Group and grid shapes only: the child fields, in order. */
     fields?: Field[];
-    /** Replicator only: the kinds of set it may hold, in order. */
+    /** Replicator shape only: the kinds of set it may hold, in order. */
     sets?: FieldSet[];
 };
 

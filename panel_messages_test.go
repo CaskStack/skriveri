@@ -49,6 +49,25 @@ func TestPanelMessagesWordTheCompoundRules(t *testing.T) {
 	}
 }
 
+// "Each item can be chosen only once." belongs to the list fields whose
+// "unique" rule it was written for; another field's own message is kept.
+func TestTheUniqueRuleIsWordedOnlyForListFields(t *testing.T) {
+	t.Parallel()
+	bp := &content.Blueprint{Handle: "p", Fields: []content.Field{
+		{Handle: "tags", Type: content.TermsFieldType},
+		{Handle: "links", Type: "links"},
+	}}
+	unique := func(field string) string {
+		return panelMessage(content.FieldError{Field: field, Rule: "unique", Message: "no two rows may share a label"}, bp)
+	}
+	if got := unique("tags"); got != "Each item can be chosen only once." {
+		t.Errorf("terms: %q", got)
+	}
+	if got := unique("links"); got != "No two rows may share a label." {
+		t.Errorf("an application's type: %q", got)
+	}
+}
+
 func TestAnErrorPathHasALabel(t *testing.T) {
 	t.Parallel()
 	s := errorScope{bp: compoundBlueprint(), data: map[string]any{
@@ -94,7 +113,7 @@ func TestACompoundValueHasAShortSummary(t *testing.T) {
 		"a wrong shape": {cast, "oops", "0 rows"},
 		"a group's":     {seo, 7, "0 fields"},
 	} {
-		if got := fieldSummary(tc.f, tc.v); got != tc.want {
+		if got := fieldSummary(nil, tc.f, tc.v); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
 	}

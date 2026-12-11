@@ -147,7 +147,7 @@ func formFieldsJSON(f *content.Form) (map[string]any, error) {
 // add to forms. A field type the panel does not know is passed through by
 // name, with its config as it is.
 func settingsFieldsJSON(fields []content.Field) []map[string]any {
-	return blueprintJSON(&content.Blueprint{Handle: "settings", Fields: fields}, nil)["fields"].([]map[string]any)
+	return blueprintJSON(nil, &content.Blueprint{Handle: "settings", Fields: fields}, nil)["fields"].([]map[string]any)
 }
 
 // settingsValuesJSON returns the values of settings fields as the panel

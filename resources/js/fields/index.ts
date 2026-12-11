@@ -38,5 +38,5 @@ registerFieldType('group', { component: GroupField, labelling: 'fieldset', empty
 registerFieldType('grid', { component: GridField, labelling: 'fieldset', empty: () => [] });
 registerFieldType('replicator', { component: ReplicatorField, labelling: 'fieldset', empty: () => [] });
 
-export { blankValue, emptyValue, fieldType, registerFieldType } from './registry';
+export { blankValue, emptyValue, fieldDefinition, fieldType, registerFieldType } from './registry';
 export type { FieldComponent, FieldProps, FieldTypeDefinition } from './types';

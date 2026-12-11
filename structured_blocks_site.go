@@ -126,18 +126,39 @@ func (c *CMS) missingBlockView(ctx context.Context, name string) error {
 }
 
 // siteProblems lists the blocks that the public site could not render
-// because their views do not exist.
-func (c *CMS) siteProblems() []Problem {
+// because their views do not exist. Each is checked again, so a view
+// created since is no longer reported (and a warning is given again if it
+// is later removed).
+func (c *CMS) siteProblems(ctx context.Context) []Problem {
 	if c.site == nil {
 		return nil
 	}
 	c.site.mu.Lock()
+	defer c.site.mu.Unlock()
+	for file := range c.site.missingViews {
+		if blockViewExists(ctx, file) {
+			delete(c.site.missingViews, file)
+		}
+	}
 	files := slices.Sorted(maps.Keys(c.site.missingViews))
 	out := make([]Problem, len(files))
 	for i, f := range files {
 		out[i] = Problem{Path: f, Kind: ProblemMissing, Message: c.site.missingViews[f]}
 	}
-	c.site.mu.Unlock()
 
 	return out
+}
+
+// blockViewExists reports whether the view a missing file names exists
+// now. A context without the application's scope, which view.Exists
+// refuses, counts as "no": the problem stays until it can be checked.
+func blockViewExists(ctx context.Context, file string) (exists bool) {
+	defer func() {
+		if recover() != nil {
+			exists = false
+		}
+	}()
+	name := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(file, "resources/views/"), ".html"), "/", ".")
+
+	return view.Exists(ctx, name)
 }

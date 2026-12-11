@@ -86,7 +86,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolGetCollection,
 		Title:       "Get a collection and its blueprint",
-		Description: "Describe one collection: its attributes, entry count, and default order; its blueprint's fields (handle, type, display name, instructions, whether required, and config such as a select field's options or a text field's max_length); and schema, the JSON Schema (draft 2020-12) that an entry's data must satisfy. Call it before create_entry or update_entry.",
+		Description: "Describe one collection: its attributes, entry count, and default order; its blueprint's fields (handle, type, display name, instructions, whether required, and config such as a select field's options or a text field's max_length; a group, grid, or replicator field also has fields, or sets for a replicator, each with the same keys); and schema, the JSON Schema (draft 2020-12) that an entry's data must satisfy. Call it before create_entry or update_entry.",
 		InputSchema: objectSchema(map[string]any{
 			"collection": prop("string", "The collection's handle, such as \"blog\"; list_collections lists them."),
 		}, "collection"),
