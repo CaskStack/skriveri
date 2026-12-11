@@ -1,6 +1,7 @@
 package skriveri_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,6 @@ import (
 	"go.laravel.com/laraveltest"
 
 	"github.com/caskstack/skriveri"
-	"github.com/caskstack/skriveri/content"
 )
 
 // failure is the JSON a command prints for an error.
@@ -108,18 +108,18 @@ func TestMakeForm(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
 		s := newFormSite(t, driver, formOptions{noContact: true})
 
-		// By default: name, email, message; --to is declined while no email
-		// connector is installed, and the output says so.
+		// By default: name, email, message; --to adds an email connection
+		// that replies to the visitor.
 		made := decode[map[string]any](t, s.Command("skriveri:make:form contact --to=hello@example.com --json").AssertSuccessful())
 		conn := made["connection"].(map[string]any)
-		if conn["added"] != false || !strings.Contains(conn["reason"].(string), "email connector") {
+		if conn["added"] != true || conn["connector"] != "email" {
 			t.Errorf("connection = %v", conn)
 		}
 		if made["paste"] != `{{template "skriveri::form" (skriveriForm "contact")}}` || made["submissions"] == "" || made["path"] == "" {
 			t.Errorf("made = %v", made)
 		}
 		f, err := s.cms.Form(s.ctx(), "contact")
-		if err != nil || len(f.InputFields(s.cms.FormFieldTypes())) != 3 || f.Title != "Contact" || len(f.Connections) != 0 {
+		if err != nil || len(f.InputFields(s.cms.FormFieldTypes())) != 3 || f.Title != "Contact" || len(f.Connections["email"]) != 1 {
 			t.Fatalf("form = %+v, %v", f, err)
 		}
 		s.Command("skriveri:make:form contact").AssertExitCode(1)
@@ -149,27 +149,11 @@ func TestMakeForm(t *testing.T) {
 	})
 }
 
-// addressList is a stand-in for the form_addresses settings type: a list of
-// strings.
-type addressList struct{}
-
-func (addressList) Name() string                  { return "form_addresses" }
-func (addressList) Describe(content.Field) string { return "a list of addresses" }
-func (addressList) Schema(content.Field) map[string]any {
-	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
-}
-func (addressList) Normalize(_ content.Field, v any) (any, error) { return v, nil }
-
-// TestMakeFormAddsAnEmailConnectionWhenTheConnectorExists uses a connector
-// named "email" standing in for the real one.
-func TestMakeFormAddsAnEmailConnectionWhenTheConnectorExists(t *testing.T) {
+// TestMakeFormAddsAnEmailConnection checks the connection --to writes
+// against the email connector's own settings.
+func TestMakeFormAddsAnEmailConnection(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
-		email := newFakeConnector("email")
-		email.settings = []content.Field{{Handle: "to", Type: "form_addresses", Display: "To"}, {Handle: "reply_to", Type: "form_addresses", Display: "Reply to"}}
-		s := newFormSite(t, driver, formOptions{noContact: true, configure: func(cfg *skriveri.Config) {
-			cfg.FormConnectors = append(cfg.FormConnectors, email)
-			cfg.FieldTypes = append(cfg.FieldTypes, addressList{})
-		}})
+		s := newFormSite(t, driver, formOptions{noContact: true})
 		res := s.Command("skriveri:make:form contact --to=hello@example.com")
 		res.AssertSuccessful().AssertErrorOutputContains("hello@example.com").AssertErrorOutputContains("MAIL_MAILER=log")
 		f, err := s.cms.Form(s.ctx(), "contact")
@@ -177,8 +161,11 @@ func TestMakeFormAddsAnEmailConnectionWhenTheConnectorExists(t *testing.T) {
 			t.Fatalf("form = %+v, %v", f, err)
 		}
 		conn := f.Connections["email"][0]
-		if conn["id"] == "" || conn["id"] == nil {
+		if conn["id"] == "" || conn["id"] == nil || fmt.Sprint(conn["reply_to"]) != "[field:email]" {
 			t.Errorf("connection = %v", conn)
+		}
+		if err := s.cms.ValidateForm(s.ctx(), f); err != nil {
+			t.Errorf("the form make:form wrote is not valid: %v", err)
 		}
 	})
 }

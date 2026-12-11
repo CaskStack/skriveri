@@ -17,7 +17,6 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
@@ -202,22 +201,6 @@ func (c *CMS) formJSON(f *content.Form, n formCounts) map[string]any {
 		"fake":        n.fake,
 		"latest":      timeJSON(n.latest),
 	}
-}
-
-// formDefinitionJSON returns a form's definition as its YAML file has it,
-// in JSON's types: what save_form takes and what
-// [CMS.FormDefinitionSchema] describes.
-func formDefinitionJSON(f *content.Form) (map[string]any, error) {
-	data, err := f.EncodeYAML()
-	if err != nil {
-		return nil, err
-	}
-	var out map[string]any
-	if err := yaml.Unmarshal(data, &out); err != nil {
-		return nil, err
-	}
-
-	return out, nil
 }
 
 // submissionJSON returns a submission as the commands list it:
