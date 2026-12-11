@@ -251,6 +251,21 @@ describe('usePreview', () => {
         expect(view.result.current.problems).toEqual({});
     });
 
+    it('keeps the last good page when the values are too large, and clears the note when a later update succeeds', async () => {
+        const view = mount(body('A'));
+        await reply(answer());
+        view.rerender({ body: body('B'.repeat(10)), enabled: true });
+        await advance(debounceMs);
+        await reply(json(422, { code: 'preview_too_large', message: 'The page is too large to preview.' }));
+        expect(view.result.current.error).toEqual({ code: 'preview_too_large', message: 'The page is too large to preview.' });
+        expect(view.result.current.url).toBe('/about?skriveri_preview=tok1');
+        expect(view.result.current.token).toBe('tok1');
+        view.rerender({ body: body('C'), enabled: true });
+        await advance(debounceMs);
+        await reply(answer());
+        expect(view.result.current.error).toBeNull();
+    });
+
     it('refresh sends the same values again and loads the page again', async () => {
         const view = mount();
         await reply(answer());

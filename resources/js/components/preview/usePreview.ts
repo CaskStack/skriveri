@@ -29,6 +29,8 @@ export type PreviewError = {
 export type PreviewState = {
     /** The iframe's address from the latest answer; null before the first. */
     url: string | null;
+    /** The preview's token; null until the first answer. */
+    token: string | null;
     /** Changes after every successful answer, even with the same url: the frame loads again. */
     version: number;
     /** A request is in flight, or one is waiting for its debounce. */
@@ -93,6 +95,7 @@ function restartable(error: unknown): boolean {
 export function usePreview({ config, body, enabled, hold = null }: { config: PreviewConfig; body: PreviewBody; enabled: boolean; hold?: string | null }): PreviewState {
     const [url, setUrl] = useState<string | null>(null);
     const [version, setVersion] = useState(0);
+    const [token, setToken] = useState<string | null>(null);
     const [updating, setUpdating] = useState(false);
     const [problems, setProblems] = useState<Record<string, string[]>>({});
     const [error, setError] = useState<PreviewError | null>(null);
@@ -167,6 +170,7 @@ export function usePreview({ config, body, enabled, hold = null }: { config: Pre
                 return;
             }
             s.token = answer.token;
+            setToken(answer.token);
             s.lastKey = sentKey;
             if (answer.url) {
                 urlRef.current = answer.url;
@@ -202,6 +206,7 @@ export function usePreview({ config, body, enabled, hold = null }: { config: Pre
         const handed = body.entry === null ? null : claim(entryId);
         if (handed) {
             s.token = handed.token;
+            setToken(handed.token);
             urlRef.current = handed.url;
             setUrl(handed.url);
         }
@@ -235,6 +240,7 @@ export function usePreview({ config, body, enabled, hold = null }: { config: Pre
             s.token = null;
             urlRef.current = null;
             setUrl(null);
+            setToken(null);
             setProblems({});
             setError(null);
             setUpdating(false);
@@ -314,5 +320,5 @@ export function usePreview({ config, body, enabled, hold = null }: { config: Pre
         refresh();
     }, [refresh]);
 
-    return { url, version, updating, problems, error, held: enabled ? hold : null, refresh, reload, retry };
+    return { url, token, version, updating, problems, error, held: enabled ? hold : null, refresh, reload, retry };
 }

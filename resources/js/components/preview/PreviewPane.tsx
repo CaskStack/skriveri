@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon, type IconName } from '../Icon';
 import { Spinner } from '../Spinner';
+import { useFramingBlocked } from './framing';
 import { PreviewFrames, deviceWidths } from './PreviewFrames';
 import { clampSplit, maxSplit, minSplit, type PreviewWidth } from './remembered';
 import type { PreviewState } from './usePreview';
@@ -53,8 +54,11 @@ export function PreviewPane({
     const [frameBusy, setFrameBusy] = useState(false);
     const [dragging, setDragging] = useState(false);
     const [listed, setListed] = useState(false);
+    const [slow, setSlow] = useState(false);
     const busy = state.updating || frameBusy;
     const { url, error } = state;
+    const blocked = useFramingBlocked(url, state.token);
+    const tooLarge = error?.code === 'preview_too_large';
 
     return (
         <section
@@ -119,7 +123,14 @@ export function PreviewPane({
                 </div>
             )}
 
-            {error && url && (
+            {error && url && tooLarge && (
+                <div role="status" className="flex shrink-0 items-start gap-2 border-b border-line bg-sunken px-3 py-2 text-xs text-muted">
+                    <Icon name="alert" className="mt-0.5 size-3.5" />
+                    <p className="min-w-0 flex-1">{error.message} The page shows the last values that could be previewed.</p>
+                </div>
+            )}
+
+            {error && url && !tooLarge && (
                 <div role="status" className="flex shrink-0 items-start gap-2 border-b border-line bg-warning-soft px-3 py-2 text-xs text-warning">
                     <Icon name="alert" className="mt-0.5 size-3.5" />
                     <p className="min-w-0 flex-1">{error.message}</p>
@@ -159,9 +170,32 @@ export function PreviewPane({
                 </div>
             )}
 
+            {url && slow && !blocked && (
+                <div role="status" className="flex shrink-0 items-start gap-2 border-b border-line bg-sunken px-3 py-2 text-xs text-muted">
+                    <Icon name="alert" className="mt-0.5 size-3.5" />
+                    <p className="min-w-0 flex-1">
+                        The preview didn’t load. If your site forbids framing,{' '}
+                        <a className="font-medium text-ink underline underline-offset-2" href={url} target="_blank" rel="noopener">
+                            open it in a new tab
+                        </a>
+                        .
+                    </p>
+                </div>
+            )}
+
             <div className="relative min-h-0 flex-1 bg-sunken" aria-busy={busy}>
                 {busy && url && <div aria-hidden="true" className="absolute inset-x-0 top-0 z-20 h-0.5 animate-pulse bg-accent" />}
-                <PreviewFrames url={url} version={state.version} title={title} width={width} onBusy={setFrameBusy} inert={dragging} />
+                <PreviewFrames url={url} version={state.version} title={title} width={width} onBusy={setFrameBusy} onSlow={setSlow} inert={dragging} />
+                {url && blocked && (
+                    <div data-testid="preview-blocked" className="absolute inset-0 z-20 flex items-center justify-center bg-sunken p-6 text-center">
+                        <div className="sk-card max-w-sm space-y-3 p-5 text-sm">
+                            <p className="text-ink">Your site doesn’t allow its pages to be shown inside another page, so the preview can’t appear beside the form. Open the preview in a new tab instead.</p>
+                            <a className="sk-btn sk-btn-secondary" href={url} target="_blank" rel="noopener">
+                                Open in a new tab
+                            </a>
+                        </div>
+                    </div>
+                )}
                 {!url && (
                     <div className="absolute inset-0 z-20 flex items-center justify-center p-6 text-center">
                         {error ? (

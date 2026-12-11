@@ -1,12 +1,13 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { slowLoadMs } from './PreviewFrames';
 import { PreviewPane, type PreviewProblem } from './PreviewPane';
 import { maxSplit, minSplit, type PreviewWidth } from './remembered';
 import type { PreviewState } from './usePreview';
 
-const ready: PreviewState = { held: null, url: '/about?skriveri_preview=tok', version: 1, updating: false, problems: {}, error: null, refresh: vi.fn(), reload: vi.fn(), retry: vi.fn() };
+const ready: PreviewState = { held: null, url: '/about?skriveri_preview=tok', token: 'tok', version: 1, updating: false, problems: {}, error: null, refresh: vi.fn(), reload: vi.fn(), retry: vi.fn() };
 
 function Host({ state = ready, problems = [], onProblem = () => {}, initialSplit = 0.5, onClose = () => {} }: { state?: PreviewState; problems?: PreviewProblem[]; onProblem?: (key: string) => void; initialSplit?: number; onClose?: () => void }) {
     const [width, setWidth] = useState<PreviewWidth>('full');
@@ -220,5 +221,150 @@ describe('divider', () => {
         fireEvent.pointerUp(divider(), { pointerId: 1 });
         fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 1000 });
         expect(divider()).toHaveAttribute('aria-valuenow', '70');
+    });
+});
+
+/** A HEAD answer with the given headers. */
+const headAnswer = (headers: Record<string, string>) => Promise.resolve(new Response(null, { status: 200, headers }));
+
+describe('when the page cannot be framed', () => {
+    let head: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+        head = vi.fn(() => headAnswer({}));
+        vi.stubGlobal('fetch', head);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const settle = () => act(async () => void (await Promise.resolve()));
+    const note = /doesn’t allow its pages to be shown inside another page/;
+
+    it('asks for the headers once, with a HEAD request that does not use the cache', async () => {
+        const { rerender } = render(<Host />);
+        await settle();
+        expect(head).toHaveBeenCalledTimes(1);
+        expect(head).toHaveBeenCalledWith('/about?skriveri_preview=tok', { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' });
+        // Updates of the same preview don't ask again, even when the address changes.
+        rerender(<Host state={{ ...ready, version: 2, url: '/about-us?skriveri_preview=tok' }} />);
+        await settle();
+        expect(head).toHaveBeenCalledTimes(1);
+        // Another token is another preview.
+        rerender(<Host state={{ ...ready, token: 'tok2', url: '/about?skriveri_preview=tok2' }} />);
+        await settle();
+        expect(head).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+        ['the Skriveri header', { 'X-Skriveri-Preview-Frame': 'blocked' }],
+        ['X-Frame-Options DENY', { 'X-Frame-Options': 'DENY' }],
+        ['X-Frame-Options in lower case', { 'x-frame-options': 'deny' }],
+        ['frame-ancestors none', { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'" }],
+        ['frame-ancestors another site', { 'Content-Security-Policy': 'frame-ancestors https://example.com' }],
+    ])('shows a note with a link in place of the pane for %s', async (_name, headers) => {
+        head.mockImplementation(() => headAnswer(headers));
+        render(<Host />);
+        await settle();
+        expect(screen.getByText(note)).toBeInTheDocument();
+        const link = within(screen.getByTestId('preview-blocked')).getByRole('link');
+        expect(link).toHaveAttribute('href', '/about?skriveri_preview=tok');
+        expect(link).toHaveAttribute('target', '_blank');
+        expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+        expect(screen.getByTestId('preview-blocked').textContent).not.toMatch(/X-Frame|frame-ancestors|header/i);
+    });
+
+    it('keeps loading updates into the frames behind the note', async () => {
+        head.mockImplementation(() => headAnswer({ 'X-Frame-Options': 'DENY' }));
+        const { rerender } = render(<Host />);
+        await settle();
+        const [a] = Array.from(document.querySelectorAll('iframe'));
+        rerender(<Host state={{ ...ready, version: 2 }} />);
+        expect(document.querySelectorAll('iframe')).toHaveLength(2);
+        expect(a.getAttribute('src')).toBe('/about?skriveri_preview=tok');
+        expect(screen.getByText(note)).toBeInTheDocument();
+    });
+
+    it.each([
+        ['SAMEORIGIN', { 'X-Frame-Options': 'SAMEORIGIN' }],
+        ['no headers', {}],
+        ["frame-ancestors 'self'", { 'Content-Security-Policy': "frame-ancestors 'self'" }],
+        ['the own origin listed', { 'Content-Security-Policy': `frame-ancestors https://example.com ${window.location.origin}` }],
+        ['a star', { 'Content-Security-Policy': 'frame-ancestors *' }],
+        ['a policy without frame-ancestors', { 'Content-Security-Policy': "default-src 'self'" }],
+    ])('shows nothing for %s', async (_name, headers) => {
+        head.mockImplementation(() => headAnswer(headers));
+        render(<Host />);
+        await settle();
+        expect(head).toHaveBeenCalled();
+        expect(screen.queryByText(note)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('preview-blocked')).not.toBeInTheDocument();
+    });
+
+    it('shows nothing when the request fails', async () => {
+        head.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
+        render(<Host />);
+        await settle();
+        expect(screen.queryByText(note)).not.toBeInTheDocument();
+    });
+
+    it('does not ask about a page on another origin', async () => {
+        render(<Host state={{ ...ready, url: 'https://elsewhere.example/about?skriveri_preview=tok' }} />);
+        await settle();
+        expect(head).not.toHaveBeenCalled();
+        expect(screen.queryByText(note)).not.toBeInTheDocument();
+    });
+});
+
+describe('a page that does not load', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.stubGlobal('fetch', vi.fn(() => headAnswer({})));
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    const soft = /The preview didn’t load/;
+
+    it('hints after a few seconds without a load event, and the hint goes away when the page loads', () => {
+        render(<Host />);
+        act(() => void vi.advanceTimersByTime(slowLoadMs - 1));
+        expect(screen.queryByText(soft)).not.toBeInTheDocument();
+        act(() => void vi.advanceTimersByTime(1));
+        expect(screen.getByText(soft)).toBeInTheDocument();
+        const link = screen.getByRole('link', { name: 'open it in a new tab' });
+        expect(link).toHaveAttribute('href', '/about?skriveri_preview=tok');
+        expect(link).toHaveAttribute('target', '_blank');
+        expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+        fireEvent.load(document.querySelectorAll('iframe')[0]);
+        expect(screen.queryByText(soft)).not.toBeInTheDocument();
+    });
+
+    it('never shows when the page loads in time', () => {
+        render(<Host />);
+        fireEvent.load(document.querySelectorAll('iframe')[0]);
+        act(() => void vi.advanceTimersByTime(slowLoadMs * 3));
+        expect(screen.queryByText(soft)).not.toBeInTheDocument();
+    });
+});
+
+describe('a preview that is too large', () => {
+    const tooLarge = { code: 'preview_too_large', message: 'The page is too large to preview.' };
+
+    it('shows the message as a note without a retry, and keeps the page', () => {
+        render(<Host state={{ ...ready, error: tooLarge }} />);
+        expect(screen.getByText(/The page is too large to preview\./)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+        expect(document.querySelectorAll('iframe')[0].getAttribute('src')).toBe('/about?skriveri_preview=tok');
+    });
+
+    it('clears the note when the next update succeeds', () => {
+        const { rerender } = render(<Host state={{ ...ready, error: tooLarge }} />);
+        rerender(<Host state={{ ...ready, version: 2, error: null }} />);
+        expect(screen.queryByText(/too large/)).not.toBeInTheDocument();
+    });
+
+    it('keeps the retry for other errors', () => {
+        render(<Host state={{ ...ready, error: { code: 'network', message: 'Offline.' } }} />);
+        expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     });
 });

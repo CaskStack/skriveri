@@ -7,6 +7,9 @@ export const deviceWidths: Record<Exclude<PreviewWidth, 'full'>, number> = { pho
 /** How long a new page may take to load before it is shown anyway. */
 const loadTimeoutMs = 10000;
 
+/** How long a page may go without its `load` event before the pane hints that the site may forbid framing. */
+export const slowLoadMs = 5000;
+
 type Scroll = { x: number; y: number };
 
 /** Where the frame's page is scrolled; zero for a page this one may not read (another origin). */
@@ -41,6 +44,7 @@ export function PreviewFrames({
     title,
     width,
     onBusy,
+    onSlow,
     inert = false,
 }: {
     url: string | null;
@@ -49,20 +53,28 @@ export function PreviewFrames({
     width: PreviewWidth;
     /** Whether a page is loading in the background. */
     onBusy?: (busy: boolean) => void;
+    /** Whether the page's `load` has been missing for a while (a blocked frame may never fire it). */
+    onSlow?: (slow: boolean) => void;
     /** Frames ignore the pointer, such as while the divider is dragged over them. */
     inert?: boolean;
 }) {
     const frames = [useRef<HTMLIFrameElement>(null), useRef<HTMLIFrameElement>(null)];
     const [front, setFront] = useState<0 | 1 | null>(null);
     const frontRef = useRef<0 | 1 | null>(null);
+    const slowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const loading = useRef<{ index: 0 | 1; scroll: Scroll; timer: ReturnType<typeof setTimeout> } | null>(null);
 
     const show = useCallback(
-        (index: 0 | 1) => {
+        (index: 0 | 1, loaded = false) => {
             const pending = loading.current;
             if (!pending || pending.index !== index) return;
             clearTimeout(pending.timer);
             loading.current = null;
+            if (loaded) {
+                if (slowTimer.current) clearTimeout(slowTimer.current);
+                slowTimer.current = null;
+                onSlow?.(false);
+            }
             const frame = frames[index].current;
             if (frame) {
                 // The page's height may still change as images arrive: place it now and once more after layout.
@@ -74,7 +86,7 @@ export function PreviewFrames({
             onBusy?.(false);
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [onBusy],
+        [onBusy, onSlow],
     );
 
     useEffect(() => {
@@ -90,6 +102,8 @@ export function PreviewFrames({
             timer: setTimeout(() => show(back), loadTimeoutMs),
         };
         onBusy?.(true);
+        if (slowTimer.current) clearTimeout(slowTimer.current);
+        slowTimer.current = setTimeout(() => onSlow?.(true), slowLoadMs);
         // Assigning the same address again loads it again.
         frame.src = url;
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,6 +112,7 @@ export function PreviewFrames({
     useEffect(
         () => () => {
             if (loading.current) clearTimeout(loading.current.timer);
+            if (slowTimer.current) clearTimeout(slowTimer.current);
         },
         [],
     );
@@ -148,7 +163,7 @@ export function PreviewFrames({
                         // No sandbox: the page is the site's own, on the panel's origin, and its scripts and forms must work as they do for visitors.
                         onLoad={(event) => {
                             // A frame without an address has only its blank page.
-                            if (event.currentTarget.getAttribute('src')) show(index);
+                            if (event.currentTarget.getAttribute('src')) show(index, true);
                         }}
                         aria-hidden={front === index ? undefined : true}
                         className={`absolute inset-0 size-full border-0 bg-white ${front === index ? 'z-10' : 'invisible z-0'}`}
