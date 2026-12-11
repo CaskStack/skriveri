@@ -1,9 +1,12 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { ChangeMessage } from '../../components/ChangeMessage';
 import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
+import { PreviewPane, type PreviewProblem } from '../../components/preview/PreviewPane';
+import { usePreview } from '../../components/preview/usePreview';
+import { usePreviewLayout } from '../../components/preview/usePreviewLayout';
 import { StatusBadge } from '../../components/StatusBadge';
 import { emptyValue } from '../../fields';
 import { FieldErrorsProvider } from '../../fields/FieldErrors';
@@ -15,7 +18,7 @@ import { compareOrder, errorLabel as errorSummaryLabel, errorOrder, errorTargetI
 import { cpUrl } from '../../lib/paths';
 import { focusValuePath } from '../../lib/structured';
 import { historyUrl } from '../../lib/revisions';
-import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status, SwitcherOption, Versions } from '../../types';
+import type { Blueprint, Collection, Field, EntriesEditProps, Entry, EntryPayload, Status, SwitcherOption, Versions } from '../../types';
 
 // Inertia's form types need concrete values, and a field value may be
 // anything that encodes to JSON.
@@ -45,6 +48,22 @@ function initialValues(collection: Collection, blueprint: Blueprint, entry: Entr
     };
 }
 
+/**
+ * The values a save sends. A field the entry has no value for is sent empty
+ * unless it was changed, so a form's starting value, such as a toggle's
+ * false, isn't saved as if someone had chosen it. The preview sends the same.
+ */
+function saveData(values: Record<string, unknown>, stored: Record<string, unknown>, fields: Field[]): Record<string, unknown> {
+    const sent = { ...values };
+    for (const field of fields) {
+        if (!field.required && !(field.handle in stored) && sameValue(sent[field.handle], emptyValue(field))) {
+            sent[field.handle] = null;
+        }
+    }
+
+    return sent;
+}
+
 export default function EntriesEdit() {
     const { collection, blueprint, entry } = usePage<EntriesEditProps>().props;
 
@@ -65,7 +84,7 @@ function errorTarget(key: string): string {
 }
 
 function EntryForm() {
-    const { skriveri, collection, blueprint, entry, options, versions, live_url: ownUrl, switcher } = usePage<EntriesEditProps>().props;
+    const { skriveri, collection, blueprint, entry, options, versions, live_url: ownUrl, switcher, preview } = usePage<EntriesEditProps>().props;
     // The context the panel works in, such as a site, beside the title.
     const context = switcher?.options.find((o) => o.value === switcher.current);
     const base = skriveri.path;
@@ -85,6 +104,34 @@ function EntryForm() {
 
     const form = useForm<FormShape>(initialValues(collection, blueprint, entry));
     const errors = form.errors as Record<string, string>;
+
+    // Live preview: the page as visitors see it, with the form's values.
+    const layout = usePreviewLayout(preview.available);
+    const previewBody = useMemo(
+        () => ({
+            collection: collection.handle,
+            entry: entry?.id ?? null,
+            slug: form.data.slug,
+            status: form.data.status,
+            date: form.data.date,
+            data: saveData(form.data.data, entry?.data ?? {}, blueprint.fields),
+        }),
+        [collection.handle, entry, form.data.slug, form.data.status, form.data.date, form.data.data, blueprint.fields],
+    );
+    // A new entry needs a slug or a title with a letter or digit in it; until then there is nothing to ask the server.
+    const previewTitle = previewBody.data.title;
+    const previewHold =
+        previewBody.slug.trim() === '' && !/[\p{L}\p{N}]/u.test(typeof previewTitle === 'string' ? previewTitle : '') ? 'Add a title or a slug to see a preview of this entry.' : null;
+    const previewState = usePreview({ config: preview, body: previewBody, enabled: layout.open, hold: previewHold });
+    const previewProblems = useMemo<PreviewProblem[]>(() => {
+        const words: Record<string, string> = {};
+        for (const [key, list] of Object.entries(previewState.problems)) words[key] = list[0] ?? '';
+
+        return summaryKeys(words)
+            .map((key) => ({ key, order: errorOrder(key, blueprint.fields, form.data.data, (k) => blueprint.fields.length + attributeKeys.indexOf(k) + 1) }))
+            .sort((a, b) => compareOrder(a.order, b.order))
+            .map(({ key }) => ({ key, label: errorLabel(key, words, blueprint), message: words[key] }));
+    }, [previewState.problems, blueprint, form.data.data]);
     // List problems in the order the form shows them; a nested one sits with its field.
     const errorKeys = useMemo(
         () =>
@@ -109,21 +156,15 @@ function EntryForm() {
             preserveScroll: true,
             // Keep the form on errors; take fresh props after a save.
             preserveState: 'errors' as const,
+            // The preview shows what was saved, as the stored entry now is.
+            onSuccess: () => previewState.refresh(),
             onError: () => window.requestAnimationFrame(() => summaryRef.current?.focus()),
         };
         // A field the entry has no value for is sent empty unless it was
         // changed, so a form's starting value, such as a toggle's false,
         // isn't saved as if someone had chosen it.
         form.transform((data) => {
-            const stored = entry?.data ?? {};
-            const sent = { ...data.data };
-            for (const field of blueprint.fields) {
-                if (!field.required && !(field.handle in stored) && sameValue(sent[field.handle], emptyValue(field))) {
-                    sent[field.handle] = null;
-                }
-            }
-
-            return { ...data, data: sent };
+            return { ...data, data: saveData(data.data, entry?.data ?? {}, blueprint.fields) };
         });
         if (creating) {
             form.post(indexHref, options);
@@ -132,20 +173,26 @@ function EntryForm() {
         }
     };
 
-    // Save with Ctrl+S or Cmd+S.
+    // Save with Ctrl+S or Cmd+S; show or hide the preview with Ctrl+Alt+P or Cmd+Option+P.
     const submitRef = useRef(submit);
     submitRef.current = submit;
+    const togglePreviewRef = useRef(layout.toggle);
+    togglePreviewRef.current = layout.toggle;
+    const canPreview = preview.available;
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
                 event.preventDefault();
                 submitRef.current();
+            } else if (canPreview && (event.metaKey || event.ctrlKey) && event.altKey && event.code === 'KeyP') {
+                event.preventDefault();
+                togglePreviewRef.current();
             }
         };
         window.addEventListener('keydown', onKey);
 
         return () => window.removeEventListener('keydown', onKey);
-    }, []);
+    }, [canPreview]);
 
     // Warn before leaving with unsaved changes, by link or by closing the tab.
     const dirty = form.isDirty;
@@ -183,6 +230,8 @@ function EntryForm() {
 
     return (
         <Layout
+            fluid={layout.open}
+            style={layout.open ? ({ '--sk-split-w': `calc((100vw - 16rem) * ${layout.split})` } as CSSProperties) : undefined}
             title={pageTitle}
             breadcrumbs={[
                 { label: 'Dashboard', href: cpUrl(base) },
@@ -206,6 +255,19 @@ function EntryForm() {
             }
             actions={
                 <>
+                    {preview.available && (
+                        <button
+                            type="button"
+                            className="sk-btn sk-btn-secondary"
+                            aria-pressed={layout.visible}
+                            aria-keyshortcuts="Control+Alt+P Meta+Alt+P"
+                            title="Preview (Ctrl+Alt+P)"
+                            onClick={layout.toggle}
+                        >
+                            <Icon name="eye" />
+                            Preview
+                        </button>
+                    )}
                     {!creating && abilities.delete && (
                         <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} recoverable={collection.revisions === true} />
                     )}
@@ -275,7 +337,7 @@ function EntryForm() {
                     </div>
                 )}
 
-                <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                <div className={layout.open ? 'grid items-start gap-6' : 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]'}>
                     <section aria-label="Content" className="sk-card space-y-6 p-5 sm:p-6">
                         {blueprint.fields.length === 0 ? (
                             <p className="text-sm text-muted">
@@ -300,7 +362,7 @@ function EntryForm() {
                         )}
                     </section>
 
-                    <aside aria-label="Entry settings" className="space-y-4 lg:sticky lg:top-20">
+                    <aside aria-label="Entry settings" className={layout.open ? 'space-y-4' : 'space-y-4 lg:sticky lg:top-20'}>
                         <div className="sk-card space-y-5 p-5">
                             <StatusControl
                                 value={form.data.status}
@@ -374,6 +436,14 @@ function EntryForm() {
                         <p className={`hidden px-1 text-xs text-subtle ${readOnly ? '' : 'lg:block'}`}>
                             Press <kbd className="rounded border border-line bg-surface px-1 font-sans">Ctrl</kbd> +{' '}
                             <kbd className="rounded border border-line bg-surface px-1 font-sans">S</kbd> to save.
+                            {preview.available && (
+                                <>
+                                    {' '}
+                                    <kbd className="rounded border border-line bg-surface px-1 font-sans">Ctrl</kbd> +{' '}
+                                    <kbd className="rounded border border-line bg-surface px-1 font-sans">Alt</kbd> +{' '}
+                                    <kbd className="rounded border border-line bg-surface px-1 font-sans">P</kbd> to preview.
+                                </>
+                            )}
                         </p>
                     </aside>
                 </div>
@@ -391,6 +461,28 @@ function EntryForm() {
                     )}
                 </div>
             </form>
+
+            {layout.open && (
+                <PreviewPane
+                    state={previewState}
+                    title={`Preview of ${pageTitle}`}
+                    width={layout.width}
+                    onWidth={layout.setWidth}
+                    split={layout.split}
+                    onSplit={layout.setSplit}
+                    covered={layout.covered}
+                    onBack={layout.back}
+                    onClose={layout.close}
+                    problems={previewProblems}
+                    onProblem={(key) => {
+                        const path = valuePathOf(key);
+                        if (path === null) return;
+                        // On a narrow screen the preview covers the form: uncover it first.
+                        layout.back();
+                        window.requestAnimationFrame(() => focusValuePath(path));
+                    }}
+                />
+            )}
         </Layout>
     );
 }
