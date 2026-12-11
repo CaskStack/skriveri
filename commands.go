@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -314,6 +315,55 @@ func valueText(v any) string {
 	}
 
 	return string(b)
+}
+
+// compoundSummary describes a compound value for a table cell: a group's
+// map as "N fields", a grid's or replicator's list as "N items". It reports
+// false for any other value, and for a list with no map in it.
+func compoundSummary(v any) (string, bool) {
+	isMap := func(e any) bool {
+		_, ok := e.(map[string]any)
+
+		return ok
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		return fmt.Sprintf("%d fields", len(x)), true
+	case []map[string]any:
+		return fmt.Sprintf("%d items", len(x)), len(x) > 0
+	case []any:
+		if slices.ContainsFunc(x, isMap) {
+			return fmt.Sprintf("%d items", len(x)), true
+		}
+	}
+
+	return "", false
+}
+
+// tableValue is valueText for a table cell: a compound value shows its
+// summary, and printCompound prints the value in full after the table.
+func tableValue(v any) string {
+	if s, ok := compoundSummary(v); ok {
+		return s
+	}
+
+	return valueText(v)
+}
+
+// printCompound prints a compound value after a table, under the field's
+// handle, as indented YAML with its dates in plain form, as --json shows
+// them. Control characters are replaced, as printable does.
+func printCompound(con *console.Console, handle string, v any) {
+	b, err := content.EncodeYAML(content.PlainValue(v))
+	if err != nil {
+		con.Line(handle + ": " + printable(valueText(v)))
+
+		return
+	}
+	con.Line(handle + ":")
+	for line := range strings.SplitSeq(strings.TrimRight(printable(string(b)), "\n"), "\n") {
+		con.Line("  " + line)
+	}
 }
 
 // doctorCommand reports content problems.

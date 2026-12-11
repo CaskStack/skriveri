@@ -3,6 +3,7 @@ package skriveri_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,95 @@ func TestTheEntryCommand(t *testing.T) {
 	s.Command("skriveri:entry blog hello").AssertSuccessful().AssertOutputContains(e.ID)
 	s.Command("skriveri:entry blog nope").AssertExitCode(1).AssertErrorOutputContains("there is no entry blog/nope")
 	s.Command("skriveri:entry news hello").AssertExitCode(1).AssertErrorOutputContains("use one of blog, pages")
+}
+
+// articleBlueprintYAML has a group, a grid, and a replicator.
+const articleBlueprintYAML = `title: Article
+fields:
+  - handle: title
+    type: text
+    required: true
+  - handle: address
+    type: group
+    fields:
+      - {handle: street, type: text}
+      - {handle: city, type: text}
+  - handle: cast
+    type: grid
+    fields:
+      - {handle: actor, type: text, required: true}
+      - {handle: character, type: text}
+  - handle: blocks
+    type: replicator
+    sets:
+      - handle: text
+        fields:
+          - {handle: body, type: text, required: true}
+      - handle: image
+        fields:
+          - {handle: caption, type: text}
+`
+
+func TestTheEntryCommandShowsCompoundValues(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	st, err := s.cms.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bp, err := content.ParseBlueprint("article", []byte(articleBlueprintYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bp.Check(content.NewFieldTypes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Blueprints().Save(s.ctx(), bp); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Collections().Save(s.ctx(), &content.Collection{Handle: "articles", Title: "Articles", Blueprint: "article"}); err != nil {
+		t.Fatal(err)
+	}
+	e := s.save(t, &content.Entry{Collection: "articles", Slug: "hello", Data: map[string]any{
+		"title":   "Hello",
+		"address": map[string]any{"street": "123 Main Street", "city": "Oslo"},
+		"cast": []any{
+			map[string]any{"actor": "Mark Hamill", "character": "Luke Skywalker"},
+			map[string]any{"actor": "Carrie Fisher"},
+		},
+		"blocks": []any{
+			map[string]any{"type": "text", "body": "Let's talk about the show."},
+			map[string]any{"type": "image", "caption": "The Night Manager"},
+		},
+	}})
+
+	// The table shows a summary of each compound value; the YAML follows it.
+	s.Command("skriveri:entry " + e.ID).
+		AssertSuccessful().
+		AssertOutputContains("address").
+		AssertOutputContains("2 fields").
+		AssertOutputContains("2 items").
+		AssertOutputContains("address:").
+		AssertOutputContains("  street: 123 Main Street").
+		AssertOutputContains("  city: Oslo").
+		AssertOutputContains("actor: Mark Hamill").
+		AssertOutputContains("caption: The Night Manager")
+
+	// --json keeps the nested values as stored.
+	got := decode[map[string]any](t, s.Command("skriveri:entry "+e.ID+" --json").AssertSuccessful())
+	data, _ := got["data"].(map[string]any)
+	wantAddress := map[string]any{"street": "123 Main Street", "city": "Oslo"}
+	wantCast := []any{
+		map[string]any{"actor": "Mark Hamill", "character": "Luke Skywalker"},
+		map[string]any{"actor": "Carrie Fisher"},
+	}
+	wantBlocks := []any{
+		map[string]any{"type": "text", "body": "Let's talk about the show."},
+		map[string]any{"type": "image", "caption": "The Night Manager"},
+	}
+	if !reflect.DeepEqual(data["address"], wantAddress) || !reflect.DeepEqual(data["cast"], wantCast) || !reflect.DeepEqual(data["blocks"], wantBlocks) {
+		t.Fatalf("got %v", data)
+	}
 }
 
 func TestTheSchemaCommand(t *testing.T) {

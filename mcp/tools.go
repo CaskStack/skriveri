@@ -154,7 +154,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		add(&sdk.Tool{
 			Name:        ToolCreateEntry,
 			Title:       "Create an entry",
-			Description: "Create an entry in a collection and return it. The entry is a draft unless status says \"published\"; publish only when you are asked to. In a dated collection, an entry created without a date is dated now. data must satisfy the collection's schema (see get_collection); null, \"\" and [] mean \"no value\". When slug is omitted it is derived from data.title: " + SlugRule + ". If the title gives no usable slug, or the slug is taken, the call fails and you pass slug yourself. A failed validation lists every problem at once.",
+			Description: "Create an entry in a collection and return it. The entry is a draft unless status says \"published\"; publish only when you are asked to. In a dated collection, an entry created without a date is dated now. data must satisfy the collection's schema (see get_collection); null, \"\" and [] mean \"no value\". When slug is omitted it is derived from data.title: " + SlugRule + ". If the title gives no usable slug, or the slug is taken, the call fails and you pass slug yourself. A failed validation lists every problem at once, and names a nested field by its path, such as blocks.2.caption.",
 			InputSchema: objectSchema(map[string]any{
 				"collection": prop("string", "The collection's handle, such as \"blog\"."),
 				"slug":       prop("string", "The entry's slug: lowercase letters and digits separated by single hyphens, such as \"my-first-post\", unique in the collection. Derived from data.title when omitted."),
@@ -172,7 +172,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		add(&sdk.Tool{
 			Name:        ToolUpdateEntry,
 			Title:       "Update an entry",
-			Description: "Change an entry and return it as stored. Only the arguments you pass change: slug, status, and date replace the entry's (date null removes it, and an update never adds a date by itself); data keys you pass replace those fields' values, a data key set to null removes that field, and data keys you leave out keep their values. The whole entry is validated again, and a failed validation lists every problem at once. An entry cannot move to another collection.",
+			Description: "Change an entry and return it as stored. Only the arguments you pass change: slug, status, and date replace the entry's (date null removes it, and an update never adds a date by itself); data keys you pass replace those fields' values, a data key set to null removes that field, and data keys you leave out keep their values. A group, grid, or replicator field is replaced whole: to change one row, send the field's full value. The whole entry is validated again, and a failed validation lists every problem at once, and names a nested field by its path, such as blocks.2.caption. An entry cannot move to another collection.",
 			InputSchema: objectSchema(map[string]any{
 				"id":     prop("string", "The entry's ID, a 26-character ULID."),
 				"slug":   prop("string", "A new slug: lowercase letters and digits separated by single hyphens, unique in the collection."),
