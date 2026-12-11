@@ -1,6 +1,6 @@
 # Skriveri
 
-A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints, a control panel with asset uploads, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
+A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
 > **Status: 0.3.1, beta.** The first complete version works end to end: collections, blueprints, and entries in the control panel, from the console, and through the MCP server; flat-file and database storage with export and import between them; and handlers and view functions for your public site. Expect breaking changes before 1.0. Laravel Go itself is in beta too, so Skriveri pins a specific framework version and follows its upgrades. See [docs/architecture.md](docs/architecture.md) for what is built, its known limits, and what comes next.
 
@@ -13,6 +13,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Extensions](#extensions)
 - [Content files](#content-files)
 - [Structured content](#structured-content)
+- [Live preview](#live-preview)
 - [Taxonomies](#taxonomies)
 - [Global sets](#global-sets)
 - [Storage drivers](#storage-drivers)
@@ -26,7 +27,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 
 ## Install
 
-Skriveri needs Go 1.27 or later and a Laravel Go application.
+Skriveri needs Go 1.27 or later and a Laravel Go application. Use Go 1.27.1 or later in practice: `database/sql` in Go 1.27.0 can hang forever once a query's rows have closed, which the database driver can run into (`go.mod` carries `toolchain go1.27.4`, so a Go that fetches toolchains builds with that one).
 
 ```bash
 go get github.com/caskstack/skriveri
@@ -89,7 +90,7 @@ Run these from your application's directory: Skriveri finds its content in `cont
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `SKRIVERI_CP_ENABLED` | `true` | Turns the control panel's routes on or off. |
+| `SKRIVERI_CP_ENABLED` | `true` | Turns the control panel's routes on or off. Live previews are shown only to people who may use the panel, so they go off with it. |
 | `SKRIVERI_CP_PATH` | `/cp` | The path the control panel answers at. |
 | `SKRIVERI_DRIVER` | `flatfile` | Where entries are stored: `flatfile` (Markdown files) or `database` (your application's database). See [Storage drivers](#storage-drivers). |
 | `SKRIVERI_DB_CONNECTION` | (none) | With the database driver, the named database connection (one of `config.Database.Connections`) to store entries in, instead of the default database. |
@@ -275,7 +276,19 @@ A page draws all its blocks with one line, and each block with the view named fo
 {{skriveriBlocks (.Entry.Blocks "blocks")}}
 ```
 
-A block with `enabled: false` stays in the file and never reaches the site. Text between blocks is a `markdown` block: there is no rich-text editor. Both drivers store structured values the same way, and Skriveri writes their keys in blueprint order, so diffs stay small. Terms, assets, and forms inside them are found when you rename a term or look for an asset's uses. A query or a search does not look inside structured values, a list holds at most 500 rows or blocks, and a diff compares them by content, so removing one block of ten shows one removed block. The JSON Schema agents read describes every level, and validation errors name the failing value, such as `blocks.2.caption`. See [docs/rendering.md](docs/rendering.md#structured-content) for the template methods, [docs/agents.md](docs/agents.md#structured-content) for agents, and [docs/architecture.md](docs/architecture.md#structured-content) for the model and its limits.
+A block with `enabled: false` stays in the file and never reaches the site. Text between blocks is a `markdown` block: there is no rich-text editor. Both drivers store structured values the same way, and Skriveri writes their keys in blueprint order, so diffs stay small. Terms, assets, and forms inside them are found when you rename a term or look for an asset's uses. A query cannot filter or sort on a value inside them, though the search of an entry list (the panel's, `skriveri:entries --search`, and the agents' `list_entries`) finds text inside them, hidden blocks included. A list holds at most 500 rows or blocks, and a revision's diff compares them by content, so removing one block of ten shows one removed block, and a block that only moved shows as moved. A block whose type a developer removed from the blueprint is kept as it is, shown read-only in the panel and never on the site, until an editor removes it; `skriveri:doctor` lists it as a warning. An agent can change one value inside a structured field, such as one caption, with `patch_entry` (or `skriveri:entry:patch`) instead of sending the whole field back. The JSON Schema agents read describes every level, and validation errors name the failing value, such as `blocks.2.caption`. In the control panel, an editor adds, moves, duplicates, collapses, and switches off blocks, and copies a block or a grid row to paste it into another entry (the browser keeps one copied item, and which blocks were collapsed, between pages). See [docs/rendering.md](docs/rendering.md#structured-content) for the template methods, [docs/agents.md](docs/agents.md#structured-content) for agents, and [docs/architecture.md](docs/architecture.md#structured-content) for the model and its limits.
+
+## Live preview
+
+An editor can see an entry's real public page, with the values in the form instead of the saved ones, before saving. In the control panel, the entry editor has a **Preview** button for entries in a collection that has a `route`: on a wide screen the page splits, form on the left and your own page on the right, and it follows the form as the editor types (a short moment after the last change); on a narrow one it covers the form. The toolbar shows the page at phone, tablet, and full width, reloads it, and opens it in a new tab. Nothing is saved: a preview records no revision, writes no file, and is never shown to visitors.
+
+The page is rendered by your own route, handler, and views, so whatever they do with an entry, the preview does, blocks included. Skriveri's own handlers (`Show`, `ShowPage`, `Index`, `IndexPage`, and the term pages) show previews with no setup. A route of your own, such as a home page that reads entries with the view functions, adds one middleware:
+
+```go
+route.View("/", "home", nil).Middleware(skriveri.PreviewMiddleware{})
+```
+
+A preview is shown only to someone signed in to the control panel who may save the entry; to everyone else the page is the one visitors see. A previewed response says so in its headers (`Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `X-Skriveri-Preview: 1`, and `frame-ancestors 'self'`), which your caches, CDN, and security headers need to allow for, and the panel and the site must share an origin. A preview lives 30 minutes in the application's cache (set `CACHE_STORE=database` or `redis` when more than one process serves the site), and lists keep the order and members they have in storage. Agents can start one with the `preview_entry` tool and `skriveri:entry:preview`, to show a person a proposed change before saving it. [docs/rendering.md](docs/rendering.md#live-preview) has the details for site developers, [docs/agents.md](docs/agents.md#previewing-a-change) for agents, and [docs/architecture.md](docs/architecture.md#live-preview) for how it works and its limits.
 
 ## Taxonomies
 
@@ -436,8 +449,10 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:collections` | Lists collections with their entry counts. | `[{handle, title, dated, route, blueprint, count}]` |
 | `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--search=text` (the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
 | `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |
+| `skriveri:entry:patch {id}` or `skriveri:entry:patch {collection} {slug}` | Changes values inside an entry by path, one `--op` JSON object for each operation (`set`, `remove`, `insert`, `move`, `test`) or a JSON list, saved once or not at all. `--if-updated-at`, `--message`. | The entry, as `skriveri:entry` prints it |
+| `skriveri:entry:preview {id}`, `{collection} {slug}`, or `{collection}` | Previews a change to an entry's public page without saving it, and prints the link, which a person signed in to the control panel can open. `--data` (JSON values), `--slug`, `--status`, `--date`; `--token` updates a preview and `--token --end` ends it. | `{token, url, expires_at, problems}` |
 | `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
-| `skriveri:doctor` | Lists content problems, a missing content directory among them. Exits with status 1 when there are any. | `[{path, message, kind}]` |
+| `skriveri:doctor` | Lists content problems, a missing content directory among them. Exits with status 1 when there are any, except warnings (such as a block whose type left the blueprint), which are listed and exit 0. | `[{path, message, kind}]` |
 | `skriveri:search:reindex [collection]` | Brings the database driver's search index up to date for a collection, or every collection, after an upgrade or a blueprint change; searches are right without it, only slower. Reports 0 with flat files. | `{collection, reindexed}` |
 | `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`, `--route` (its entries' URL pattern, such as `/blog/{slug}`; none unless given). Never overwrites. | `{collection, blueprint}` |
 | `skriveri:export {path}` | Writes every collection, blueprint, taxonomy, term, global set, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. `--with-revisions` writes the revisions too, to `{path}/revisions` or `--revisions-path`. | `{path, collections, blueprints, taxonomies, terms, globals, entries}`; `terms` counts the stored terms, and `globals` the sets with values; with `--with-revisions`, `revisions` and `revisions_path` |
@@ -456,6 +471,7 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:revision {id}` | Shows a revision's snapshot; `--diff` shows how it differs from the current version, or `--against=previous` or another revision's ID. | `{revision: {..., snapshot}}`, and `diff: {against, older, newer, changes}` with `--diff` |
 | `skriveri:revision:restore {id}` | Restores a revision, validated with the current blueprint; a deleted entry is created again. `--message`. | `{restored, recorded, dropped, recreated}` |
 | `skriveri:revisions:prune` | Deletes revisions past each collection's or set's `revisions_keep`, or past `--keep=N`. | `{pruned}` |
+| `skriveri:global:patch {handle}` | `skriveri:entry:patch` for a global set's values. | The set, as `skriveri:global` prints it |
 | `skriveri:make:global {handle}` | Creates a global set and a starter blueprint with `title` and `content` fields. `--title`. Never overwrites. | `{global, blueprint}` |
 | `skriveri:forms` | Lists the forms with their submission counts. | `[{handle, title, stores, fields, connections, submissions, spam, fake, latest}]` |
 | `skriveri:form {form}` | Shows a form's definition and the JSON Schema of its submissions. | `{form, definition, schema}` |
@@ -477,7 +493,7 @@ Skriveri doesn't take over your routes. You declare the pages that show content 
 
 ## Agents
 
-Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, list, upload, and delete assets, read and update global sets, read and restore revisions, and build forms and read what visitors sent through them, held to the same validation as people. Each change an agent makes can carry a message for the history. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
+Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, patch, and delete entries, show a person a proposed change before it is saved, list, upload, and delete assets, read and update global sets, read and restore revisions, and build forms and read what visitors sent through them, held to the same validation as people. Each change an agent makes can carry a message for the history. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
 
 ## Using content from Go
 
@@ -504,15 +520,19 @@ Pass the request's (or command's, or job's) context: the database driver queries
 go vet ./... && go test ./...
 ```
 
-The database driver's tests run on SQLite, and also on each server whose URL is set: `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`), `SKRIVERI_TEST_MYSQL_URL` (such as `mysql://root@127.0.0.1:3306/skriveri_test`), and `SKRIVERI_TEST_MARIADB_URL` (such as `mariadb://root@127.0.0.1:3307/skriveri_test`). Each MySQL and MariaDB test creates and drops a database of its own, so the user needs the right to create databases.
+The database driver's tests run on SQLite, and also on each server whose URL is set: `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`), `SKRIVERI_TEST_MYSQL_URL` (such as `mysql://root@127.0.0.1:3306/skriveri_test`), and `SKRIVERI_TEST_MARIADB_URL` (such as `mariadb://root@127.0.0.1:3307/skriveri_test`). Each MySQL and MariaDB test creates and drops a database of its own, so the user needs the right to create databases. The tests of the root package run on both drivers too: with `SKRIVERI_TEST_DATABASE_URL` set to a server's URL, each test works in a database of its own beside the named one (`skriveri_test_<id>`, dropped when the test ends), so they run in parallel there as well. Use Go 1.27.1 or later: Go 1.27.0's `database/sql` can hang in the database tests.
 
 The control panel is a React and Inertia application in `resources/js`, with its Node tooling (`package.json`, `vite.config.ts`, `tsconfig.json`) in `resources/`. Its build output in the repository's `dist/` is committed and embedded in the Go package, so applications that install Skriveri don't need Node. After changing the frontend, rebuild and commit `dist/`:
 
 ```bash
 cd resources
 npm ci
+npm run check
+npm test
 npm run build
 ```
+
+`npm test` runs the panel's tests (Vitest, with jsdom and Testing Library); they sit beside their source and never reach `dist/`.
 
 See [AGENTS.md](AGENTS.md) for the conventions, and [docs/control-panel-contract.md](docs/control-panel-contract.md) for the contract between the panel's Go handlers and its React pages.
 

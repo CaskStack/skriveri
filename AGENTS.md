@@ -41,18 +41,27 @@ mcp.go               Wires the MCP server: the skriveri:mcp command, HTTP route,
 site.go              Public site handlers (Show, Index, ...), CMS.Routes, view functions, Markdown.
 site_published.go    Which entries the public site shows (Published).
 
-entries*.go          Collections and entries: the service layer (entries.go), _panel, _commands, _site.
+entries*.go          Collections and entries: the service layer (entries.go), _panel, _commands, _site;
+                     entries_patch.go: PatchEntry, the path-level edits (patch_entry, skriveri:entry:patch).
 assets*.go           Assets on a storage disk: service, _panel, _commands, _mcp.
 taxonomies*.go       Taxonomies and terms: service, _panel, _commands, _mcp, _site, and
                      _problems, _globals, _revisions (where terms reach into those).
-globals*.go          Global sets: service, _panel, _commands, _mcp, _site.
-revisions*.go        Revisions: service, _panel, _commands, _mcp, _present.
+globals*.go          Global sets: service, _panel, _commands, _mcp, _site; globals_patch.go: PatchGlobal.
+revisions*.go        Revisions: service, _panel, _commands, _mcp, _present; revisions_order.go: the
+                     blueprint order of old and new values in a diff's JSON.
+preview*.go          Live preview: the service layer (preview.go: StartPreview, UpdatePreview,
+                     EndPreview, kept in the cache), the site overlay and PreviewMiddleware
+                     (preview_site.go), _panel (routes and the edit page's prop), _commands.
+search*.go           Search upkeep: ReindexSearch (search.go) and skriveri:search:reindex
+                     (search_commands.go); SearchEntries itself is in entries.go.
 transfer*.go         skriveri:export and skriveri:import; transfer_revisions.go: --with-revisions.
 references.go        What references what (terms, assets, entries, forms) at any depth:
                      queries, or a scan where a blueprint nests a reference type.
 structured*.go       Structured fields on the public site: SiteValues (a group, a row, or a
                      block), Group, Rows, Blocks, and the Inertia props of nested values
-                     (structured_site.go); skriveriBlocks (structured_blocks_site.go).
+                     (structured_site.go); skriveriBlocks (structured_blocks_site.go). Sets whose
+                     type left the blueprint: the panel's kept_sets prop (structured_kept.go) and
+                     the problems that report them (structured_problems.go).
 forms*.go            Forms: the service layer (forms.go, forms_submit.go, forms_submissions.go,
                      forms_export.go), connectors (forms_connector.go, _connectors, _email,
                      _webhook), uploads (forms_files.go, _uploads), and _panel, _commands,
@@ -60,7 +69,8 @@ forms*.go            Forms: the service layer (forms.go, forms_submit.go, forms_
                      _field (the `form` content field: panel options, Problems, .Form).
 
 internal/markdown/   Markdown rendering for the public site, with its cache.
-mcp/                 The MCP server: tools, resources, errors.
+mcp/                 The MCP server: tools (patch.go: patch_entry and patch_global; preview.go:
+                     preview_entry and end_preview), resources, errors.
 content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules,
                      actions and ForbiddenError, the revision diff, Form, Submission, and the form
                      field types (forms*.go; forms_reference.go is the `form` content field type).
@@ -70,7 +80,9 @@ storage/             Repository interfaces, Compose, Copy; storage/storagetest h
 storage/flatfile/    Flat-file driver.
 storage/database/    Database driver; migrations/ holds its migration.
 views/, dist/        Embedded views (the form partial among them) and the control panel's built bundle.
-resources/           The control panel's React source and its Node tooling (package.json, Vite).
+resources/           The control panel's React source and its Node tooling (package.json, Vite,
+                     Vitest). resources/js/components/preview/ is the live preview's split view,
+                     toolbar, and update loop; tests sit beside their source (*.test.ts(x)).
 docs/                Architecture, extensions, the control panel contract, rendering, agents, forms.
 ```
 
