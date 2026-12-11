@@ -127,7 +127,7 @@ blocks:
     form: newsletter
 ```
 
-`Blueprint.Check` refuses: `fields` on a type that takes none, or `sets` on anything but a replicator; a group or grid without fields; a replicator without sets, or a set without fields; duplicate or invalid child or set handles; the reserved handles `type` and `enabled` in a set; nesting deeper than 4; a Markdown field named `content` inside a compound (the flat-file body belongs to the top level).
+`Blueprint.Check` refuses: `fields` on a type that takes none, or `sets` on anything but a replicator; a group or grid without fields; a replicator without sets, or a set without fields; duplicate or invalid child or set handles; the reserved handles `type` and `enabled` in a set; nesting deeper than 4; an all-digit child or set handle (a digit segment in a path is always a position). A Markdown field named `content` inside a compound is allowed: only the top-level one is the flat-file body.
 
 ### B4. Go API (names may be adjusted by the phase 1 worker, who reports them)
 
