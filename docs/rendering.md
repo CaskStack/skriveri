@@ -9,7 +9,7 @@ Every helper on this page shows only **public** entries:
 - the entry is published (or has no status), and
 - its date, if it has one, is not in the future. A dated entry with a future date is *scheduled*: it appears by itself once its date passes, with no change to the entry. The time comes from the application's clock, so `client.TravelTo` moves it in tests.
 
-Drafts are never shown, whatever options you pass. To show scheduled entries too (for a preview site, say), pass `skriveri.IncludeFuture()`.
+Drafts are never shown, whatever options you pass. To show scheduled entries too (for a preview site, say), pass `skriveri.IncludeFuture()`. The one exception is a [live preview](#live-preview), which shows a draft, a scheduled entry, or an entry that has never been saved on its own page, only to an editor signed in to the control panel.
 
 The same rule is in the service layer as `(*CMS).Published(ctx, query)` and `(*CMS).PublishedBySlug(ctx, collection, slug)`, for handlers of your own.
 
@@ -609,6 +609,77 @@ A hand-written form posts the fields by their names, the `_token` (`{{csrfField}
 ```
 
 A `SiteSubmission` has `.ID`, `.Date`, `.Fields` (each with `.Handle`, `.Label`, `.Type`, `.Display`, and `.Value`), and `.Get "handle"`, a field's answer in words. This publishes what visitors typed, and it doesn't ask who may view submissions: show only fields you would print. An upload field's `.Value` is nil and its `.Display` names the files; neither links to them, as uploads are private.
+
+## Live preview
+
+While an editor works on an entry in the control panel, the panel can show the entry's real public page beside the form, with the values in the form instead of the saved ones. The page is rendered by your own route, handler, and views, so whatever your views do with the entry, the preview does. The panel sends the form's values to the server, which keeps them for 30 minutes under a token and gives back the entry's own address with `?skriveri_preview=<token>` added; the panel loads that address in an iframe. Nothing is saved: a preview writes no entry, records no revision, and creates no file. An agent can start one too (the [`preview_entry`](agents.md#previewing-a-change) tool) and so can `skriveri:entry:preview`, so a person can look at a proposed change before anything is stored.
+
+A preview works for an entry in a collection that has a `route`, whose pattern gives the entry an address. It shows a draft, a scheduled entry, and an entry that has never been saved on its own page.
+
+### Skriveri's own handlers need nothing
+
+`Show`, `ShowPage`, `Index`, `IndexPage`, `ShowTerm`, `ShowTermPage`, `TermIndex`, and `TermIndexPage` show previews with no setup, whether you mount them by hand or with `cms.Routes`. A preview is shown only to someone who is signed in to the control panel and may save the entry; to everyone else the parameter means nothing, and the page is the one visitors see, with no error to say a preview exists. Previews need the control panel on (`SKRIVERI_CP_ENABLED`) and, outside the `local` environment, `Config.Authorize` set, since it is the panel's own gate that decides who sees one.
+
+### Your own routes
+
+A route whose handler is not Skriveri's, such as a home page that reads entries with the view functions, shows previews only when you add `skriveri.PreviewMiddleware{}` to it. Say the home page is an entry, and the site's front page is a route of your own that draws it with the posts beneath. Give the collection the route `/`, so the editor's preview loads the front page itself:
+
+```yaml
+# content/collections/home.yaml
+title: Home
+route: /
+```
+
+```go
+// routes/web.go
+route.View("/", "home", nil).Middleware(skriveri.PreviewMiddleware{})
+```
+
+```html
+<!-- resources/views/home.html -->
+{{with skriveriEntry "home" "home"}}
+    <h1>{{.Title}}</h1>
+    {{.Content}}
+{{end}}
+<ul>
+    {{range skriveriEntries "blog" 3}}
+        <li><a href="{{.URL}}">{{.Title}}</a></li>
+    {{end}}
+</ul>
+```
+
+The middleware reads the token once, when the request arrives, and every view function and `Published` call in that request then sees the previewed entry. Put it after the middleware that signs users in if you add it to a group, since a preview is shown only to a request that passes the panel's gate. A request that has no `skriveri_preview` parameter, or whose method is not `GET` or `HEAD`, goes through untouched.
+
+A route of your own finds entries with `skriveriEntry`, `skriveriEntries`, and `Published`, which return only public entries, so it shows the preview of an entry only where the stored version is already public: an entry that is a draft, scheduled, or not yet saved has no page there. For those, use `Show` with `WithData` for what the page needs besides the entry.
+
+### What a preview changes
+
+The previewed entry takes the place of its stored version wherever the site would have shown that: its own page, an index, a related entry on another page, a term page, a view function's list, and the entries of a global set. It is swapped in place. So a preview does not change:
+
+- **Which entries a list has, or their order.** A list keeps the order and members it has in storage: a new entry appears only on its own page, a draft is not added to an index, and an entry whose date or terms the editor changed stays where it was and under the terms it has. A published entry that the preview marks as a draft still shows in lists, with its previewed values.
+- **Other drafts and scheduled entries.** They stay hidden, preview or no preview.
+- **The entry's old address.** If the editor changes the slug, the old address stops showing the preview and the new one shows it.
+
+### The response, and your caches, CDN, and headers
+
+A response that shows a preview carries these headers, so that it is neither kept nor indexed, and your own pages can frame it:
+
+| Header | Value | Means |
+| --- | --- | --- |
+| `Cache-Control` | `no-store` | Replaces any value your handler set. No cache keeps the response. |
+| `X-Robots-Tag` | `noindex, nofollow` | A search engine that reaches the address does not index it. |
+| `X-Skriveri-Preview` | `1` | Marks the response, for tests and tools. Nothing is added to the page's markup. |
+| `Content-Security-Policy` | `frame-ancestors 'self'` | Added beside any policy your application sends; a browser applies every policy it is sent, so a stricter one of yours, such as `frame-ancestors 'none'`, still wins and stops the panel from framing the page. |
+| `X-Frame-Options` | removed | Replaced by `frame-ancestors`. Laravel's own `SecurityHeaders` middleware adds `SAMEORIGIN` back to a response that has none, which says the same; a middleware of yours that sets `DENY` after Skriveri has run would block the frame. |
+
+Only a response the preview changed is marked: a request that carries a token for another entry, or for an entry the page doesn't show, is answered and marked as for a visitor.
+
+What this asks of you:
+
+- **A page cache or CDN in front of the site** must not serve or store a request whose query has `skriveri_preview`: bypass it on that parameter (`skriveri.PreviewParameter`), and don't strip or ignore query strings for it, or the editor sees the stored page. The `no-store` header keeps the preview itself out of any cache that honours it.
+- **A page cache of your own** (cached rendered pages in your application) must skip requests with the parameter, both when it looks a page up and when it saves one; otherwise a preview shows stale content, or visitors see a preview.
+- **The panel and the site must share an origin** for the split view. The iframe sends the panel's session cookie, which is how the request passes the panel's gate, and `frame-ancestors 'self'` lets only the site's own origin frame the page. A site whose public pages are on another origin than the control panel can't be previewed beside the form. Opening the preview's address in a new tab still works on the same origin, for the editor who is signed in there.
+- **A header policy of your own** must allow `'self'` to frame the page, as above.
 
 ## Extensions
 
