@@ -220,7 +220,7 @@ func (cmd *revisionCommand) run(ctx context.Context, con *console.Console) error
 	if cmd.json {
 		out := map[string]any{"revision": revisionDetailJSON(d.Revision, d.Blueprint, title)}
 		if cmd.diff {
-			out["diff"] = revisionDiffJSON(d, title)
+			out["diff"] = revisionDiffJSON(cmd.cms.FieldTypes(), d, title)
 		}
 		return writeJSON(con, out)
 	}
@@ -247,7 +247,7 @@ func (cmd *revisionCommand) run(ctx context.Context, con *console.Console) error
 				long = append(long, k)
 				continue
 			}
-			rows = append(rows, []string{k, valueText(data[k])})
+			rows = append(rows, []string{k, tableValue(cmd.cms.FieldTypes(), d.Blueprint, k, data[k])})
 		}
 		if len(rows) > 0 {
 			con.Table([]string{"Field", "Value"}, rows)
@@ -263,7 +263,7 @@ func (cmd *revisionCommand) run(ctx context.Context, con *console.Console) error
 		con.Info("No differences.")
 		return nil
 	}
-	for _, ch := range revisionDiffJSON(d, title)["changes"].([]map[string]any) {
+	for _, ch := range revisionDiffJSON(cmd.cms.FieldTypes(), d, title)["changes"].([]map[string]any) {
 		con.Line(fmt.Sprintf("%s (%s)", ch["field"], ch["change"]))
 		if lines, ok := ch["lines"].([]content.DiffLine); ok {
 			for _, l := range lines {
@@ -356,7 +356,7 @@ func (cmd *revisionRestoreCommand) run(ctx context.Context, con *console.Console
 		con.Successf("Restored %s to the version of %s.", res.Revision.Subject, res.Revision.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	if len(res.Dropped) > 0 {
-		con.Warn("Not restored, because the blueprint no longer has them: " + strings.Join(res.Dropped, ", "))
+		con.Warn(droppedNote(res.Dropped))
 	}
 
 	return nil

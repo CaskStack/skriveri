@@ -7,10 +7,16 @@ import (
 
 // FieldError describes one failed rule for one field or attribute.
 type FieldError struct {
-	// Field is the field handle or attribute name that failed.
+	// Field is the attribute name or the path of the value that failed:
+	// a top-level field's handle, such as "title", or a nested value's
+	// path, such as "address.city" or "blocks.2.caption" (see
+	// [JoinPath]). Its first segment is always a top-level handle.
 	Field string
 	// Rule names the rule that failed, such as "required", "type",
-	// "options", "max_length", or "unknown".
+	// "options", "max_length", or "unknown"; for compound values also
+	// "min_rows", "max_rows", "max_sets", "max_items" (the hard cap of
+	// [MaxListItems]), and "set_type" (a set's "type" names no set; its
+	// Params "sets" lists the handles that do).
 	Rule string
 	// Message says what is wrong and what a valid value looks like. It is
 	// written for agents and scripts: precise, and naming stored values
@@ -26,7 +32,7 @@ type FieldError struct {
 
 // Invalid returns a *FieldError with the given rule and message. Field types
 // return it from [FieldType.Normalize]; [Blueprint.Validate] fills in the
-// field handle.
+// field's path.
 func Invalid(rule, format string, args ...any) *FieldError {
 	return &FieldError{Rule: rule, Message: fmt.Sprintf(format, args...)}
 }
@@ -65,6 +71,9 @@ type ValidationError struct {
 	// Global is the handle of the global set whose values failed, when
 	// the values are a global set's rather than an entry's data.
 	Global string
+	// Form is the handle of the form whose submission failed, when the
+	// data is a form submission's rather than an entry's.
+	Form string
 	// Errors holds one item per failed rule, in field order.
 	Errors []FieldError
 }
@@ -96,6 +105,9 @@ func (e *ValidationError) Error() string {
 	}
 	if e.Global != "" {
 		subject = append(subject, fmt.Sprintf("global set %q", e.Global))
+	}
+	if e.Form != "" {
+		subject = append(subject, fmt.Sprintf("form %q", e.Form))
 	}
 	if e.Entry != "" {
 		subject = append(subject, fmt.Sprintf("entry %q", e.Entry))
@@ -130,7 +142,7 @@ func (e *ValidationError) Error() string {
 // ConfigError reports a problem with a collection or blueprint definition:
 // a malformed YAML file, an invalid handle, or invalid fields.
 type ConfigError struct {
-	// Kind is "collection", "blueprint", or "global set".
+	// Kind is "collection", "blueprint", "global set", or "form".
 	Kind string
 	// Handle is the collection or blueprint handle.
 	Handle string

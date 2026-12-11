@@ -119,6 +119,7 @@ A `SiteEntry` has:
 | `.HTML "handle"` | A markdown field rendered to HTML; any other field escaped as text. |
 | `.Content` | `.HTML "content"`. |
 | `.Related "handle"` | The public entries an `entries` field links to, in order, skipping ones that are gone or not public. |
+| `.Form "handle"` | The form a `form` field names, ready for `{{template "skriveri::form" .}}`, or nothing, so `with` skips it, when the field is empty or the form is gone; see [Forms](#forms). |
 | `.Terms "handle"` | The terms a `terms` field holds, in order, as `SiteTerm` values with `Slug`, `Title`, and `URL`; see [Taxonomies](#taxonomies). |
 
 The views below share a layout, as the framework's templates guide describes. A new application has no `layout` view, and a view that renders one that doesn't exist fails with `500` ("no such template \"layout\""), so create `resources/views/layout.html` first:
@@ -259,6 +260,8 @@ It returns a `*skriveri.SiteGlobal`, whose methods match `SiteEntry`'s:
 | `.HTML "field"` | A `markdown` field rendered to HTML, with the same safety setting and cache as an entry's (keyed by set, field, and update time); any other field's value escaped as text. |
 | `.Assets "field"`, `.Asset "field"` | An `assets` field's assets with their public URLs, as on an entry. |
 | `.Related "field"` | The public entries an `entries` field links to, in order, leaving out drafts, scheduled entries, and entries that no longer exist. |
+| `.Form "field"` | The form a `form` field names, or nothing, as on an entry. |
+| `.Group "field"`, `.Rows "field"`, `.Blocks "field"` | A group, grid, or replicator field's values; see [Structured content](#structured-content). |
 
 A set with no values yet renders as empty, so a layout works before anyone has saved one. An unknown set fails the render, so a typo shows up in your tests.
 
@@ -288,6 +291,177 @@ An `assets` field holds paths relative to the assets root (`SKRIVERI_ASSETS_PATH
 A `SiteAsset` has `Path`, `Name`, `URL`, `MIME`, `Kind` (`image`, `video`, `audio`, `document`, or `other`), and `IsImage`. They come from the path alone: rendering reads no files and makes no requests to the disk, so a page stays fast on S3, and an asset deleted since the entry was saved still gives a URL (which then answers `404`). A path that isn't a safe relative path, such as one with `..`, is skipped. Outside an entry, `{{skriveriAssetURL "images/logo.png"}}` gives an asset's URL.
 
 The public disk serves its files at `/storage/...` itself; see the README's [Assets](../README.md#assets) section.
+
+## Structured content
+
+Three field types nest other fields: a `group` (one object of child fields, such as an address), a `grid` (a list of rows with the same fields, such as a cast), and a `replicator` (a list of blocks, each of one of several kinds of set, such as a page's text and image blocks). Their children can be any field type, to four levels deep. The stored values are plain data (`.Get` returns them as maps and lists), but a template reads them with the same methods it reads an entry's own fields with.
+
+An entry, a global set, a term, and each group, row, and block all offer these methods, by the handle of a field inside them:
+
+| Method | Returns |
+| --- | --- |
+| `.Get "field"` | The field's value, or nothing. |
+| `.Has "field"` | Whether the field has a value. |
+| `.HTML "field"` | A `markdown` field rendered to HTML, with the entry's safety setting; any other field's value escaped as text. |
+| `.Assets "field"`, `.Asset "field"` | An `assets` field's assets with their public URLs. |
+| `.Related "field"` | The public entries an `entries` field links to. |
+| `.Terms "field"` | The terms a `terms` field holds. |
+| `.Form "field"` | The form a `form` field names, or nothing. |
+| `.Group "field"` | A `group` field's values, or nothing when it is empty, so `with` skips it. |
+| `.Rows "field"` | A `grid` field's rows, in order. |
+| `.Blocks "field"` | A `replicator` field's blocks, in order, without the sets that are switched off. |
+
+`.Group`, each of `.Rows`, and each of `.Blocks` is a `*skriveri.SiteValues`: it has the methods above, and the fields below. Everything works the same at any depth, so a block's grid's row has `.HTML` and `.Asset` too.
+
+| Field | Holds |
+| --- | --- |
+| `.Type` | A block's set handle, such as `image`; empty for a group or a row. |
+| `.Index` | The position among the rows, or among the enabled blocks, from 0. |
+| `.First`, `.Last` | Whether it is the first or the last of the rows or the enabled blocks. |
+| `.Path` | Where the values are in the entry's data, such as `address` or `blocks.2`. A block's position counts the sets that are switched off. |
+| `.Data` | The values by field handle. Don't change it. |
+| `.Entry`, `.Owner` | The entry the values are in (nothing for a global set or a term), and the entry, global set, or term. |
+| `.Extra` | The data `skriveriBlocks` was given, or nothing. |
+
+### Groups and grids
+
+```yaml
+# content/blueprints/show.yaml
+title: Show
+fields:
+  - {handle: title, type: text, required: true}
+  - handle: address
+    type: group
+    fields:
+      - {handle: street, type: text}
+      - {handle: city, type: text}
+  - handle: cast
+    type: grid
+    fields:
+      - {handle: actor, type: text}
+      - {handle: bio, type: markdown}
+```
+
+```html
+{{with .Entry.Group "address"}}
+    <address>{{.Get "street"}}, {{.Get "city"}}</address>
+{{end}}
+
+<ul>
+    {{range .Entry.Rows "cast"}}
+        <li>{{.Get "actor"}}{{.HTML "bio"}}</li>
+    {{end}}
+</ul>
+```
+
+`.Group` gives nothing for a group with no values, so `with` skips it. A grid that is empty ranges zero times.
+
+### Blocks
+
+A replicator stores each block as its set's handle under `type` (and `enabled: false` for a set that an editor switched off, which stays in the file but never reaches the site). `.Blocks` returns the enabled blocks, so one template can handle each kind:
+
+```html
+{{range .Entry.Blocks "blocks"}}
+    {{if eq .Type "text"}}
+        <section class="text">{{.HTML "body"}}</section>
+    {{else if eq .Type "image"}}
+        <figure>{{with .Asset "photo"}}<img src="{{.URL}}" alt="">{{end}}</figure>
+    {{end}}
+{{end}}
+```
+
+### Rendering blocks through views
+
+Go templates can't call a template by a computed name, so the `skriveriBlocks` view function does it: it renders each block with the application's view for its set, `blocks/<set handle>`, and joins the results in order. With this blueprint:
+
+```yaml
+# content/blueprints/page.yaml
+title: Page
+fields:
+  - {handle: title, type: text, required: true}
+  - handle: blocks
+    type: replicator
+    sets:
+      - handle: text
+        display: Text
+        fields:
+          - {handle: body, type: markdown}
+      - handle: image
+        display: Image
+        fields:
+          - {handle: photo, type: assets, config: {max_items: 1}}
+          - {handle: caption, type: text}
+```
+
+write a view for each set, which receives the block as its data:
+
+```html
+<!-- resources/views/blocks/text.html -->
+<section class="text">{{.HTML "body"}}</section>
+```
+
+```html
+<!-- resources/views/blocks/image.html -->
+<figure>
+    {{with .Asset "photo"}}<img src="{{.URL}}" alt="">{{end}}
+    {{with .Get "caption"}}<figcaption>{{.}}</figcaption>{{end}}
+</figure>
+```
+
+and one line in the page's view:
+
+```html
+{{skriveriBlocks (.Entry.Blocks "blocks")}}
+```
+
+A block's view has everything a view has, such as `route`, `url`, `csrfField`, and `shared`, and the block as its data (`.Get`, `.HTML`, `.Type`, `.Index`, and the rest), plus `.Entry` and `.Owner` for the entry it is in: `{{.Entry.Title}}`. It can't see the page's own data (such as `.Collection`), because a view function receives none; pass what a block needs as the third argument.
+
+`skriveriBlocks` takes the blocks (from `.Blocks` of an entry, a global set, a term, or any group, row, or block), then optionally the directory of views and a map of extra data:
+
+```html
+{{skriveriBlocks (.Entry.Blocks "blocks")}}
+{{skriveriBlocks (.Entry.Blocks "sidebar") "sidebar"}}
+{{skriveriBlocks (.Entry.Blocks "blocks") "landing/blocks" (dict "Compact" true)}}
+```
+
+The directory defaults to `blocks`; the second line uses `resources/views/sidebar/<set handle>.html`, so two replicators on a site can have different looks. The map arrives as `.Extra` in each block's view. A block inside a block renders the same way: call `skriveriBlocks` in the block's own view.
+
+A block whose set has no view is a mistake you want to hear about in development and not on a published page:
+
+- In the `local` environment the render fails, naming the file to create (`resources/views/blocks/signup.html`).
+- Elsewhere the block renders nothing and the page keeps working. Skriveri logs a warning the first time, and `CMS.Problems` (which `skriveri:doctor`, the control panel, and the agents' problems tool show) lists the missing file.
+
+### Markdown, caching, and safety
+
+`.HTML "field"` on a nested field is cached like a top-level one: the rendered Markdown is kept in memory by entry, value path (`blocks.2.body`), and update time (see [Markdown and safety](#markdown-and-safety)), so a page of thirty text blocks renders each block's Markdown once, not on every request, and an updated entry renders afresh. Raw HTML in Markdown is left out unless you turned it on, and every other value is escaped, at any depth.
+
+A group, a grid, and a replicator have no HTML of their own. `{{.Entry.HTML "address"}}` would otherwise print a Go map, so it is an error in the `local` environment ("use Group, Rows, or Blocks...") and, elsewhere, a logged warning that renders nothing. Calling `.Group` on a grid, or asking for a field the blueprint does not have, is treated the same way.
+
+Content that does not match the blueprint, such as a hand-edited file with a number where a block should be, never fails a page: Skriveri logs a warning and leaves out what it cannot read. A block whose `type` the field does not have is left out too.
+
+### Structured content in Inertia pages
+
+`ShowPage` and `IndexPage` send nested values in `data`, with dates formatted as for top-level fields, and rendered Markdown in `html`. The sets that are switched off are left out of both, so they never reach a public page. `html` holds each nested markdown field that has a value under its path in the `data` that is sent:
+
+```jsonc
+{
+  "data": {
+    "title": "The show",
+    "address": { "city": "Oslo", "note": "A **bold** note" },
+    "blocks": [
+      { "type": "text", "body": "First *block*" },
+      { "type": "image", "photo": ["images/night.png"], "caption": "The Night Manager" }
+    ]
+  },
+  "html": {
+    "intro": "",                               // top-level markdown fields are always present
+    "address.note": "<p>A <strong>bold</strong> note</p>\n",
+    "blocks.0.body": "<p>First <em>block</em></p>\n"
+  }
+}
+```
+
+Because the disabled sets are left out, `blocks.1` is the second block that is sent, not the second one in the file. Read `html["blocks." + index + ".body"]` with the index from `data.blocks.map(...)`.
 
 ## Taxonomies
 
@@ -351,6 +525,91 @@ Only public entries count: published, and not dated in the future (with `Include
 
 For an Inertia frontend, `ShowTermPage` and `TermIndexPage` send the props `term` (`slug`, `title`, `url`, `count`, `data`, `html`), `taxonomy` (`handle`, `title`, `route`), `entries` and `pagination` (as `IndexPage` sends them), or `taxonomy` and `terms`.
 
+## Forms
+
+A form is drawn by one partial, from a form file (see [Forms](forms.md)):
+
+```html
+{{template "skriveri::form" (skriveriForm "contact")}}
+```
+
+`skriveriForm "contact"` returns a `*skriveri.SiteForm` for the form and for this request. An unknown handle fails the render, so a typo shows up in your tests. An empty handle (nil or `""`) returns nil, so `{{with}}` draws nothing.
+
+To let an editor choose the form, give the blueprint a `form` field (see [Putting a form on a page](forms.md#putting-a-form-on-a-page)) and draw its value with the entry's or global set's `Form` method:
+
+```html
+{{with .Entry.Form "form"}}{{template "skriveri::form" .}}{{end}}
+{{with (skriveriGlobal "site").Form "contact_form"}}{{template "skriveri::form" .}}{{end}}
+```
+
+`Form` returns nil, so nothing is drawn and the page is no error page, when the field is empty, forms are turned off (`SKRIVERI_FORMS_ENABLED=false`), or the form it names was deleted. A deleted form is logged as a warning and reported by `skriveri:doctor`. A form the visitor may not use now (closed, full, or sign-in only) draws its message, as it does anywhere. The partial draws the fields, the visitor's earlier answers, and the errors, and posts to Skriveri's own route: you write no handler. Put the form on any page, as often as you like, even several forms on one.
+
+The partial carries the CSRF token, a hidden `_form` input, and the honeypot, and loads `form.js` once per page. The script only adds things: it shows and hides fields by their conditions, gives ranking move buttons and rating stars, and moves focus to the error summary. Without it the form still works, and the server decides every condition.
+
+### The submit route
+
+`POST {SKRIVERI_FORMS_PATH}/{form}`, `/skriveri/forms/contact` by default, named `skriveri.forms.submit`. It is in the `web` group, so sessions and CSRF protection apply, and it is registered at start by `Register`, not by `cms.Routes`: a new form file needs no restart. `SKRIVERI_FORMS_ENABLED=false` removes it. It takes URL-encoded and multipart posts, and JSON (any other type answers `415`).
+
+| Outcome | A browser | A client that sends `Accept: application/json` |
+| --- | --- | --- |
+| Accepted, or caught as spam | Redirects to the form's `redirect`, or back to the page the form was on, at the form's anchor `#skriveri-form-<handle>`, with the success message flashed | `201 {message}` |
+| Invalid | Redirects back with the errors and what was typed | `422 {message, errors}` |
+| Closed, full, or sign-in only | Redirects back with the form's message | `403 {message, code}` |
+| No such form | `404` | `404`, code `form_not_found` |
+| Not delivered (`store: false`) | `503` | `503`, code `form_delivery_failed` |
+
+The page a visitor goes back to is the path of the `Referer`, when it names your own host; without one it is `/`. The route never redirects anywhere else.
+
+What the redirect leaves in the session, which the partial reads:
+
+- the success message under `skriveri.form.<handle>`,
+- the errors in the error bag `skriveri-<handle>`, a field's under its handle and the form's own, such as a closed form's message, under `_form`,
+- the visitor's input under `skriveri.form_input.<handle>`.
+
+A file never comes back: a visitor chooses uploads again.
+
+### Changing the markup
+
+Every field type has a view, `skriveri::form.fields.<type>`, and the partial is `skriveri::form`. To change one, put a file of the same path under your application's `resources/views/vendor/skriveri/`:
+
+```
+resources/views/vendor/skriveri/form.html                 the whole form
+resources/views/vendor/skriveri/form/fields/select.html   one field type
+```
+
+To draw a field type of your own (see [Extensions](extensions.md#forms)), the view is `resources/views/skriveri/form/fields/<type>.html`; a render that finds none fails and names that file.
+
+The built-in markup uses `skriveri-form` classes (`skriveri-form__field`, `__label`, `__input`, `__error`, `__submit`, and the like) and no stylesheet, so style them in your own. To write the markup by hand, range over `.Sections` (each has `.Fields`) or `.Fields` in a template of your own, with the data below.
+
+| `SiteForm` | |
+| --- | --- |
+| `.Handle`, `.Title`, `.ID` | The form's handle and title, and the `id` of its element. |
+| `.Action`, `.SubmitLabel`, `.Multipart` | Where it posts, the button's text, and whether it needs `enctype="multipart/form-data"`. |
+| `.Honeypot` | The honeypot input's name, or `""` for none. |
+| `.Sections`, `.Fields` | The fields, in sections and all together. A `SiteFormField` has `.Handle`, `.Type`, `.Label`, `.Instructions`, `.Name`, `.ID`, `.Required`, `.Value` (what the visitor last typed), `.Error`, `.Options`, `.Config`, `.Fields` (a group's), `.Attrs` (the control's HTML attributes, escaped), and `.HTML`, which draws it. |
+| `.Submitted`, `.Success` | Whether the visitor has just submitted it, and the message. |
+| `.Restricted`, `.RestrictionMessage` | Whether it is closed, full, or sign-in only, and what to tell the visitor. |
+| `.Errors`, `.Problems` | The form's own errors, and a summary of the fields' (`.Label`, `.Message`, `.Anchor`). |
+
+A hand-written form posts the fields by their names, the `_token` (`{{csrfField}}`), `_form` set to `skriveri-<handle>`, and the honeypot input left empty and hidden from people.
+
+### Inertia
+
+`cms.FormProps(r, "contact")` returns the same data as JSON keys, with the success, errors, and old input of the last post, for an Inertia page. The page posts to `action` with the `_token` and the field names, and reads errors from the error bag `skriveri-<handle>`.
+
+### Showing submissions
+
+`skriveriSubmissions "form" 5` returns the form's newest submitted submissions, spam left out: at most that many (10 unless set, 100 at most).
+
+```html
+{{range skriveriSubmissions "guestbook" 20}}
+    <p><strong>{{.Get "name"}}</strong> on {{date "January 2, 2006" .Date}}</p>
+    <p>{{.Get "message"}}</p>
+{{end}}
+```
+
+A `SiteSubmission` has `.ID`, `.Date`, `.Fields` (each with `.Handle`, `.Label`, `.Type`, `.Display`, and `.Value`), and `.Get "handle"`, a field's answer in words. This publishes what visitors typed, and it doesn't ask who may view submissions: show only fields you would print. An upload field's `.Value` is nil and its `.Display` names the files; neither links to them, as uploads are private.
+
 ## Extensions
 
 An extension can change where content is and what its pages carry (see [Extensions](extensions.md#the-public-site)): `cms.Routes` can register the routes once per site, an entry's `.URL` and `cms.EntryURL` can carry a prefix or host, and `Show` and `ShowPage` can add to a page's head or props. Without one, everything on this page is exactly as described. Skriveri Pro's several sites use this for per-site routes, `hreflang` links, and a language switcher; its docs describe the routes and view functions it adds.
@@ -392,7 +651,7 @@ route.Get("/blog/{slug}", skriveri.ShowPage("blog", "Blog/Show"))
 }
 ```
 
-`data` holds dates as `YYYY-MM-DD` (or RFC 3339 for a date field with `time`), as the control panel reads them. Render `html` with `dangerouslySetInnerHTML`; it is safe by default, as the next section explains.
+`data` holds dates as `YYYY-MM-DD` (or RFC 3339 for a date field with `time`), as the control panel reads them; a group, grid, or replicator's values are nested in it, without the sets that are switched off, and `html` also holds the nested markdown fields by path (`"blocks.0.body"`; see [Structured content in Inertia pages](#structured-content-in-inertia-pages)). Render `html` with `dangerouslySetInnerHTML`; it is safe by default, as the next section explains.
 
 ## Markdown and safety
 
@@ -406,7 +665,7 @@ SKRIVERI_MARKDOWN_UNSAFE_HTML=true
 
 or in code, `cfg.UnsafeMarkdownHTML = true`. With it on, anyone who can edit an entry can put script on your site.
 
-Rendered HTML is cached in memory per entry, field, and update time (the last 1,024 values), so pages don't render the same Markdown on every request; an updated entry renders afresh.
+Rendered HTML is cached in memory per entry, field (or value path, for a field inside a group, grid, or replicator), and update time (the last 1,024 values), so pages don't render the same Markdown on every request; an updated entry renders afresh.
 
 ## Testing your site
 

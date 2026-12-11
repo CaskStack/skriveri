@@ -1,16 +1,19 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ChangeMessage } from '../../components/ChangeMessage';
 import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { StatusBadge } from '../../components/StatusBadge';
 import { emptyValue } from '../../fields';
-import { FieldError, FieldShell, fieldId } from '../../fields/FieldShell';
+import { FieldErrorsProvider } from '../../fields/FieldErrors';
+import { FieldError, FieldShell } from '../../fields/FieldShell';
 import { SlugInput } from '../../fields/SlugInput';
 import { fromDateInput, fromLocalInput, isDateOnly, timeZoneLabel, toDateInput, toLocalInput, today } from '../../lib/dates';
 import { entryPermission, useCan } from '../../lib/can';
+import { compareOrder, errorLabel as errorSummaryLabel, errorOrder, errorTargetId, summaryKeys, topLevelError, valuePathOf } from '../../lib/fieldErrors';
 import { cpUrl } from '../../lib/paths';
+import { focusValuePath } from '../../lib/structured';
 import { historyUrl } from '../../lib/revisions';
 import type { Blueprint, Collection, EntriesEditProps, Entry, EntryPayload, Status, SwitcherOption, Versions } from '../../types';
 
@@ -50,22 +53,15 @@ export default function EntriesEdit() {
     return <EntryForm key={entry?.id ?? `new-${collection.handle}`} />;
 }
 
-function errorLabel(key: string, blueprint: Blueprint): string {
-    if (key === 'slug') return 'Slug';
-    if (key === 'status') return 'Status';
-    if (key === 'date') return 'Date';
-    const handle = key.startsWith('data.') ? key.slice(5).split('.')[0] : key;
-    const field = blueprint.fields.find((f) => f.handle === handle);
+/** The attributes beside the blueprint's fields, in the order the page lists their errors. */
+const attributeKeys = ['status', 'slug', 'date'];
 
-    return field ? field.display || field.handle : key;
+function errorLabel(key: string, errors: Record<string, string>, blueprint: Blueprint): string {
+    return errorSummaryLabel(key, errors, blueprint.fields, (k) => (k === 'slug' ? 'Slug' : k === 'status' ? 'Status' : k === 'date' ? 'Date' : k));
 }
 
 function errorTarget(key: string): string {
-    if (key === 'slug') return 'entry-slug';
-    if (key === 'status') return 'entry-status-draft';
-    if (key === 'date') return 'entry-date';
-
-    return fieldId(key.startsWith('data.') ? key.slice(5).split('.')[0] : key);
+    return errorTargetId(key, (k) => (k === 'slug' ? 'entry-slug' : k === 'status' ? 'entry-status-draft' : k === 'date' ? 'entry-date' : k));
 }
 
 function EntryForm() {
@@ -89,14 +85,15 @@ function EntryForm() {
 
     const form = useForm<FormShape>(initialValues(collection, blueprint, entry));
     const errors = form.errors as Record<string, string>;
-    // List problems in the order the form shows them.
-    const order = (key: string) => {
-        const handle = key.startsWith('data.') ? key.slice(5).split('.')[0] : null;
-        const index = handle === null ? -1 : blueprint.fields.findIndex((f) => f.handle === handle);
-
-        return index === -1 ? blueprint.fields.length + ['status', 'slug', 'date'].indexOf(key) + 1 : index;
-    };
-    const errorKeys = Object.keys(errors).sort((a, b) => order(a) - order(b));
+    // List problems in the order the form shows them; a nested one sits with its field.
+    const errorKeys = useMemo(
+        () =>
+            summaryKeys(errors)
+                .map((key) => ({ key, order: errorOrder(key, blueprint.fields, form.data.data, (k) => blueprint.fields.length + attributeKeys.indexOf(k) + 1) }))
+                .sort((a, b) => compareOrder(a.order, b.order))
+                .map((e) => e.key),
+        [errors, blueprint.fields, form.data.data],
+    );
     const summaryRef = useRef<HTMLDivElement>(null);
 
     const setField = useCallback(
@@ -104,14 +101,6 @@ function EntryForm() {
         [form.setData],
     );
     const setSlug = useCallback((slug: string) => form.setData((prev) => ({ ...prev, slug })), [form.setData]);
-
-    const fieldError = (handle: string): string | undefined => {
-        const key = `data.${handle}`;
-        if (errors[key]) return errors[key];
-        const nested = errorKeys.find((k) => k.startsWith(`${key}.`));
-
-        return nested ? errors[nested] : undefined;
-    };
 
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
@@ -263,6 +252,13 @@ function EntryForm() {
                                         href={`#${errorTarget(key)}`}
                                         className="text-ink underline decoration-danger/40 underline-offset-2 hover:decoration-danger"
                                         onClick={(event) => {
+                                            const path = valuePathOf(key);
+                                            if (path !== null) {
+                                                // A value inside a compound field may be hidden in a collapsed set.
+                                                if (focusValuePath(path)) event.preventDefault();
+
+                                                return;
+                                            }
                                             const target = document.getElementById(errorTarget(key));
                                             if (target) {
                                                 event.preventDefault();
@@ -271,7 +267,7 @@ function EntryForm() {
                                             }
                                         }}
                                     >
-                                        <span className="font-medium">{errorLabel(key, blueprint)}:</span> {errors[key]}
+                                        <span className="font-medium">{errorLabel(key, errors, blueprint)}:</span> {errors[key]}
                                     </a>
                                 </li>
                             ))}
@@ -286,18 +282,21 @@ function EntryForm() {
                                 The <code className="font-mono text-xs">{blueprint.handle}</code> blueprint has no fields yet.
                             </p>
                         ) : (
-                            blueprint.fields.map((field) => (
-                                <FieldShell
-                                    key={field.handle}
-                                    field={field}
-                                    value={form.data.data[field.handle]}
-                                    onChange={(value) => setField(field.handle, value)}
-                                    error={fieldError(field.handle)}
-                                    values={form.data.data}
-                                    entryOptions={options?.entries ?? {}}
-                                    termOptions={options?.terms ?? {}}
-                                />
-                            ))
+                            <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void}>
+                                {blueprint.fields.map((field) => (
+                                    <FieldShell
+                                        key={field.handle}
+                                        field={field}
+                                        value={form.data.data[field.handle]}
+                                        onChange={(value) => setField(field.handle, value)}
+                                        error={topLevelError(field, errors)}
+                                        values={form.data.data}
+                                        entryOptions={options?.entries ?? {}}
+                                        termOptions={options?.terms ?? {}}
+                                        formOptions={options?.forms ?? {}}
+                                    />
+                                ))}
+                            </FieldErrorsProvider>
                         )}
                     </section>
 

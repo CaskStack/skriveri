@@ -1,0 +1,15 @@
+<fieldset class="skriveri-form__field skriveri-form__field--ranking skriveri-form__field--{{.Width}}{{if .Error}} skriveri-form__field--invalid{{end}}" {{.Attrs}} data-skriveri-field="{{.Handle}}" data-skriveri-type="{{.Type}}"{{if .Condition}} data-skriveri-if="{{.Condition}}"{{end}}>
+{{template "skriveri::form.parts.legend" .}}
+{{template "skriveri::form.parts.help" .}}
+<p class="skriveri-form__instructions" id="{{.ID}}-hint">Choose a position for each option. Each position can be used once.</p>
+<div class="skriveri-form__ranking" data-skriveri-ranking data-skriveri-name="{{.Name}}">
+{{- range .Options}}
+<div class="skriveri-form__rank-item"><label for="{{.ID}}">{{.Label}}</label> <select id="{{.ID}}" name="{{$.Name}}" data-skriveri-rank="{{.Value}}">
+<option value="">Position</option>
+{{- range .Positions}}
+<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+{{- end}}
+</select></div>
+{{- end}}
+</div>
+</fieldset>

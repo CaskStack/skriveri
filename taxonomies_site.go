@@ -81,21 +81,73 @@ func (t *SiteTerm) Get(handle string) any {
 // HTML returns a field's value as HTML: a markdown field is rendered, as
 // [SiteEntry.HTML] renders one, and any other value is escaped as text.
 func (t *SiteTerm) HTML(handle string) (template.HTML, error) {
-	v, ok := t.Data[handle]
-	if !ok || v == nil {
-		return "", nil
-	}
-	f, _ := t.bp.Field(handle)
-	if f.Type != "markdown" {
-		return template.HTML(template.HTMLEscapeString(fmt.Sprint(v))), nil
-	}
-	src, ok := v.(string)
-	if !ok {
-		return "", fmt.Errorf("skriveri: field %q of term %q in taxonomy %q holds %T, not Markdown text", handle, t.Slug, t.Taxonomy, v)
-	}
-	key := "term\x00" + t.Taxonomy + "\x00" + t.Slug + "\x00" + handle + "\x00" + t.updatedAt.UTC().Format(time.RFC3339Nano)
+	return t.values().HTML(handle)
+}
 
-	return t.p.cms.site.markdown.RenderCached(key, src)
+// Has reports whether a field has a value.
+func (t *SiteTerm) Has(handle string) bool {
+	return t.values().Has(handle)
+}
+
+// Assets returns the assets an assets field names, with their public
+// URLs, as [SiteEntry.Assets] does.
+func (t *SiteTerm) Assets(handle string) ([]SiteAsset, error) {
+	return t.values().Assets(handle)
+}
+
+// Asset returns the first asset an assets field names, or nil.
+func (t *SiteTerm) Asset(handle string) (*SiteAsset, error) {
+	return t.values().Asset(handle)
+}
+
+// Related returns the entries an entries field links to; see
+// [SiteEntry.Related].
+func (t *SiteTerm) Related(handle string) ([]*SiteEntry, error) {
+	return t.values().Related(handle)
+}
+
+// Group returns the values of a group field, or nil when it has none; see
+// [SiteValues.Group].
+func (t *SiteTerm) Group(handle string) (*SiteValues, error) {
+	return t.values().Group(handle)
+}
+
+// Rows returns the rows of a grid field; see [SiteValues.Rows].
+func (t *SiteTerm) Rows(handle string) ([]*SiteValues, error) {
+	return t.values().Rows(handle)
+}
+
+// Blocks returns the enabled sets of a replicator field; see
+// [SiteValues.Blocks].
+func (t *SiteTerm) Blocks(handle string) ([]*SiteValues, error) {
+	return t.values().Blocks(handle)
+}
+
+// Form returns the form a form field names; see [SiteEntry.Form].
+func (t *SiteTerm) Form(handle string) (*SiteForm, error) {
+	return t.values().Form(handle)
+}
+
+// values returns the term's fields as SiteValues, which hold the methods
+// the term shares with the groups, rows, and blocks inside it.
+func (t *SiteTerm) values() *SiteValues {
+	var fields []content.Field
+	if t.bp != nil {
+		fields = t.bp.Fields
+	}
+	o := &siteOwner{
+		self:      t,
+		label:     fmt.Sprintf("term %q in taxonomy %q", t.Slug, t.Taxonomy),
+		blueprint: fmt.Sprintf("taxonomy %q", t.Taxonomy),
+		cacheKey:  "term\x00" + t.Taxonomy + "\x00" + t.Slug,
+		updated:   t.updatedAt,
+	}
+	if t.p != nil {
+		o.cms, o.ctx = t.p.cms, t.p.ctx
+		o.presenter = func() (*presenter, error) { return t.p, nil }
+	}
+
+	return o.root(fields, t.Data)
 }
 
 // Content returns the term's "content" field as HTML; see [SiteTerm.HTML].
@@ -107,23 +159,7 @@ func (t *SiteTerm) Content() (template.HTML, error) {
 // their titles and URLs. It is an error when the entry's blueprint has no
 // terms field with that handle.
 func (e *SiteEntry) Terms(handle string) ([]*SiteTerm, error) {
-	f, ok := e.bp.Field(handle)
-	if !ok || f.Type != content.TermsFieldType {
-		return nil, fmt.Errorf("skriveri: Terms %q: the blueprint of collection %q has no terms field %q", handle, e.Collection, handle)
-	}
-	var out []*SiteTerm
-	for _, slug := range stringList(e.entry.Data[handle]) {
-		if !content.ValidSlug(slug) {
-			continue
-		}
-		t, err := e.p.term(content.TermsTaxonomy(f), slug, 0)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-
-	return out, nil
+	return e.values().Terms(handle)
 }
 
 // termCache is what a presenter has read of the taxonomies.
@@ -132,6 +168,9 @@ type termCache struct {
 	taxes  map[string]*content.Taxonomy
 	bps    map[string]*content.Blueprint
 	stored map[string]map[string]*content.Term
+	// counts are the public counts of each taxonomy's terms, read once per
+	// presenter (a presenter serves one request or render).
+	counts map[string]map[string]int
 }
 
 // taxonomy returns a taxonomy and its terms' blueprint.
@@ -222,6 +261,36 @@ func (p *presenter) publicTerms(taxonomy string, byCount bool, limit int) ([]*Si
 	return out, nil
 }
 
+// publicCounts returns the public count of each of a taxonomy's terms. It
+// reads them once for the presenter, which serves one request or render,
+// so a view that asks for many terms scans the entries once; nothing
+// outlives the presenter, so no content write needs to invalidate it.
+func (p *presenter) publicCounts(s storage.Store, taxonomy string) (map[string]int, error) {
+	tc := &p.terms
+	tc.mu.Lock()
+	counts, ok := tc.counts[taxonomy]
+	tc.mu.Unlock()
+	if ok {
+		return counts, nil
+	}
+	scope := publicEntries
+	if p.includeFuture {
+		scope = publishedEntries
+	}
+	counts, err := p.cms.termCounts(p.ctx, s, taxonomy, scope)
+	if err != nil {
+		return nil, err
+	}
+	tc.mu.Lock()
+	if tc.counts == nil {
+		tc.counts = map[string]map[string]int{}
+	}
+	tc.counts[taxonomy] = counts
+	tc.mu.Unlock()
+
+	return counts, nil
+}
+
 // publicTerm returns a term with its public count, or nil when it has
 // neither stored data nor a public entry that uses it.
 func (p *presenter) publicTerm(taxonomy, slug string) (*SiteTerm, error) {
@@ -235,11 +304,7 @@ func (p *presenter) publicTerm(taxonomy, slug string) (*SiteTerm, error) {
 	if err != nil {
 		return nil, err
 	}
-	scope := publicEntries
-	if p.includeFuture {
-		scope = publishedEntries
-	}
-	counts, err := p.cms.termCounts(p.ctx, s, taxonomy, scope)
+	counts, err := p.publicCounts(s, taxonomy)
 	if err != nil {
 		return nil, err
 	}
@@ -361,8 +426,10 @@ func termPage(r *web.Request, taxonomy string, o siteOptions) (TermData, paginat
 		return TermData{}, page, 0, notFound(r)
 	}
 	q := amend(content.EntryQuery{}, o).WithLimit(o.perPage).WithOffset(page.Offset())
-	list, total, err := p.cms.termEntries(r, taxonomy, term.Slug, q, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
+	list, total, err := p.cms.termEntries(r, taxonomy, term.Slug, q, true, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
 		return p.cms.published(ctx, q, o.includeFuture)
+	}, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
+		return p.cms.publishedAll(ctx, q, o.includeFuture)
 	})
 	if err != nil {
 		return TermData{}, page, 0, web.Fail(err)
@@ -539,12 +606,33 @@ func (c *CMS) termSiteRoutes(route *routing.Router, name string, opts []SiteOpti
 //	{{range skriveriTerms "tags" 10}}...the ten most used...{{end}}
 //	{{with skriveriTerm "tags" "go"}}<h2>{{.Title}}</h2>{{.Content}}{{end}}
 func (c *CMS) termViewFuncs(ctx context.Context) template.FuncMap {
+	// One presenter serves every call of this render, so its public term
+	// counts are read once however many terms a view asks for.
+	var (
+		mu sync.Mutex
+		pr *presenter
+	)
+	shared := func() (*presenter, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if pr != nil {
+			return pr, nil
+		}
+		p, err := c.presenter(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		pr = p
+
+		return p, nil
+	}
+
 	return template.FuncMap{
 		// skriveriTerms returns a taxonomy's terms that public entries
 		// use, by title, each with its count; with a limit, the most used
 		// that many, the most used first.
 		"skriveriTerms": func(taxonomy string, limit ...int) ([]*SiteTerm, error) {
-			p, err := c.presenter(ctx, false)
+			p, err := shared()
 			if err != nil {
 				return nil, err
 			}
@@ -558,7 +646,7 @@ func (c *CMS) termViewFuncs(ctx context.Context) template.FuncMap {
 		// has no stored data and no public entry uses it, so {{with}}
 		// skips it.
 		"skriveriTerm": func(taxonomy, slug string) (*SiteTerm, error) {
-			p, err := c.presenter(ctx, false)
+			p, err := shared()
 			if err != nil {
 				return nil, err
 			}

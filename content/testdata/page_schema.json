@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "address": {
+      "additionalProperties": false,
+      "description": "Must be an object with the fields \"street\", \"city\" (required).",
+      "properties": {
+        "city": {
+          "description": "Must be a single line of text.",
+          "pattern": "^[^\\r\\n]*$",
+          "type": "string"
+        },
+        "street": {
+          "description": "Must be a single line of text.",
+          "pattern": "^[^\\r\\n]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "city"
+      ],
+      "title": "Address",
+      "type": "object"
+    },
+    "blocks": {
+      "description": "Must be a list of at most 50 sets, each an object whose \"type\" is one of \"text\", \"image\", \"signup\", with that set's fields, and \"enabled\": false to hide it.",
+      "items": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "contentMediaType": "text/markdown",
+                "description": "Must be a Markdown string.",
+                "type": "string"
+              },
+              "enabled": {
+                "description": "false hides the set from the site; leave it out to show it.",
+                "type": "boolean"
+              },
+              "type": {
+                "const": "text",
+                "description": "The set's handle."
+              }
+            },
+            "required": [
+              "type",
+              "body"
+            ],
+            "title": "Text",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "caption": {
+                "description": "Must be a single line of text.",
+                "pattern": "^[^\\r\\n]*$",
+                "type": "string"
+              },
+              "enabled": {
+                "description": "false hides the set from the site; leave it out to show it.",
+                "type": "boolean"
+              },
+              "photo": {
+                "description": "Must be a list of distinct asset paths relative to the assets directory, such as [\"images/cover.jpg\"].",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "const": "image",
+                "description": "The set's handle."
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "title": "Image",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "description": "false hides the set from the site; leave it out to show it.",
+                "type": "boolean"
+              },
+              "form": {
+                "description": "Must be the handle of one form (use 1-64 lowercase letters, digits, \"_\" and \"-\", starting with a letter or digit, such as \"blog_posts\"), such as \"contact\"; leave it empty to show no form (the list_forms tool lists the forms).",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "type": "string"
+              },
+              "type": {
+                "const": "signup",
+                "description": "The set's handle."
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "title": "Sign-up form",
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "cast": {
+      "description": "Must be a list of rows, each an object with the fields \"actor\" (required), \"character\", at most 20 rows.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "description": "Must be a single line of text.",
+            "pattern": "^[^\\r\\n]*$",
+            "type": "string"
+          },
+          "character": {
+            "description": "Must be a single line of text.",
+            "pattern": "^[^\\r\\n]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "type": "array"
+    },
+    "title": {
+      "description": "Must be a single line of text.",
+      "pattern": "^[^\\r\\n]*$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "Page",
+  "type": "object"
+}

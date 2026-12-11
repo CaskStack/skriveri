@@ -16,6 +16,20 @@ import (
 	"github.com/caskstack/skriveri/content"
 )
 
+// panelContentLimits are the request limits of the control panel's routes
+// that save content data: entries, global sets, and terms. The framework's
+// defaults (1000 fields, 2 MiB) suit a form, but the framework counts every
+// object member and array element of a JSON body, so a replicator of about
+// 170 sets with a few fields each already got a 413. A list may hold
+// [content.MaxListItems] (500) rows or sets, and compound fields nest
+// [content.MaxNestingDepth] (4) deep, so a body must be able to carry a full
+// list of sets: 500 sets of up to about 60 members and elements each,
+// nested lists included, is 30000 fields. The body is 8 MiB, 16 KiB for
+// each of those 500 sets (markdown text is the bulk of it); the framework's
+// cap on the JSON keys is ten times that. Routes that take no content data
+// keep the defaults.
+var panelContentLimits = web.Limits{Fields: 30000, Body: 8 << 20}
+
 // controlPanelRoutes adds the control panel to the application's web
 // routes. The panel is an Inertia application of its own: it has its own
 // root view and its own pre-built bundle, served from /vendor/skriveri/,
@@ -44,9 +58,9 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	panel.Get("/", c.dashboard).Name("dashboard")
 	panel.Get("/collections/{collection}", c.entriesIndex).Name("entries.index")
 	panel.Get("/collections/{collection}/create", c.entriesCreate).Name("entries.create")
-	panel.Post("/collections/{collection}", c.entriesStore).Name("entries.store")
+	panel.Post("/collections/{collection}", c.entriesStore).Name("entries.store").Limits(panelContentLimits)
 	panel.Get("/collections/{collection}/{entry}", c.entriesEdit).Name("entries.edit")
-	panel.Put("/collections/{collection}/{entry}", c.entriesUpdate).Name("entries.update")
+	panel.Put("/collections/{collection}/{entry}", c.entriesUpdate).Name("entries.update").Limits(panelContentLimits)
 	panel.Delete("/collections/{collection}/{entry}", c.entriesDestroy).Name("entries.destroy")
 
 	// The relationship field's JSON endpoints. Their paths have one
@@ -58,6 +72,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	c.taxonomyRoutes(panel)
 	c.globalRoutes(panel)
 	c.revisionRoutes(panel)
+	c.formRoutes(panel)
 	for _, h := range hooks[PanelRoutes](c) {
 		h.PanelRoutes(panel)
 	}
@@ -175,6 +190,7 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 			"globals":     c.globalsNav(r),
 			"assets":      map[string]any{"url": c.cfg.ControlPanelPath + "/assets"},
 			"taxonomies":  c.taxonomyNav(r),
+			"forms":       c.formsNav(r),
 		},
 	}
 
@@ -227,6 +243,7 @@ func (c *CMS) canProps(ctx context.Context, cols []*content.Collection) map[stri
 		"problems":   c.problemsAllowed(ctx),
 		"taxonomies": c.taxonomyCan(ctx),
 		"globals":    c.globalsCan(ctx),
+		"forms":      c.formsCan(ctx),
 	}
 }
 
@@ -312,7 +329,7 @@ func (c *CMS) dashboard(r *web.Request) *web.Response {
 		list = append(list, item)
 	}
 
-	return inertia.Render("Dashboard", inertia.Props{"collections": list, "problems": problems})
+	return inertia.Render("Dashboard", inertia.Props{"collections": list, "problems": problems, "forms": c.dashboardForms(r)})
 }
 
 // addProblem appends p unless a problem with the same path or message is

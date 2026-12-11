@@ -108,6 +108,11 @@ const (
 	// classCustom: an application's own field type, whose normalisation
 	// SQL cannot know. Queries on such a field run in memory.
 	classCustom
+	// classCompound: a compound field (group, grid, replicator, or an
+	// application's own compound type). Its values are objects and lists
+	// of objects, which are not queryable: queries on such a field run in
+	// memory, as for classCustom.
+	classCompound
 	// classTerms: a terms field. Its type slugifies and de-duplicates a
 	// list of strings, and makes a single string a list; canonical when
 	// the value is not a string, and a list is of distinct valid slugs.
@@ -151,7 +156,7 @@ func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, b
 	p := pl.p
 	for _, field := range read {
 		switch pl.class(field) {
-		case classCustom:
+		case classCustom, classCompound:
 			p.exact = false
 		case classTerms:
 			pl.use(field, 0)
@@ -175,7 +180,7 @@ func newPlan(d sqlDialect, q content.EntryQuery, bp *content.Blueprint, types, b
 			continue
 		}
 		class := pl.class(c.Field)
-		if class == classCustom {
+		if class == classCustom || class == classCompound {
 			p.exact = false
 			continue
 		}
@@ -226,6 +231,13 @@ func (pl *planner) class(field string) fieldClass {
 		ft, ok := pl.types.Get(f.Type)
 		if !ok {
 			return classGeneric // Not normalised: decoded as it is.
+		}
+		if _, ok := pl.types.Compound(f.Type); ok {
+			// A compound value (a group's object, a grid's or a
+			// replicator's list of objects) is not queryable: conditions
+			// and orders on it run in memory with the evaluator, whatever
+			// the type.
+			return classCompound
 		}
 		if builtin, ok := pl.builtins.Get(f.Type); !ok || ft != builtin {
 			return classCustom
@@ -313,7 +325,7 @@ func (pl *planner) search(fields []string, text string) {
 			continue // Times, never strings.
 		}
 		switch pl.class(field) {
-		case classCustom:
+		case classCustom, classCompound:
 			p.exact = false
 			return
 		case classDate, classDateTime:
@@ -351,7 +363,7 @@ func (pl *planner) orderBy(o content.Order) {
 	f := d.field("data", o.Field)
 	missing := "(" + f.is(jsonNull) + ") asc"
 	switch pl.class(o.Field) {
-	case classCustom:
+	case classCustom, classCompound:
 		pl.p.exact = false
 	case classDate, classDateTime:
 		// Every canonical value is a time, written so that its text

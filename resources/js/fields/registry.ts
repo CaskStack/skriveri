@@ -15,11 +15,29 @@ export function fieldType(type: string): FieldTypeDefinition | undefined {
     return registry.get(type);
 }
 
+/**
+ * The definition that edits field: the one registered for its type or, for
+ * a compound field whose type has none (an application's own type built on
+ * a group, grid, or replicator), the one registered for its shape.
+ */
+export function fieldDefinition(field: Field): FieldTypeDefinition | undefined {
+    return registry.get(field.type) ?? (field.shape ? registry.get(field.shape) : undefined);
+}
+
 /** The value a new entry starts with for field. */
 export function emptyValue(field: Field): unknown {
     if ('default' in field.config && field.config.default !== undefined) {
         return field.config.default;
     }
 
-    return registry.get(field.type)?.empty?.(field) ?? '';
+    return fieldDefinition(field)?.empty?.(field) ?? '';
+}
+
+/**
+ * The value a field has when it has none: what a missing key in a row or
+ * group means. Unlike emptyValue it ignores config.default, which only a
+ * new row or entry takes.
+ */
+export function blankValue(field: Field): unknown {
+    return fieldDefinition(field)?.empty?.(field) ?? '';
 }

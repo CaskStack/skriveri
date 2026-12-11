@@ -14,6 +14,8 @@ An extension changes what Skriveri does from the inside: who may do what, which 
 - [The console](#the-console)
 - [The MCP server](#the-mcp-server)
 - [The public site](#the-public-site)
+- [Forms](#forms)
+- [A field type with fields of its own](#a-field-type-with-fields-of-its-own)
 - [Helpers](#helpers)
 - [A worked example: a content freeze](#a-worked-example-a-content-freeze)
 - [Rules](#rules)
@@ -72,6 +74,10 @@ app, err := laravel.New(laravel.Options{
 | `PublicRouter` | `PublicRoutes(route, register)` | `cms.Routes` | One set of routes at `/` |
 | `PublicURLer` | `PublicURL(ctx, site, col, path) string` | Every entry and term URL | The route's path |
 | `PublicPager` | `PublicEntry(r, *SiteEntry, *PublicEntryPage) error` | `Show` and `ShowPage`, before the page renders | — |
+| `SubmissionChecker` | `CheckSubmission(ctx, *SubmissionCheck) error` | Every form submission, before validation, after the restrictions and the honeypot; see [Forms](#forms) | Nothing more is checked |
+| `SubmissionListener` | `FormSubmitted(ctx, form, submission) error` | Every submission once it is finalised; see [Forms](#forms) | — |
+| `FormConnectorProvider` | `FormConnectors() []FormConnector` | Whenever a form's connectors are used; see [Forms](#forms) | `email` and `webhook` |
+| `FormConfigurer` | `FormConfigFields(form) []FormConfigSection` | A form's settings and `config:`; see [Forms](#forms) | A form has no `config` keys |
 
 The signatures are in `extension.go`, with doc comments that are the reference; this page is the guide.
 
@@ -83,8 +89,9 @@ The service layer names what each call is about to do as an `Ability`, and asks 
 type Ability struct {
     Action string // view, create, edit, delete, publish, upload, manage, create, prune
     Kind   string // entries, terms, globals, assets, asset folders, problems,
-                  // collections, global sets, taxonomies, revisions
-    Handle string // the collection, taxonomy, or global set, or ""
+                  // collections, global sets, taxonomies, revisions, forms,
+                  // submissions
+    Handle string // the collection, taxonomy, global set, or form, or ""
 }
 ```
 
@@ -94,6 +101,7 @@ type Ability struct {
 - **Terms:** `view`, `edit` (saving, renaming, merging), `delete`. **Global values:** `view`, `edit`.
 - **Assets:** `view`, `upload`, `delete`; **asset folders:** `manage`. **Problems:** `view`.
 - **Collections, global sets, taxonomies:** `create`. **Revisions:** `prune`. Restoring a revision asks what the equivalent save asks.
+- **Forms:** `create`, and `configure` on a form. **Submissions**, with the form as the handle: `view` (reading a form and its submissions, and exporting them), `edit` (marking as spam, making fake ones), `delete`, and `submit`, which the public route asks with no actor. See [Forms](#forms).
 
 Lists leave out what the context may not `view` (collections, global sets, taxonomies in the panel's nav and in `list_collections`) instead of failing.
 
@@ -174,6 +182,228 @@ The `mcp` package exports what Skriveri's own tools use: `Success`, `Decode`, `O
 - A `PublicPager` adds to the pages `Show` and `ShowPage` render: with `page.Head`, it may merge into the head (`head.Merge`); with `page.Props` (an Inertia page), it may add props. `SiteEntry.Shows(other)` says whether the page would show another entry (published, not in the future), for links to related entries.
 
 View functions of an extension's own are registered in its `Register` with `app.ViewFuncs`. Name them `skriveri*`.
+
+## Forms
+
+[Forms](forms.md) have hooks of their own, and three places to add things.
+
+- A **`SubmissionChecker`** looks at a visitor's submission before it is validated, for every form, after the restrictions and the honeypot (and not at all when the honeypot caught it). `CheckSubmission(ctx, check)` gets `check.Form`, `check.Data` (what the visitor sent, a copy), and `check.Extra` (the request's other keys, such as a CAPTCHA's response, which are never stored). It calls `check.Fail(problems...)` to add field errors to the submission's own, `check.Discard(reason)` to drop it, answered as a success, and kept nowhere, or `check.MarkSpam(reason)` to keep it as spam when the form stores (the visitor again sees a success). An error it returns stops the submission and fails it with that error.
+- A **`SubmissionListener`** hears of each submission once it is finalised, kept and sent to its connections, and of one marked as not spam when that finalises it. `FormSubmitted(ctx, form, submission)` gets copies. It is not told of spam. An error doesn't fail the submission: it is logged, and the last ten are listed by `cms.Problems`.
+- A **`FormConnectorProvider`** adds connectors: `FormConnectors()` is asked each time connectors are used, so the list may depend on what the extension has set up since `Register`. A handle that is taken is not used, the first one wins, and `cms.Problems` reports it. An application adds its own with `Config.FormConnectors`; a duplicate handle there, or the handle of `email` or `webhook`, fails the start.
+- A **`FormConfigurer`** adds settings to forms: `FormConfigFields(form)` returns `[]skriveri.FormConfigSection{{Display, Fields}}`, fields described like a blueprint's, which the form's settings page shows and which are stored under the form's `config:`. They are validated when a form is saved, and a `config` key no installed extension describes is refused. `form` is `""` for a form that isn't made yet.
+- **Abilities.** `skriveri.FormAbility(action, form)` is `forms`: `create` (no handle), and `configure` on a form (changing or deleting it). `skriveri.SubmissionAbility(action, form)` is `submissions` with the form as its handle: `view` (reading a form, its submissions, and exporting them), `edit` (marking spam, making fake ones), `delete`, and `submit`, which the public route asks with no actor, so an extension can close forms or hold them to a rule. Words: `configure contact forms`, `view contact submissions`.
+- **Field types** that visitors may fill: `Config.FormFieldTypes` takes `content.FormFieldType` values, which add to the 26 built-in types, or replace one of the same name. The interface is `content.FieldType` (`Name`, `Describe`, `Normalize`, `Schema`) plus `Input`, `Coerce` (an HTML post's strings to the value `Normalize` takes), `Display` (a stored value in words, for emails and exports), and `Fake` (a plausible value drawn from the given `*rand.Rand`, and nothing else random). A type that checks its config implements `content.ConfigChecker`. Its view is `resources/views/skriveri/form/fields/<name>.html` in the application (see [Rendering](rendering.md#changing-the-markup)).
+- **Exporters:** `Config.FormExporters` takes values with `Handle`, `Title`, `Extension`, `ContentType`, and `Export(ctx, data, w)`. `data.Rows` yields each submission with its stored and worded values, a page at a time; write as you read. `skriveri:submissions:export --format <handle>` and the panel then offer it.
+
+### Connectors
+
+A connector has a `Handle`, `Title`, and `Description`, describes one connection's settings with `Settings(form)`, and sends a submission with `Deliver(ctx, delivery)`. `Settings` returns `content.Field` values, which are checked when a form is saved and drawn by the control panel with its own components, so a connector needs no JavaScript. Besides the content field types there are three for settings: `form_addresses` (email addresses, `Name <address>`, or `field:<handle>` for an email field of the form), `form_template` (text with `{{handle}}` tokens, and a `markdown` option; the connector replaces the tokens itself, as the built-in email connector does), and `form_url` (a URL). A setting must not be named `id`, `enabled`, or `if`: those are the connection's own.
+
+`Deliver` gets a `skriveri.FormDelivery`: the `Form` as it is now, the `Submission`, the connection's validated `Settings`, `Fields` (the fields that apply to the submission, in form order, each with `Handle`, `Label`, `Type`, `Value`, and `Display`), `Files` (the uploads still kept, with `Open`), the `Attempt`, and the `ConnectionID`. A returned error is a failure that is tried again, up to three attempts, with waits of 10 seconds, 1 minute, 5 minutes, and 15 minutes; a connector sets another number by implementing `Attempts() int`. Return `skriveri.PermanentDelivery(err)` for one that will not get better, such as a rejected key, and the job fails at once. A connector that needs setting up, such as one whose service needs a key, implements `Configured() (ok bool, hint string)`, and `skriveri:doctor` reports it with the hint when it is not.
+
+The job reads the connection from the form when it runs, so a connection removed or switched off since is skipped (`skriveri.ErrConnectionGone`). Settings and URLs a connector reaches are the connector's to guard: the built-in webhook refuses non-public addresses, and one that posts to an address an editor can type should too.
+
+### A worked example: a push notification
+
+A connector that sends a one-line notification to an [ntfy](https://ntfy.sh) topic, which an editor chooses per form. The server comes from the application, not from the form.
+
+```go
+// ntfy.go
+type Ntfy struct {
+    Server string // such as "https://ntfy.example.com"
+    Client *http.Client
+}
+
+func (Ntfy) Handle() string      { return "ntfy" }
+func (Ntfy) Title() string       { return "Push notification" }
+func (Ntfy) Description() string { return "Sends a one-line notification to an ntfy topic." }
+
+// Configured makes skriveri:doctor say what is missing.
+func (n Ntfy) Configured() (bool, string) {
+    if n.Server == "" {
+        return false, "Set Server on the Ntfy connector in bootstrap/app.go."
+    }
+
+    return true, ""
+}
+
+func (Ntfy) Settings(form *content.Form) []content.Field {
+    return []content.Field{
+        {Handle: "topic", Type: "text", Display: "Topic", Required: true},
+        {Handle: "message", Type: "form_template", Display: "Message",
+            Instructions: "Write {{handle}} for a field's value."},
+    }
+}
+
+func (n Ntfy) Deliver(ctx context.Context, d skriveri.FormDelivery) error {
+    topic, _ := d.Settings["topic"].(string)
+    text, _ := d.Settings["message"].(string)
+    if text == "" {
+        text = "New submission to " + d.Form.Handle
+    }
+    // The template reaches a connector as it was written: it fills in
+    // the {{handle}} tokens itself, here with the values in words.
+    pairs := make([]string, 0, 2*len(d.Fields))
+    for _, f := range d.Fields {
+        pairs = append(pairs, "{{"+f.Handle+"}}", f.Display)
+    }
+    text = strings.NewReplacer(pairs...).Replace(text)
+
+    req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+        n.Server+"/"+url.PathEscape(topic), strings.NewReader(text))
+    if err != nil {
+        return skriveri.PermanentDelivery(err)
+    }
+    resp, err := n.Client.Do(req)
+    if err != nil {
+        return err // tried again
+    }
+    defer resp.Body.Close()
+    if resp.StatusCode == http.StatusUnauthorized {
+        return skriveri.PermanentDelivery(fmt.Errorf("skriveri: ntfy refused the request: check the server's access"))
+    }
+    if resp.StatusCode >= 300 {
+        return fmt.Errorf("skriveri: ntfy answered %s", resp.Status)
+    }
+
+    return nil
+}
+```
+
+Install it where the application builds the CMS:
+
+```go
+cms := skriveri.New(func(cfg *skriveri.Config) {
+    cfg.FormConnectors = []skriveri.FormConnector{
+        Ntfy{Server: "https://ntfy.example.com", Client: http.DefaultClient},
+    }
+})
+```
+
+and a form uses it:
+
+```yaml
+connections:
+  ntfy:
+    - id: 01M9J9VSMHD62VQA446E906C2E
+      message: "{{name}} wrote in"
+      topic: contact
+```
+
+## A field type with fields of its own
+
+`Config.FieldTypes` adds [content field types](architecture.md#content-model) to the built-in ones (`skriveri.New(func(cfg *skriveri.Config) { cfg.FieldTypes = append(cfg.FieldTypes, links.Type{}) })`). A type that holds the values of other fields, as `group`, `grid`, and `replicator` do, is a `content.CompoundType`: a `content.FieldType` (`Name`, `Describe`, `Normalize`, `Schema`) with three more methods:
+
+| Method | Does |
+| --- | --- |
+| `Shape() content.CompoundShape` | Says how the value is laid out: `ShapeGroup` (a `map[string]any` of the field's `fields`), `ShapeGrid` (a list of such maps, the rows), or `ShapeReplicator` (a list of maps tagged with `type`, one of the field's `sets`). It does not depend on the field. |
+| `NormalizeWith(types, field, value)` | Checks a non-nil value and returns it in canonical form, normalising each child with its own type from `types`. On failure it returns a `*content.ValidationError` whose errors' `Field` are paths relative to the value (`""` for the value itself, `city`, `2.caption`), or a `*content.FieldError`. |
+| `SchemaWith(types, field)` | Returns the JSON Schema of the value, describing each child with its own type from `types`. |
+
+`Normalize` and `Schema` of the interface get no registry, so a type that has none returns an error and an empty schema: every caller in Skriveri that holds a compound type calls `NormalizeWith` and `SchemaWith` instead (`FieldTypes.Normalize(field, value)` does it for you). Build the two methods on the helpers the built-in types are built on:
+
+| Helper | For |
+| --- | --- |
+| `content.NormalizeCompound(types, shape, field, value)` | Normalises a value of a shape as the built-in types do: every child by its type, empty values left out, limits applied, every failure listed by path. Add your own rules to what it returns. |
+| `content.CompoundSchema(types, shape, field)` | The JSON Schema of a value of a shape. |
+| `content.DescribeCompound(shape, field)` | A sentence saying what a valid value looks like, for `Describe` and for error messages. |
+| `content.CheckCompoundConfig(shape, field)` | Checks the shape's config (`min_rows`, `max_rows`, `max_sets`); call it from `CheckConfig` if the type implements `content.ConfigChecker`. |
+
+`Blueprint.Check`, `Validate`, and `JSONSchema`, the walkers, both storage drivers, the revisions' diff, and the references code use only that interface, so a type you register works wherever a built-in one does:
+
+- **Blueprints.** A field of your type lists `fields:` (a group or grid shape) or `sets:` (a replicator shape) as the built-in ones do, and `Blueprint.Check` applies the same rules to them: handles, nesting at most 4 deep, and the reserved `type` and `enabled` in a set.
+- **Storage.** Both drivers store any compound type, because its value has one of the three shapes: the flat-file driver writes the keys in the blueprint's order and nested dates as dates, the database driver keeps JSON, and both read the value back through `NormalizeWith`. A condition or order on the field is answered in memory by the database driver, as for any compound field.
+- **Errors.** The paths of your errors are made absolute for you (`links.2.label`), in the panel (`data.links.2.label`), the console, and MCP.
+- **The control panel.** The panel's `blueprint` describes the field by its shape: besides `handle`, `type`, `display`, `instructions`, `required`, and `config` it carries `shape` (`"group"`, `"grid"`, or `"replicator"`) and the child `fields` (group and grid shapes) or `sets` (replicator), as for the built-in types. The panel has no component for your type's name, so it edits the field with the one for its shape; register a component of your own for the type to replace it. Its validation messages ("Add at least one row.", "Use 3 rows or fewer."), its history diff (by row, set, or field), and the one-line summaries in the console and the history follow the shape too. A rule of your own keeps the message your `NormalizeWith` gives it.
+
+### A worked example: a links field
+
+A `links` field is a grid of labelled links in which no label is used twice. The blueprint lists the row's fields, so an application can add a `target` or an `icon` to its rows without changing the type; the type adds one rule on top of the grid's own.
+
+```go
+package links
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/caskstack/skriveri/content"
+)
+
+// Type is the "links" field type.
+type Type struct{}
+
+func (Type) Name() string                 { return "links" }
+func (Type) Shape() content.CompoundShape { return content.ShapeGrid }
+
+func (Type) Describe(f content.Field) string {
+	return content.DescribeCompound(content.ShapeGrid, f) + "; no two rows may share a label"
+}
+
+// Normalize and Schema are called by code that has no registry; Skriveri
+// calls NormalizeWith and SchemaWith.
+func (Type) Normalize(content.Field, any) (any, error) {
+	return nil, errors.New("links: normalise with NormalizeWith")
+}
+
+func (Type) Schema(content.Field) map[string]any { return map[string]any{"type": "array"} }
+
+func (Type) CheckConfig(f content.Field) error {
+	return content.CheckCompoundConfig(content.ShapeGrid, f)
+}
+
+func (Type) SchemaWith(types *content.FieldTypes, f content.Field) map[string]any {
+	return content.CompoundSchema(types, content.ShapeGrid, f)
+}
+
+func (Type) NormalizeWith(types *content.FieldTypes, f content.Field, v any) (any, error) {
+	out, err := content.NormalizeCompound(types, content.ShapeGrid, f, v)
+	if err != nil {
+		return nil, err
+	}
+	rows, _ := out.([]any)
+	first := map[string]int{}
+	var failed content.ValidationError
+	for i, row := range rows {
+		label, _ := row.(map[string]any)["label"].(string)
+		if label == "" {
+			continue
+		}
+		if j, taken := first[label]; taken {
+			failed.Errors = append(failed.Errors, content.FieldError{
+				Field:   fmt.Sprintf("%d.label", i),
+				Rule:    "label_taken",
+				Message: fmt.Sprintf("is %q, which row %d already uses; give each row its own label", label, j),
+				Params:  map[string]any{"first": j},
+			})
+			continue
+		}
+		first[label] = i
+	}
+	if len(failed.Errors) > 0 {
+		return nil, &failed
+	}
+
+	return out, nil
+}
+```
+
+Register it, and use it in a blueprint:
+
+```yaml
+# content/blueprints/page.yaml
+title: Page
+fields:
+  - {handle: title, type: text, required: true}
+  - handle: links
+    type: links
+    config: {max_rows: 8}
+    fields:
+      - {handle: label, type: text, required: true}
+      - {handle: url, type: text, required: true}
+```
+
+A page with the label `Docs` in two rows is refused with one error, `links.1.label` (rule `label_taken`, params `{first: 0}`), which the panel shows as `data.links.1.label`. The type's own rule runs after the grid's checks pass: a first row with no `url` is `links.0.url`, and a ninth row is `links` with the rule `max_rows`.
 
 ## Helpers
 

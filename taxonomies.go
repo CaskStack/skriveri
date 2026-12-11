@@ -160,29 +160,51 @@ func (c *CMS) CreateTaxonomy(ctx context.Context, tax *content.Taxonomy) error {
 	return s.Taxonomies().Save(ctx, tax)
 }
 
-// termField is a terms field of a collection's blueprint.
-type termField struct {
+// termRef is a collection whose blueprint has terms fields that hold a
+// taxonomy's terms, at the top level or inside compound fields.
+type termRef struct {
 	collection string
-	field      string
+	bp         *content.Blueprint
+	// taxonomy is the taxonomy the fields hold.
+	taxonomy string
+	// fields are the handles of the top-level terms fields, in blueprint
+	// order.
+	fields []string
+	// nests is true when a terms field of the taxonomy sits inside a
+	// compound field, so the collection is scanned rather than queried.
+	nests bool
 }
 
-// termFields returns the terms fields that hold a taxonomy's terms, by
-// collection handle and then in blueprint order.
-func termFields(ctx context.Context, s storage.Store, taxonomy string) ([]termField, error) {
+// isTermsOf accepts the terms fields of a taxonomy.
+func isTermsOf(taxonomy string) func(content.Field) bool {
+	return func(f content.Field) bool {
+		return f.Type == content.TermsFieldType && content.TermsTaxonomy(f) == taxonomy
+	}
+}
+
+// spec returns what to look for to find slug in the collection.
+func (t termRef) spec(slug string) refSpec {
+	return refSpec{match: isTermsOf(t.taxonomy), op: content.Contains, value: slug}
+}
+
+// termFields returns the collections that have a terms field holding a
+// taxonomy's terms, at any depth, by collection handle.
+func termFields(ctx context.Context, s storage.Store, taxonomy string) ([]termRef, error) {
 	cols, err := s.Collections().All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []termField
+	match := isTermsOf(taxonomy)
+	var out []termRef
 	for _, col := range cols {
 		bp, err := blueprintOf(ctx, s, col)
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range bp.Fields {
-			if f.Type == content.TermsFieldType && content.TermsTaxonomy(f) == taxonomy {
-				out = append(out, termField{collection: col.Handle, field: f.Handle})
-			}
+		nests := nestsMatch(bp.Fields, match)
+		fields := topFields(bp.Fields, match)
+		if len(fields) > 0 || nests {
+			out = append(out, termRef{collection: col.Handle, bp: bp, taxonomy: taxonomy, fields: fields, nests: nests})
 		}
 	}
 
@@ -205,7 +227,8 @@ const (
 
 // termCounts counts, for each slug, the entries in scope that hold it in
 // the taxonomy's terms fields. An entry with two terms fields naming the
-// taxonomy counts once in each that holds the slug. Values that are not
+// taxonomy counts once in each that holds the slug. The public scopes do
+// not count a term held only inside a disabled set. Values that are not
 // valid slugs are left out. Terms are shared by every site: every entry
 // counts every site's entries, and the public scopes only the entries of
 // the site ctx works in, as the public site shows them.
@@ -222,27 +245,66 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 			site = ""
 		}
 	}
-	for _, tf := range fields {
-		q := content.NewQuery(tf.collection).WithSite(site)
+	for _, ref := range fields {
+		q := content.NewQuery(ref.collection).WithSite(site)
 		if scope != everyEntry {
 			q = q.WithStatus(content.StatusPublished)
 		}
-		counts, err := s.Entries().CountItems(ctx, q, tf.field)
-		if err != nil {
-			return nil, err
-		}
-		if scope == publicEntries {
-			future, err := s.Entries().CountItems(ctx, q.Where(content.AttrDate, content.Gt, now), tf.field)
+		if ref.nests {
+			// Compound values cannot be counted by the store: scan, and
+			// count each entry once in each terms field, at any depth,
+			// that holds the slug.
+			// The public scopes leave out terms in disabled sets, which
+			// the public site does not show.
+			match := isTermsOf(taxonomy)
+			err := scanEntries(ctx, q, s.Entries().Query, func(e *content.Entry) error {
+				if scope == publicEntries && e.Date.After(now) {
+					return nil
+				}
+				perField := map[string]map[string]bool{}
+				for _, n := range content.FindValues(c.types, ref.bp.Fields, e.Data, match) {
+					if scope != everyEntry && n.Disabled {
+						continue
+					}
+					if perField[n.DefinitionPath] == nil {
+						perField[n.DefinitionPath] = map[string]bool{}
+					}
+					for _, slug := range stringList(n.Value) {
+						perField[n.DefinitionPath][slug] = true
+					}
+				}
+				for _, slugs := range perField {
+					for slug := range slugs {
+						if content.ValidSlug(slug) {
+							out[slug]++
+						}
+					}
+				}
+				return nil
+			})
 			if err != nil {
 				return nil, err
 			}
-			for slug, n := range future {
-				counts[slug] -= n
-			}
+			continue
 		}
-		for slug, n := range counts {
-			if n > 0 && content.ValidSlug(slug) {
-				out[slug] += n
+		for _, field := range ref.fields {
+			counts, err := s.Entries().CountItems(ctx, q, field)
+			if err != nil {
+				return nil, err
+			}
+			if scope == publicEntries {
+				future, err := s.Entries().CountItems(ctx, q.Where(content.AttrDate, content.Gt, now), field)
+				if err != nil {
+					return nil, err
+				}
+				for slug, n := range future {
+					counts[slug] -= n
+				}
+			}
+			for slug, n := range counts {
+				if n > 0 && content.ValidSlug(slug) {
+					out[slug] += n
+				}
 			}
 		}
 	}
@@ -386,52 +448,36 @@ func (c *CMS) terms(ctx context.Context, taxonomy string, opts TermsOptions, sco
 }
 
 // entriesUsing returns every entry, of every site, that holds slug in one
-// of fields, once each, and for each the fields that hold it.
-func entriesUsing(ctx context.Context, s storage.Store, fields []termField, slug string) ([]*content.Entry, map[string][]string, error) {
+// of the terms fields of refs, at any depth, once each. Collections whose
+// terms fields are all at the top level are queried; those that nest them
+// are scanned (see the comment of references.go).
+func (c *CMS) entriesUsing(ctx context.Context, s storage.Store, refs []termRef, slug string) ([]*content.Entry, error) {
 	var out []*content.Entry
-	holds := map[string][]string{}
-	for _, tf := range fields {
-		found, err := s.Entries().Query(ctx, content.NewQuery(tf.collection).WithSite(content.AllSites).Where(tf.field, content.Contains, slug))
+	for _, ref := range refs {
+		found, err := c.entriesReferencing(ctx, s.Entries().Query, ref.collection, content.AllSites, ref.bp, ref.spec(slug))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		for _, e := range found {
-			if _, seen := holds[e.ID]; !seen {
-				out = append(out, e)
-			}
-			holds[e.ID] = append(holds[e.ID], tf.field)
-		}
+		out = append(out, found...)
 	}
 
-	return out, holds, nil
+	return out, nil
 }
 
 // termUsage returns how many entries, of every site, hold slug in the
 // taxonomy's terms fields.
-func termUsage(ctx context.Context, s storage.Store, fields []termField, slug string) (int, error) {
+func (c *CMS) termUsage(ctx context.Context, s storage.Store, refs []termRef, slug string) (int, error) {
 	n := 0
-	perCollection := map[string]int{}
-	for _, tf := range fields {
-		perCollection[tf.collection]++
-	}
-	for _, tf := range fields {
-		if perCollection[tf.collection] > 1 {
-			continue // Counted below, once per entry.
+	for _, ref := range refs {
+		if !ref.nests && len(ref.fields) == 1 {
+			k, err := s.Entries().Count(ctx, content.NewQuery(ref.collection).WithSite(content.AllSites).Where(ref.fields[0], content.Contains, slug))
+			if err != nil {
+				return 0, err
+			}
+			n += k
+			continue
 		}
-		k, err := s.Entries().Count(ctx, content.NewQuery(tf.collection).WithSite(content.AllSites).Where(tf.field, content.Contains, slug))
-		if err != nil {
-			return 0, err
-		}
-		n += k
-	}
-	var multi []termField
-	for _, tf := range fields {
-		if perCollection[tf.collection] > 1 {
-			multi = append(multi, tf)
-		}
-	}
-	if len(multi) > 0 {
-		found, _, err := entriesUsing(ctx, s, multi, slug)
+		found, err := c.entriesUsing(ctx, s, []termRef{ref}, slug)
 		if err != nil {
 			return 0, err
 		}
@@ -439,6 +485,35 @@ func termUsage(ctx context.Context, s storage.Store, fields []termField, slug st
 	}
 
 	return n, nil
+}
+
+// refFor returns the reference of refs for a collection.
+func refFor(refs []termRef, collection string) termRef {
+	for _, r := range refs {
+		if r.collection == collection {
+			return r
+		}
+	}
+
+	return termRef{}
+}
+
+// rewriteEntryTerm returns an entry's data with term from replaced by to,
+// or removed when to is "", in every terms field of the taxonomy at any
+// depth, and whether it changed. A term held at the top level and inside a
+// compound field changes in both.
+func (c *CMS) rewriteEntryTerm(bp *content.Blueprint, data map[string]any, taxonomy, from, to string) (map[string]any, bool) {
+	return c.rewriteReferences(bp.Fields, data, isTermsOf(taxonomy), func(n content.ValueNode) (any, bool) {
+		if !slices.Contains(stringList(n.Value), from) {
+			return nil, false
+		}
+		out, _ := replaceTerm(n.Value, from, to).([]string)
+		if len(out) == 0 {
+			return nil, true
+		}
+
+		return out, true
+	})
 }
 
 // Term returns a term of a taxonomy: its stored data, or, for a term that
@@ -456,10 +531,10 @@ func (c *CMS) Term(ctx context.Context, taxonomy, slug string) (*content.Term, e
 		return nil, err
 	}
 
-	return findTerm(ctx, s, taxonomy, slug)
+	return c.findTerm(ctx, s, taxonomy, slug)
 }
 
-func findTerm(ctx context.Context, s storage.Store, taxonomy, slug string) (*content.Term, error) {
+func (c *CMS) findTerm(ctx context.Context, s storage.Store, taxonomy, slug string) (*content.Term, error) {
 	if _, err := s.Taxonomies().Find(ctx, taxonomy); err != nil {
 		return nil, err
 	}
@@ -473,7 +548,7 @@ func findTerm(ctx context.Context, s storage.Store, taxonomy, slug string) (*con
 	}
 	n := 0
 	if content.ValidSlug(slug) {
-		if n, err = termUsage(ctx, s, fields, slug); err != nil {
+		if n, err = c.termUsage(ctx, s, fields, slug); err != nil {
 			return nil, err
 		}
 	}
@@ -502,7 +577,7 @@ func (c *CMS) TermUsage(ctx context.Context, taxonomy, slug string) (int, error)
 		return 0, err
 	}
 
-	return termUsage(ctx, s, fields, slug)
+	return c.termUsage(ctx, s, fields, slug)
 }
 
 // SaveTerm validates a term against its taxonomy's blueprint and stores its
@@ -593,10 +668,12 @@ func (c *CMS) checkTerm(ctx context.Context, t *content.Term) (storage.Store, *c
 // nor entries is an error matching [storage.ErrNotFound]. An actor in ctx
 // needs delete on the taxonomy's terms.
 //
-// The entries, then the global sets whose values hold the term, are
-// changed one by one, before the data is deleted; if one fails, the error
-// says so and calling DeleteTerm again finishes the job. The count is of
-// entries only.
+// The entries, then the global sets whose values hold the term, then the
+// data of the terms that hold it in a terms field of their own taxonomy's
+// blueprint, are changed one by one, before the data is deleted; each is
+// read again just before it is changed, so an edit saved since is kept. If
+// one fails, the error says so and calling DeleteTerm again finishes the
+// job. The count is of entries only.
 func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromEntries bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermDelete, taxonomy); err != nil {
 		return 0, err
@@ -618,9 +695,8 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 		return 0, err
 	}
 	var using []*content.Entry
-	var holds map[string][]string
 	if content.ValidSlug(slug) {
-		if using, holds, err = entriesUsing(ctx, s, fields, slug); err != nil {
+		if using, err = c.entriesUsing(ctx, s, fields, slug); err != nil {
 			return 0, err
 		}
 	}
@@ -631,18 +707,26 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 	if removeFromEntries {
 		rctx := termChange(ctx, slug, "")
 		for _, e := range using {
-			err := c.saveTermRewrite(rctx, s, e, func() {
-				for _, field := range holds[e.ID] {
-					e.Data[field] = replaceTerm(e.Data[field], slug, "")
+			ref := refFor(fields, e.Collection)
+			did, err := c.saveTermRewrite(rctx, s, e.ID, func(fresh *content.Entry) bool {
+				data, dirty := c.rewriteEntryTerm(ref.bp, fresh.Data, taxonomy, slug, "")
+				if dirty {
+					fresh.Data = withoutEmpty(data)
 				}
-				e.Data = withoutEmpty(e.Data)
+
+				return dirty
 			})
 			if err != nil {
 				return changed, fmt.Errorf("skriveri: removed term %q of taxonomy %q from %d entries, but could not save entry %q in collection %q: %w; delete the term again to finish", slug, taxonomy, changed, e.Slug, e.Collection, err)
 			}
-			changed++
+			if did {
+				changed++
+			}
 		}
 		if _, err := c.rewriteGlobalTerms(rctx, s, taxonomy, slug, ""); err != nil {
+			return changed, fmt.Errorf("%w; delete the term again to finish", err)
+		}
+		if _, err := c.rewriteTermData(rctx, s, taxonomy, slug, ""); err != nil {
 			return changed, fmt.Errorf("%w; delete the term again to finish", err)
 		}
 	}
@@ -669,9 +753,11 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 // terms.
 //
 // The data moves first, then the entries change one by one, then the
-// global sets whose values hold the term. If saving one fails, the error
-// says so: renaming again with merge set finishes the job. The count is of
-// entries only.
+// global sets whose values hold the term, then the data of the terms that
+// hold it in a terms field of their own taxonomy's blueprint; each is read
+// again just before it is changed, so an edit saved since is kept. If
+// saving one fails, the error says so: renaming again with merge set
+// finishes the job. The count is of entries only.
 func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermEdit, taxonomy); err != nil {
 		return 0, err
@@ -689,7 +775,7 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 		return 0, err
 	}
 	if from == to {
-		if _, err := findTerm(ctx, s, taxonomy, from); err != nil {
+		if _, err := c.findTerm(ctx, s, taxonomy, from); err != nil {
 			return 0, err
 		}
 		return 0, nil
@@ -703,9 +789,8 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 		return 0, err
 	}
 	var using []*content.Entry
-	var holds map[string][]string
 	if content.ValidSlug(from) {
-		if using, holds, err = entriesUsing(ctx, s, fields, from); err != nil {
+		if using, err = c.entriesUsing(ctx, s, fields, from); err != nil {
 			return 0, err
 		}
 	}
@@ -719,7 +804,7 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	if !merge {
 		n := 0
 		if target == nil {
-			if n, err = termUsage(ctx, s, fields, to); err != nil {
+			if n, err = c.termUsage(ctx, s, fields, to); err != nil {
 				return 0, err
 			}
 		}
@@ -742,17 +827,26 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	changed := 0
 	rctx := termChange(ctx, from, to)
 	for _, e := range using {
-		err := c.saveTermRewrite(rctx, s, e, func() {
-			for _, field := range holds[e.ID] {
-				e.Data[field] = replaceTerm(e.Data[field], from, to)
+		ref := refFor(fields, e.Collection)
+		did, err := c.saveTermRewrite(rctx, s, e.ID, func(fresh *content.Entry) bool {
+			data, dirty := c.rewriteEntryTerm(ref.bp, fresh.Data, taxonomy, from, to)
+			if dirty {
+				fresh.Data = data
 			}
+
+			return dirty
 		})
 		if err != nil {
 			return changed, fmt.Errorf("skriveri: renamed term %q of taxonomy %q to %q in %d entries, but could not save entry %q in collection %q: %w; rename it again with merge to finish", from, taxonomy, to, changed, e.Slug, e.Collection, err)
 		}
-		changed++
+		if did {
+			changed++
+		}
 	}
 	if _, err := c.rewriteGlobalTerms(rctx, s, taxonomy, from, to); err != nil {
+		return changed, fmt.Errorf("%w; rename it again with merge to finish", err)
+	}
+	if _, err := c.rewriteTermData(rctx, s, taxonomy, from, to); err != nil {
 		return changed, fmt.Errorf("%w; rename it again with merge to finish", err)
 	}
 
@@ -789,7 +883,7 @@ func (c *CMS) TermEntries(ctx context.Context, taxonomy, slug string, q content.
 		return nil, 0, err
 	}
 
-	return c.termEntries(ctx, taxonomy, slug, q, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
+	return c.termEntries(ctx, taxonomy, slug, q, false, func(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
 		ok, err := c.allowed(ctx, EntryAbility(content.ActionView, q.Collection))
 		if err != nil || !ok {
 			return nil, 0, err
@@ -801,12 +895,17 @@ func (c *CMS) TermEntries(ctx context.Context, taxonomy, slug string, q content.
 		entries, err := c.Entries(ctx, q)
 
 		return entries, n, err
-	})
+	}, nil)
 }
 
 // termEntries is TermEntries with the query of one collection's entries
-// run by find, which returns a page and the total.
-func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.EntryQuery, find func(context.Context, content.EntryQuery) ([]*content.Entry, int, error)) ([]*content.Entry, int, error) {
+// run by find, which returns a page and the total. public leaves out
+// entries that hold the term only inside a disabled set, as the public
+// site does not show it there. all, when set, returns every entry a query
+// selects in one read; it replaces the page-by-page scan of a collection
+// that nests its terms field, whose pages would each cost a full read where
+// find has to filter in memory (the public site's, with a scheduled entry).
+func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.EntryQuery, public bool, find func(context.Context, content.EntryQuery) ([]*content.Entry, int, error), all entryFinder) ([]*content.Entry, int, error) {
 	s, err := c.Store()
 	if err != nil {
 		return nil, 0, err
@@ -824,27 +923,19 @@ func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.
 	if len(q.Orders) == 0 {
 		q.Orders = []content.Order{{Field: content.AttrDate, Dir: content.Desc}, {Field: content.AttrCreatedAt, Dir: content.Desc}}
 	}
-	byCollection := map[string][]string{}
-	var cols []string
-	for _, tf := range fields {
-		if q.Collection != "" && tf.collection != q.Collection {
+	var list []*content.Entry
+	total := 0
+	for _, ref := range fields {
+		if q.Collection != "" && ref.collection != q.Collection {
 			continue
 		}
-		if byCollection[tf.collection] == nil {
-			cols = append(cols, tf.collection)
-		}
-		byCollection[tf.collection] = append(byCollection[tf.collection], tf.field)
-	}
-	var all []*content.Entry
-	total := 0
-	for _, col := range cols {
 		cq := q
-		cq.Collection = col
+		cq.Collection = ref.collection
 		cq.Conditions = slices.Clone(q.Conditions)
-		if len(byCollection[col]) == 1 {
+		if !ref.nests && len(ref.fields) == 1 {
 			// The page can only come from each collection's first
 			// offset+limit entries.
-			cq = cq.Where(byCollection[col][0], content.Contains, slug).WithOffset(0)
+			cq = cq.Where(ref.fields[0], content.Contains, slug).WithOffset(0)
 			if q.Limit > 0 {
 				cq = cq.WithLimit(q.Offset + q.Limit)
 			}
@@ -852,13 +943,46 @@ func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.
 			if err != nil {
 				return nil, 0, err
 			}
-			all = append(all, found...)
+			list = append(list, found...)
 			total += n
 			continue
 		}
-		// Two terms fields of one taxonomy: query each, once per entry.
 		seen := map[string]bool{}
-		for _, field := range byCollection[col] {
+		if ref.nests {
+			// Compound values are not queryable: page through the
+			// collection's entries that q selects, and keep those that
+			// hold the term at any depth.
+			spec := ref.spec(slug)
+			spec.public = public
+			keep := func(e *content.Entry) error {
+				if len(spec.nodes(c.types, ref.bp.Fields, e.Data)) > 0 && !seen[e.ID] {
+					seen[e.ID] = true
+					list = append(list, e)
+					total++
+				}
+				return nil
+			}
+			var err error
+			if all != nil {
+				var entries []*content.Entry
+				if entries, err = all(ctx, cq.WithOffset(0).WithLimit(0)); err == nil {
+					for _, e := range entries {
+						_ = keep(e)
+					}
+				}
+			} else {
+				err = scanEntries(ctx, cq.WithOffset(0).WithLimit(0), func(ctx context.Context, pq content.EntryQuery) ([]*content.Entry, error) {
+					page, _, err := find(ctx, pq)
+					return page, err
+				}, keep)
+			}
+			if err != nil {
+				return nil, 0, err
+			}
+			continue
+		}
+		// Two terms fields of one taxonomy: query each, once per entry.
+		for _, field := range ref.fields {
 			found, _, err := find(ctx, cq.Where(field, content.Contains, slug).WithOffset(0).WithLimit(0))
 			if err != nil {
 				return nil, 0, err
@@ -866,13 +990,13 @@ func (c *CMS) termEntries(ctx context.Context, taxonomy, slug string, q content.
 			for _, e := range found {
 				if !seen[e.ID] {
 					seen[e.ID] = true
-					all = append(all, e)
+					list = append(list, e)
 					total++
 				}
 			}
 		}
 	}
-	q.Sort(all)
+	q.Sort(list)
 
-	return q.Paginate(all), total, nil
+	return q.Paginate(list), total, nil
 }

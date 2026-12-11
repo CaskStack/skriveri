@@ -83,6 +83,28 @@ func (c *CMS) published(ctx context.Context, q content.EntryQuery, includeFuture
 	return q.Paginate(entries), len(entries), nil
 }
 
+// publishedAll returns every entry q selects that the public site shows,
+// ignoring q's limit and offset, in one read of the store: the entries it
+// holds with q's conditions and status published, passed through the same
+// checks as [CMS.Published] (the actor's view ability, the site scope), and
+// then through the same visibility test as [CMS.Published], which leaves out
+// entries dated in the future unless includeFuture is set. A caller that
+// walks every entry, such as the scan of a term's page, uses it instead of
+// paging through published, which reads a scheduled collection whole on
+// each call.
+func (c *CMS) publishedAll(ctx context.Context, q content.EntryQuery, includeFuture bool) ([]*content.Entry, error) {
+	now := clockNow(ctx)
+	entries, err := c.Entries(ctx, q.WithStatus(content.StatusPublished).WithLimit(0).WithOffset(0))
+	if err != nil {
+		return nil, err
+	}
+	if includeFuture {
+		return entries, nil
+	}
+
+	return visibleOnly(entries, now), nil
+}
+
 // visibleOnly returns the entries that are published and not dated after
 // now, keeping their order.
 func visibleOnly(entries []*content.Entry, now time.Time) []*content.Entry {

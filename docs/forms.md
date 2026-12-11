@@ -1,0 +1,426 @@
+# Forms
+
+A form is a YAML file with its fields inline. Visitors post it to a route Skriveri provides, the submissions are kept outside your content, and each one can be sent on by email, to a webhook, or to a connector of your own. You build forms in the control panel, write them as files, or have an agent make them; all three produce the same file.
+
+This page is the reference. To draw a form on a page, see [Rendering your site](rendering.md#forms). For the console and agent tools, see [Console commands](#console-commands) and [Agents](agents.md#forms).
+
+- [A contact form in two minutes](#a-contact-form-in-two-minutes)
+- [Putting a form on a page](#putting-a-form-on-a-page)
+- [The form file](#the-form-file)
+- [Field types](#field-types)
+- [Conditions](#conditions)
+- [Access](#access)
+- [Connections](#connections)
+- [Uploads](#uploads)
+- [Spam](#spam)
+- [Submissions](#submissions)
+- [Retention and pruning](#retention-and-pruning)
+- [Export](#export)
+- [Fake submissions](#fake-submissions)
+- [Settings](#settings)
+- [Console commands](#console-commands)
+- [Using forms from Go](#using-forms-from-go)
+- [Limits](#limits)
+
+## A contact form in two minutes
+
+```bash
+./app skriveri:make:form contact --to hello@example.com
+```
+
+writes `content/forms/contact.yaml` with a name, an email, and a message field, and an email connection that sends each submission to that address (with the visitor's email as the reply-to). Put it on a page:
+
+```html
+{{template "skriveri::form" (skriveriForm "contact")}}
+```
+
+The form posts to `/skriveri/forms/contact`. Every submission is kept under `storage/skriveri/submissions`, and sent as an email through the application's mail settings.
+
+## Putting a form on a page
+
+A developer draws a form with one template line naming its handle, as above. To let an editor choose which form a page shows, give the blueprint a `form` field and draw the field's form instead:
+
+```yaml
+# content/blueprints/page.yaml
+fields:
+  - handle: form
+    type: form
+    display: Form
+    instructions: Shown below the page's text.
+```
+
+```html
+{{with .Entry.Form "form"}}{{template "skriveri::form" .}}{{end}}
+```
+
+The same works for a global set's field (`{{with (skriveriGlobal "site").Form "contact_form"}}`). A `form` field also works inside a replicator's set, so a page can have a sign-up block: draw it in the set's view with `{{with .Form "form"}}{{template "skriveri::form" .}}{{end}}` (see [Rendering blocks through views](rendering.md#rendering-blocks-through-views)). The editor sees a select of the forms they may view, with an empty choice (a required field has none), and a link to the chosen form's builder if they may configure it. Create the form in the control panel first, so a contact form is an ordinary form that an editor makes, changes, and places like any other. A field can offer only some forms with `config: {forms: [contact, survey]}`.
+
+`.Entry.Form` is nil when the field is empty, forms are turned off, or the chosen form was deleted since, so `{{with}}` draws nothing and the page still renders. A deleted form is reported by `skriveri:doctor` and the dashboard: the entry or global set, the field, and the forms there are. Saving does not refuse a handle that names no form, so deleting a form never blocks an editor from saving other changes to a page that names it. The agent tools and the JSON Schema describe the field as a handle string, with the allowed handles when `forms` is set.
+
+`skriveriForm .Entry.Data.form` also takes the field's value, and draws nothing when it is empty, but a form that no longer exists is an error there, as for any handle written in a template.
+
+## The form file
+
+A form is `content/forms/<handle>.yaml`. The handle is the file name: up to 64 lowercase letters, digits, hyphens, and underscores, starting with a letter or digit. Keys are written in this order, and unknown keys are an error:
+
+```yaml
+title: Contact
+submit_label: Send message
+store: true
+honeypot: fax_number
+honeypot_behavior: ignore
+success: Thanks. Your message has been received.
+redirect: /thanks
+retention_days: 365
+access:
+  close_at: 2027-12-31T23:59:00Z
+  limit: 500
+  limit_period: month
+  require_login: false
+  closed_message: This form is closed.
+  login_message: Sign in to send a message.
+fields:
+  - handle: name
+    type: name
+    display: Your name
+    required: true
+  - handle: email
+    type: email
+    display: Email
+    required: true
+  - handle: topic
+    type: select
+    display: Topic
+    config:
+      options:
+        sales: Sales
+        support: Support
+        other: Other
+  - handle: order
+    type: text
+    display: Order number
+    if:
+      match: all
+      rules:
+        - field: topic
+          is: equals
+          value: support
+  - handle: message
+    type: textarea
+    display: Message
+    required: true
+    config:
+      max_length: 5000
+connections:
+  email:
+    - id: 01M9J9VSMHD62VQA446E906C2E
+      reply_to:
+        - field:email
+      subject: New message from {{name}}
+      to:
+        - hello@example.com
+config: {}
+```
+
+| Key | What it does |
+| --- | --- |
+| `title` | The form's name for people. Optional; the handle is used without it. |
+| `submit_label` | The submit button's text. `Submit` unless set. |
+| `store` | Whether submissions are kept. `true` unless set. With `store: false` a submission exists only as the jobs that deliver it (see [Connections](#connections)), so the form needs at least one enabled connection. |
+| `honeypot` | The name of the honeypot input. `fax_number` unless set; `""` turns the honeypot off. See [Spam](#spam). |
+| `honeypot_behavior` | `ignore` (the default) drops a submission that fills the honeypot; `spam` keeps it with the status `spam`, which needs `store: true`. |
+| `success` | The message shown after a submission. `Thanks. Your submission has been received.` unless set. |
+| `redirect` | A local path to send visitors to instead of back to the page, such as `/thanks`. It must start with one `/`: no host, scheme, `//`, backslash, space, or control character. |
+| `retention_days` | Delete submissions older than this many days. Unset keeps them. See [Retention and pruning](#retention-and-pruning). |
+| `access` | When the form takes submissions. See [Access](#access). |
+| `fields` | The form's fields, or `sections` to group them (not both). |
+| `sections` | Sections of fields: `display`, `instructions`, `if`, and `fields`. A form with one plain section is written back as flat `fields`. |
+| `connections` | Where submissions go, by connector. See [Connections](#connections). |
+| `config` | Values for settings that extensions add to forms (see [Extensions](extensions.md#forms)). Keys no installed extension describes are refused. |
+
+A field has `handle`, `type`, `display`, `instructions`, `required`, `config`, `if`, and, for a `group`, `fields`. Handles are unique across the whole form, groups included, and these are reserved: `_token`, `_form`, `id`, `date`, and the honeypot's name. Layout types (`heading`, `paragraph`, `banner`, `spacer`) can't be `required`.
+
+A form is validated when it is saved: every problem is listed with the field and the rule, and what a valid value looks like. `skriveri:doctor` reports a form file that is invalid, a connection whose connector isn't installed or whose settings are wrong, and a `{{token}}` or `field:` that names a field the form doesn't have.
+
+Forms are configuration, so they live in files whichever storage driver you use, and `skriveri:export` and `skriveri:import` carry them. Submissions are not copied (see [Submissions](#submissions)).
+
+## Field types
+
+There are 26. Forms have a field type registry of their own, apart from the fields of entries: a visitor's input needs types (rating, ranking, upload) and a way to read an HTML post, word a value, and make fake data that content fields don't. `skriveri:form:fieldtypes` lists them with their config keys.
+
+Every input type also takes `placeholder` and `autocomplete` (text up to 200 characters, one line) and `width` (`full` or `half`) in its `config`, unless the table says otherwise. The layout types take none of them.
+
+| Type | Value stored | Config |
+| --- | --- | --- |
+| `text` | Text | `max_length` (10,000 unless set) |
+| `textarea` | Text | `max_length`, `rows` |
+| `email` | An email address | |
+| `name` | Text, at most 200 characters | |
+| `url` | An `http` or `https` URL, at most 2048 characters | |
+| `phone` | Text of 5 to 30 characters: digits, spaces, and `+-().`, with at least 3 digits | |
+| `number` | A number, or a decimal string when `decimals` is above 0 | `min`, `max`, `decimals` (0 to 10) |
+| `currency` | A decimal string with two places | `currency` (ISO 4217 code, `USD` unless set), `min` (0 unless set), `max` |
+| `date` | `YYYY-MM-DD` | `min`, `max`: a date, or `today` |
+| `time` | `HH:MM` | |
+| `select` | One option's value | `options` (at least one) |
+| `radio` | One option's value | `options` (at least one) |
+| `checkboxes` | A list of option values | `options`, `min_items`, `max_items` |
+| `image_choice` | One option's value, or a list with `multiple` | `options` (each needs an `image`, an asset path), `multiple` |
+| `yes_no` | `true` or `false` | |
+| `toggle` | `true` or `false`; absent is `false` | When `required`, it must be on |
+| `dictionary` | A code from a built-in list | `dictionary` (required): `countries`, `currencies`, or `timezones` |
+| `scale` | A whole number | `min` (1), `max` (5), `min_label`, `max_label`; at most 11 points |
+| `rating` | A whole number from 1 | `max` (3 to 10, 5 unless set) |
+| `ranking` | Every option's value, in the visitor's order | `options` (at least 2) |
+| `upload` | One entry per file: `{name, size, type, path?}` | `max_files` (1 to 20, 1 unless set), `max_size` (bytes), `extensions` (lowercase, no dots), `store`, `folder` |
+| `heading` | None | `text` (one line) |
+| `paragraph` | None | `text` |
+| `banner` | None | `text`, `tone` (`info`, `success`, or `warning`) |
+| `spacer` | None | |
+| `group` | None: its fields' values are stored flat | `fields` |
+
+`options` is a list of values, a list of `{value, label}` (with `image` for `image_choice`), or a map of value to label, which is sorted by value when written. A `toggle` coerces `on`, `1`, `true`, and `yes` to on.
+
+A `group` draws its fields in a `<fieldset>`, and their values sit beside every other field's in a submission, by handle, so conditions, columns, and emails need no nesting.
+
+## Conditions
+
+A field or section with `if` is shown, validated, stored, and emailed only when its conditions hold. A field the visitor never saw is never required, and a value posted for a hidden field is dropped.
+
+```yaml
+if:
+  match: any        # all (the default) or any
+  rules:
+    - field: topic
+      is: one_of
+      value: [sales, support]
+```
+
+| Operator | True when |
+| --- | --- |
+| `equals`, `not` | The value is, or is not, the rule's. A number and its text are equal (`3` and `"3"`). |
+| `contains`, `not_contains` | The text has, or lacks, the rule's value as a substring; a list has, or lacks, it as an item. |
+| `empty`, `not_empty` | The field has no value, or has one. They take no `value`. |
+| `greater_than`, `less_than` | The number is above, or below, the rule's. |
+| `one_of` | The value is one of the rule's list. `value` must be a list. |
+
+A form has at most 50 rules. A rule names an input field that comes earlier in the form. Text compares byte by byte, so case matters. The server decides; `form.js` only shows and hides fields as the visitor types, so a form works without it.
+
+## Access
+
+```yaml
+access:
+  close_at: 2027-12-31T23:59:00Z
+  limit: 500
+  limit_period: month
+  require_login: true
+  closed_message: Entries are closed.
+  login_message: Sign in to enter.
+```
+
+| Key | What it does |
+| --- | --- |
+| `close_at` | The form stops taking submissions at this time. |
+| `limit` | At most this many submissions in the period. |
+| `limit_period` | `total` (the default), `day`, `week`, or `month`, by the application's time zone. |
+| `require_login` | Visitors must be signed in. The application's own sign-in decides who is. |
+| `closed_message` | What visitors read when the form is closed or full. |
+| `login_message` | What visitors read when they must sign in. |
+
+The limit counts submitted (not spam) submissions that are not fake, since the period started. A restricted form answers with a code a person or an agent can act on: `form_closed`, `form_limit_reached`, or `login_required`; the page shows the form's message in place of the fields.
+
+## Connections
+
+A connection sends each submission to a destination, by a connector. They are the `connections` of the form file, keyed by connector handle; Skriveri has two, `email` and `webhook`, and `Config.FormConnectors` or an [extension](extensions.md#forms) adds more.
+
+```yaml
+connections:
+  email:
+    - id: 01M9J9VSMHD62VQA446E906C2E
+      to:
+        - sales@example.com
+        - field:email
+      subject: "{{name}} wrote to us"
+  webhook:
+    - id: crm
+      enabled: false
+      if:
+        match: all
+        rules:
+          - field: topic
+            is: equals
+            value: sales
+      url: https://example.com/hooks/contact
+```
+
+Every connection has an `id` of 1 to 64 letters, digits, hyphens, and underscores, unique within the form (the panel and `skriveri:make:form` make a ULID), `enabled` (on unless `false`), an optional `if` (conditions on the submission), and the connector's own settings, written in alphabetical order.
+
+When a submission is finalised, each enabled connection whose conditions hold becomes one queued job, `skriveri.deliver-form`. A failing destination never fails the visitor's submission and never stops the others. A job tries up to 3 times (5 for a webhook), waiting 10 seconds, 1 minute, 5 minutes, then 15 minutes between tries, and each try has 2 minutes. The job carries the submission, so a form with `store: false` delivers too, and it reads the connection from the form file when it runs, so a connection you switch off or remove stops. A connector may mark a failure permanent (see [Extensions](extensions.md#forms)), which ends the retries at once. The last 10 failures are listed by `skriveri:doctor`, naming the form, connection, and cause, never the submission's values.
+
+With the `database` queue connection, run `laravel queue:work` so jobs run; with `sync` they run inside the request. For a form with `store: false`, a submission that can't be dispatched, or a form with no enabled connection, answers `503` with the code `form_delivery_failed` rather than losing the visitor's message.
+
+### The email connector
+
+| Setting | What it does |
+| --- | --- |
+| `to` | Recipients: an address, `Name <address>`, or `field:<handle>` for an email field of the form. Required; at most 50 items. |
+| `cc`, `bcc` | The same. |
+| `from` | One sender. The application's `MAIL_FROM_ADDRESS` unless set. |
+| `reply_to` | The same as `to`. `field:email` lets you reply to the visitor. |
+| `subject` | A template. `New submission: <title or handle>` unless set. It is collapsed to one line. |
+| `body` | A Markdown template for the message. |
+| `html_view`, `text_view` | Views of your own. `html_view` is `skriveri::mail.submission` unless set. |
+| `attachments` | Attach uploaded files, up to 20 MiB together. |
+| `mailer` | The application's mailer to send through. |
+
+An address in a form file is fixed: `to` doesn't read your `.env`, so a form file in Git names its recipient. A `field:<handle>` recipient is only the form's email fields.
+
+A template writes a field's value as `{{handle}}`. A value is escaped before it is put in the Markdown, a value in the subject is cut to 200 characters, and raw HTML in a body is never rendered. A token naming a field the form doesn't have is a problem `skriveri:doctor` reports. The view data is `.Form`, `.Submission`, `.Fields`, `.Sections`, `.Body`, `.Connection`, and `.Config`.
+
+### The webhook connector
+
+| Setting | What it does |
+| --- | --- |
+| `url` | Where to post. Required. |
+| `verify_tls` | Check the server's certificate. `true` unless set. |
+
+It posts JSON with `Content-Type: application/json` and `User-Agent: Skriveri`:
+
+```json
+{
+  "form": "contact",
+  "submission": {
+    "name": "Ada",
+    "email": "ada@example.com",
+    "message": "Hello",
+    "id": "01M9J9VSMHD62VQA446E906C2E",
+    "date": "2027-01-02T15:04:05Z"
+  }
+}
+```
+
+Outside the `local` environment the host must resolve to public addresses, which is checked when the connection is made, so a DNS answer that changes can't reach inside: loopback, private, link-local, shared (CGNAT), documentation, reserved, and multicast addresses are refused, including as IPv4 inside IPv6. The connector uses no proxy and follows no redirect (a `3xx` fails), waits 5 seconds to connect and 30 in all, and counts any status but `2xx` as a failure. A refused address is a permanent failure.
+
+## Uploads
+
+An `upload` field takes files, and only in a multipart post. A visitor can't post an upload field's value as text.
+
+Each file is checked before anything is written: its size against `SKRIVERI_FORMS_UPLOAD_MAX_SIZE` (10 MiB) and the field's `max_size`, its extension against the application's allowed asset extensions (`Config.AssetExtensions`) and the field's `extensions`, its content against its extension (an HTML file named `photo.png` is refused), and the field's `max_files`. A visitor's file is never active content: `svg`, `html`, `xml`, `js`, `css`, `php`, and the like are refused whatever `Config.AssetExtensions` allows, and a form whose upload field lists one is not saved.
+
+Files are kept on a private disk, `SKRIVERI_FORMS_UPLOADS_DISK` (the `local` disk unless set; a disk with public URLs is refused and `skriveri:doctor` says so), under `SKRIVERI_FORMS_UPLOADS_PATH` (`skriveri/form-uploads`: relative, no `..`) as `<form>/<submission id>/<n>-<safe name>`. They stay there for 24 hours, and the prune job then removes those no connection used. Deleting a submission deletes its files, deleting a form deletes all of its files, and the prune removes what a form that no longer exists left behind.
+
+An email connection with `attachments` attaches them. A field with `store: true` also copies each file into the assets, under the field's `folder` or `forms/<form handle>`, never overwriting a file, so editors can use them; the submission's value then has the asset `path`. The value is `{name, size, type}`, and `path` when stored.
+
+## Spam
+
+- **The honeypot** is an input the partial hides from people. A visitor who fills it is a bot: the submission is dropped (`honeypot_behavior: ignore`) or kept as spam (`spam`). The visitor is told it worked, either way.
+- **The rate limit** is `SKRIVERI_FORMS_RATE_LIMIT` submissions a minute for each client, to all forms together (10 unless set; 0 turns it off). The count is kept in the application's cache.
+- **The body limit** is 2 MiB for a form without uploads; a form with upload fields allows what its fields allow.
+- **CSRF protection** is the web group's: the partial sends the token.
+- **Your own checks**, such as a CAPTCHA or a spam service, are a `SubmissionChecker` extension (see [Extensions](extensions.md#forms)), which may reject, drop, or mark a submission as spam.
+
+A submission marked as spam has the status `spam`. It is kept for `SKRIVERI_FORMS_SPAM_DAYS` (30; 0 keeps it) and sent to no connection until someone marks it as not spam, which sends it then, once. A person marks one in the panel, with `skriveri:submission:spam`, or the `mark_submission` tool.
+
+No IP address or user agent is stored with a submission.
+
+## Submissions
+
+A submission is runtime data from strangers, not content, so it is kept like revisions: outside the content directory, never watched, never in Git.
+
+- **Flat files:** `storage/skriveri/submissions` (`SKRIVERI_SUBMISSIONS_PATH`), one YAML file per submission at `<form>/<id>.yaml` (`<form>/<site>/<id>.yaml` for another site), with `id`, `form`, `status`, `fake` (only when true), `created_at`, `finalized_at` (once sent), and `data`, in that order, the data sorted by handle. Back this directory up, and keep it out of Git (the starter's `storage/` already is).
+- **Database:** the `skriveri_submissions` table, from the migration `2026_12_11_000000_create_skriveri_submissions_table`. Run `migrate`. `Config.Submissions` replaces the store with your own `storage.SubmissionRepository`.
+
+`skriveri:export` and `skriveri:import` don't carry submissions. Use [Export](#export) for a file of them.
+
+A submission's values are untrusted input, whoever reads them. In the panel they are escaped, and agents receive them marked `untrusted` (see [Agents](agents.md#forms)).
+
+`skriveriSubmissions` shows submissions on the site (see [Rendering](rendering.md#showing-submissions)).
+
+## Retention and pruning
+
+A daily job, `skriveri.prune-submissions`, runs at 03:17 where the application's scheduler runs. It deletes spam older than `SKRIVERI_FORMS_SPAM_DAYS`, submissions of any status older than the form's `retention_days`, and form uploads past their 24 hours. `skriveri:submissions:prune` does the same on demand, for one form or all, and prints what it removed.
+
+## Export
+
+`skriveri:submissions:export` and the panel's Export write a form's submissions as CSV (the default) or JSON, newest first. Columns are `id`, `date`, and then the form's input fields, in form order; you can choose some with `--columns`. They are read a page at a time, so a large export doesn't fill memory.
+
+- **CSV:** the first row is the field handles, or their labels with `SKRIVERI_FORMS_CSV_HEADERS=display`. `SKRIVERI_FORMS_CSV_DELIMITER` is `,` unless set (one character, or `tab`). A cell that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return, the header row too, gets a leading `'` so a spreadsheet won't run it as a formula.
+- **JSON:** an array of objects holding the stored values.
+
+Add formats with `Config.FormExporters` (see [Extensions](extensions.md#forms)).
+
+## Fake submissions
+
+In the `local` environment, `skriveri:submissions:fake` makes plausible submissions from the form's own field types, to try the panel, an export, or a connection. They are marked `fake`, are not counted against a limit, and can be deleted together with `--delete`. In any other environment the command and `GenerateSubmission` fail with the code `fake_submissions_local_only`. By default a fake submission is only stored; with `--workflows` it is also finalised, which sends it through the form's connections (an email connection then sends real email).
+
+## Settings
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SKRIVERI_FORMS_ENABLED` | `true` | Registers the submit route. Forms still exist and can be submitted from Go when it is off. |
+| `SKRIVERI_FORMS_PATH` | `/skriveri/forms` | The path the submit route is below. A form posts to `<path>/<handle>`. |
+| `SKRIVERI_FORMS_RATE_LIMIT` | `10` | Submissions a client may post a minute, to all forms; `0` turns the limit off. |
+| `SKRIVERI_SUBMISSIONS_PATH` | `storage/skriveri/submissions` | Where the flat-file driver keeps submissions. |
+| `SKRIVERI_FORMS_SPAM_DAYS` | `30` | How long spam is kept; `0` keeps it. |
+| `SKRIVERI_FORMS_UPLOADS_DISK` | `local` | The private disk uploads wait on. |
+| `SKRIVERI_FORMS_UPLOADS_PATH` | `skriveri/form-uploads` | The directory on that disk. |
+| `SKRIVERI_FORMS_UPLOAD_MAX_SIZE` | 10 MiB | The most bytes one uploaded file may have. |
+| `SKRIVERI_FORMS_CSV_DELIMITER` | `,` | The CSV export's separator: one character, or `tab`. |
+| `SKRIVERI_FORMS_CSV_HEADERS` | `handle` | The CSV export's first row: `handle` or `display`. |
+
+Each has a field in `skriveri.Config` (`FormsEnabled`, `FormsPath`, `FormsRateLimit`, `SubmissionsPath`, `FormsSpamDays`, `FormsUploadsDisk`, `FormsUploadsPath`, `FormsUploadMaxSize`, `FormsCSVDelimiter`, `FormsCSVHeaders`), and so do the things only code can give: `Submissions` (a `storage.SubmissionRepository`), `FormFieldTypes`, `FormConnectors`, and `FormExporters`. `Register` checks each setting and names the variable that is wrong.
+
+## Console commands
+
+Every command that prints data takes `--json`.
+
+| Command | What it does |
+| --- | --- |
+| `skriveri:forms` | Lists the forms. With `--json`: `[{handle, title, stores, fields, connections, submissions, spam, fake, latest}]`. |
+| `skriveri:form [form]` | Shows a form: its definition and the JSON Schema of a submission. With `--json`: `{form, definition, definition_complete, schema}`; the definition leaves out `connections` and `config`, and `definition_complete` is false, for an actor who may not configure the form. |
+| `skriveri:form:fieldtypes` | Lists the field types with what they take: `{name, input, description, config_keys}`. |
+| `skriveri:make:form [handle]` | Writes a form file. `--fields HANDLE:TYPE,...` (name, email, and message unless set), `--title`, `--to ADDRESS` (adds an email connection with `reply_to: field:email`). It never overwrites a file. With `--json`: `{form, definition, path, paste, submissions, connection}`. |
+| `skriveri:form:delete [form]` | Deletes a form. It refuses while the form has submissions unless `--with-submissions` is given. |
+| `skriveri:submissions [form]` | Lists submissions, newest first. `--status submitted\|spam`, `--limit` (25, at most 100), `--offset`. With `--json`: `{submissions, pagination}`. |
+| `skriveri:submission [form] [id]` | Shows one submission. With `--json`: `{id, form, site, status, fake, received_at, finalized_at, data, fields, untrusted}`, where `fields` lists the fields that apply as `{handle, label, type, value, display}` and `untrusted` is `true`. |
+| `skriveri:submission:delete [form] [id]` | Deletes a submission and its uploaded files. |
+| `skriveri:submission:spam [form] [id]` | Marks a submission as spam; `--not` marks it as not spam. |
+| `skriveri:submissions:export [form]` | Writes an export to standard output, or `--output FILE` (it refuses to overwrite one without `--force`). `--format csv\|json\|<yours>`, `--columns`, `--status`. With `--output` and `--json`: `{form, format, output, count}`. |
+| `skriveri:submissions:prune [form]` | Prunes now. With `--json`: `{retention, spam, uploads}`. |
+| `skriveri:submissions:fake [form]` | Makes fake submissions (local only). `--count` (1, at most 100), `--workflows`, `--delete`. |
+| `skriveri:form:submit [form] [values]...` | Submits as a visitor would, with `key=value` pairs (repeat a key for a list). `--dry-run` validates only. With `--json`: `{dry_run, valid, stored, submission}`. |
+
+## Using forms from Go
+
+Everything above is the same service layer, on `*skriveri.CMS`:
+
+| Method | Does |
+| --- | --- |
+| `Forms`, `Form`, `FormSchema`, `FormDefinitionSchema` | Read forms; the JSON Schema of a submission's data, and of a form file. |
+| `SaveForm(ctx, form, create)`, `ValidateForm`, `DeleteForm(ctx, handle, withSubmissions)` | Write forms. Deleting one with submissions fails with `*FormHasSubmissionsError` (code `form_has_submissions`) unless told to. |
+| `SubmitForm(ctx, handle, FormInput)` | Takes a submission as the route does: restrictions, honeypot, `SubmissionChecker`s, validation, storing, uploads, and the connections. |
+| `ValidateSubmission(ctx, handle, FormInput)` | Validates only. |
+| `FormRestriction(ctx, handle, authenticated)` | Says whether a form is taking submissions. |
+| `Submissions(ctx, form, SubmissionFilter)` | Lists `(submissions, total, err)`. The filter has `Status`, `Fake`, `AllSites`, `Limit` (25, at most 100), and `Offset`. |
+| `Submission`, `DeleteSubmission`, `MarkSubmission(ctx, form, id, spam)` | Read, delete, and mark one. |
+| `PruneSubmissions(ctx, form)` | Prunes; returns a `PruneResult`. |
+| `GenerateSubmission(ctx, form, workflows)`, `DeleteFakeSubmissions` | Fake submissions; `*FakeSubmissionsError` outside `local`. |
+| `ExportSubmissions(ctx, form, ExportOptions, w)`, `FormExporters`, `ExportColumns` | Export. |
+| `FormFieldTypes`, `FormConnectors`, `FormConnector`, `FormConnectionSettings` | What a form may use. |
+| `FormProps(ctx, handle)` | The form as props for an Inertia page. |
+| `SubmissionStore` | The store, for what has no method. |
+
+`FormInput` has `Data` (by field handle), `Files`, `Honeypot`, `Extra` (other keys, such as a CAPTCHA's response, never stored), `Problems`, and `Authenticated`. `SubmitForm` returns a `*content.ValidationError` naming the form and every invalid field; `*FormRestrictedError` for a closed, full, or sign-in-only form; `*content.SpamError`, which the route answers as a success; and `*FormDeliveryError` (code `form_delivery_failed`).
+
+Calls ask the abilities `forms` (`create`, and `configure` on a form) and `submissions` (`view`, `edit`, `delete`, and, for the public route with no actor, `submit`), so an extension can limit who changes forms and reads submissions.
+
+## Limits
+
+- **Submissions have no search** beyond their status and paging.
+- **A form is one page.** There are no multi-page forms and no partial submissions.
+- **Delivery is retried.** A job that fails, such as by a timeout after the destination accepted the submission, is tried again, so a destination may see one twice. A webhook's payload carries the submission's `id` to de-duplicate on.
+- **Rate limiting is per client and shared by all forms,** not one budget for each form.
+- **A `field:` recipient sends mail where a visitor says.** A connection whose `to` or `cc` is `field:<handle>` sends the form's email, with the visitor's text in it, to whatever address the visitor types, from your domain. The rate limit is per client, so it doesn't stop many clients. Use `field:` for `reply_to` freely; for `to`, keep the template short and add a `SubmissionChecker` (a CAPTCHA) to a form that is abused.
+- **Who may configure a form may read what it receives.** The `configure` ability lets a user add a connection that sends every later submission to an address or URL of their choosing, so give it only to people who may see submissions.
+- **A form's submission limit is counted every few seconds,** not on every page view, so a page may show a form as open for up to five seconds after the last place was taken. A submission is still counted when it is posted near the limit; submissions posted at the same moment can pass it.
+- **The `local` environment relaxes forms:** fake submissions are allowed and a webhook may reach private addresses. Don't run a public site with `APP_ENV=local`.

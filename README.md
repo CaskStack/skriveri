@@ -1,6 +1,6 @@
 # Skriveri
 
-A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints, a control panel with asset uploads, public rendering helpers, and an MCP server for AI agents, installed as one package.
+A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints, a control panel with asset uploads, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
 > **Status: 0.2.0, beta.** The first complete version works end to end: collections, blueprints, and entries in the control panel, from the console, and through the MCP server; flat-file and database storage with export and import between them; and handlers and view functions for your public site. Expect breaking changes before 1.0. Laravel Go itself is in beta too, so Skriveri pins a specific framework version and follows its upgrades. See [docs/architecture.md](docs/architecture.md) for what is built, its known limits, and what comes next.
 
@@ -12,10 +12,12 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Who can use the control panel](#who-can-use-the-control-panel)
 - [Extensions](#extensions)
 - [Content files](#content-files)
+- [Structured content](#structured-content)
 - [Taxonomies](#taxonomies)
 - [Global sets](#global-sets)
 - [Storage drivers](#storage-drivers)
 - [Assets](#assets)
+- [Forms](#forms)
 - [Console commands](#console-commands)
 - [Rendering your site](#rendering-your-site)
 - [Agents](#agents)
@@ -98,6 +100,10 @@ Run these from your application's directory: Skriveri finds its content in `cont
 | `SKRIVERI_ASSETS_DISK` | `public` | The storage disk (one of `config.Filesystems.Disks`) that holds uploaded assets. It must give public URLs. See [Assets](#assets). |
 | `SKRIVERI_ASSETS_PATH` | `assets` | The directory on that disk that is the assets root; asset paths such as `images/cover.jpg` are relative to it. |
 | `SKRIVERI_ASSET_MAX_SIZE` | `16777216` (16 MiB) | The most bytes one uploaded file may have. The upload route's request limit follows from it. |
+| `SKRIVERI_FORMS_ENABLED` | `true` | Turns the route that takes form submissions on or off. See [Forms](#forms). |
+| `SKRIVERI_FORMS_PATH` | `/skriveri/forms` | The path the submit route is below: a form posts to `/skriveri/forms/{form}`. |
+| `SKRIVERI_FORMS_RATE_LIMIT` | `10` | Submissions a client may post a minute, to all forms; `0` turns the limit off. |
+| `SKRIVERI_SUBMISSIONS_PATH` | `storage/skriveri/submissions` | With the flat-file driver, the directory that keeps form submissions, outside the content directory. |
 | `SKRIVERI_MCP_ENABLED` | `false` | Turns the MCP server's HTTP route on. The `skriveri:mcp` command works either way. |
 | `SKRIVERI_MCP_PATH` | `/skriveri/mcp` | The path the MCP server's HTTP route answers at. |
 | `SKRIVERI_MCP_TOKEN` | (none) | The bearer token every MCP HTTP request must send. Required, at least 32 characters, when the route is on. |
@@ -112,7 +118,7 @@ skriveri.New(func(cfg *skriveri.Config) {
 })
 ```
 
-Six settings exist only in code:
+Ten settings exist only in code:
 
 - `Authorize` decides who may use the control panel (see below).
 - `User` describes the signed-in user to Skriveri: their ID, name, and email, which the panel shows and revisions record (see below).
@@ -120,6 +126,10 @@ Six settings exist only in code:
 - `FieldTypes` adds field types (`content.FieldType` values) to the built-in ones. A type with a built-in type's name replaces it.
 - `AssetExtensions` lists the file extensions that may be uploaded (default `content.DefaultAssetExtensions`; see [Assets](#assets)).
 - `Revisions` supplies a revision store of your own (any `storage.RevisionRepository`) instead of the one the driver chooses.
+- `Submissions` does the same for form submissions (any `storage.SubmissionRepository`).
+- `FormFieldTypes`, `FormConnectors`, and `FormExporters` add form field types, places to send submissions, and export formats (see [Extensions](docs/extensions.md#forms)).
+
+Forms have more settings (spam retention, uploads, CSV export); they are in [docs/forms.md](docs/forms.md#settings).
 
 Skriveri checks its settings when your application starts: an unknown driver, a database connection your application doesn't define, an empty content path, a content path that is a file, an invalid field type, an empty assets disk, an invalid assets path or maximum size, or an MCP route without a long enough token stops the application with an error that says what to set. It opens the content directory, and the database, the first time something reads content, not at startup.
 
@@ -181,7 +191,7 @@ route: /blog/{slug}
 dated: true
 ```
 
-A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), `assets` (file paths), and `terms` (tags; see [Taxonomies](#taxonomies)):
+A blueprint lists the fields in order. The built-in field types are `text`, `textarea`, `markdown`, `email`, `toggle`, `select`, `date`, `integer`, `slug`, `entries` (links to other entries), `assets` (file paths), `terms` (tags; see [Taxonomies](#taxonomies)), `form` (the form a page shows; see [Putting a form on a page](docs/forms.md#putting-a-form-on-a-page)), and three that hold other fields, `group`, `grid`, and `replicator` (see [Structured content](#structured-content)):
 
 ```yaml
 # content/blueprints/blog.yaml
@@ -220,6 +230,52 @@ The first post.
 Run `skriveri:doctor` to list content problems, and what to fix in each: files Skriveri could not read, which are skipped and not on your site (`unreadable`), files it read that have values their blueprint doesn't allow, which are still shown (`invalid`), and a content directory it can't find (`missing`), which usually means the application was started from another directory. The control panel's dashboard lists the same problems.
 
 Skriveri never creates the content directory just by looking for it: a missing directory is empty content, and the first collection, blueprint, or entry you save creates it.
+
+## Structured content
+
+A `group` holds a set of fields (an address), a `grid` a list of rows that have the same fields (a cast), and a `replicator` a list of blocks, each one of several kinds you define, so editors compose a page from text, images, and quotes. Their fields can be of any type, to four levels deep. List the fields under `fields`, or the kinds of block under `sets`:
+
+```yaml
+# in content/blueprints/page.yaml
+  - handle: address
+    type: group
+    fields:
+      - {handle: street, type: text}
+      - {handle: city, type: text, required: true}
+  - handle: blocks
+    type: replicator
+    sets:
+      - handle: text
+        fields:
+          - {handle: body, type: markdown}
+      - handle: image
+        fields:
+          - {handle: photo, type: assets, config: {max_items: 1}}
+          - {handle: caption, type: text}
+```
+
+An entry holds the values as plain YAML, a block's kind under `type`:
+
+```yaml
+address:
+  street: 123 Main Street
+  city: Oslo
+blocks:
+  - type: text
+    body: Let's talk about the show.
+  - type: image
+    photo:
+      - night-manager.jpg
+    caption: The Night Manager
+```
+
+A page draws all its blocks with one line, and each block with the view named for its kind, here `resources/views/blocks/text.html` and `resources/views/blocks/image.html`:
+
+```html
+{{skriveriBlocks (.Entry.Blocks "blocks")}}
+```
+
+A block with `enabled: false` stays in the file and never reaches the site. Text between blocks is a `markdown` block: there is no rich-text editor. Both drivers store structured values the same way, and Skriveri writes their keys in blueprint order, so diffs stay small. Terms, assets, and forms inside them are found when you rename a term or look for an asset's uses. A query or a search does not look inside structured values, a list holds at most 500 rows or blocks, and a diff compares them by position. The JSON Schema agents read describes every level, and validation errors name the failing value, such as `blocks.2.caption`. See [docs/rendering.md](docs/rendering.md#structured-content) for the template methods, [docs/agents.md](docs/agents.md#structured-content) for agents, and [docs/architecture.md](docs/architecture.md#structured-content) for the model and its limits.
 
 ## Taxonomies
 
@@ -351,6 +407,26 @@ To keep assets in S3 or Laravel Cloud Object Storage, set `SKRIVERI_ASSETS_DISK`
 
 In tests, `laraveltest.FakeDisk("public")` gives each test an empty disk of its own, still served at `/storage`.
 
+## Forms
+
+A form is a YAML file, `content/forms/{handle}.yaml`, with its fields inline. Build one in the control panel, write the file, or make one from the console:
+
+```bash
+./app skriveri:make:form contact --to hello@example.com
+```
+
+That writes a form with a name, an email, and a message, and an email connection that sends each submission to that address. Put it on a page:
+
+```html
+{{template "skriveri::form" (skriveriForm "contact")}}
+```
+
+The form posts to a route Skriveri provides, `/skriveri/forms/contact`, so you write no handler. Visitors get their errors and what they typed back; CSRF protection, a honeypot, and a rate limit are on. Send mail through your application's mail settings, and run `laravel queue:work` if `QUEUE_CONNECTION` is `database`: each connection is a queued job.
+
+A form has 26 field types (text, email, select, rating, upload, and more), sections, conditions that show a field only when another has an answer, access rules (a close date, a limit, sign-in only), and connections: email, webhooks, and connectors your application or an extension adds. Submissions are kept outside your content directory, in files or the database, and can be reviewed, marked as spam, exported as CSV or JSON, and pruned after a time you choose. Uploaded files wait on a private disk. No IP address is stored.
+
+Agents build forms and read submissions through the MCP server; submission values are marked as untrusted input. See [docs/forms.md](docs/forms.md), [docs/rendering.md](docs/rendering.md#forms), and [docs/agents.md](docs/agents.md#forms).
+
 ## Console commands
 
 Every command prints a table or message for people and, with `--json`, stable JSON for scripts and agents. Each command's `--help` describes its JSON. With `--json`, errors are JSON too: `{"error": {"code": "collection_not_found", "message": "..."}}`, with a non-zero exit status. A published entry whose date is still to come is listed as `scheduled`. Run them with `laravel <command>` while you develop, or your built binary (`./app <command>`) in production.
@@ -380,7 +456,15 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:revision:restore {id}` | Restores a revision, validated with the current blueprint; a deleted entry is created again. `--message`. | `{restored, recorded, dropped, recreated}` |
 | `skriveri:revisions:prune` | Deletes revisions past each collection's or set's `revisions_keep`, or past `--keep=N`. | `{pruned}` |
 | `skriveri:make:global {handle}` | Creates a global set and a starter blueprint with `title` and `content` fields. `--title`. Never overwrites. | `{global, blueprint}` |
+| `skriveri:forms` | Lists the forms with their submission counts. | `[{handle, title, stores, fields, connections, submissions, spam, fake, latest}]` |
+| `skriveri:form {form}` | Shows a form's definition and the JSON Schema of its submissions. | `{form, definition, schema}` |
+| `skriveri:make:form {handle}` | Creates a form (name, email, and message unless `--fields HANDLE:TYPE,...`). `--title`, `--to` (an email connection to that address). Never overwrites. | `{form, definition, path, paste, submissions, connection}` |
+| `skriveri:submissions {form}` | Lists a form's submissions, newest first. `--status=submitted\|spam`, `--limit`, `--offset`. | `{submissions, pagination}` |
+| `skriveri:submission {form} {id}` | Shows one submission. Its values are untrusted input. | `{id, form, site, status, fake, received_at, finalized_at, data, fields, untrusted}` |
+| `skriveri:submissions:export {form}` | Writes a form's submissions as CSV or JSON. `--format`, `--columns`, `--status`, `--output`. | With `--output`: `{form, format, output, count}` |
 | `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |
+
+The forms commands also include `skriveri:form:fieldtypes`, `form:delete`, `form:submit`, `submission:delete`, `submission:spam`, `submissions:prune`, and `submissions:fake`; see [docs/forms.md](docs/forms.md#console-commands).
 
 Extensions may add commands of their own, flags to these, and keys to their `--json` output (see [Extensions](#extensions)).
 
@@ -392,7 +476,7 @@ Skriveri doesn't take over your routes. You declare the pages that show content 
 
 ## Agents
 
-Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, list, upload, and delete assets, read and update global sets, and read and restore revisions, held to the same validation as people. Each change an agent makes can carry a message for the history. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
+Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, and delete entries, list, upload, and delete assets, read and update global sets, read and restore revisions, and build forms and read what visitors sent through them, held to the same validation as people. Each change an agent makes can carry a message for the history. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
 
 ## Using content from Go
 

@@ -183,3 +183,12 @@ func TestDiffData(t *testing.T) {
 		t.Error("the same data differs")
 	}
 }
+
+// A list of objects, such as an upload field's files, keeps its shape.
+func TestPlainDataKeepsAListOfObjects(t *testing.T) {
+	got := content.PlainData(map[string]any{"cv": []map[string]any{{"name": "a.txt", "size": 3}}})
+	want := map[string]any{"cv": []any{map[string]any{"name": "a.txt", "size": int64(3)}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("PlainData = %#v, want %#v", got, want)
+	}
+}

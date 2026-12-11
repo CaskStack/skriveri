@@ -99,6 +99,16 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("QueryInvalid", h(testQueryInvalid))
 	t.Run("QueryMatrix", h(testQueryMatrix))
 	t.Run("Search", h(testSearch))
+	t.Run("CompoundFixture", h(testCompoundFixture))
+	t.Run("CompoundRoundTrip", h(testCompoundRoundTrip))
+	t.Run("CompoundUnchangedSave", h(testCompoundUnchangedSave))
+	t.Run("CompoundReturnsCopies", h(testCompoundReturnsCopies))
+	t.Run("CompoundHandEdited", h(testCompoundHandEdited))
+	t.Run("CompoundAfterBlueprintChange", h(testCompoundAfterBlueprintChange))
+	t.Run("CompoundLimits", h(testCompoundLimits))
+	t.Run("CompoundGlobals", h(testCompoundGlobals))
+	t.Run("CompoundTerms", h(testCompoundTerms))
+	t.Run("CompoundQueryMatrix", h(testCompoundQueryMatrix))
 	t.Run("ConcurrentCreates", h(testConcurrentCreates))
 	t.Run("ConcurrentSameSlug", h(testConcurrentSameSlug))
 	t.Run("ConcurrentUpdates", h(testConcurrentUpdates))
@@ -117,6 +127,7 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("SiteCountItems", h(testSiteCountItems))
 	t.Run("SiteQueryMatrix", h(testSiteQueryMatrix))
 	t.Run("SiteGlobals", h(testSiteGlobals))
+	runForms(t, newStore)
 }
 
 type suite struct {

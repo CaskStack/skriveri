@@ -1,0 +1,7 @@
+<fieldset class="skriveri-form__field skriveri-form__field--group skriveri-form__field--{{.Width}}" {{.Attrs}} data-skriveri-group="{{.Handle}}"{{if .Condition}} data-skriveri-if="{{.Condition}}"{{end}}>
+<legend class="skriveri-form__legend">{{.Label}}</legend>
+{{template "skriveri::form.parts.help" .}}
+{{- range .Fields}}
+{{.HTML}}
+{{- end}}
+</fieldset>

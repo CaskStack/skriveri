@@ -1,7 +1,9 @@
 package skriveri
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"net/url"
 	"reflect"
 	"time"
@@ -32,22 +34,12 @@ func collectionJSON(col *content.Collection) map[string]any {
 
 // blueprintJSON returns a Blueprint. col names the collection the
 // blueprint is shown for; an entries field without a collection picks from
-// it. col is nil for a global set's blueprint.
-func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any {
+// it. col is nil for a global set's blueprint. types is the registry that
+// tells a compound field's shape (see compoundShape); it may be nil.
+func blueprintJSON(types *content.FieldTypes, bp *content.Blueprint, col *content.Collection) map[string]any {
 	fields := make([]map[string]any, len(bp.Fields))
 	for i, f := range bp.Fields {
-		display := f.Display
-		if display == "" {
-			display = titleize(f.Handle)
-		}
-		fields[i] = map[string]any{
-			"handle":       f.Handle,
-			"type":         f.Type,
-			"display":      display,
-			"instructions": f.Instructions,
-			"required":     f.Required,
-			"config":       fieldConfig(f, col),
-		}
+		fields[i] = fieldJSON(types, f, col)
 	}
 	title := bp.Title
 	if title == "" && col != nil {
@@ -57,6 +49,85 @@ func blueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]an
 	}
 
 	return map[string]any{"handle": bp.Handle, "title": title, "fields": fields}
+}
+
+// compoundShape returns the layout of the values of f's type, and whether
+// the type is a compound one. It asks the registry, so an application's own
+// compound type is described by its shape like the built-in ones. With a
+// nil registry, or a type it does not know, only the three built-in types
+// are recognised, by name.
+func compoundShape(types *content.FieldTypes, f content.Field) (content.CompoundShape, bool) {
+	if types != nil {
+		if ct, ok := types.Compound(f.Type); ok {
+			return ct.Shape(), true
+		}
+		if _, registered := types.Get(f.Type); registered {
+			return 0, false
+		}
+	}
+	switch f.Type {
+	case content.GroupFieldType:
+		return content.ShapeGroup, true
+	case content.GridFieldType:
+		return content.ShapeGrid, true
+	case content.ReplicatorFieldType:
+		return content.ShapeReplicator, true
+	}
+
+	return 0, false
+}
+
+// fieldJSON returns a Field. A compound field also has its "shape"
+// ("group", "grid", or "replicator"; see [content.CompoundShape]) and, by
+// shape, its child fields under "fields" (group, grid) or its sets under
+// "sets" (replicator), each child presented as a top-level field is, at
+// every depth.
+func fieldJSON(types *content.FieldTypes, f content.Field, col *content.Collection) map[string]any {
+	out := map[string]any{
+		"handle":       f.Handle,
+		"type":         f.Type,
+		"display":      fieldDisplay(f),
+		"instructions": f.Instructions,
+		"required":     f.Required,
+		"config":       fieldConfig(f, col),
+	}
+	shape, ok := compoundShape(types, f)
+	if !ok {
+		return out
+	}
+	out["shape"] = shape.String()
+	switch shape {
+	case content.ShapeGroup, content.ShapeGrid:
+		out["fields"] = fieldsJSON(types, f.Fields, col)
+	case content.ShapeReplicator:
+		sets := make([]map[string]any, len(f.Sets))
+		for i, s := range f.Sets {
+			sets[i] = map[string]any{
+				"handle":       s.Handle,
+				"display":      cmp.Or(s.Display, titleize(s.Handle)),
+				"instructions": s.Instructions,
+				"fields":       fieldsJSON(types, s.Fields, col),
+			}
+		}
+		out["sets"] = sets
+	}
+
+	return out
+}
+
+func fieldsJSON(types *content.FieldTypes, fields []content.Field, col *content.Collection) []map[string]any {
+	out := make([]map[string]any, len(fields))
+	for i, f := range fields {
+		out[i] = fieldJSON(types, f, col)
+	}
+
+	return out
+}
+
+// fieldDisplay returns a field's label: its display, or its handle made
+// readable.
+func fieldDisplay(f content.Field) string {
+	return cmp.Or(f.Display, titleize(f.Handle))
 }
 
 // fieldConfig returns a field's config as stored, except that a select
@@ -205,25 +276,44 @@ func timeOrNull(t time.Time) any {
 }
 
 // dataJSON returns an entry's data for JSON. Normalised values encode as
-// they are, except times: a date field without config "time" becomes
-// YYYY-MM-DD, any other time RFC 3339 in UTC. Both forms parse back to the
-// same value, so a value survives a round trip through the control panel.
+// they are, except times, at every depth: a date field without config
+// "time" becomes YYYY-MM-DD, any other time RFC 3339 in UTC. Both forms
+// parse back to the same value, so a value survives a round trip through
+// the control panel. It does not modify data.
 func dataJSON(data map[string]any, bp *content.Blueprint) map[string]any {
-	out := make(map[string]any, len(data))
-	for k, v := range data {
-		t, ok := v.(time.Time)
+	out := content.WalkValues(nil, bp.Fields, data, func(n content.ValueNode) (any, bool) {
+		t, ok := n.Value.(time.Time)
 		if !ok {
-			out[k] = v
-			continue
+			return nil, false
 		}
 		withTime := true
-		if f, ok := bp.Field(k); ok && f.Type == "date" {
-			withTime, _ = f.Config["time"].(bool)
+		if n.Field.Type == "date" {
+			withTime, _ = n.Field.Config["time"].(bool)
 		}
-		out[k] = formatDate(t, withTime)
+		return formatDate(t, withTime), true
+	})
+	if out == nil || sameMap(out, data) {
+		// Never hand out the caller's own map.
+		out = maps.Clone(data)
+		if out == nil {
+			out = map[string]any{}
+		}
+	}
+	// A key the blueprint doesn't define: a top-level time is still a time.
+	for k, v := range data {
+		if t, ok := v.(time.Time); ok {
+			if _, defined := bp.Field(k); !defined {
+				out[k] = formatDate(t, true)
+			}
+		}
 	}
 
 	return out
+}
+
+// sameMap reports whether a and b are the same map value.
+func sameMap(a, b map[string]any) bool {
+	return reflect.ValueOf(a).UnsafePointer() == reflect.ValueOf(b).UnsafePointer()
 }
 
 // formatDate writes t as YYYY-MM-DD when withTime is false and t is
@@ -287,7 +377,17 @@ func assetListingJSON(l *AssetListing) map[string]any {
 // assetReferenceJSON returns an AssetReference. cpPath is the control
 // panel's path, which the entry's edit URL starts with.
 func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {
+	edit := cpPath + "/collections/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID)
+	switch ref.Kind {
+	case ReferenceGlobal:
+		edit = cpPath + "/globals/" + url.PathEscape(ref.Collection)
+	case ReferenceTerm:
+		edit = cpPath + "/taxonomies/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID)
+	}
+
 	return map[string]any{
+		"kind":             cmp.Or(ref.Kind, ReferenceEntry),
+		"site":             ref.Site,
 		"collection":       ref.Collection,
 		"collection_title": ref.CollectionTitle,
 		"id":               ref.ID,
@@ -295,6 +395,47 @@ func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {
 		"title":            ref.Title,
 		"field":            ref.Field,
 		"field_display":    ref.FieldDisplay,
-		"edit_url":         cpPath + "/collections/" + url.PathEscape(ref.Collection) + "/" + url.PathEscape(ref.ID),
+		"edit_url":         edit,
 	}
+}
+
+// fieldSummary returns a short description of a compound field's value for
+// a place with room for one line, such as a list column or a collapsed
+// history entry: "3 rows", "2 sets", "4 fields". A value of any other
+// type, or one of the wrong shape, is described by its kind and never
+// shown whole.
+func fieldSummary(types *content.FieldTypes, f content.Field, v any) string {
+	shape, ok := compoundShape(types, f)
+	if !ok {
+		return ""
+	}
+	switch shape {
+	case content.ShapeGroup:
+		obj, _ := v.(map[string]any)
+		n := 0
+		for _, child := range obj {
+			if !content.IsEmpty(child) {
+				n++
+			}
+		}
+		return count(int64(n), "field", "fields")
+	case content.ShapeGrid:
+		return count(int64(listSize(v)), "row", "rows")
+	case content.ShapeReplicator:
+		return count(int64(listSize(v)), "set", "sets")
+	}
+
+	return ""
+}
+
+// listSize returns the length of a list value, or 0.
+func listSize(v any) int {
+	switch list := v.(type) {
+	case []any:
+		return len(list)
+	case []map[string]any:
+		return len(list)
+	}
+
+	return 0
 }

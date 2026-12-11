@@ -87,6 +87,9 @@ func fieldErrors(errs []content.FieldError) ([]map[string]any, []string) {
 	lines := make([]string, len(errs))
 	for i, fe := range errs {
 		list[i] = map[string]any{"field": fe.Field, "rule": fe.Rule, "message": fe.Message}
+		if segments := content.SplitPath(fe.Field); len(segments) > 1 {
+			list[i]["path"] = segments
+		}
 		if len(fe.Params) > 0 {
 			list[i]["params"] = fe.Params
 		}
@@ -111,6 +114,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 		if ferr.Taxonomy != "" {
 			details["taxonomy"] = ferr.Taxonomy
 		}
+		if ferr.Form != "" {
+			details["form"] = ferr.Form
+		}
 		if ferr.Site != "" {
 			details["site"] = ferr.Site
 		}
@@ -131,6 +137,9 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 	}
 	if ge := t.globalFailure(ctx, err); ge != nil {
 		return ge
+	}
+	if fe := t.formFailure(ctx, err); fe != nil {
+		return fe
 	}
 	switch {
 	case errors.As(err, &te):

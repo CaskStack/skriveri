@@ -51,9 +51,9 @@ const (
 func (c *CMS) taxonomyRoutes(panel *routing.Router) {
 	panel.Get("/taxonomies/{taxonomy}", c.termsIndex).Name("terms.index")
 	panel.Get("/taxonomies/{taxonomy}/terms/create", c.termsCreate).Name("terms.create")
-	panel.Post("/taxonomies/{taxonomy}", c.termsStore).Name("terms.store")
+	panel.Post("/taxonomies/{taxonomy}", c.termsStore).Name("terms.store").Limits(panelContentLimits)
 	panel.Get("/taxonomies/{taxonomy}/{term}", c.termsEdit).Name("terms.edit")
-	panel.Put("/taxonomies/{taxonomy}/{term}", c.termsUpdate).Name("terms.update")
+	panel.Put("/taxonomies/{taxonomy}/{term}", c.termsUpdate).Name("terms.update").Limits(panelContentLimits)
 	panel.Delete("/taxonomies/{taxonomy}/{term}", c.termsDestroy).Name("terms.destroy")
 	panel.Post("/taxonomies/{taxonomy}/{term}/rename", c.termsRename).Name("terms.rename")
 	panel.JSON().Get("/taxonomies/{taxonomy}/terms/search", c.termsSearch).Name("terms.search")
@@ -267,7 +267,7 @@ func (c *CMS) termPage(r *web.Request, tax *content.Taxonomy, t *content.Term) *
 
 	return inertia.Render("Terms/Edit", inertia.Props{
 		"taxonomy":  taxonomyJSON(tax),
-		"blueprint": blueprintJSON(bp, owner),
+		"blueprint": blueprintJSON(c.FieldTypes(), bp, owner),
 		"term":      term,
 		"entries":   entries,
 		"options":   options,
@@ -275,30 +275,90 @@ func (c *CMS) termPage(r *web.Request, tax *content.Taxonomy, t *content.Term) *
 }
 
 // fieldOptions returns the edit form's options prop for a blueprint's
-// fields holding data: what its relationship fields (entries) and terms
-// fields (terms) show of the values they hold. owner is the collection
-// whose entries an entries field without a collection links to.
+// fields holding data: what its relationship fields (entries), terms
+// fields (terms), and form fields (forms) show of the values they hold.
+// owner is the collection whose entries an entries field without a
+// collection links to.
 func (c *CMS) fieldOptions(r *web.Request, bp *content.Blueprint, owner *content.Collection, data map[string]any) (map[string]any, error) {
+	return c.relationOptions(r, bp.Fields, data, func(f content.Field) []string { return entryTargets(f, owner) })
+}
+
+// relationOptions returns options for fields holding data, as {entries,
+// terms, forms}, each keyed by the field's definition path (see
+// content.DefinitionPath): the handle for a top-level field, and for one
+// inside a group, grid, or replicator the path through the handles, such
+// as "address.contact" or "blocks.image.photo". Every such field has an
+// entry, even when no row holds a value. What a nested field shows is
+// what the values of all its rows and sets hold, so one entry serves them
+// all. targets gives the collections an entries field links to.
+func (c *CMS) relationOptions(r *web.Request, fields []content.Field, data map[string]any, targets func(content.Field) []string) (map[string]any, error) {
 	related := map[string]any{}
 	terms := map[string]any{}
-	for _, f := range bp.Fields {
-		switch f.Type {
-		case "entries":
-			opts, err := c.entriesFieldOptions(r, entryTargets(f, owner), entryIDs(data[f.Handle]))
-			if err != nil {
-				return nil, err
+	types := c.FieldTypes()
+	entryValues := fieldValues(types, fields, data, "entries")
+	termValues := fieldValues(types, fields, data, content.TermsFieldType)
+	for _, n := range fieldsOfType(fields, "entries") {
+		var ids []string
+		for _, v := range entryValues[n.Path] {
+			for _, id := range entryIDs(v) {
+				if !slices.Contains(ids, id) {
+					ids = append(ids, id)
+				}
 			}
-			related[f.Handle] = opts
-		case content.TermsFieldType:
-			opts, err := c.termsFieldOptions(r, f, stringList(data[f.Handle]))
-			if err != nil {
-				return nil, err
-			}
-			terms[f.Handle] = opts
 		}
+		opts, err := c.entriesFieldOptions(r, targets(n.Field), ids)
+		if err != nil {
+			return nil, err
+		}
+		related[n.Path] = opts
+	}
+	for _, n := range fieldsOfType(fields, content.TermsFieldType) {
+		var slugs []string
+		for _, v := range termValues[n.Path] {
+			for _, slug := range stringList(v) {
+				if !slices.Contains(slugs, slug) {
+					slugs = append(slugs, slug)
+				}
+			}
+		}
+		opts, err := c.termsFieldOptions(r, n.Field, slugs)
+		if err != nil {
+			return nil, err
+		}
+		terms[n.Path] = opts
+	}
+	forms, err := c.formFieldsOptions(r, fields, data)
+	if err != nil {
+		return nil, err
 	}
 
-	return map[string]any{"entries": related, "terms": terms}, nil
+	return map[string]any{"entries": related, "terms": terms, "forms": forms}, nil
+}
+
+// fieldsOfType returns the definitions of the fields of one type at every
+// depth, in definition order.
+func fieldsOfType(fields []content.Field, typeName string) []content.FieldNode {
+	var out []content.FieldNode
+	_ = content.WalkFields(fields, func(n content.FieldNode) error {
+		if n.Field.Type == typeName {
+			out = append(out, n)
+		}
+		return nil
+	})
+
+	return out
+}
+
+// fieldValues returns the values data holds for the fields of one type at
+// every depth, grouped by the fields' definition paths: for a nested
+// field, one value for each row or set that has one.
+func fieldValues(types *content.FieldTypes, fields []content.Field, data map[string]any, typeName string) map[string][]any {
+	out := map[string][]any{}
+	for _, n := range content.FindValues(types, fields, data, func(f content.Field) bool { return f.Type == typeName }) {
+		out[n.DefinitionPath] = append(out[n.DefinitionPath], n.Value)
+	}
+
+	return out
 }
 
 // termsFieldOptions returns what a terms field shows of the terms it
@@ -368,7 +428,7 @@ func (c *CMS) termsStore(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if err := c.allowTerms(r, content.TermEdit, tax.Handle); err != nil {
-		return c.termFailure(r, tax, err)
+		return c.termFailure(r, tax, nil, err)
 	}
 	if content.ValidSlug(p.Slug) {
 		if _, err := s.Terms().Find(r, tax.Handle, p.Slug); err == nil {
@@ -379,7 +439,7 @@ func (c *CMS) termsStore(r *web.Request) *web.Response {
 	}
 	saved, err := c.SaveTerm(r, &content.Term{Taxonomy: tax.Handle, Slug: p.Slug, Title: p.Title, Data: p.Data})
 	if err != nil {
-		return c.termFailure(r, tax, err)
+		return c.termFailure(r, tax, p.Data, err)
 	}
 	inertia.Flash(r, "success", "Term created.")
 
@@ -398,7 +458,7 @@ func (c *CMS) termsUpdate(r *web.Request) *web.Response {
 		return res
 	}
 	if _, err := c.SaveTerm(r, &content.Term{Taxonomy: tax.Handle, Slug: t.Slug, Title: p.Title, Data: p.Data}); err != nil {
-		return c.termFailure(r, tax, err)
+		return c.termFailure(r, tax, p.Data, err)
 	}
 	inertia.Flash(r, "success", "Term saved.")
 
@@ -448,7 +508,7 @@ func (c *CMS) termsRename(r *web.Request) *web.Response {
 			invalid.Add("merge", "required")
 			return invalidResponse(r, invalid)
 		}
-		return c.termFailure(r, tax, err)
+		return c.termFailure(r, tax, nil, err)
 	}
 	inertia.Flash(r, "success", fmt.Sprintf("Term %s; %s changed.", verb, count(int64(n), "entry", "entries")))
 
@@ -464,7 +524,7 @@ func (c *CMS) termsDestroy(r *web.Request) *web.Response {
 	}
 	n, err := c.DeleteTerm(c.panelChange(r, ""), tax.Handle, t.Slug, true)
 	if err != nil {
-		return c.termFailure(r, tax, err)
+		return c.termFailure(r, tax, nil, err)
 	}
 	inertia.Flash(r, "success", fmt.Sprintf("Term %q deleted and removed from %s.", t.DisplayTitle(), count(int64(n), "entry", "entries")))
 
@@ -512,24 +572,23 @@ func (c *CMS) termsSearch(r *web.Request) *web.Response {
 }
 
 // termFailure maps an error from the term service to a response:
-// validation errors keyed slug, title, or data.<field handle>, worded for
-// people (see panelMessage), a 403, a 404, or a failure.
-func (c *CMS) termFailure(r *web.Request, tax *content.Taxonomy, err error) *web.Response {
+// validation errors keyed slug, title, or data.<value path>, worded for
+// people (see errorScope.addError), a 403, a 404, or a failure.
+func (c *CMS) termFailure(r *web.Request, tax *content.Taxonomy, data map[string]any, err error) *web.Response {
 	var verr *content.ValidationError
 	switch {
 	case asForbidden(err) != nil:
 		return forbidden(r, asForbidden(err))
 	case errors.As(err, &verr):
 		bp, _ := c.TaxonomyBlueprint(r, tax.Handle)
+		scope := errorScope{types: c.FieldTypes(), bp: bp, data: data}
 		var invalid validation.Errors
 		for _, fe := range verr.Errors {
 			key := fe.Field
 			if !content.IsTermReserved(key) {
 				key = "data." + key
 			}
-			if len(invalid.Messages(key)) == 0 {
-				invalid.Add(key, panelMessage(fe, bp))
-			}
+			scope.addError(&invalid, key, fe)
 		}
 		return invalidResponse(r, invalid)
 	case errors.Is(err, storage.ErrNotFound):

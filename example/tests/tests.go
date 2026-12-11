@@ -24,6 +24,8 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"MAIL_MAILER":      "log",
 			// No file watcher in tests: each test builds its own application.
 			"SKRIVERI_WATCH": "false",
+			// A test that submits a form keeps its submissions to itself.
+			"SKRIVERI_SUBMISSIONS_PATH": t.TempDir(),
 			// Revisions, should a test write, go to a directory of its own.
 			"SKRIVERI_REVISIONS_PATH": t.TempDir(),
 		}),

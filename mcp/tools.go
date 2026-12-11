@@ -86,7 +86,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolGetCollection,
 		Title:       "Get a collection and its blueprint",
-		Description: "Describe one collection: its attributes, entry count, and default order; its blueprint's fields (handle, type, display name, instructions, whether required, and config such as a select field's options or a text field's max_length); and schema, the JSON Schema (draft 2020-12) that an entry's data must satisfy. Call it before create_entry or update_entry.",
+		Description: "Describe one collection: its attributes, entry count, and default order; its blueprint's fields (handle, type, display name, instructions, whether required, and config such as a select field's options or a text field's max_length; a group, grid, or replicator field also has fields, or sets for a replicator, each with the same keys); and schema, the JSON Schema (draft 2020-12) that an entry's data must satisfy. Call it before create_entry or update_entry.",
 		InputSchema: objectSchema(map[string]any{
 			"collection": prop("string", "The collection's handle, such as \"blog\"; list_collections lists them."),
 		}, "collection"),
@@ -154,7 +154,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		add(&sdk.Tool{
 			Name:        ToolCreateEntry,
 			Title:       "Create an entry",
-			Description: "Create an entry in a collection and return it. The entry is a draft unless status says \"published\"; publish only when you are asked to. In a dated collection, an entry created without a date is dated now. data must satisfy the collection's schema (see get_collection); null, \"\" and [] mean \"no value\". When slug is omitted it is derived from data.title: " + SlugRule + ". If the title gives no usable slug, or the slug is taken, the call fails and you pass slug yourself. A failed validation lists every problem at once.",
+			Description: "Create an entry in a collection and return it. The entry is a draft unless status says \"published\"; publish only when you are asked to. In a dated collection, an entry created without a date is dated now. data must satisfy the collection's schema (see get_collection); null, \"\" and [] mean \"no value\". When slug is omitted it is derived from data.title: " + SlugRule + ". If the title gives no usable slug, or the slug is taken, the call fails and you pass slug yourself. A failed validation lists every problem at once, and names a nested field by its path, such as blocks.2.caption.",
 			InputSchema: objectSchema(map[string]any{
 				"collection": prop("string", "The collection's handle, such as \"blog\"."),
 				"slug":       prop("string", "The entry's slug: lowercase letters and digits separated by single hyphens, such as \"my-first-post\", unique in the collection. Derived from data.title when omitted."),
@@ -172,7 +172,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		add(&sdk.Tool{
 			Name:        ToolUpdateEntry,
 			Title:       "Update an entry",
-			Description: "Change an entry and return it as stored. Only the arguments you pass change: slug, status, and date replace the entry's (date null removes it, and an update never adds a date by itself); data keys you pass replace those fields' values, a data key set to null removes that field, and data keys you leave out keep their values. The whole entry is validated again, and a failed validation lists every problem at once. An entry cannot move to another collection.",
+			Description: "Change an entry and return it as stored. Only the arguments you pass change: slug, status, and date replace the entry's (date null removes it, and an update never adds a date by itself); data keys you pass replace those fields' values, a data key set to null removes that field, and data keys you leave out keep their values. A group, grid, or replicator field is replaced whole: to change one row, send the field's full value. The whole entry is validated again, and a failed validation lists every problem at once, and names a nested field by its path, such as blocks.2.caption. An entry cannot move to another collection.",
 			InputSchema: objectSchema(map[string]any{
 				"id":     prop("string", "The entry's ID, a 26-character ULID."),
 				"slug":   prop("string", "A new slug: lowercase letters and digits separated by single hyphens, unique in the collection."),
@@ -206,6 +206,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	t.registerTaxonomies(add, readOnly)
 	t.registerGlobals(add, readOnly)
 	t.registerRevisions(add, readOnly)
+	t.registerForms(add, readOnly)
 	for _, x := range t.exts {
 		for _, tool := range x.Tools {
 			if tool.Writes && readOnly {

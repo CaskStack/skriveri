@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,10 +25,14 @@ import (
 // revisions read back as they were, and the same slug is then free in
 // another site.
 func TestSitesMigration(t *testing.T) {
-	before := migrations.All[:len(migrations.All)-1]
-	if before[len(before)-1].Name != "2026_12_09_000200_create_skriveri_revisions_table" {
-		t.Fatalf("the sites migration is not the last one: update this test")
+	// The migrations before the sites migration, then the sites migration
+	// and any after it.
+	at := slices.IndexFunc(migrations.All, func(m db.Migration) bool { return m.Name == "2026_12_10_000000_add_sites_to_skriveri_tables" })
+	if at < 1 || migrations.All[at-1].Name != "2026_12_09_000200_create_skriveri_revisions_table" {
+		t.Fatalf("the sites migration is not where this test expects it: update this test")
 	}
+	before := migrations.All[:at]
+	after := len(migrations.All) - at
 	run := func(t *testing.T, conn *db.DB) {
 		ctx := conn.Context(t.Context())
 		if _, err := (db.Migrator{DB: conn, Migrations: before}).Migrate(ctx); err != nil {
@@ -45,8 +50,8 @@ func TestSitesMigration(t *testing.T) {
 		if _, err := db.Exec(ctx, "insert into "+database.RevisionsTable+" ("+q("id")+", "+q("subject")+", "+q("handle")+", "+q("entry")+", "+q("action")+", "+q("actor_id")+", "+q("actor_name")+", "+q("message")+", "+q("snapshot")+", "+q("created_at")+") values (?, 'global', 'site', '', 'updated', '', '', '', ?, ?)", revID, `{"data":{"site_name":"Old"}}`, now); err != nil {
 			t.Fatal(err)
 		}
-		if n, err := (db.Migrator{DB: conn, Migrations: migrations.All}).Migrate(ctx); err != nil || n != 1 {
-			t.Fatalf("Migrate ran %d migrations, %v; want the sites migration", n, err)
+		if n, err := (db.Migrator{DB: conn, Migrations: migrations.All}).Migrate(ctx); err != nil || n != after {
+			t.Fatalf("Migrate ran %d migrations, %v; want the sites migration and those after it (%d)", n, err, after)
 		}
 		if has, err := schema.HasColumns(ctx, database.GlobalsTable, "handle", "site"); err != nil || !has {
 			t.Errorf("globals site column: %v, %v", has, err)
@@ -114,7 +119,7 @@ func TestSitesMigration(t *testing.T) {
 func openEmpty(t *testing.T, open func(t testing.TB) (context.Context, *db.DB)) *db.DB {
 	t.Helper()
 	ctx, conn := open(t)
-	for _, table := range []string{database.Table, "skriveri_terms", database.GlobalsTable, database.RevisionsTable, "migrations"} {
+	for _, table := range []string{database.Table, "skriveri_terms", database.GlobalsTable, database.RevisionsTable, database.SubmissionsTable, "migrations"} {
 		if err := schema.DropIfExists(ctx, table); err != nil {
 			t.Fatal(err)
 		}

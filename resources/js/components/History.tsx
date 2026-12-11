@@ -361,18 +361,52 @@ function DiffSummary({ show }: { show: RevisionShow }) {
 
 const changeLabels: Record<FieldChange['change'], string> = { added: 'Added', removed: 'Removed', changed: 'Changed' };
 
-/** One field's change: its old and new values, or a line diff for long text. */
-function ChangeView({ change }: { change: FieldChange }) {
+/** A set's `enabled` key changing: the blueprint has no field for it, but it is not a stale field. */
+const isVisibility = (change: FieldChange) => change.type === null && /\.enabled$/.test(change.field);
+
+/** Whether a value holds other values: a group's or row's object, or a list of them. */
+const isCompoundValue = (value: unknown): boolean => (typeof value === 'object' && value !== null && !Array.isArray(value)) || (Array.isArray(value) && value.some((v) => typeof v === 'object' && v !== null));
+
+/** The labels above a nested change, which its own label continues: "Blocks › 2nd set (Image)". */
+const trailOf = (change: FieldChange): string | null => {
+    const trail = change.path_label;
+    if (!trail || !trail.endsWith(change.label)) return null;
+
+    return trail.slice(0, trail.length - change.label.length).replace(/\s*›\s*$/, '') || null;
+};
+
+/** One field's change: its old and new values, a line diff for long text, or the changes inside a compound field. */
+function ChangeView({ change, nested = false }: { change: FieldChange; nested?: boolean }) {
+    const compound = change.children !== undefined && change.children.length > 0;
+    const label = isVisibility(change) ? 'Visibility' : change.label;
+    const trail = nested ? trailOf(change) : null;
+
     return (
         <div className="rounded-lg border border-line">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-sunken/60 px-3 py-1.5">
                 <span className="text-sm font-medium text-ink">
-                    {change.label}
-                    {change.type === null && <span className="ml-1.5 text-xs font-normal text-muted">(no longer in the blueprint)</span>}
+                    {label}
+                    {trail && <span className="sr-only"> in {trail}</span>}
+                    {change.type === null && !isVisibility(change) && <span className="ml-1.5 text-xs font-normal text-muted">(no longer in the blueprint)</span>}
+                    {change.previous_set && (
+                        <span className="ml-1.5 text-xs font-normal text-muted">
+                            (was {change.previous_set.display})
+                        </span>
+                    )}
                 </span>
-                <span className="text-xs text-muted">{changeLabels[change.change]}</span>
+                <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                    {change.summary && change.summary.old !== change.summary.new && (
+                        <span>
+                            {change.summary.old ?? 'none'} <span aria-hidden="true">→</span>
+                            <span className="sr-only"> became </span> {change.summary.new ?? 'none'}
+                        </span>
+                    )}
+                    {changeLabels[change.change]}
+                </span>
             </div>
-            {change.lines ? (
+            {compound ? (
+                <CompoundChanges change={change} />
+            ) : change.lines ? (
                 <LineDiff lines={change.lines} />
             ) : change.items ? (
                 <ItemDiff change={change} items={change.items} />
@@ -380,18 +414,100 @@ function ChangeView({ change }: { change: FieldChange }) {
                 <dl className="grid gap-px text-sm sm:grid-cols-2">
                     <div className="min-w-0 px-3 py-2">
                         <dt className="text-xs text-muted">Before</dt>
-                        <dd className={`mt-0.5 break-words ${change.change === 'added' ? 'text-subtle italic' : 'text-ink line-through decoration-danger/50'}`}>
-                            {showValue(change.old, change)}
+                        <dd className={`mt-0.5 break-words ${change.change === 'added' ? 'text-subtle italic' : 'text-ink'} ${change.change !== 'added' && !isCompoundValue(change.old) ? 'line-through decoration-danger/50' : ''}`}>
+                            <ValueView value={change.old} change={change} />
                         </dd>
                     </div>
                     <div className="min-w-0 border-t border-line px-3 py-2 sm:border-t-0 sm:border-l">
                         <dt className="text-xs text-muted">After</dt>
-                        <dd className={`mt-0.5 break-words ${change.change === 'removed' ? 'text-subtle italic' : 'font-medium text-ink'}`}>{showValue(change.new, change)}</dd>
+                        <dd className={`mt-0.5 break-words ${change.change === 'removed' ? 'text-subtle italic' : 'text-ink'} ${change.change !== 'removed' && !isCompoundValue(change.new) ? 'font-medium' : ''}`}>
+                            <ValueView value={change.new} change={change} />
+                        </dd>
                     </div>
                 </dl>
             )}
         </div>
     );
+}
+
+/** The changes inside a group, grid, or replicator, each shown as a change of its own. */
+function CompoundChanges({ change }: { change: FieldChange }) {
+    const children = change.children ?? [];
+    // A list's items are "row" or "set" changes, whatever the field's own type is called.
+    const noun = children.some((c) => c.type === 'set') ? 'sets' : 'rows';
+    const shrunk = children.some((c) => (c.type === 'row' || c.type === 'set') && c.change === 'removed');
+
+    return (
+        <div className="space-y-2 p-2">
+            <ul className="space-y-2" aria-label={`${change.label}: what changed inside`}>
+                {children.map((child) => (
+                    <li key={child.field}>
+                        <ChangeView change={child} nested />
+                    </li>
+                ))}
+            </ul>
+            {shrunk && (
+                <p className="px-1 text-xs text-muted">
+                    The {noun} are compared by position, so removing one shows the {noun} after it as changed.
+                </p>
+            )}
+        </div>
+    );
+}
+
+const titleize = (key: string) => {
+    const words = key.replace(/[_-]+/g, ' ').trim();
+
+    return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** A value as people read it: text for a plain one, a readable tree for a group, row, set, or list of them. */
+function ValueView({ value, change }: { value: unknown; change: FieldChange }) {
+    if (isVisibility(change)) {
+        return <>{value === false ? 'Hidden on the site' : 'Shown on the site'}</>;
+    }
+    if (isCompoundValue(value)) {
+        return <ValueTree value={value} />;
+    }
+
+    return <>{showValue(value, change)}</>;
+}
+
+/** The values inside a compound value, labelled by their handles, without JSON. */
+function ValueTree({ value }: { value: unknown }) {
+    if (Array.isArray(value)) {
+        if (!value.some((v) => typeof v === 'object' && v !== null)) {
+            return <>{value.map((v) => String(v)).join(', ')}</>;
+        }
+
+        return (
+            <ol className="list-decimal space-y-1 pl-5">
+                {value.map((item, i) => (
+                    <li key={i}>
+                        <ValueTree value={item} />
+                    </li>
+                ))}
+            </ol>
+        );
+    }
+    if (typeof value === 'object' && value !== null) {
+        const entries = Object.entries(value).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && v.length === 0));
+        if (entries.length === 0) return <span className="text-subtle italic">(empty)</span>;
+
+        return (
+            <dl className="space-y-0.5">
+                {entries.map(([key, v]) => (
+                    <div key={key} className="flex flex-wrap gap-x-1.5">
+                        <dt className="text-muted">{key === 'enabled' ? 'Visibility' : titleize(key)}:</dt>
+                        <dd className="min-w-0">{key === 'enabled' && v === false ? 'Hidden on the site' : <ValueTree value={v} />}</dd>
+                    </div>
+                ))}
+            </dl>
+        );
+    }
+    if (typeof value === 'boolean') return <>{value ? 'On' : 'Off'}</>;
+
+    return <>{String(value)}</>;
 }
 
 /** A list's items (such as a terms field's slugs): those kept, removed, and added. */
@@ -490,9 +606,6 @@ function showValue(value: unknown, change: FieldChange): string {
         }
 
         return value;
-    }
-    if (typeof value === 'object') {
-        return JSON.stringify(value);
     }
 
     return String(value);

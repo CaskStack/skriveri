@@ -24,6 +24,13 @@ const (
 	// changing entries that are published. Creating or changing an entry
 	// needs create or edit as well.
 	ActionPublish EntryAction = "publish"
+	// ActionSubmit allows submitting a form: the public site's call, asked
+	// of the visitor, who is usually no actor. It is not one of
+	// [EntryActions].
+	ActionSubmit EntryAction = "submit"
+	// ActionConfigure allows changing a form's definition: its fields,
+	// connections, and settings. It is not one of [EntryActions].
+	ActionConfigure EntryAction = "configure"
 )
 
 // EntryActions lists the entry actions in the order they are listed to
@@ -63,6 +70,9 @@ type ForbiddenError struct {
 	Collection string
 	// Taxonomy is the taxonomy the call was about, or "".
 	Taxonomy string
+	// Form is the form the call was about, for a refusal to view,
+	// submit to, or delete submissions of a form, or "".
+	Form string
 	// Site is the site the call was about, for a refusal to work in a site,
 	// or "".
 	Site string

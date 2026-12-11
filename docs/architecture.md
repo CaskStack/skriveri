@@ -26,6 +26,25 @@ This document records the decisions, how the pieces fit, what is built, its know
 | The site of a call | A `SiteScoper` decides it, from the call's context, and whether the context may work there; without one, the site is the one named, `""` by default | The core passes the site through every entry, global, and revision call; Pro puts it in the context (`WithSite`, the panel's switcher, `--site`, the MCP `site` argument). |
 | `sites:` on collections and global sets | Parsed and kept by the core (`Collection.Sites`, `GlobalSet.Sites`, `InSite`), interpreted only by an extension | The configuration files are decoded strictly, so the key must be known to the core; reading it is harmless, and keeps one file format whether or not Pro is installed. |
 | The panel's extension UI | Generic props the core's built bundle renders, not components an extension injects: a shared `switcher`, an entry's `versions` and `live_url`, a global set's `fallback`, `readonly_reason`, and `details` | The panel ships pre-built and embedded, so an extension can't ship React of its own without a plugin loader, a second build, and a fragile internal API. Generic, documented props keep the contract testable from Go. Per component: the site switcher became `switcher`; the localisations panel `versions`; the site badge on an entry's page is drawn from `switcher`; the entry's site URL `live_url`; the inherited-globals editor `fallback`; the read-only notice for a set outside the site `readonly_reason`; the site row in the details `details`; the translate action a route of Pro's (`PanelRoutes`) that `versions.create` posts to. |
+| What a form is | Configuration: one YAML file with its fields inline, `content/forms/<handle>.yaml`, no separate blueprint | One file is what the builder saves, what an agent writes, and what a reviewer reads in a diff. `Form.Blueprint()` derives a `*content.Blueprint`, so validation, JSON Schema, and typed errors are reused. Like collections, forms are files whichever driver is in use. |
+| Form field types | A registry of their own (`content.FormFieldTypes`, 26 types), not the content field types | A visitor's input needs types content has no use for (rating, ranking, upload, yes/no), an HTML input, a way to read an HTML post, a way to word a value for people, and fake data. Content types stay editors' tools. Applications add types with `Config.FormFieldTypes`. |
+| What a submission is | Runtime data, not content: kept like revisions, outside the content directory (`SKRIVERI_SUBMISSIONS_PATH`, or the `skriveri_submissions` table) | Personal data from strangers must not land in Git, be watched by the flat-file store, or be published by a deploy. `storage.SubmissionRepository` has both drivers and passes `storagetest.RunSubmissions`; `skriveri:export` does not copy submissions. |
+| Connections | Connectors (`FormConnector`; `email` and `webhook` built in), each enabled connection whose conditions match is one queued job, retried with backoff | One failing destination doesn't fail the visitor's submission or stop the others. The job carries the submission, so a form with `store: false` still delivers, and reads the connection when it runs. |
+| Connector settings in the panel | Described as `content.Field` values, plus three settings-only field types: `form_addresses`, `form_template`, and `form_url` | The panel is a built bundle and extensions can't ship React, so a custom connector is fully usable with no JavaScript of its own. |
+| Uploads | Kept on a private disk, never public, until a connection has used them or a day has passed; copied to the assets only when the field says `store: true` | A visitor's file is untrusted until someone decides to keep it. Checks on size, extension, and content run before anything is written. |
+| Submission values | Untrusted wherever they go: escaped in views, the panel, and emails; guarded against formulas in CSV; marked `untrusted` for agents; no IP address or user agent stored | Strangers type them, and an agent that reads one could be told to act. Not storing what identifies a visitor leaves less to protect. |
+| `group` fields | Show their fields in a `<fieldset>` and store the values flat, by handle | Handles are unique across a form, so conditions, columns, and emails need no nesting. |
+| Forms and Statamic's | The same shape as Statamic 6's Forms (builder, 26 field types, sections, conditions, connections, restrictions, honeypot and spam, fake submissions, export); no multi-page forms, charts, hosted form URL, or ready-made connectors for services | A connector is an interface, a submission has a status string, and extensions have hooks (`SubmissionChecker`, `SubmissionListener`, `FormConnectorProvider`, `FormConfigurer`), so what Statamic sells as Forms Pro an extension can add. |
+| Structured fields | Three compound field types, `group`, `grid`, and `replicator`, and no rich-text editor | Markdown is Skriveri's rich text. A replicator with a `markdown` set between other sets gives text mixed with blocks without a second text format or an editor dependency. An application can register a compound type of its own. |
+| Compound definitions | Lists in the blueprint file: `fields:` on a group or grid, `sets:` on a replicator, each set `{handle, display, instructions, fields}` | Lists, as everywhere in Skriveri, so order is the file's order. |
+| Compound values | Plain maps and lists: a group is a map, a grid and a replicator are lists of maps. A set holds its set's handle under `type` and `enabled: false` when hidden. No stored row ids | They are what both drivers already decode nested data to, and files stay clean. Without ids a diff and an error name a row by its position. |
+| Paths | A failing nested value is named by a dotted path, `blocks.2.caption`, in `FieldError.Field`; a field definition by its definition path, `blocks.image.caption` | The first segment is still the top-level handle, so callers that only know top-level fields keep working. The panel keys errors `data.<path>`; MCP and the console print the path. |
+| One traversal | `content.WalkFields` over definitions and `content.WalkValues` over values, each with its paths, for code that looks inside compound values | The reference code, the panel's options and nested dates, and the revisions' presentation reach nested values the same way, so a rule is fixed in one place. The diff and the public site's view model follow the definitions with walks of their own. |
+| Canonical form of compound values | Normalised at every depth by the field type registry on write and on read; files write nested keys in blueprint order and nested dates and numbers as top-level ones | A nested date is a `time.Time` from either driver, and a save that changes nothing changes nothing. The contract tests compare compound values at every depth across drivers. |
+| Compound fields in queries | Not queryable: a condition or order on one follows the reference evaluator's rules, which the database driver answers in memory. No dotted-path queries. Search does not look inside them | Values are objects and lists, and both drivers must agree. |
+| References inside compound values | Found by scanning a collection's entries with the walker, when its blueprint nests the reference type; queried as before when every reference field is at the top level. Global sets' values and terms' data are always walked | Exact. An indexed table of references is future work. |
+| Limits | At most 4 compound fields nested, and 500 rows or sets in a list; a grid's `min_rows` and `max_rows`, and a replicator's `max_sets`. `Blueprint.Check` refuses a definition that breaks them, and normalisation a value | A list or nesting without a bound makes every walker, driver, and panel page do unbounded work, so the bounds are checked, not assumed. |
+| Rendering blocks | A template renders a replicator with `skriveriBlocks`, each set through the application's view `blocks/<set handle>` | Go templates cannot call a template by a computed name. A set with no view fails in `local` and renders nothing elsewhere. |
 | Package layout | One root package, `skriveri`, with files named feature first; code moves to a package under `internal/` only when it has a real boundary | See [Package layout](#package-layout). |
 
 ## Package layout
@@ -74,11 +93,34 @@ revisions.go         Revisions in the service layer; revisions_panel.go,
                      revisions_present.go use them.
 transfer_commands.go skriveri:export and skriveri:import; transfer_revisions.go
                      carries revisions with --with-revisions.
+references.go        What references what (terms, assets, entries, forms) at any
+                     depth: a query where every reference field is at the top
+                     level, a scan where a blueprint nests one; rewriting terms.
+structured_site.go   SiteValues: a group, a row, or a block on the public site, and
+                     the Inertia props of nested values; entries_site.go,
+                     globals_site.go, and taxonomies_site.go offer Group, Rows, and
+                     Blocks through it. structured_blocks_site.go: skriveriBlocks.
+forms.go             Forms in the service layer (see below); forms_panel.go,
+                     forms_commands.go, forms_mcp.go, forms_site.go,
+                     forms_site_route.go (the submit route), forms_present.go,
+                     and forms_schema.go use it.
+forms_field.go       The `form` content field: panel options, Problems, .Form on the
+                     site's entries and global sets.
+forms_submit.go      SubmitForm: restrictions, honeypot, checks, validation,
+                     storing, uploads, connections. forms_submissions.go:
+                     submissions, pruning, fake ones. forms_export.go: export.
+forms_connector.go   Connectors and the delivery pipeline; forms_connectors.go
+                     (the job and settings types), forms_email.go, and
+                     forms_webhook.go are the built-in connectors.
+forms_files.go       Uploads: forms_files.go checks files, forms_uploads.go
+                     keeps them. forms_problems.go, forms_messages.go, and
+                     forms_panel_messages.go: its problems and wording.
 internal/markdown/   Markdown rendering for the public site, cached.
 mcp/                 The MCP server: tools (assets.go: the asset tools;
                      taxonomies.go: the term tools),
                      resources, errors, HTTP handler.
-views/               Embedded HTML views (namespace "skriveri").
+views/               Embedded HTML views (namespace "skriveri"), the form
+                     partial and field views among them.
 dist/                The control panel's built bundle, committed.
 resources/           The control panel's React source, and its Node tooling
                      (package.json, vite.config.ts, tsconfig.json), which
@@ -86,7 +128,12 @@ resources/           The control panel's React source, and its Node tooling
 content/             Entry, Collection, Blueprint, EntryQuery, the
                      built-in field types, and the asset rules (names,
                      paths, types, signatures, AssetError), the actions
-                     a call does and ForbiddenError, and Collection.Sites.
+                     a call does and ForbiddenError, and Collection.Sites;
+                     fieldtypes_compound.go (group, grid, replicator, and
+                     CompoundType), walk.go (WalkFields, WalkValues), and
+                     path.go (value and definition paths);
+                     forms.go, forms_conditions.go, and forms_fieldtypes*.go:
+                     Form, Submission, conditions, and the form field types.
 storage/             The repository interfaces, Compose, and Copy.
 storage/storagetest/ The contract tests both drivers pass.
 storage/flatfile/    The flat-file driver and its in-memory index.
@@ -99,20 +146,28 @@ Methods on `*skriveri.CMS` are the one API to content. The control panel's handl
 
 - Reading: `Collections`, `Collection`, `Blueprint` (a collection's blueprint; an empty one when its file is missing, which `Problems` reports), `Schema` (JSON Schema of an entry's data), `DefaultQuery` (the collection's sort, or newest first for a dated collection), `Entries`, `CountEntries`, `SearchEntries`, `Entry`, `EntryBySlug`, `LookupEntries` (a collection's entries by ID, at most 100; an ID with no entry in the collection is nil).
 - Public reading: `Published` and `PublishedBySlug` return only entries that are published and not dated in the future, by the application's clock.
-- Writing: `SaveEntry` checks the slug, status, and date, drops empty values (`content.IsEmpty`: `null`, `""`, and `[]` mean "no value", so a required field rejects them), and validates and normalises the data with `Blueprint.Validate`. It returns every problem at once as a `*content.ValidationError` naming the collection, entry, and blueprint, and storage errors such as `*storage.SlugTakenError` unchanged. An entry can't move between collections. Creating an entry in a dated collection without a date dates it now, by the application's clock, in UTC; updating never adds a date. A save that changes nothing changes nothing: the flat-file driver compares what each version would write, not the file, so a hand-written file stays byte-identical and `updated_at` stays put, and the database driver compares the values. `ValidateEntry` runs the same checks without saving, and takes problems the caller found itself while reading its input (a date the MCP server or the panel could not parse), listing them among the attribute problems; so a caller that can't build the whole entry still reports everything wrong with it in one `*content.ValidationError`. `DeleteEntry`, and `CreateCollection`, which never overwrites (`ErrExists`) and takes the collection's route, checked as a collection file's is (`skriveri:make:collection --route`).
+- Writing: `SaveEntry` checks the slug, status, and date, drops empty values (`content.IsEmpty`: `null`, `""`, and `[]` mean "no value", so a required field rejects them; a group whose values are all empty is empty too, and nested empty values are dropped at every depth, see [Structured content](#structured-content)), and validates and normalises the data with `Blueprint.Validate`. It returns every problem at once as a `*content.ValidationError` naming the collection, entry, and blueprint, and storage errors such as `*storage.SlugTakenError` unchanged. An entry can't move between collections. Creating an entry in a dated collection without a date dates it now, by the application's clock, in UTC; updating never adds a date. A save that changes nothing changes nothing: the flat-file driver compares what each version would write, not the file, so a hand-written file stays byte-identical and `updated_at` stays put, and the database driver compares the values. `ValidateEntry` runs the same checks without saving, and takes problems the caller found itself while reading its input (a date the MCP server or the panel could not parse), listing them among the attribute problems; so a caller that can't build the whole entry still reports everything wrong with it in one `*content.ValidationError`. `DeleteEntry`, and `CreateCollection`, which never overwrites (`ErrExists`) and takes the collection's route, checked as a collection file's is (`skriveri:make:collection --route`).
 - Assets: `AssetsAvailable`, `Assets` (a folder's folders and files, hiding dot-names), `Asset`, `LookupAssets` (at most 100 paths; unknown or invalid ones are nil), `StoreAsset` and `StoreAssets`, `CreateAssetFolder`, `DeleteAsset`, `DeleteAssetFolder` (only when empty, dot-files aside), `AssetReferences` (the entries whose fields name a path), and `AssetURL`. Every path is checked with `content.CheckAssetPath` (relative, no `.`, `..`, or dot-prefixed segment, no backslash) and every name with `content.CheckAssetName` (one segment, no leading dot) before the disk is touched; refusals are `*content.AssetError` values with a code (`asset_path_invalid`, `asset_not_found`, `asset_type_not_allowed`, `asset_too_large`, `folder_not_empty`, `assets_unavailable`), the field, the path, and for types the allowed extensions. `StoreAssets` checks every file first (an allowed extension, the size limit, content that matches its extension by magic bytes for images, PDF, audio, and video) and stores none when any fails (`*content.AssetUploadError`). Names are made safe (lowercase, accents folded, spaces to hyphens) and never overwrite: a taken name, file or folder, gets `-2`, `-3`, and so on, chosen under a mutex on the `CMS`.
 - Globals: `Globals`, `Global`, `GlobalSchema`, `SaveGlobal`, `UpdateGlobal`, `ValidateGlobal`, and `CreateGlobal`; see [Globals](#globals).
 - Revisions: `Revisions`, `Revision`, `DiffRevision`, `RestoreRevision`, `DeletedEntries`, `PruneRevisions`, and `RevisionStore`, with `WithRevisionMessage` and `WithRevisionAuthor` for the context; see [Revisions](#revisions).
+- Forms: `Forms`, `Form`, `SaveForm`, `DeleteForm`, `SubmitForm`, `ValidateSubmission`, `Submissions`, `MarkSubmission`, `PruneSubmissions`, `ExportSubmissions`, and the rest; see [Forms](#forms).
 - Extensions: `Extend`, `Extensions`, `Authorize`, and `Can`; see [extensions.md](extensions.md).
 - `Problems`, `Store`, `FieldTypes`, `Close`, `MCPService`, `EntryURL`, `Markdown`.
 
 **Authorization.** A call acts for the actor in its context (`WithActor`, `ActorFrom`): the panel puts the `Config.User` user there, and extensions add what else they need (Pro: the user's roles, or the MCP role). The core never interprets the actor. Each method names what it is about to do as an `Ability` and asks the installed `Authorizer`s first: `Collections` leaves out collections the context can't view; `Collection`, `Blueprint`, `Entries`, `CountEntries` (and so `SearchEntries`), `EntryBySlug`, `Entry`, and `LookupEntries` ask `view`; `SaveEntry` and `ValidateEntry` ask `create` for a new entry or `edit` for an existing one, and also `publish` when the entry is published before or after the save (a new entry without a status counts as published, as storage stores it), before validation; `DeleteEntry` asks `delete`; `CreateCollection`, `CreateGlobal`, and `CreateTaxonomy` ask `create` on their kind; `Globals` leaves out the global sets the context can't view, `Global` and `GlobalSchema` ask `view` on the set, and `SaveGlobal`, `UpdateGlobal`, and `ValidateGlobal` `edit`. The asset methods ask `view`, `upload` (and `manage` asset folders to upload into a folder that doesn't exist), `delete`, or `manage` asset folders. `Problems` returns nothing to a context that may not `view problems`. A refusal is the `Authorizer`'s error, normally a `*content.ForbiddenError` (aliased `skriveri.ForbiddenError`) with the code `forbidden`, what is missing in the extension's words, and the collection and action. With no `Authorizer` installed, every call is allowed, and the panel sends no `can` prop.
 
+**References.** Where an entry, a global set's values, or a term's data points at a term, an asset, an entry, or a form, `references.go` finds it by field type, at the top level or inside a group, grid, or replicator at any depth. A taxonomy's own blueprint may hold `terms`, `form`, and `assets` fields, so a term can hold references like an entry. Global sets' values and terms are read through `holders` (always walked: they are small, and few). Renaming or deleting a term, counting a term's entries, `AssetReferences`, and the problems that report a missing form all use it.
+
+- **Query or scan.** A collection whose reference fields are all at the top level is searched with the repository's own queries, one `contains` condition per field, which the database driver answers in SQL. A collection whose blueprint nests the reference type cannot be queried, because compound values are not queryable, so its entries are scanned: every entry of every site and status, 200 at a time ordered by ID, each walked with `content.WalkValues`. Each page starts after the last ID of the one before (an `id > last` condition), so an entry saved or deleted while a scan runs never makes it skip another. The scan is exact and linear in the collection's entries and the size of their compound values; it holds one page at a time, and a result holds only the entries that match.
+- **Counting.** A term's usage is the number of entries that hold it anywhere. The counts of a terms listing count an entry once for each terms field, by definition path, that holds the slug: a grid of ten rows that each hold `go` is one use of `go`, as are the image sets of a replicator that all hold it. `AssetReferences` likewise gives one reference for each assets field of an entry, global set, or term, with a `Kind` (`entry`, `global`, `term`), and `Field` is the field's definition path (`blocks.image.photo`).
+- **Rewriting.** `RenameTerm` and `DeleteTerm` change the term in every terms field of the taxonomy that holds it, at the top level and inside compound fields, in entries, in global sets (which are always walked: they are a small document for each site), and in the stored data of terms whose taxonomy's blueprint has such a field. A compound field that changed is normalised again (leniently, as stored data is read), so an emptied row leaves no trace. Stored term data is moved with the term. Every entry, set, and term is read again just before it is rewritten, and the rewrite is applied to that fresh copy, so an edit saved since the entries were found is kept; one that no longer holds the term, or no longer exists, is skipped.
+- **Cost.** Term-count listings on a collection that nests a terms field scan it on every call; there is no cache across requests. A public term page reads such a collection once, whole (`publishedAll`), however many pages it has, and a view's `skriveriTerm` calls share one count per render. `Problems` reads each entry of a collection that has a `form` field, at any depth, and every global set and term whose blueprint has one, to find forms that no longer exist. An indexed table of references is future work.
+
 `SearchEntries` matches the title or slug ignoring case. It sets the query's `Search` and hands the query to the store, which filters, counts, and pages, so the panel, the MCP server, and the console see the same results.
 
 Every method takes a context. With the database driver the context must carry the application (a request's, command's, job's, or test client's), because the driver queries the database the context carries; the flat-file driver ignores it.
 
-Console commands (`skriveri:collections`, `entries`, `entry`, `schema`, `doctor`, `make:collection`, `export`, `import`, `mcp`, `assets`, `asset:add`, `asset:delete`, `taxonomies`, `terms`, `make:taxonomy`, `term:rename`, `globals`, `global`, `global:set`, `make:global`, `revisions`, `revision`, `revision:restore`, `revisions:prune`) print tables, and stable JSON with `--json`, in the control panel contract's shapes. `skriveri:entry` takes an entry's ID, or a collection and a slug. With `--json`, an error is JSON too, `{"error": {"code", "message", ...}}` on standard output, with a non-zero exit (2 for wrong arguments, 1 otherwise). An unknown collection's error lists the collections there are.
+Console commands (`skriveri:collections`, `entries`, `entry`, `schema`, `doctor`, `make:collection`, `export`, `import`, `mcp`, `assets`, `asset:add`, `asset:delete`, `taxonomies`, `terms`, `make:taxonomy`, `term:rename`, `globals`, `global`, `global:set`, `make:global`, `revisions`, `revision`, `revision:restore`, `revisions:prune`, `forms`, `form`, `form:fieldtypes`, `make:form`, `form:delete`, `form:submit`, `submissions`, `submission`, `submission:delete`, `submission:spam`, `submissions:export`, `submissions:prune`, `submissions:fake`) print tables, and stable JSON with `--json`, in the control panel contract's shapes. `skriveri:entry` takes an entry's ID, or a collection and a slug. With `--json`, an error is JSON too, `{"error": {"code", "message", ...}}` on standard output, with a non-zero exit (2 for wrong arguments, 1 otherwise). An unknown collection's error lists the collections there are.
 
 ## Configuration and the store's lifecycle
 
@@ -137,15 +192,108 @@ Consequences to keep in mind:
 
 - **Asset version.** The panel leaves `inertia.Middleware.Version` unset, so it reports the application's own Vite manifest hash. An application's Inertia middleware checks each visit's version before the panel's runs, so the two must agree; a different panel version would turn every panel navigation into a full page load. Asset URLs carry a content hash, so browsers still fetch a new bundle after an upgrade.
 - **Sign-in.** A gate middleware runs first on the panel's route group, so it covers every panel route, and before the panel's Inertia work. `Config.Authorize` decides who may use the panel. When it is nil, the panel is open in the `local` environment (`config.App.Env`) and answers `403` in every other, like Laravel's first-party dashboards. When it is set, a guest fails with `auth.ErrUnauthenticated` (a redirect to the route named `login`, or a `401` without one, exactly as `auth.Authenticate` answers), and a signed-in user for whom `Authorize` returns false gets a `403`; an error from it fails the request. The gate checks for a guest with `auth.ID` rather than adding `auth.Authenticate`, which panics in an application without `auth.Session`. A refused Inertia visit answers `409` with `X-Inertia-Location`, so the browser reloads the page in full and shows the login or error page rather than the panel's client trying to render one of the application's pages. Panel pages receive a `user` prop: without `Config.User`, the signed-in user's `id` (from `auth.ID`), since the framework has no generic way to read a name or email from an application's user type; with it, the `id`, `name`, and `email` it returns. With an `Authorizer` installed, a `can` prop says what the user may do, and the panel hides what they can't. After `Authorize`, the gate calls `Config.User` (an error fails the request) and puts the user in the request's context as the actor. A `*content.ForbiddenError` from the service layer answers `403`: the `Forbidden` Inertia page, or `{message, code: "forbidden", permission}` for JSON clients. The assets under `/vendor/skriveri/` stay public.
-- **Pages.** The routes, pages, and props are fixed by [control-panel-contract.md](control-panel-contract.md). Saves take a JSON body, decoded with exact numbers so integer fields keep their value (the browser itself holds integers exactly only up to 2^53). A failed save redirects back with errors keyed `slug`, `status`, `date`, or `data.<field>` in the session, as the framework's validation does, but without flashing the submitted input as old input: Inertia keeps the form's state itself, and an entry's body can exceed what a cookie session holds. Messages are worded for people from the failed rule and the field's config (`panel_messages.go`, using `content.FieldError`'s `Params`); the MCP server, the console, and the Go API keep the precise messages. JSON clients get a `422`. Successful saves and deletes flash a `success` message with `inertia.Flash`. A relationship field searches its target collection through two JSON endpoints, `entries/search` and `entries/lookup`, built on `SearchEntries` and `LookupEntries`; the edit page sends only the entries a field already links to, so a collection of any size can be linked to.
+- **Pages.** The routes, pages, and props are fixed by [control-panel-contract.md](control-panel-contract.md). Saves take a JSON body, decoded with exact numbers so integer fields keep their value (the browser itself holds integers exactly only up to 2^53). The routes that save content (entries, global sets, terms) take request limits sized for a full list of 500 sets (`panelContentLimits` in `panel.go`: 30000 JSON members and elements, 8 MiB), since the framework counts every member and element, and its default of 1000 refused a page of about 170 sets. A failed save redirects back with errors keyed `slug`, `status`, `date`, or `data.<field>` in the session, as the framework's validation does, but without flashing the submitted input as old input: Inertia keeps the form's state itself, and an entry's body can exceed what a cookie session holds. Messages are worded for people from the failed rule and the field's config (`panel_messages.go`, using `content.FieldError`'s `Params`); the MCP server, the console, and the Go API keep the precise messages. JSON clients get a `422`. Successful saves and deletes flash a `success` message with `inertia.Flash`. A relationship field searches its target collection through two JSON endpoints, `entries/search` and `entries/lookup`, built on `SearchEntries` and `LookupEntries`; the edit page sends only the entries a field already links to, so a collection of any size can be linked to.
 
 ## Content model
 
 - **Collection**: a named set of entries (`blog`, `pages`), with a route pattern, a default sort, and a blueprint.
 - **Blueprint**: the fields an entry has, defined in YAML under the application's `content/blueprints/`.
 - **Entry**: an id (ULID), collection, slug, status, date, and a map of field values.
-- **Field type**: validates, stores, and presents one kind of value: text, textarea, markdown, toggle, select, date, integer, slug, entries (relationship), assets (paths), and terms (term slugs). Applications add more through `Config.FieldTypes`.
+- **Field type**: validates, stores, and presents one kind of value: text, textarea, markdown, email, toggle, select, date, integer, slug, entries (relationship), assets (paths), terms (term slugs), and form (a form's handle); and the compound types group, grid, and replicator, whose values hold other fields' values (see [Structured content](#structured-content)). Applications add more through `Config.FieldTypes`.
 - **Taxonomy** and **term**: see [Taxonomies](#taxonomies).
+
+### Structured content
+
+Three field types nest other fields, in entries, global sets, and terms alike:
+
+| Type | Defined with | Value | Config |
+| --- | --- | --- | --- |
+| `group` | `fields` | A map of its fields' values: an address, an SEO block. | none |
+| `grid` | `fields` | A list of rows, each a map of the same fields' values: a cast list, opening hours. | `min_rows`, `max_rows` |
+| `replicator` | `sets` | A list of sets, each a map tagged with its set's handle under `type`: a page of text, image, and quote blocks. | `max_sets` |
+
+Their children can be any registered field type, compound ones included. A replicator's set is `{handle, display, instructions, fields}`. There is no rich-text editor: text between blocks is a `markdown` set. The form builder's own `group` layout field is a different thing, from another registry (see [forms.md](forms.md)).
+
+A blueprint defines them as lists, so order is the file's order (`content.Field.Fields` and `Field.Sets`, a `[]content.FieldSet`):
+
+```yaml
+title: Page
+fields:
+  - handle: title
+    type: text
+    required: true
+  - handle: address
+    type: group
+    display: Address
+    fields:
+      - {handle: street, type: text}
+      - {handle: city, type: text, required: true}
+  - handle: cast
+    type: grid
+    config: {min_rows: 0, max_rows: 20}
+    fields:
+      - {handle: actor, type: text, required: true}
+      - {handle: character, type: text}
+  - handle: blocks
+    type: replicator
+    config: {max_sets: 50}
+    sets:
+      - handle: text
+        display: Text
+        fields:
+          - {handle: body, type: markdown, required: true}
+      - handle: image
+        display: Image
+        fields:
+          - {handle: photo, type: assets, config: {max_items: 1}}
+          - {handle: caption, type: text}
+      - handle: signup
+        display: Sign-up form
+        fields:
+          - {handle: form, type: form}
+```
+
+and an entry's front matter holds the values:
+
+```yaml
+title: The show
+address:
+  street: 123 Main Street
+  city: Oslo
+cast:
+  - actor: Mark Hamill
+    character: Luke Skywalker
+blocks:
+  - type: text
+    body: |
+      Let's talk about the show.
+  - type: image
+    photo: [night-manager.jpg]
+    caption: The Night Manager
+  - type: signup
+    enabled: false
+    form: newsletter
+```
+
+`enabled: false` hides a set from the public site without deleting it; it is left out when true. `type` and `enabled` are reserved handles inside a set, so no field of a set may have them. A Markdown field named `content` inside a compound field is an ordinary field: only the top-level one is a flat file's body.
+
+**The canonical form.** `Blueprint.Validate` (and so `SaveEntry`, `SaveGlobal`, and `SaveTerm`) normalises every child with its own type and returns:
+
+- a group as a `map[string]any` of its fields' non-empty values, never nil;
+- a grid as an `[]any` of rows, each a `map[string]any`; a row left empty is dropped, before its fields' `required` rules apply, as is a group inside a compound value that is not required and holds nothing (a required one is refused as a whole);
+- a replicator as an `[]any` of sets, each a `map[string]any` with `type`, `enabled: false` only when the set is hidden, and the set's non-empty values; a set is never dropped for being empty, because its `type` is a value.
+
+Empty values are left out at every depth, as the service layer leaves them out at the top: `IsEmpty` counts a group whose values are all empty, and a list of only empty rows, as empty, so a required compound field rejects them. A grid's `min_rows` applies once the grid has a row that is not empty; an empty grid is no value, refused only when the field is required. Input may come as any map with string keys, as `[]any` or `[]map[string]any`, and with leaf values in any form their type accepts; a key the field does not define is an error, not dropped silently.
+
+**What `Blueprint.Check` refuses**, each problem naming the field by its definition path: `fields` on a type that takes none, or `sets` on anything but a replicator; a group or grid without fields; a replicator without sets, or a set without fields; a field with both `fields` and `sets`; duplicate or invalid child or set handles; `type` or `enabled` as a field handle in a set; an all-digit child or set handle (a digit segment in a path is always a position); config that is out of range (`min_rows` above `max_rows`, a limit above 500, a limit that is not a whole number); and compound fields nested deeper than 4, where a compound field at the top is at depth 1. `Blueprint.JSONSchema` is the contract for agents: a group is an object, a grid an array of objects, and a replicator an array whose items are `oneOf` the set schemas, each with `type` as a `const`; see [agents.md](agents.md#structured-content).
+
+**Paths.** A value is named by a *value path*, whose segments are field handles with a list item's position (from 0) after a grid or replicator: `address.city`, `cast.0.actor`, `blocks.2.caption`. A field's definition is named by a *definition path*, with a set's handle after a replicator and nothing for a grid's rows: `address.city`, `cast.actor`, `blocks.image.caption`. Handles never contain a dot, and child and set handles are never all digits, so a segment of digits is always a position and a path is read without its blueprint. `content.DefinitionPath` maps a value path to its definition path (reading each set's `type` from the data); `Blueprint.FieldAt` and `SetAt` find a definition; `Entry.ValueAt` and `content.ValueAt` find a value; `JoinPath`, `SplitPath`, `PathHandle`, `PathParent`, `PathBase`, and `PathIndex` take paths apart. `FieldError.Field` is a value path, and the walkers below give both paths for each node.
+
+**One traversal.** `content.WalkFields` visits every field definition at every depth, a compound field before its children; `content.WalkValues` visits every non-nil value in data, with its field, definition path, value path, the set it is in, and the compound fields above it, and may replace a value (it returns data itself when nothing changed, and otherwise a copy that shares every untouched map and list with the original). `FindValues` collects the values whose field matches, `ValueNode.Disabled` marks a value inside a disabled set (the public site's term pages and counts skip those; the panel, problems, and renaming or deleting terms do not), `PruneData` leaves out what the fields no longer define, and `NestsType` says whether a type sits inside a compound field. The reference code (terms, assets, forms), the panel's options and its nested dates, and the revisions' presentation use them. The revision diff (`content.DiffFields`) and the public site (`SiteValues` and the Inertia props, in `structured_site.go`) follow the definitions with walks of their own. `WalkValues` never panics on stored data of the wrong kind: a value of the wrong kind is visited and not walked into.
+
+**A compound type of your own.** The three built-in types are implementations of `content.CompoundType`, a `FieldType` with `Shape()` (`ShapeGroup`, `ShapeGrid`, or `ShapeReplicator`), `NormalizeWith(types, field, value)`, and `SchemaWith(types, field)`, which reach the registry that a plain `Normalize` cannot. `Blueprint.Check`, `Validate`, `JSONSchema`, the walkers, the drivers, and the diff use only that interface, so a type an application registers works everywhere a built-in one does, and both drivers store it, because every compound value has one of the three shapes. See [extensions.md](extensions.md#a-field-type-with-fields-of-its-own).
+
+**Diffs.** `content.DiffFields` compares two versions by blueprint: a changed compound field carries `FieldChange.Children`, with value paths: a group's fields, a list's rows by position as added, removed, or changed, and the fields of a changed row when its set type is the same. There are no row ids, so removing the first of three rows reads as two changed rows and a removed one.
 
 ## Storage
 
@@ -168,6 +316,39 @@ type EntryRepository interface {
   - **Queries run in SQL.** Conditions and orders on attributes, and on data fields of the built-in field types and keys the blueprint doesn't define, translate to each database's JSON functions; then ordering, limit, offset, and `Count` run in SQL and only the page is read. Numbers compare as numbers within ±2^53; lists match `contains`, `eq`, and `in` element by element; dates compare as Skriveri writes them (`YYYY-MM-DDTHH:MM:SSZ`, which sorts as time). Comparisons across kinds, and orders over mixed kinds, follow the evaluator's rules.
   - **Search** uses a `search` column, maintained on save, holding each top-level string of `data` lowercased in Go; SQL tests it byte-wise (`instr`, `strpos`, or `instr` on binary), so case folding is Go's on every database and `%` and `_` are plain characters. A migration adds the column and fills it for existing entries.
   - **The in-memory fallback.** SQL is exact only on values in the form Skriveri writes them. Before a query on data fields, one probe query looks for an entry it could select whose fields aren't in that form (a fractional number in an integer field, a date in another form, a list with a non-string item, a number beyond ±2^53, and so on, typically after a blueprint change or a hand edit). If it finds one, that query loads the rows the rest of its SQL selects and finishes in memory with the evaluator. So do queries on a field type the application registered, queries comparing a field with a value of another kind (a time with a text field), and orders by a list field. A test observer (`WithPlanObserver`) checks which path a query took.
+- **Compound values** are stored by both drivers in the canonical form of [Structured content](#structured-content), at every depth, for entries, global set values, and terms. A driver needs to know nothing of a compound type beyond its registry entry: the value is a map, or a list of maps.
+  - **Flat files** write each nested key in the blueprint's order: a group's and a row's fields in the field's order, a set's `type`, then `enabled` (only when false), then its fields in the set's order; keys the blueprint does not define come after, sorted. Lists are block style (an empty list is `[]`, an empty map `{}`). Nested dates and numbers are written as top-level ones are: a date at midnight UTC as `YYYY-MM-DD`, any other as RFC 3339 in UTC, and a string that would read back as another kind (`"yes"`, `"123"`, `"2024-05-01"`) is quoted. The entry above is written as:
+
+    ```markdown
+    ---
+    id: 01HZY3N7Q8V9W0X1Y2Z3A4B5C6
+    status: published
+    created_at: 2024-06-01T12:00:00Z
+    updated_at: 2024-06-01T12:00:00Z
+    title: The show
+    address:
+      street: 123 Main Street
+      city: Oslo
+    cast:
+      - actor: Mark Hamill
+        character: Luke Skywalker
+    blocks:
+      - type: text
+        body: Let's talk about the show.
+      - type: image
+        photo:
+          - night-manager.jpg
+        caption: The Night Manager
+      - type: signup
+        enabled: false
+        form: newsletter
+    ---
+    ```
+
+  - **Database.** The values are in the JSON `data` column. Every time at any depth is written in UTC to the second (lists of objects as a Go caller gives them, `[]map[string]any`, included), and object keys are sorted, so equal values are the same bytes whatever form they arrive in. A save compares what is stored with what it would store, so one that changes nothing writes nothing. A value saved in another form (a nested date as text) and then in its canonical form counts as a change for the database driver, which compares what it stores; the flat-file driver compares the entry as its index holds it, normalised, and does not. The service always saves canonical values, so this only shows to a caller that gives a store values of its own.
+  - **Reading.** Both drivers pass each compound value through the field type registry when they read it, so a nested date is a `time.Time` from either, and an application's own compound type is normalised too. A value its type refuses is normalised leaf by leaf (`FieldTypes.NormalizeStored`): what the blueprint still accepts comes back in canonical form, so both drivers return the same Go types, and only what fails, such as a grid holding an object, a set whose `type` names no set, a key the fields no longer define, or text where a number belongs, is kept exactly as decoded: the entry still loads, reads, and queries, and saving it as read changes nothing. With flat files, `Problems` lists the file as `invalid` and names the path of each failing value (`field "blocks.1.seats": must be a whole number`); with the database driver nothing reports it, because `Problems` does not read entry rows. The public site logs a warning and leaves out what it cannot read.
+  - **Queries.** A condition, order, or search over a compound field, and `CountItems` of one, is planned in memory: the query's other conditions run in SQL, and the rows they select are loaded and finished with the reference evaluator, as for a field of an application's own type. The `search` column holds top-level strings only, so a compound value is not in it. Queries that touch no compound field run in SQL as before.
+  - **Copy.** `storage.Copy` and so `skriveri:export` and `skriveri:import` carry compound values: a copy from flat files to the database and back writes the same files byte for byte, and a file written by hand comes back in canonical form.
 - `storage.Compose` joins a configuration store (flat files with `WithoutEntries`) with any entry repository; the database driver's `NewStore` is built on it.
 - One contract test suite (`storage/storagetest`) runs against both drivers, and the database driver's tests include a file to database to file round trip.
 - `storage.Copy` copies blueprints, collections, taxonomies, global set definitions and values, stored terms, and entries between any two stores, keeping IDs, slugs, statuses, dates, data, and `created_at`; `updated_at` becomes the time of the copy. `skriveri:export` copies the active store into a flat-file directory; `skriveri:import` copies a flat-file directory into the active store, after a plan that counts created, updated, and unchanged entries (`--dry-run` stops there) and refuses, changing nothing, when an entry's slug is taken by an entry the source doesn't have. When either side is the active content directory, its collection, blueprint, taxonomy, and global set files are left as they are written. Both report the taxonomies, stored terms, and global sets with values they copied (`taxonomies`, `terms`, `globals` in `--json`).
@@ -194,8 +375,8 @@ A revision is an immutable snapshot of an entry or a global set's values, taken 
 - **Storage** goes through `storage.RevisionRepository` (`Add`, `Find`, `List`, `Count`, `Prune`, `Deleted`, `Subjects`), contract-tested on both drivers (`storagetest.RunRevisions`). Revisions never change: adding an ID that exists does nothing, which makes copying idempotent.
   - **Flat files.** One YAML file per revision at `<SKRIVERI_REVISIONS_PATH>/entries/<collection>/<entry>/<id>.yaml` or `.../globals/<handle>/<id>.yaml`, written atomically. The default path is `storage/skriveri/revisions`, **outside the content directory**: content files are what people commit and review in Git, and Git is already their history; putting dozens of snapshots per entry beside them would bury the diffs people read, grow the repository with every save, and make the flat-file store's watcher and index see files that aren't content. Revisions are local history of this installation, like a database's, so they live with the application's other runtime files. Keys come in a fixed order (`id`, `subject`, `collection`, `entry` or `global`, `action`, `created_at`, `actor_id`, `actor_name`, `message`, `slug`, `status`, `date`, `entry_created_at`, `data` with sorted keys), so a file is plain and predictable. A file whose place doesn't match its contents is unreadable.
   - **Database.** A `skriveri_revisions` table (its own migration): `id` (ULID primary key, byte-wise), `subject` (`entry` or `global`), `handle` (collection or set), `entry` (`''` for a set), `action`, `actor_id`, `actor_name`, `message` (text), `snapshot` (JSON: slug, status, date, entry_created_at, data), and `created_at`, with an index on `(subject, handle, entry, id)`. Listing is newest first by ID; `Deleted` finds each entry's newest revision with a correlated `max(id)`.
-- **Restoring** (`RestoreRevision`) saves the snapshot through the normal save path, so it is validated against the current blueprint (a `*content.ValidationError` when a field became required, say), and needs the permissions that edit needs, including `publish` when the entry is published before or after. Values of fields the blueprint no longer has are dropped and listed in the result. The restore records a revision with the action `restored` and, unless the context gives one, a message naming the revision. Restoring a deleted entry's revision recreates it with its ID, slug, and `created_at`, and needs `create`; when another entry has its slug now, it fails with a `*RestoreConflictError` naming that entry (it matches `storage.ErrSlugTaken`) and nothing changes.
-- **Comparing** (`DiffRevision`) compares a revision with the current version (the default), the revision before it, or another revision of the same subject: an entry's slug, status, and date, then each data field in blueprint order and then others by handle, with `added`, `removed`, or `changed` and the plain old and new values. Markdown and textarea fields, and any text over one line, also get a line diff (longest common subsequence, after trimming the common start and end).
+- **Restoring** (`RestoreRevision`) saves the snapshot through the normal save path, so it is validated against the current blueprint (a `*content.ValidationError` when a field became required, say), and needs the permissions that edit needs, including `publish` when the entry is published before or after. Values the blueprint no longer has, at any depth, are dropped (`content.PruneData`) and listed in the result by value path: a field (`summary`), a child field (`cast.1.since`), or a set whose type the replicator no longer has (`blocks.0`). An ordinary save still refuses them. The restore records a revision with the action `restored` and, unless the context gives one, a message naming the revision. Restoring a deleted entry's revision recreates it with its ID, slug, and `created_at`, and needs `create`; when another entry has its slug now, it fails with a `*RestoreConflictError` naming that entry (it matches `storage.ErrSlugTaken`) and nothing changes.
+- **Comparing** (`DiffRevision`) compares a revision with the current version (the default), the revision before it, or another revision of the same subject: an entry's slug, status, and date, then each data field in blueprint order and then others by handle, with `added`, `removed`, or `changed` and the plain old and new values. Markdown and textarea fields, and any text over one line, also get a line diff (longest common subsequence, after trimming the common start and end). A changed compound field carries the changes inside it, by value path (see [Structured content](#structured-content)).
 - **Terms.** A `terms` field's change lists the slugs added and removed (`FieldChange.Added` and `Removed`, `items` in JSON), as any list of strings does. `RenameTerm` and `DeleteTerm` record a revision of each entry and global set they rewrite, where revisions are on, by the actor who renamed or deleted, with an automatic message (`Term "workflow" renamed to "git-workflow"`, `Term "x" removed`) followed by the caller's own message, if any. A restored `terms` value is slugified and de-duplicated as any save's is, so restoring brings back terms renamed or deleted since.
 - **Authorization.** Viewing history asks `view` on the collection or set; restoring asks what the equivalent save asks (`create` for a deleted entry). `PruneRevisions` asks `prune revisions`.
 - **Panel.** Entry and global set pages with revisions on get a "What changed?" field, sent as the save's `message`, and a History panel that loads pages of revisions from a JSON endpoint. A revision opens in a dialog that compares it with the current version or the one before it and restores it after a confirm step. Each collection with revisions has a Deleted entries page. See [control-panel-contract.md](control-panel-contract.md#revisions).
@@ -209,7 +390,7 @@ The application declares its content routes in `routes/web.go` with handlers Skr
 
 ## The MCP server
 
-The `mcp` package builds a Model Context Protocol server on the service layer (the `mcp.Service` interface, which `(*CMS).MCPService` returns): tools to list collections, get a collection with its blueprint and JSON Schema, list, search, and get entries, create, update, and delete entries, list, upload (base64, at most 5 MiB), and delete assets, list and update global sets, list, compare, and restore revisions, and list content problems, and two resources. Tool errors are structured (`validation_failed`, `slug_taken`, and so on) and say what to fix. The `skriveri:mcp` command serves it over standard input and output; when `SKRIVERI_MCP_ENABLED` is on, a bare route serves it over Streamable HTTP, statelessly, behind a bearer token of at least 32 characters, with a rate limit, a body limit, and a timeout. A read-only mode leaves out the write tools. See [agents.md](agents.md).
+The `mcp` package builds a Model Context Protocol server on the service layer (the `mcp.Service` interface, which `(*CMS).MCPService` returns): tools to list collections, get a collection with its blueprint and JSON Schema, list, search, and get entries, create, update, and delete entries, list, upload (base64, at most 5 MiB), and delete assets, list and update global sets, list, compare, and restore revisions, list content problems, and manage forms and read their submissions, and two resources. Tool errors are structured (`validation_failed`, `slug_taken`, and so on) and say what to fix. The `skriveri:mcp` command serves it over standard input and output; when `SKRIVERI_MCP_ENABLED` is on, a bare route serves it over Streamable HTTP, statelessly, behind a bearer token of at least 32 characters, with a rate limit, a body limit, and a timeout. A read-only mode leaves out the write tools. See [agents.md](agents.md).
 
 ## Taxonomies
 
@@ -231,6 +412,21 @@ An entry holds terms in a `terms` field (`config: {taxonomy: tags, max_items: 5}
 - **Console and MCP.** `skriveri:taxonomies`, `skriveri:terms`, `skriveri:make:taxonomy`, and `skriveri:term:rename`, all with `--json`; the MCP tools `list_taxonomies`, `list_terms`, `save_term`, `rename_term`, and `delete_term`. See [agents.md](agents.md).
 - **Problems.** `Problems` (so `skriveri:doctor`, the dashboard, and `content_problems`) reports an unreadable or invalid taxonomy or term file, a term file whose name isn't a slug, a term directory without a taxonomy file, a `terms` field naming a taxonomy that doesn't exist, a taxonomy route without `{slug}`, a taxonomy naming a missing blueprint, and a term blueprint field named like a term attribute.
 
+## Forms
+
+A form is `content/forms/<handle>.yaml`: its settings, access rules, fields (flat, or in sections), and connections. The reference is [forms.md](forms.md); this is how it fits the rest.
+
+- **Repositories.** `storage.FormRepository` (`All`, `Find`, `Save`, `Delete`) is the files in both drivers, so the panel's builder and `SaveForm` write the same YAML as a person would. `storage.SubmissionRepository` keeps submissions: flat files under `SKRIVERI_SUBMISSIONS_PATH` (`<form>/<id>.yaml`), or the `skriveri_submissions` table, which `Register` always migrates like the others. Both pass the contract tests.
+- **Service.** `SubmitForm` is the one path a submission takes, from the public route, `skriveri:form:submit`, and Go callers alike: the form's restrictions, the honeypot, the `SubmissionChecker` extensions, validation with the form's derived blueprint (conditions decide which fields apply), uploads, storing, then finalising, which dispatches the connections and tells the `SubmissionListener`s. `store: false` forms keep nothing and deliver only through their jobs. A submission caught as spam is answered as a success.
+- **Connections.** One queued job per connection, `skriveri.deliver-form`, retried with backoff; failures are recorded in `Problems`, never with the submission's values.
+- **Site.** `POST {SKRIVERI_FORMS_PATH}/{form}` is registered by `Register` in the `web` group, with a per-client rate limit and per-form body limits. The partial `skriveri::form`, with a view for each field type, draws a form; `form.js` only adds field conditions and nicer inputs. See [rendering.md](rendering.md#forms).
+- **Panel.** A "Forms" sidebar section: a builder, connections, settings, and a submissions list with spam review, export, and fake submissions. See [control-panel-contract.md](control-panel-contract.md#forms).
+- **Console and MCP.** `skriveri:forms`, `form`, `form:fieldtypes`, `make:form`, `form:delete`, `form:submit`, `submissions`, `submission`, `submission:delete`, `submission:spam`, `submissions:export`, `submissions:prune`, and `submissions:fake`, with `--json`; the MCP tools `list_forms`, `get_form`, `list_form_field_types`, `save_form`, `delete_form`, `list_submissions`, `get_submission`, `mark_submission`, and `delete_submission`, which mark every submission's values `untrusted`. See [agents.md](agents.md#forms).
+- **Authorization.** The ability kinds `forms` (`create`, and `configure` on a form) and `submissions` (`view`, `edit`, `delete`, and the public route's `submit`).
+- **Retention.** A daily job, `skriveri.prune-submissions`, deletes spam after `SKRIVERI_FORMS_SPAM_DAYS`, submissions older than a form's `retention_days`, and form uploads after a day.
+- **The `form` field type.** An entry or global set names the form a page shows, in a blueprint field `{handle: form, type: form}` (optionally `config: {forms: [handles]}`); the value is the handle, a plain string in both drivers. Like an `entries` link, and unlike a `terms` field that creates what it names, saving does not check that the form exists: a form deleted later must not block saves or break the page. The public site's `.Entry.Form "field"` (and `.Form` on a global set) draws nothing for an empty field or a missing form, the panel sends the select's choices in the page's `options.forms` (no endpoint: there are few forms), and `Problems` reports a field naming a form that does not exist. Code: `forms_field.go`, `content/forms_reference.go`.
+- **Problems.** `Problems` reports a form file that is invalid, a connection whose connector isn't installed or whose settings are invalid, a `{{token}}` or `field:` that names no field, settings an extension adds that are invalid, a connector that isn't configured, a submission store that can't be read or written (with the database driver, run `migrate`), a bad uploads disk, and the last ten delivery and listener failures.
+
 ## Sites in storage
 
 Storage knows sites whether or not an extension uses them; without one, every site is `""` and nothing below is visible. Skriveri Pro's several sites (`sites.yaml`, translations, the site switcher, per-site routes) are built on it; see [extensions.md](extensions.md#sites).
@@ -245,14 +441,26 @@ Storage knows sites whether or not an extension uses them; without one, every si
 ## Known limits
 
 - **Search is a substring test, not full-text search.** One phrase, case-insensitive, over the slug and title; no ranking, stemming, or per-word matching. The flat-file driver scans its in-memory index; the database driver scans the collection's rows in SQL (no full-text index), which is fast for tens of thousands of entries per collection.
-- **Database queries fall back to memory** on stored values not in Skriveri's form, on fields of application-registered types, and on orders by list fields (see Storage). Such a query reads every row its SQL part selects. Data fields have no indexes.
+- **Database queries fall back to memory** on stored values not in Skriveri's form, on fields of application-registered types, on compound fields, and on orders by list fields (see Storage). Such a query reads every row its SQL part selects. Data fields have no indexes.
 - **The search column needs `migrate`** after upgrading; until it runs, the database driver's saves and searches fail with an unknown-column error, and `Problems`, which counts entries without searching, does not notice.
 - **`cms.Routes` needs a restart** to pick up a new collection or a changed collection route; entries need none. It replaces hand-written routes for the same collection rather than adding to them: an application that has both stops at startup with a route pattern conflict.
-- **Assets** have no rename or move, metadata (alt text, captions), thumbnails or image editing, or per-asset permissions. "Never overwrite" is checked within one process: storage disks have no create-if-absent write, so two servers storing the same name at the same moment can collide. Width and height are read for JPEG, PNG, and GIF only. Listings stat every file, and read each image's header for its size, which is one request per file on S3; S3 disks are untested. `AssetReferences` queries every collection with an assets field. The content check sniffs magic bytes for binary formats only: text, Office, and ZIP files are trusted by extension, and SVG is not allowed by default.
+- **Assets** have no rename or move, metadata (alt text, captions), thumbnails or image editing, or per-asset permissions. "Never overwrite" is checked within one process: storage disks have no create-if-absent write, so two servers storing the same name at the same moment can collide. Width and height are read for JPEG, PNG, and GIF only. Listings stat every file, and read each image's header for its size, which is one request per file on S3; S3 disks are untested. `AssetReferences` reads every collection with an assets field, by query or, where a blueprint nests one, by scan, and then every global set's values and term whose blueprint has an assets field. The content check sniffs magic bytes for binary formats only: text, Office, and ZIP files are trusted by extension, and SVG is not allowed by default.
 - **Authorization** is per ability: an `Authorizer` learns the collection, taxonomy, or set, but not the entry or the fields a call changes. Actors are recorded only in revisions, where they are on (there is no audit log).
-- **Taxonomies** are flat: no parent terms or hierarchy. A taxonomy is shared by every collection; a `terms` field can't limit which collections use it, and its counts are over every collection. Terms are ordered by title, slug, or count only, with no manual order. Renaming or deleting a used term rewrites each entry that uses it, then each global set whose values hold it, one save at a time (each recorded as a revision where revisions are on) and not in a transaction: an error part way stops with what was changed so far, and the message says to run it again. Counts are of entries only: a term that only a global set holds has no count, and is not found by rename or delete. Counts read every entry's terms (grouped SQL on the database driver), with no cache. A taxonomy's site views are `{handle}.show` and `{handle}.index`, the same names a collection with the same handle would use. `cms.Routes` needs a restart to pick up a new taxonomy route.
+- **Taxonomies** are flat: no parent terms or hierarchy. A taxonomy is shared by every collection; a `terms` field can't limit which collections use it, and its counts are over every collection. Terms are ordered by title, slug, or count only, with no manual order. Renaming or deleting a used term rewrites each entry that uses it, then each global set whose values hold it, then each term whose data holds it, one save at a time (each recorded as a revision where revisions are on) and not in a transaction: an error part way stops with what was changed so far, and the message says to run it again. Counts are of entries only: a term that only a global set or another term's data holds has no count, and is not found by rename or delete. Counts read every entry's terms (grouped SQL on the database driver), with no cache. A taxonomy's site views are `{handle}.show` and `{handle}.index`, the same names a collection with the same handle would use. `cms.Routes` needs a restart to pick up a new taxonomy route.
 - **Globals** have one set of values for every environment (no per-environment values), and keep a history only with revisions on. `UpdateGlobal` reads and writes the values in two steps, so of two updates at the same moment the later wins for every field.
 - **Revisions** are not working copies: there are no drafts of a published entry, and no scheduled publishing of a revision. The panel compares a revision with the current version or the one before it, not two chosen revisions (`DiffRevision`, the console, and `get_revision` can). Revisions are not localised, and term data has no history. History starts with the first change after `revisions: true` is set: entries that existed before have no revision of how they were until they change. Without `Config.User` or a sign-in, a panel change has no author, and the panel shows none. Recording follows the write, so a crash between the two leaves a change without its revision, and two saves at the same moment each record what they saw before. `skriveri:doctor` checks database rows incrementally by ID, so rows with older IDs imported by another process are checked by the next process. Recording a revision is not part of the save's transaction.
+- **The `form` field** does not check at save that its form exists, so a page can name a form that was deleted; the page then shows no form and `Problems` says so. It holds one form (no list), and `skriveriForm` on a handle that names no form is still an error: use `.Entry.Form` for a field's value. The panel's select lists the forms the user may view, so a user who may view none sees an empty select.
+- **Forms** are one page: no multi-page forms and no partial submissions (a `Status` string leaves room for an extension to add one), no charts, no hosted URL for a form, and no connectors for services such as Google Sheets or Mailchimp beyond email and webhooks. Submissions are not searchable beyond their status, and `skriveri:export` and `skriveri:import` do not carry them. Delivery is retried, so a destination may receive a submission twice. The submit route's rate limit is one count for all forms, per client. A recipient in a form file is fixed or `field:<handle>`; it can't read the environment.
+- **Structured fields** (group, grid, replicator):
+  - Compound values cannot be queried and are not searched. A condition or order on one follows the reference evaluator's rules, the database driver answers it in memory, and there are no dotted-path queries. `Search` looks at top-level strings only.
+  - A blueprint that nests a reference type (terms, assets, entries, or form) is scanned, not queried, wherever Skriveri looks for references: the scan is linear in the collection's entries, and term-count listings on such a collection scan every time. `Problems` reads every entry of a collection that has a `form` field.
+  - Compound fields nest at most 4 deep and a list holds at most 500 rows or sets, whatever its config says.
+  - Rows and sets have no ids: a diff compares them by position, so removing the first of three rows reads as two changed rows and one removed.
+  - `update_entry`, `update_global`, `save_term`, and `skriveri:global:set` replace a compound field whole: there is no way to change one row, so an agent sends the field's full value.
+  - A grid's `min_rows` applies only once it has a row that is not empty; a grid with none is refused only when it is `required`.
+  - A restore's dropped values are reported by value path (`summary`, `cast.1.since`, `blocks.0`), not by field handle.
+  - There is no rich-text editor: text between blocks is a `markdown` set.
+  - A value saved in another form and then in its canonical form counts as a change in the database driver and not in the flat-file driver (see Storage); only a caller that gives a store its own values can do this.
 - **The panel's extension UI** is a fixed set of generic props (see [the contract](control-panel-contract.md#props-extensions-send)): an extension can't add pages to the panel's bundle, only routes, props, and redirects.
 
 ## What's built
@@ -272,13 +480,25 @@ Storage knows sites whether or not an extension uses them; without one, every si
 13. Revisions: history with restore for entries and global sets, in both drivers; the panel's History panel, diffs, and Deleted entries page; the revisions commands and MCP tools; and `--with-revisions` for export and import.
 14. Sites in storage: sites on entries, global values, and revisions in both drivers, with origins. (Several sites moved to Skriveri Pro in 0.2.0.)
 15. The extension seam (0.2.0): `Extension` and its hooks for the service layer, the panel, the console, MCP, and the public site, with the panel's generic props; roles and several sites moved to Skriveri Pro on top of it.
+16. Forms: form files with 26 field types, conditions, and access rules; the public submit route and the `skriveri::form` partial; submissions in both drivers with spam, retention, export, and fake submissions; email and webhook connections as queued jobs, and uploads; the panel's builder and submissions pages; the forms commands and MCP tools; and extension hooks for checks, listeners, connectors, and settings.
+17. Structured content: `group`, `grid`, and `replicator` fields, in entries, global sets, and terms, to four levels deep. The definitions, values, limits, paths, walkers, JSON Schema, and nested diff in `content`; canonical storage in both drivers, with the contract tests; terms, assets, and forms found at any depth, by query or scan; errors named by path in the panel's Go side, the console, and the MCP tools; `.Group`, `.Rows`, `.Blocks`, and `skriveriBlocks` on the public site; and `content.CompoundType`, for an application's own type.
 
 ## What's next
 
-1. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, and indexes on often-queried data fields.
-2. Asset metadata (alt text), rename and move, and thumbnails.
-3. Hierarchical and per-collection taxonomies.
-4. Revisions: comparing two chosen revisions in the panel, working copies of published entries, and scheduled publishing.
+In this order:
+
+1. Navigation and page trees: editor-managed menus (a tree of links to entries or URLs, an item's extra fields a group), and an ordered parent and child structure for a collection with nested URLs.
+2. Asset metadata and image transforms: alt text and captions, rename and move, thumbnails, and resized images on demand with a cache.
+3. Live preview: the public page for an entry rendered from unsaved values, beside the editor.
+4. A blueprint editor and fieldsets: edit blueprints, collections, and global sets in the panel, and reusable field groups imported into blueprints.
+5. Working copies and scheduled publishing: draft changes to a published entry, publishing at a time, and comparing two chosen revisions in the panel.
+6. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, covering text inside compound values, and indexes on often-queried data fields.
+7. Git integration: commit panel and agent changes to the content directory, with the editor as author, for the flat-file driver.
+8. Static caching: serve rendered pages from a cache, invalidated on save.
+9. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
+10. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
+
+Not yet placed in that order: hierarchical and per-collection taxonomies; and forms (a contact form in the starter kit, once a release with forms is published, since the kit requires a published version; multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`).
 
 ## Tracking Laravel Go
 

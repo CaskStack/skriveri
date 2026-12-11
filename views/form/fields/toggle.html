@@ -1,0 +1,5 @@
+<div class="skriveri-form__field skriveri-form__field--toggle skriveri-form__field--{{.Width}}{{if .Error}} skriveri-form__field--invalid{{end}}" data-skriveri-field="{{.Handle}}" data-skriveri-type="{{.Type}}"{{if .Condition}} data-skriveri-if="{{.Condition}}"{{end}}>
+<input class="skriveri-form__toggle" type="checkbox" role="switch" {{.Attrs}} value="on"{{if .Value}} checked{{end}}>
+{{template "skriveri::form.parts.label" .}}
+{{template "skriveri::form.parts.help" .}}
+</div>

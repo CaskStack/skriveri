@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"time"
 
@@ -29,9 +30,14 @@ func encodeData(data map[string]any) (string, error) {
 }
 
 // prepare returns a copy of v with every time.Time in UTC truncated to the
-// second, so the encoding does not depend on a time's location.
+// second, at every depth, so the encoding does not depend on a time's
+// location. Lists of objects ([]map[string]any, as a Go caller may give a
+// grid or replicator value) and other maps and lists that can hold times
+// are walked too.
 func prepare(v any) any {
 	switch x := v.(type) {
+	case nil, string, bool, int64, float64, json.Number, []string:
+		return v
 	case time.Time:
 		return x.UTC().Truncate(time.Second)
 	case map[string]any:
@@ -49,8 +55,51 @@ func prepare(v any) any {
 			out[i] = prepare(item)
 		}
 		return out
+	case []map[string]any:
+		if x == nil {
+			return x
+		}
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = prepare(item)
+		}
+		return out
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		if (rv.Kind() == reflect.Slice && rv.IsNil()) || !mayHoldTime(rv.Type().Elem()) {
+			return v
+		}
+		out := make([]any, rv.Len())
+		for i := range out {
+			out[i] = prepare(rv.Index(i).Interface())
+		}
+		return out
+	case reflect.Map:
+		if rv.Type().Key().Kind() != reflect.String || rv.IsNil() || !mayHoldTime(rv.Type().Elem()) {
+			return v
+		}
+		out := make(map[string]any, rv.Len())
+		it := rv.MapRange()
+		for it.Next() {
+			out[it.Key().String()] = prepare(it.Value().Interface())
+		}
+		return out
 	}
 	return v
+}
+
+// mayHoldTime reports whether a value of type t can be or hold a
+// time.Time that prepare must convert.
+func mayHoldTime(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Interface, reflect.Map, reflect.Slice, reflect.Array:
+		return true
+	case reflect.Struct:
+		return t == reflect.TypeFor[time.Time]()
+	}
+	return false
 }
 
 // decodeData reads the data column generically: see genericValue.
@@ -121,7 +170,8 @@ func genericValue(v any) any {
 // field types, so they come back with the types the field type gives them
 // (a date field's string becomes a time.Time). A value its field type
 // refuses, for example after the blueprint changed, is kept as decoded, as
-// the flat-file driver keeps it.
+// the flat-file driver keeps it; in a compound value only the values that
+// fail are (see content.FieldTypes.NormalizeStored).
 func normalise(data map[string]any, bp *content.Blueprint, types *content.FieldTypes) {
 	if bp == nil {
 		return
@@ -131,12 +181,12 @@ func normalise(data map[string]any, bp *content.Blueprint, types *content.FieldT
 		if !ok || v == nil {
 			continue
 		}
-		ft, ok := types.Get(f.Type)
-		if !ok {
+		if _, ok := types.Get(f.Type); !ok {
 			continue
 		}
-		if nv, err := ft.Normalize(f, v); err == nil {
-			data[f.Handle] = nv
-		}
+		// Through the registry, so a compound value's children are
+		// normalised at every depth, an application's compound type's
+		// included.
+		data[f.Handle], _ = types.NormalizeStored(f, v)
 	}
 }

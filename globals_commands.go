@@ -155,14 +155,14 @@ func (cmd *globalCommand) run(ctx context.Context, con *console.Console) error {
 	if cmd.json {
 		return writeJSON(con, out)
 	}
-	printGlobal(con, g, out["data"].(map[string]any))
+	printGlobal(con, cmd.cms.FieldTypes(), g, out["data"].(map[string]any))
 
 	return nil
 }
 
 // printGlobal prints a set's values for people: one row per field in
 // blueprint order, then any others, with long text after the table.
-func printGlobal(con *console.Console, g *Global, data map[string]any) {
+func printGlobal(con *console.Console, types *content.FieldTypes, g *Global, data map[string]any) {
 	saved := "never"
 	if !g.UpdatedAt.IsZero() {
 		saved = formatDate(g.UpdatedAt, true)
@@ -187,13 +187,16 @@ func printGlobal(con *console.Console, g *Global, data map[string]any) {
 	}
 	sort.Strings(rest)
 	var rows [][]string
-	var long []string
+	var long, nested []string
 	for _, k := range append(keys, rest...) {
 		if s, ok := data[k].(string); ok && strings.Contains(s, "\n") {
 			long = append(long, k)
 			continue
 		}
-		rows = append(rows, []string{k, valueText(data[k])})
+		if _, ok := compoundField(types, g.Blueprint, k); ok {
+			nested = append(nested, k)
+		}
+		rows = append(rows, []string{k, tableValue(types, g.Blueprint, k, data[k])})
 	}
 	if len(rows) == 0 && len(long) == 0 {
 		con.NewLine()
@@ -208,6 +211,11 @@ func printGlobal(con *console.Console, g *Global, data map[string]any) {
 		con.NewLine()
 		con.Line(k + ":")
 		con.Line(data[k].(string))
+	}
+	for _, k := range nested {
+		con.NewLine()
+		f, _ := g.Blueprint.Field(k)
+		printCompound(con, types, f, data[k])
 	}
 }
 
@@ -368,7 +376,7 @@ func (cmd *makeGlobalCommand) run(ctx context.Context, con *console.Console) err
 	}
 	if cmd.json {
 		g := &Global{Set: set, Blueprint: bp, Data: map[string]any{}}
-		return writeJSON(con, map[string]any{"global": globalJSON(g), "blueprint": blueprintJSON(bp, nil)})
+		return writeJSON(con, map[string]any{"global": globalJSON(g), "blueprint": blueprintJSON(cmd.cms.FieldTypes(), bp, nil)})
 	}
 	con.Successf("Created global set %q with blueprint %q.", handle, handle)
 	con.Infof("Edit its fields in the blueprint, then set values with skriveri:global:set %s <field> <value>, or in the control panel.", handle)

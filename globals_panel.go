@@ -22,7 +22,7 @@ import (
 // set, which shows and saves its values.
 func (c *CMS) globalRoutes(panel *routing.Router) {
 	panel.Get("/globals/{global}", c.globalsEdit).Name("globals.edit")
-	panel.Put("/globals/{global}", c.globalsUpdate).Name("globals.update")
+	panel.Put("/globals/{global}", c.globalsUpdate).Name("globals.update").Limits(panelContentLimits)
 }
 
 // globalsNav returns the shared prop nav.globals: the global sets the
@@ -67,30 +67,16 @@ func (c *CMS) globalsEdit(r *web.Request) *web.Response {
 	if res != nil {
 		return res
 	}
-	related := map[string]any{}
-	terms := map[string]any{}
-	for _, f := range g.Blueprint.Fields {
-		switch f.Type {
-		case "entries":
-			opts, err := c.entriesFieldOptions(r, globalEntryTargets(f), entryIDs(g.Data[f.Handle]))
-			if err != nil {
-				return c.unavailable(r, err)
-			}
-			related[f.Handle] = opts
-		case content.TermsFieldType:
-			opts, err := c.termsFieldOptions(r, f, stringList(g.Data[f.Handle]))
-			if err != nil {
-				return c.unavailable(r, err)
-			}
-			terms[f.Handle] = opts
-		}
+	options, err := c.relationOptions(r, g.Blueprint.Fields, g.Data, globalEntryTargets)
+	if err != nil {
+		return c.unavailable(r, err)
 	}
 
 	props := inertia.Props{
 		"global":    c.presentGlobal(r, SurfacePanel, g, globalJSON(g)),
-		"blueprint": blueprintJSON(g.Blueprint, nil),
+		"blueprint": blueprintJSON(c.FieldTypes(), g.Blueprint, nil),
 		"values":    dataJSON(g.Data, g.Blueprint),
-		"options":   map[string]any{"entries": related, "terms": terms},
+		"options":   options,
 	}
 
 	return c.render(r, &PanelPage{Component: "Globals/Edit", Props: props, Global: g})
@@ -135,7 +121,7 @@ func (c *CMS) globalsUpdate(r *web.Request) *web.Response {
 		return web.Abortf(http.StatusBadRequest, `The request body must be a JSON object such as {"data": {"site_name": "My site"}}: %v`, err)
 	}
 	if _, err := c.SaveGlobal(c.panelChange(r, p.Message), g.Set.Handle, p.Data); err != nil {
-		return c.globalSaveFailure(r, g, err)
+		return c.globalSaveFailure(r, g, p.Data, err)
 	}
 	inertia.Flash(r, "success", fmt.Sprintf("%s saved.", g.Title()))
 	if r.Header.Get("Referer") != "" {
@@ -146,20 +132,18 @@ func (c *CMS) globalsUpdate(r *web.Request) *web.Response {
 }
 
 // globalSaveFailure maps an error from SaveGlobal to a response: validation
-// errors keyed data.<field handle>, worded for people, or a failure.
-func (c *CMS) globalSaveFailure(r *web.Request, g *Global, err error) *web.Response {
+// errors keyed data.<value path>, worded for people, or a failure.
+func (c *CMS) globalSaveFailure(r *web.Request, g *Global, data map[string]any, err error) *web.Response {
 	var verr *content.ValidationError
 	if ferr := asForbidden(err); ferr != nil {
 		return forbidden(r, ferr)
 	}
 	switch {
 	case errors.As(err, &verr):
+		scope := errorScope{types: c.FieldTypes(), bp: g.Blueprint, data: data}
 		var invalid validation.Errors
 		for _, fe := range verr.Errors {
-			key := "data." + fe.Field
-			if len(invalid.Messages(key)) == 0 {
-				invalid.Add(key, panelMessage(fe, g.Blueprint))
-			}
+			scope.addError(&invalid, "data."+fe.Field, fe)
 		}
 		return invalidResponse(r, invalid)
 	case errors.Is(err, storage.ErrNotFound):

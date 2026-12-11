@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/mail"
 	"reflect"
 	"sort"
 	"strconv"
@@ -16,7 +17,9 @@ import (
 // FieldType validates, normalises, and describes one kind of field value.
 //
 // Normalised values use a small set of Go types so every storage driver can
-// round-trip them: string, bool, int64, time.Time, and []string.
+// round-trip them: string, bool, int64, time.Time, and []string, and, for
+// compound types (see [CompoundType]), map[string]any and []any of
+// map[string]any holding values of those types.
 type FieldType interface {
 	// Name is the type's name as used in blueprints, such as "text".
 	Name() string
@@ -44,14 +47,18 @@ type FieldTypes struct {
 }
 
 // NewFieldTypes returns a registry holding the built-in field types: text,
-// textarea, markdown, toggle, select, date, integer, slug, entries,
-// assets, and terms.
+// textarea, email, markdown, toggle, select, date, integer, slug, entries,
+// assets, terms, and form, and the compound types group, grid, and
+// replicator. The compound types normalise their children with the
+// registry they were made for, so a type registered later is used inside
+// them too.
 func NewFieldTypes() *FieldTypes {
 	r := &FieldTypes{types: map[string]FieldType{}}
 	for _, t := range []FieldType{
 		textType{name: "text"},
 		textType{name: "textarea", multiline: true},
 		textType{name: "markdown", multiline: true, markdown: true},
+		emailType{},
 		toggleType{},
 		selectType{},
 		dateType{},
@@ -60,6 +67,10 @@ func NewFieldTypes() *FieldTypes {
 		entriesType{},
 		assetsType{},
 		termsType{},
+		formType{},
+		compoundType{name: GroupFieldType, shape: ShapeGroup, types: r},
+		compoundType{name: GridFieldType, shape: ShapeGrid, types: r},
+		compoundType{name: ReplicatorFieldType, shape: ShapeReplicator, types: r},
 	} {
 		r.Register(t)
 	}
@@ -309,6 +320,97 @@ func (t textType) Schema(f Field) map[string]any {
 }
 
 func (t textType) CheckConfig(f Field) error { return checkConfigInt(f, "max_length", true) }
+
+// --- email ---
+
+// maxEmailLength is the longest email address an email field accepts: the
+// limit of an address in a mail path (RFC 5321).
+const maxEmailLength = 254
+
+// ValidEmailAddress reports whether s is a single email address as an email
+// field accepts it: at most 254 characters on one line, a bare address (no
+// display name, angle brackets, or comment) that net/mail parses, with a
+// dot in its domain, whose labels are well formed (see validEmailDomain: no
+// domain literals, no IP addresses), and no "%" or "!" in its local part. It
+// does not trim s.
+func ValidEmailAddress(s string) bool {
+	if s == "" || utf8.RuneCountInString(s) > maxEmailLength || strings.ContainsAny(s, "\r\n") {
+		return false
+	}
+	a, err := mail.ParseAddress(s)
+	if err != nil || a.Name != "" || a.Address != s {
+		return false
+	}
+	at := strings.LastIndexByte(s, '@')
+	if at <= 0 || strings.ContainsAny(s[:at], "%!") {
+		// "%" and "!" in the local part are the source-routing forms of
+		// old mail systems: a@b%c.com is mailed to a@b by way of c.com.
+		return false
+	}
+
+	return validEmailDomain(s[at+1:])
+}
+
+// validEmailDomain reports whether domain is a host name an address may
+// have: dotted, each label of 1 to 63 characters that does not start or end
+// with a hyphen, and a last label that is not all digits (so an IP address
+// is not a domain). A domain literal such as [127.0.0.1] is not a domain, and ASCII
+// characters other than letters, digits, and hyphens are not allowed.
+// Internationalised labels (é, ä, and so on) are allowed.
+func validEmailDomain(domain string) bool {
+	if !strings.Contains(domain, ".") || strings.ContainsAny(domain, "[]") {
+		return false
+	}
+	for _, r := range domain {
+		if r < utf8.RuneSelf && r != '.' && r != '-' && !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9') {
+			return false
+		}
+	}
+	labels := strings.Split(domain, ".")
+	for _, l := range labels {
+		if l == "" || utf8.RuneCountInString(l) > 63 || strings.HasPrefix(l, "-") || strings.HasSuffix(l, "-") {
+			return false
+		}
+	}
+	last := labels[len(labels)-1]
+
+	return strings.Trim(last, "0123456789") != ""
+}
+
+type emailType struct{}
+
+func (emailType) Name() string { return "email" }
+
+func (emailType) Describe(f Field) string {
+	return `a single email address of at most 254 characters, such as "ada@example.com"`
+}
+
+func (t emailType) Normalize(f Field, v any) (any, error) {
+	s, ok := v.(string)
+	if !ok {
+		return nil, Invalid("type", "must be %s; got %s", t.Describe(f), got(v))
+	}
+	s = strings.TrimSpace(s)
+	if strings.ContainsAny(s, "\r\n") {
+		return nil, Invalid("single_line", "must be a single line without line breaks: %s", t.Describe(f))
+	}
+	if n := utf8.RuneCountInString(s); n > maxEmailLength {
+		return nil, Invalid("max_length", "must be at most %d characters; got %d", maxEmailLength, n).With("max", maxEmailLength)
+	}
+	if s == "" {
+		// No value, as for the other text types: a required field refuses it.
+		return s, nil
+	}
+	if !ValidEmailAddress(s) {
+		return nil, Invalid("email", "must be %s; got %q", t.Describe(f), s)
+	}
+
+	return s, nil
+}
+
+func (emailType) Schema(f Field) map[string]any {
+	return map[string]any{"type": "string", "format": "email"}
+}
 
 // --- toggle ---
 

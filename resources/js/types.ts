@@ -1,6 +1,8 @@
 // Types for the control panel's pages. They mirror
 // docs/control-panel-contract.md; change both together.
 
+import type { FormCan } from './lib/forms';
+
 export type Status = 'draft' | 'published';
 
 /** What the user may do with one collection's entries. */
@@ -11,6 +13,9 @@ export type TaxonomyAbilities = { view: boolean; edit: boolean; delete: boolean 
 
 /** What the user may do with one global set's values. */
 export type GlobalAbilities = { view: boolean; edit: boolean };
+
+/** What the user may do with forms; the pages' `permissions` prop carries one form's. */
+export type FormsAbilities = { create: boolean; forms: Record<string, FormCan> };
 
 /** What the user may do with assets. */
 export type AssetAbilities = { view: boolean; upload: boolean; delete: boolean; folders: boolean };
@@ -28,6 +33,8 @@ export type Abilities = {
     problems: boolean;
     /** The taxonomies the user may view; absent from a backend that predates taxonomies. */
     taxonomies?: Record<string, TaxonomyAbilities>;
+    /** The forms the user may view; absent from a backend that predates forms. */
+    forms?: FormsAbilities;
 };
 
 /** One of the contexts a switcher offers. */
@@ -66,6 +73,8 @@ export type SharedProps = {
         assets?: { url: string };
         /** The taxonomies the user may view; absent from a backend that predates taxonomies. */
         taxonomies?: { handle: string; title: string }[];
+        /** The forms the user may view; absent from a backend that predates forms. */
+        forms?: { handle: string; title: string }[];
     };
     flash?: { success?: string; error?: string };
     errors: Record<string, string>;
@@ -94,7 +103,14 @@ export type FieldType =
     | 'slug'
     | 'entries'
     | 'assets'
-    | 'terms';
+    | 'terms'
+    | 'form'
+    | 'group'
+    | 'grid'
+    | 'replicator';
+
+/** The layout of a compound field's value; see "Structured fields" in the control panel contract. */
+export type FieldShape = 'group' | 'grid' | 'replicator';
 
 export type Field = {
     handle: string;
@@ -104,7 +120,21 @@ export type Field = {
     instructions: string;
     required: boolean;
     config: Record<string, unknown>;
+    /**
+     * Present on a compound field (a group, grid, replicator, or an
+     * application's own type built on one): how its value is laid out.
+     * Absent when the server predates it; shapeOf then goes by the built-in
+     * type names.
+     */
+    shape?: FieldShape;
+    /** Group and grid shapes only: the child fields, in order. */
+    fields?: Field[];
+    /** Replicator shape only: the kinds of set it may hold, in order. */
+    sets?: FieldSet[];
 };
+
+/** One kind of set a replicator may hold. */
+export type FieldSet = { handle: string; display: string; instructions: string; fields: Field[] };
 
 export type SelectOption = { value: string; label: string };
 
@@ -221,7 +251,7 @@ export type EntriesEditProps = SharedProps & {
     collection: Collection;
     blueprint: Blueprint;
     entry: Entry | null;
-    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions>; forms?: Record<string, FormFieldOptions> };
     /** The entry's related versions, when an extension lists them. */
     versions?: Versions;
     /** The entry's page on the public site, when an extension says where it is; otherwise the panel works it out from the collection's route. */
@@ -279,7 +309,7 @@ export type TermsEditProps = SharedProps & {
     term: Term | null;
     /** The first entries that use the term, of the collections the user may view. */
     entries: (EntryOption & { collection: string })[];
-    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions>; forms?: Record<string, FormFieldOptions> };
 };
 
 /** The JSON body of POST /taxonomies/{taxonomy} and PUT /taxonomies/{taxonomy}/{term}. */
@@ -297,6 +327,24 @@ export type TermsFieldOptions = {
     taxonomy: { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing' };
     /** The terms the field holds, by slug. */
     selected: Record<string, TermOption>;
+};
+
+/**
+ * What the edit page sends for one form field: the forms the user may view
+ * (limited to config.forms), and the form the field holds. access is
+ * "forbidden" when it exists but the user may not view it, and "missing"
+ * when there is no such form; configure says the user may open its builder.
+ */
+export type FormSelection = { handle: string; title: string; access: 'ok' | 'forbidden' | 'missing'; configure: boolean };
+
+export type FormFieldOptions = {
+    choices: { handle: string; title: string }[];
+    selected: FormSelection | null;
+    /**
+     * A form field inside a grid or a replicator has no single selection:
+     * known describes each distinct form its rows hold, by handle.
+     */
+    known?: Record<string, FormSelection>;
 };
 
 /** GET {cp}/taxonomies/{taxonomy}/terms/search. */
@@ -358,6 +406,11 @@ export type AssetListing = {
 };
 
 export type AssetReference = {
+    /** What holds the file: an entry, a global set's values, or a term. Absent means an entry. */
+    kind?: 'entry' | 'global' | 'term';
+    /** The site of an entry or global values; empty for the default site. */
+    site?: string;
+    /** The entry's collection, the global set, or the term's taxonomy. */
     collection: string;
     collection_title: string;
     id: string;
@@ -411,7 +464,7 @@ export type GlobalsEditProps = SharedProps & {
     blueprint: Blueprint;
     /** The values by field handle; empty before they are first saved. */
     values: Record<string, unknown>;
-    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions> };
+    options: { entries?: Record<string, EntriesFieldOptions>; terms?: Record<string, TermsFieldOptions>; forms?: Record<string, FormFieldOptions> };
     /** When the values fall back to values elsewhere; absent otherwise. */
     fallback?: Fallback;
     /** Why the values can't be changed here, when an extension says so. */
@@ -462,11 +515,23 @@ export type FieldChange = {
     old: unknown;
     new: unknown;
     label: string;
-    /** The field's type; "attribute" for an entry's slug, status, and date; null for a field the blueprint no longer has. */
+    /** The field's type; "attribute" for an entry's slug, status, and date; "row" or "set" for an item of a grid or replicator; null for a field the blueprint no longer has. */
     type: string | null;
     lines?: DiffLine[];
     /** For a list of strings, such as a terms field's slugs: the items only in the newer version, and only in the older. */
     items?: { added: string[]; removed: string[] };
+    /** A changed compound field: the changes inside it. */
+    children?: FieldChange[];
+    /** Children only: the labels from the top-level field down, joined by " › ". */
+    path_label?: string;
+    /** Compound fields only: a one-line description of each value, such as "3 rows". */
+    summary?: { old: string | null; new: string | null };
+    /** List items only: the item's position, from 0. */
+    position?: number;
+    /** Set items only: its kind; null when the blueprint has no such set. */
+    set?: { handle: string; display: string } | null;
+    /** Set items only: when a set's kind changed in place, the older kind. */
+    previous_set?: { handle: string; display: string };
 };
 
 /** One side of a comparison: a revision, or the current version (id null); null when that version doesn't exist. */

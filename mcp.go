@@ -151,8 +151,8 @@ func (mcpService) CollectionJSON(col *content.Collection) map[string]any {
 	return collectionJSON(col)
 }
 
-func (mcpService) BlueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any {
-	return blueprintJSON(bp, col)
+func (s mcpService) BlueprintJSON(bp *content.Blueprint, col *content.Collection) map[string]any {
+	return blueprintJSON(s.FieldTypes(), bp, col)
 }
 
 func (mcpService) EntrySummaryJSON(ctx context.Context, e *content.Entry) map[string]any {

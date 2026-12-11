@@ -2,6 +2,7 @@ package flatfile
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -60,10 +61,165 @@ func timestampNode(value string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!timestamp", Value: value}
 }
 
-func valueNode(v any) (*yaml.Node, error) {
+// valueNode returns the node for the value of a top-level data key.
+func valueNode(types *content.FieldTypes, bp *content.Blueprint, key string, v any) (*yaml.Node, error) {
+	if f, ok := bp.Field(key); ok {
+		return writer{types}.value(&f, v)
+	}
 	if t, ok := v.(time.Time); ok {
 		return timestampNode(formatDate(t)), nil
 	}
+	return writer{types}.value(nil, v)
+}
+
+// writer turns data values into YAML nodes, putting compound values in
+// canonical form: the keys of a group, a grid's row, and a replicator's
+// set in the order the blueprint defines them (a set's "type" and
+// "enabled" first), keys the blueprint does not define after them,
+// sorted; and every value of a field the blueprint defines, at any depth,
+// written as the same value at the top would be (a date as YYYY-MM-DD or
+// RFC 3339 in UTC, a string that would read back as another kind
+// quoted).
+type writer struct{ types *content.FieldTypes }
+
+// value returns the node for v, the value of field f; f is nil for a key
+// no blueprint defines, whose value is written as YAML encodes it.
+func (w writer) value(f *content.Field, v any) (*yaml.Node, error) {
+	if n, ok := v.(json.Number); ok {
+		// A number as the database driver decodes one, written as a
+		// number, not as the string YAML would make of it.
+		if i, err := n.Int64(); err == nil {
+			return encodeNode(i)
+		}
+		if x, err := n.Float64(); err == nil && !math.IsInf(x, 0) {
+			return encodeNode(x)
+		}
+	}
+	if f == nil {
+		return encodeNode(v)
+	}
+	if t, ok := v.(time.Time); ok {
+		return timestampNode(formatDate(t)), nil
+	}
+	ct, ok := w.types.Compound(f.Type)
+	if !ok {
+		return encodeNode(v)
+	}
+	switch shape := ct.Shape(); shape {
+	case content.ShapeGroup:
+		if obj, ok := v.(map[string]any); ok {
+			return w.object(f.Fields, false, obj)
+		}
+	case content.ShapeGrid, content.ShapeReplicator:
+		items, ok := listItems(v)
+		if !ok {
+			break
+		}
+		seq := &yaml.Node{Kind: yaml.SequenceNode}
+		if len(items) == 0 {
+			seq.Style = yaml.FlowStyle
+		}
+		for _, item := range items {
+			obj, ok := item.(map[string]any)
+			var n *yaml.Node
+			var err error
+			switch {
+			case !ok:
+				n, err = encodeNode(item)
+			case shape == content.ShapeGrid:
+				n, err = w.object(f.Fields, false, obj)
+			default:
+				var fields []content.Field
+				if handle, ok := obj[content.SetTypeKey].(string); ok {
+					for _, s := range f.Sets {
+						if s.Handle == handle {
+							fields = s.Fields
+							break
+						}
+					}
+				}
+				n, err = w.object(fields, true, obj)
+			}
+			if err != nil {
+				return nil, err
+			}
+			seq.Content = append(seq.Content, n)
+		}
+		return seq, nil
+	}
+	// A value that does not have its field's shape, kept as it was read.
+	return encodeNode(v)
+}
+
+// object returns the mapping node for an object holding values of fields:
+// a set's reserved keys first when set is true, then the fields' keys in
+// their order, then other keys sorted.
+func (w writer) object(fields []content.Field, set bool, obj map[string]any) (*yaml.Node, error) {
+	m := &yaml.Node{Kind: yaml.MappingNode}
+	done := make(map[string]bool, len(obj))
+	add := func(key string, f *content.Field) error {
+		v, ok := obj[key]
+		if !ok || done[key] {
+			return nil
+		}
+		done[key] = true
+		k, err := encodeNode(key)
+		if err != nil {
+			return err
+		}
+		n, err := w.value(f, v)
+		if err != nil {
+			return fmt.Errorf("key %q: %w", key, err)
+		}
+		m.Content = append(m.Content, k, n)
+		return nil
+	}
+	if set {
+		for _, k := range []string{content.SetTypeKey, content.SetEnabledKey} {
+			if err := add(k, nil); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for i := range fields {
+		if err := add(fields[i].Handle, &fields[i]); err != nil {
+			return nil, err
+		}
+	}
+	if len(done) < len(obj) {
+		for _, k := range content.SortedKeys(obj) {
+			if err := add(k, nil); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(m.Content) == 0 {
+		m.Style = yaml.FlowStyle
+	}
+	return m, nil
+}
+
+// listItems returns the items of a list value: []any, or []map[string]any
+// as a Go caller may give a grid or replicator value.
+func listItems(v any) ([]any, bool) {
+	switch x := v.(type) {
+	case []any:
+		return x, true
+	case []map[string]any:
+		out := make([]any, len(x))
+		for i, m := range x {
+			out[i] = m
+		}
+		return out, true
+	case []string:
+		if len(x) == 0 {
+			return nil, true // An empty list, as YAML and JSON decode one.
+		}
+	}
+	return nil, false
+}
+
+func encodeNode(v any) (*yaml.Node, error) {
 	n := &yaml.Node{}
 	if err := n.Encode(v); err != nil {
 		return nil, err
@@ -74,9 +230,10 @@ func valueNode(v any) (*yaml.Node, error) {
 // render writes an entry as Markdown with YAML front matter. Keys come in a
 // fixed order: id, origin (if set), status, date (if set), created_at,
 // updated_at, then data
-// fields in blueprint order, then other data fields sorted by key. The body
-// field's string value, if any, becomes the file body.
-func render(e *content.Entry, bp *content.Blueprint) ([]byte, error) {
+// fields in blueprint order, then other data fields sorted by key. Compound
+// values are written in canonical form at every depth (see writer). The
+// body field's string value, if any, becomes the file body.
+func render(e *content.Entry, bp *content.Blueprint, types *content.FieldTypes) ([]byte, error) {
 	m := &yaml.Node{Kind: yaml.MappingNode}
 	add := func(key string, n *yaml.Node) {
 		m.Content = append(m.Content, scalar(key), n)
@@ -119,7 +276,7 @@ func render(e *content.Entry, bp *content.Blueprint) ([]byte, error) {
 	}
 	sort.Strings(rest)
 	for _, k := range append(keys, rest...) {
-		n, err := valueNode(e.Data[k])
+		n, err := valueNode(types, bp, k, e.Data[k])
 		if err != nil {
 			return nil, fmt.Errorf("skriveri: field %q of entry %q cannot be written as YAML: %w", k, e.Slug, err)
 		}
@@ -238,6 +395,14 @@ func genericValue(v any) any {
 			out[k] = genericValue(item)
 		}
 		return out
+	case map[any]any:
+		// A nested mapping with a key that is not a string, such as 1 or
+		// true: keys become their text, as the writer quotes them.
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			out[fmt.Sprint(k)] = genericValue(item)
+		}
+		return out
 	}
 	return v
 }
@@ -312,16 +477,13 @@ func parse(raw []byte, collection, site, slug string, bp *content.Blueprint, typ
 		if !ok || v == nil {
 			continue
 		}
-		ft, ok := types.Get(f.Type)
-		if !ok {
-			continue
-		}
-		nv, err := ft.Normalize(f, v)
+		nv, ok, err := normalizeField(types, f, v)
 		if err != nil {
-			p.warnings = append(p.warnings, fmt.Errorf("field %q: %v", f.Handle, err))
-			continue
+			p.warnings = append(p.warnings, err)
 		}
-		e.Data[f.Handle] = nv
+		if ok {
+			e.Data[f.Handle] = nv
+		}
 	}
 	return p, nil
 }
@@ -398,4 +560,30 @@ func insertKeys(raw []byte, lines []string) []byte {
 		return []byte("---" + nl + add + text[len("---"+nl):])
 	}
 	return []byte("---\n" + add + "---\n\n" + text)
+}
+
+// normalizeField puts a stored value of field f in canonical form with the
+// field's type from types, at every depth for a compound field. ok is
+// false when the type is not registered, so the value stays as decoded. A
+// value the type refuses stays as decoded too, and in a compound value
+// only the values that fail do (see content.FieldTypes.NormalizeStored):
+// nv holds the value to keep, and err says why, naming the path of each
+// value that failed, such as field "blocks.2.caption".
+func normalizeField(types *content.FieldTypes, f content.Field, v any) (nv any, ok bool, err error) {
+	if _, known := types.Get(f.Type); !known {
+		return nil, false, nil
+	}
+	nv, err = types.NormalizeStored(f, v)
+	if err == nil {
+		return nv, true, nil
+	}
+	var ve *content.ValidationError
+	if errors.As(err, &ve) && len(ve.Errors) > 0 {
+		msgs := make([]string, len(ve.Errors))
+		for i, fe := range ve.Errors {
+			msgs[i] = fmt.Sprintf("field %q: %s (rule %s)", content.JoinPath(f.Handle, fe.Field), fe.Message, fe.Rule)
+		}
+		return nv, true, errors.New(strings.Join(msgs, "; "))
+	}
+	return nv, true, fmt.Errorf("field %q: %v", f.Handle, err)
 }

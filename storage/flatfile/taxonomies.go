@@ -176,9 +176,10 @@ func (x *index) putTerm(r *termRecord) {
 
 // renderTerm writes a term as Markdown with YAML front matter. Keys come in
 // a fixed order: title (when set), created_at, updated_at, then data fields
-// in blueprint order, then other data fields sorted by key. A markdown
+// in blueprint order, then other data fields sorted by key, compound
+// values in canonical form at every depth (see writer). A markdown
 // "content" field becomes the file body, as in entries.
-func renderTerm(t *content.Term, bp *content.Blueprint) ([]byte, error) {
+func renderTerm(t *content.Term, bp *content.Blueprint, types *content.FieldTypes) ([]byte, error) {
 	m := &yaml.Node{Kind: yaml.MappingNode}
 	add := func(key string, n *yaml.Node) {
 		m.Content = append(m.Content, scalar(key), n)
@@ -216,7 +217,7 @@ func renderTerm(t *content.Term, bp *content.Blueprint) ([]byte, error) {
 	}
 	sort.Strings(rest)
 	for _, k := range append(keys, rest...) {
-		n, err := valueNode(t.Data[k])
+		n, err := valueNode(types, bp, k, t.Data[k])
 		if err != nil {
 			return nil, fmt.Errorf("skriveri: field %q of term %q cannot be written as YAML: %w", k, t.Slug, err)
 		}
@@ -334,16 +335,13 @@ func parseTerm(raw []byte, taxonomy, slug string, bp *content.Blueprint, types *
 		if !ok || v == nil {
 			continue
 		}
-		ft, ok := types.Get(f.Type)
-		if !ok {
-			continue
-		}
-		nv, err := ft.Normalize(f, v)
+		nv, ok, err := normalizeField(types, f, v)
 		if err != nil {
-			p.warnings = append(p.warnings, fmt.Errorf("field %q: %v", f.Handle, err))
-			continue
+			p.warnings = append(p.warnings, err)
 		}
-		t.Data[f.Handle] = nv
+		if ok {
+			t.Data[f.Handle] = nv
+		}
 	}
 	return p, nil
 }
@@ -487,11 +485,11 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 	if existing != nil {
 		term.CreatedAt = existing.term.CreatedAt
 		term.UpdatedAt = existing.term.UpdatedAt
-		same, err := renderTerm(term, bp)
+		same, err := renderTerm(term, bp, s.types)
 		if err != nil {
 			return err
 		}
-		was, err := renderTerm(existing.term, bp)
+		was, err := renderTerm(existing.term, bp, s.types)
 		if err != nil {
 			return err
 		}
@@ -508,7 +506,7 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 		}
 		term.UpdatedAt = now
 	}
-	raw, err := renderTerm(term, bp)
+	raw, err := renderTerm(term, bp, s.types)
 	if err != nil {
 		return err
 	}

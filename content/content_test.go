@@ -237,7 +237,7 @@ func TestCustomFieldType(t *testing.T) {
 	if !errors.As(err, &verr) || verr.Errors[0].Rule != "field_type" {
 		t.Errorf("unregistered type: got %v", err)
 	}
-	if names := strings.Join(content.NewFieldTypes().Names(), ","); names != "assets,date,entries,integer,markdown,select,slug,terms,text,textarea,toggle" {
+	if names := strings.Join(content.NewFieldTypes().Names(), ","); names != "assets,date,email,entries,form,grid,group,integer,markdown,replicator,select,slug,terms,text,textarea,toggle" {
 		t.Errorf("built-ins: %s", names)
 	}
 }
@@ -568,12 +568,14 @@ func TestEntryValue(t *testing.T) {
 }
 
 func TestIsEmpty(t *testing.T) {
-	for _, v := range []any{nil, "", []string{}, []any{}, []int64(nil), [0]string{}} {
+	// An empty map is empty since compound fields (decision 11): a group
+	// whose fields are all empty is no value.
+	for _, v := range []any{nil, "", []string{}, []any{}, []int64(nil), [0]string{}, map[string]any{}, map[string]any{"a": ""}, []any{map[string]any{}}, []map[string]any{{"a": nil}}} {
 		if !content.IsEmpty(v) {
 			t.Errorf("IsEmpty(%#v) = false, want true", v)
 		}
 	}
-	for _, v := range []any{false, 0, int64(0), " ", []string{""}, []any{nil}, map[string]any{}} {
+	for _, v := range []any{false, 0, int64(0), " ", []string{""}, []any{nil}, []any{""}, map[string]any{"a": false}, []any{map[string]any{"type": "text"}}} {
 		if content.IsEmpty(v) {
 			t.Errorf("IsEmpty(%#v) = true, want false", v)
 		}

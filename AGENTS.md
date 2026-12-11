@@ -48,17 +48,30 @@ taxonomies*.go       Taxonomies and terms: service, _panel, _commands, _mcp, _si
 globals*.go          Global sets: service, _panel, _commands, _mcp, _site.
 revisions*.go        Revisions: service, _panel, _commands, _mcp, _present.
 transfer*.go         skriveri:export and skriveri:import; transfer_revisions.go: --with-revisions.
+references.go        What references what (terms, assets, entries, forms) at any depth:
+                     queries, or a scan where a blueprint nests a reference type.
+structured*.go       Structured fields on the public site: SiteValues (a group, a row, or a
+                     block), Group, Rows, Blocks, and the Inertia props of nested values
+                     (structured_site.go); skriveriBlocks (structured_blocks_site.go).
+forms*.go            Forms: the service layer (forms.go, forms_submit.go, forms_submissions.go,
+                     forms_export.go), connectors (forms_connector.go, _connectors, _email,
+                     _webhook), uploads (forms_files.go, _uploads), and _panel, _commands,
+                     _mcp, _site, _site_route (the submit route), _present, _schema, _problems, and
+                     _field (the `form` content field: panel options, Problems, .Form).
 
 internal/markdown/   Markdown rendering for the public site, with its cache.
 mcp/                 The MCP server: tools, resources, errors.
 content/             Content types: Entry, Collection, Blueprint, field types, queries, asset rules,
-                     actions and ForbiddenError, the revision diff.
+                     actions and ForbiddenError, the revision diff, Form, Submission, and the form
+                     field types (forms*.go; forms_reference.go is the `form` content field type).
+                     fieldtypes_compound.go: group, grid, replicator, and CompoundType; walk.go:
+                     WalkFields and WalkValues; path.go: value and definition paths.
 storage/             Repository interfaces, Compose, Copy; storage/storagetest holds the contract tests.
 storage/flatfile/    Flat-file driver.
 storage/database/    Database driver; migrations/ holds its migration.
-views/, dist/        Embedded views and the control panel's built bundle.
+views/, dist/        Embedded views (the form partial among them) and the control panel's built bundle.
 resources/           The control panel's React source and its Node tooling (package.json, Vite).
-docs/                Architecture, extensions, the control panel contract, rendering, agents.
+docs/                Architecture, extensions, the control panel contract, rendering, agents, forms.
 ```
 
 ## Verifying
@@ -67,7 +80,7 @@ docs/                Architecture, extensions, the control panel contract, rende
 gofmt -l . && go vet ./... && go test -race ./...
 ```
 
-`gofmt -l` must print nothing. Set `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`), `SKRIVERI_TEST_MYSQL_URL` (such as `mysql://root@127.0.0.1:3306/skriveri_test`), and `SKRIVERI_TEST_MARIADB_URL` (such as `mariadb://root@127.0.0.1:3307/skriveri_test`) to run the database driver's tests on PostgreSQL, MySQL, and MariaDB as well as SQLite; the MySQL and MariaDB tests create and drop a database each, so the user needs that right. A query test that compares a driver with the evaluator belongs in `storage/storagetest/matrix.go`, so every driver runs it. Root-package tests that matter for both drivers run under `forEachDriver` in `database_test.go`.
+`gofmt -l` must print nothing. Set `SKRIVERI_TEST_POSTGRES_URL` (such as `postgres://postgres@127.0.0.1/skriveri_test`), `SKRIVERI_TEST_MYSQL_URL` (such as `mysql://root@127.0.0.1:3306/skriveri_test`), and `SKRIVERI_TEST_MARIADB_URL` (such as `mariadb://root@127.0.0.1:3307/skriveri_test`) to run the database driver's tests on PostgreSQL, MySQL, and MariaDB as well as SQLite; the MySQL and MariaDB tests create and drop a database each, so the user needs that right. A query test that compares a driver with the evaluator belongs in `storage/storagetest/matrix.go`, so every driver runs it. Root-package tests that matter for both drivers run under `forEachDriver` in `database_test.go`. They use in-memory SQLite for the database driver unless `SKRIVERI_TEST_DATABASE_URL` names a server (such as `postgres://postgres@127.0.0.1/skriveri_test`), whose user must be allowed to create databases.
 
 After changing anything in `resources/`, rebuild and commit `dist/`. The Node tooling lives in `resources/` and builds to the repository's `dist/`:
 

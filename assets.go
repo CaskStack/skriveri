@@ -113,21 +113,53 @@ type AssetUpload struct {
 	Content io.Reader
 }
 
-// AssetReference is an entry whose assets field uses an asset.
+// The kinds of document an [AssetReference] can be in.
+const (
+	// ReferenceEntry is an entry.
+	ReferenceEntry = "entry"
+	// ReferenceGlobal is a global set's values.
+	ReferenceGlobal = "global"
+	// ReferenceTerm is a term's data.
+	ReferenceTerm = "term"
+)
+
+// AssetReference is an entry, a global set's values, or a term whose assets
+// field uses an asset.
 type AssetReference struct {
+	// Kind is [ReferenceEntry], [ReferenceGlobal], or [ReferenceTerm].
+	Kind string
 	// Collection is the entry's collection's handle, and CollectionTitle
-	// its title.
+	// its title. For a global set they are the set's handle and title, and
+	// for a term its taxonomy's.
 	Collection, CollectionTitle string
 	// ID, Slug, and Title identify the entry; Title is its title field, or
-	// its slug.
+	// its slug. For a global set, all three are the set's handle and Title
+	// is its title; for a term, ID and Slug are its slug and Title its
+	// title.
 	ID, Slug, Title string
-	// Field is the handle of the assets field that holds the path, and
-	// FieldDisplay its display name from the blueprint, or its handle when
-	// it has none.
+	// Field is the definition path of the assets field that holds the
+	// path: its handle at the top level, "blocks.image.photo" inside a
+	// replicator. FieldDisplay is its display name from the blueprint, or
+	// its handle when it has none, behind those of the compound fields it
+	// is in ("Blocks / Photo").
 	Field, FieldDisplay string
-	// Site is the entry's site: empty for the default site, and otherwise
-	// its handle.
+	// Site is the entry's or global values' site: empty for the default
+	// site, and otherwise its handle. A term, which every site shares, has
+	// none.
 	Site string
+}
+
+// nodeDisplay names the field a value is for as a person reads it: its
+// display name, or its handle, behind the display names of the compound
+// fields it is in ("Blocks / Photo").
+func nodeDisplay(n content.ValueNode) string {
+	var parts []string
+	for _, f := range n.Parents {
+		parts = append(parts, cmp.Or(f.Display, f.Handle))
+	}
+	parts = append(parts, cmp.Or(n.Field.Display, n.Field.Handle))
+
+	return strings.Join(parts, " / ")
 }
 
 // errNoApplication is returned by the asset methods when their context
@@ -416,11 +448,22 @@ func (c *CMS) StoreAsset(ctx context.Context, dir, name string, r io.Reader) (*A
 // returned at once as a *content.AssetUploadError, each with its index.
 // An invalid dir is a *content.AssetError.
 func (c *CMS) StoreAssets(ctx context.Context, dir string, uploads []AssetUpload) ([]*Asset, error) {
+	if len(uploads) > 0 {
+		if err := c.allowAssets(ctx, "upload"); err != nil {
+			return nil, err
+		}
+	}
+
+	return c.storeAssets(ctx, dir, uploads, true)
+}
+
+// storeAssets is [CMS.StoreAssets] after its first authorization check.
+// With authorize false it also leaves out the check for creating the
+// folder, for the files visitors upload to a form, which the form's
+// configuration chose the folder of.
+func (c *CMS) storeAssets(ctx context.Context, dir string, uploads []AssetUpload, authorize bool) ([]*Asset, error) {
 	if len(uploads) == 0 {
 		return nil, errors.New("skriveri: there are no files to upload")
-	}
-	if err := c.allowAssets(ctx, "upload"); err != nil {
-		return nil, err
 	}
 	if err := content.CheckAssetPath(dir, "dir", true); err != nil {
 		return nil, err
@@ -429,7 +472,7 @@ func (c *CMS) StoreAssets(ctx context.Context, dir string, uploads []AssetUpload
 	if err != nil {
 		return nil, err
 	}
-	if dir != "" && !c.Can(ctx, Ability{Action: "manage", Kind: AbilityAssetFolders}) {
+	if authorize && dir != "" && !c.Can(ctx, Ability{Action: "manage", Kind: AbilityAssetFolders}) {
 		// Uploading into a folder that is not there creates it.
 		ok, err := disk.DirectoryExists(ctx, c.diskPath(dir))
 		if err != nil {
@@ -746,9 +789,18 @@ func (c *CMS) DeleteAssetFolder(ctx context.Context, p string) error {
 	return disk.DeleteDirectory(ctx, full)
 }
 
-// AssetReferences returns the entries whose assets fields hold the path,
-// sorted by collection and title, whether or not the file exists. It
-// reads the entries of every collection with an assets field.
+// AssetReferences returns the entries, global sets' values, and terms whose
+// assets fields hold the path, whether or not the file exists: the entries
+// first, sorted by collection and title, then global sets by handle and
+// site, then terms by taxonomy and slug. There is one reference for each
+// assets field of a document, at any depth: Field is the field's definition
+// path ("blocks.image.photo" for a field of a replicator's image set), and
+// Kind says what sort of document it is. Entries of a collection whose
+// assets fields are all at the top level are found by query; where a
+// blueprint nests an assets field, that collection's entries are scanned, a
+// page at a time (see references.go for the cost). Global sets' values and
+// terms are few and always walked. An actor sees the global sets it may
+// view and the taxonomies' terms it may view, and the sites it may work in.
 func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, error) {
 	if err := c.allowAssets(ctx, "view"); err != nil {
 		return nil, err
@@ -772,23 +824,30 @@ func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, 
 			return nil, err
 		}
 		var refs []AssetReference
-		for _, f := range bp.Fields {
-			if f.Type != "assets" {
-				continue
-			}
-			entries, err := c.Entries(ctx, content.NewQuery(col.Handle).WithSite(refSites).Where(f.Handle, content.Contains, p))
-			if err != nil {
-				return nil, err
-			}
-			for _, e := range entries {
+		spec := refSpec{match: func(f content.Field) bool { return f.Type == "assets" }, op: content.Contains, value: p}
+		entries, err := c.entriesReferencing(ctx, c.Entries, col.Handle, refSites, bp, spec)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			// One reference per assets field of the entry that holds the
+			// path, at any depth: a replicator's sets of one kind are one
+			// field.
+			seen := map[string]bool{}
+			for _, n := range spec.nodes(c.types, bp.Fields, e.Data) {
+				if seen[n.DefinitionPath] {
+					continue
+				}
+				seen[n.DefinitionPath] = true
 				refs = append(refs, AssetReference{
+					Kind:            ReferenceEntry,
 					Collection:      col.Handle,
 					CollectionTitle: collectionTitle(col),
 					ID:              e.ID,
 					Slug:            e.Slug,
 					Title:           entryTitle(e),
-					Field:           f.Handle,
-					FieldDisplay:    cmp.Or(f.Display, f.Handle),
+					Field:           n.DefinitionPath,
+					FieldDisplay:    nodeDisplay(n),
 					Site:            e.Site,
 				})
 			}
@@ -797,6 +856,71 @@ func (c *CMS) AssetReferences(ctx context.Context, p string) ([]AssetReference, 
 			return cmp.Or(strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), strings.Compare(a.ID, b.ID), strings.Compare(a.Field, b.Field))
 		})
 		out = append(out, refs...)
+	}
+	others, err := c.otherAssetReferences(ctx, p, refSites)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(out, others...), nil
+}
+
+// otherAssetReferences returns the references to the asset at p in global
+// sets' values and in terms, for [CMS.AssetReferences]. refSites is
+// [content.AllSites] when the actor may look in every site, and otherwise
+// "", so only the values of the site ctx works in count.
+func (c *CMS) otherAssetReferences(ctx context.Context, p, refSites string) ([]AssetReference, error) {
+	s, err := c.Store()
+	if err != nil {
+		return nil, err
+	}
+	isAssets := func(f content.Field) bool { return f.Type == "assets" }
+	held, err := c.holders(ctx, s, isAssets)
+	if err != nil {
+		return nil, err
+	}
+	site := ""
+	if refSites != content.AllSites {
+		if site, err = c.scopeSite(ctx, ""); err != nil {
+			return nil, nil
+		}
+	}
+	spec := refSpec{match: isAssets, op: content.Contains, value: p}
+	var out []AssetReference
+	for _, h := range held {
+		switch h.kind {
+		case holderGlobal:
+			if refSites != content.AllSites && h.site != site {
+				continue
+			}
+			if ok, err := c.allowed(ctx, GlobalAbility(content.ActionView, h.owner)); err != nil {
+				return nil, err
+			} else if !ok {
+				continue
+			}
+		case holderTerm:
+			if ok, err := c.allowed(ctx, TermAbility(content.TermView, h.owner)); err != nil {
+				return nil, err
+			} else if !ok {
+				continue
+			}
+		}
+		seen := map[string]bool{}
+		for _, n := range spec.nodes(c.types, h.bp.Fields, h.data) {
+			if seen[n.DefinitionPath] {
+				continue
+			}
+			seen[n.DefinitionPath] = true
+			kind := ReferenceGlobal
+			if h.kind == holderTerm {
+				kind = ReferenceTerm
+			}
+			out = append(out, AssetReference{
+				Kind: kind, Collection: h.owner, CollectionTitle: h.ownerTitle,
+				ID: h.key, Slug: h.key, Title: h.title,
+				Field: n.DefinitionPath, FieldDisplay: nodeDisplay(n), Site: h.site,
+			})
+		}
 	}
 
 	return out, nil

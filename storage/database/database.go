@@ -1,9 +1,10 @@
 // Package database is Skriveri's database storage driver for content. It
-// stores entries, the stored data of terms, the values of global sets, and
-// revisions in the application's own database through Laravel Go's
+// stores entries, the stored data of terms, the values of global sets,
+// revisions, and form submissions in the application's own database through Laravel Go's
 // database layer (package go.laravel.com/db), in the tables
-// skriveri_entries, skriveri_terms, skriveri_globals (see [Globals]), and
-// skriveri_revisions (see [Revisions]), which the migrations in
+// skriveri_entries, skriveri_terms, skriveri_globals (see [Globals]),
+// skriveri_revisions (see [Revisions]), and skriveri_submissions (see
+// [Submissions]), which the migrations in
 // storage/database/migrations create when the application runs migrate.
 // Collections, blueprints, taxonomies, and global set definitions are
 // configuration, which always stays in YAML files: open a flat-file store
@@ -55,7 +56,10 @@
 // through the collection's blueprint, as the flat-file driver does:
 //
 //   - A field the blueprint defines gets its field type's normalised Go type
-//     (string, bool, int64, time.Time, or []string). A stored value the
+//     (string, bool, int64, time.Time, or []string). A compound field's
+//     value (a group's map[string]any, a grid's or replicator's []any of
+//     map[string]any) is normalised at every depth through the field type
+//     registry, so a nested date is a time.Time too. A stored value the
 //     field type refuses, for example after the blueprint changed, is kept
 //     as decoded.
 //   - Any other key is decoded generically: a number without a fraction or
@@ -92,6 +96,10 @@
 //
 //   - use a field of a type the application registered (only the built-in
 //     types' stored forms are known);
+//   - use a compound field (group, grid, or replicator, or an
+//     application's own compound type): its values are objects and lists
+//     of objects, which are not queryable, so a condition or order on one
+//     is answered by the evaluator's rules;
 //   - compare a field with a value of another kind than it holds (a time
 //     with a text field, a number beyond ±2^53, text with a NUL or invalid
 //     UTF-8);

@@ -13,6 +13,8 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/laraveltest"
 
@@ -22,19 +24,39 @@ import (
 	"github.com/caskstack/skriveri/storage/flatfile"
 )
 
+// rootDatabaseURL names the environment variable that runs this package's
+// database-driver tests on a database server instead of in-memory SQLite:
+// a postgres://, mysql://, or mariadb:// URL, such as
+// postgres://postgres@127.0.0.1/skriveri_test. RefreshDatabase works in
+// numbered copies beside the database it names (skriveri_test_test_1, ...),
+// which it creates, so the user must be allowed to create databases.
+const rootDatabaseURL = "SKRIVERI_TEST_DATABASE_URL"
+
 // withSQLite lists the SQLite driver, as an application with a SQLite
 // database does.
 var withSQLite = laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
 	options.Drivers = append(options.Drivers, sqlite.Driver)
 })
 
-// onDatabase runs Skriveri with the database driver on an in-memory SQLite
-// database, migrated and wrapped in a transaction by RefreshDatabase, as an
-// application's tests would.
+// withServerDrivers lists the drivers of the database servers.
+var withServerDrivers = laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
+	options.Drivers = append(options.Drivers, postgres.Driver, mysql.Driver)
+})
+
+// onDatabase runs Skriveri with the database driver, migrated and wrapped in
+// a transaction by RefreshDatabase, as an application's tests would: on an
+// in-memory SQLite database, or on the server SKRIVERI_TEST_DATABASE_URL
+// names.
 func onDatabase() []laraveltest.Option {
+	url := "sqlite::memory:"
+	if server := os.Getenv(rootDatabaseURL); server != "" {
+		url = server
+	}
+
 	return []laraveltest.Option{
 		withSQLite,
-		laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": "sqlite::memory:"}),
+		withServerDrivers,
+		laraveltest.Env(map[string]string{"SKRIVERI_DRIVER": "database", "DATABASE_URL": url}),
 		laraveltest.RefreshDatabase,
 	}
 }

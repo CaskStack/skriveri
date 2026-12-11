@@ -432,7 +432,7 @@ function DeleteAssetDialog({ api, asset, onClose }: { api: AssetsApi; asset: Ass
             (references) => !cancelled && setRefs({ loading: false, references }),
             (err) =>
                 !cancelled &&
-                setRefs({ loading: false, references: [], error: err instanceof ApiError ? err.message : 'The entries that use this file couldn’t be checked.' }),
+                setRefs({ loading: false, references: [], error: err instanceof ApiError ? err.message : 'What uses this file couldn’t be checked.' }),
         );
 
         return () => {
@@ -484,22 +484,22 @@ function DeleteAssetDialog({ api, asset, onClose }: { api: AssetsApi; asset: Ass
                                     {refs.loading ? (
                                         <p className="flex items-center gap-2 text-sm text-muted">
                                             <Spinner />
-                                            Checking which entries use it…
+                                            Checking what uses it…
                                         </p>
                                     ) : refs.error ? (
                                         <p className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">{refs.error}</p>
                                     ) : references.length === 0 ? (
-                                        <p className="text-sm text-muted">No entries use this file.</p>
+                                        <p className="text-sm text-muted">No entries, global sets, or terms use this file.</p>
                                     ) : (
                                         <div className="rounded-md border border-warning/40 bg-warning-soft/60 p-3">
                                             <p className="text-sm font-medium text-ink">
                                                 {references.length === 1
-                                                    ? '1 entry uses this file. It will show a missing file until you change it:'
-                                                    : `${references.length} entries use this file. They will show a missing file until you change them:`}
+                                                    ? '1 item uses this file. It will show a missing file until you change it:'
+                                                    : `${references.length} items use this file. They will show a missing file until you change them:`}
                                             </p>
                                             <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-sm">
                                                 {references.map((r) => (
-                                                    <li key={`${r.collection}/${r.id}/${r.field}`} className="flex min-w-0 items-baseline gap-1.5">
+                                                    <li key={`${r.kind ?? 'entry'}/${r.site ?? ''}/${r.collection}/${r.id}/${r.field}`} className="flex min-w-0 items-baseline gap-1.5">
                                                         <Link href={r.edit_url} className="truncate text-accent underline-offset-2 hover:underline">
                                                             {r.title || r.slug}
                                                         </Link>

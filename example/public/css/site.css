@@ -197,3 +197,41 @@ code { font-family: var(--mono); font-size: 0.875em; background: var(--code-bg);
     .section { margin-top: 3rem; }
     .lead { font-size: 1.075rem; }
 }
+
+/* A form an editor placed on a page (the form field): Skriveri's partial adds
+   only skriveri-form classes, so the site styles them. */
+.page-form { margin-top: 2.5rem; padding: 1.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.skriveri-form__field { margin: 0 0 1.1rem; padding: 0; border: 0; }
+.skriveri-form__label, .skriveri-form__legend { display: block; margin-bottom: 0.35rem; padding: 0; font-weight: 600; font-size: 0.95rem; }
+.skriveri-form__required { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+.skriveri-form__instructions { margin: 0 0 0.4rem; color: var(--muted); font-size: 0.9rem; }
+.skriveri-form__input { display: block; width: 100%; padding: 0.6rem 0.75rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; }
+textarea.skriveri-form__input { min-height: 8rem; resize: vertical; }
+.skriveri-form__input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.skriveri-form__field--invalid .skriveri-form__input { border-color: #b3261e; }
+.skriveri-form__error { margin: 0.35rem 0 0; color: #b3261e; font-size: 0.9rem; font-weight: 550; }
+@media (prefers-color-scheme: dark) { .skriveri-form__error, .skriveri-form__errors { color: #f2b8b5; } .skriveri-form__field--invalid .skriveri-form__input { border-color: #f2b8b5; } }
+.skriveri-form__errors { margin: 0 0 1.25rem; padding: 0.85rem 1rem; border: 1px solid #b3261e; border-radius: 9px; color: #b3261e; }
+.skriveri-form__errors-title { margin: 0 0 0.35rem; font-weight: 600; }
+.skriveri-form__errors-list { margin: 0; padding-left: 1.2rem; }
+.skriveri-form__submit { display: inline-block; padding: 0.6rem 1.1rem; font: inherit; font-weight: 550; font-size: 0.975rem; color: var(--bg); background: var(--accent); border: 1px solid var(--accent); border-radius: 9px; cursor: pointer; }
+.skriveri-form__submit:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+.skriveri-form__submit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skriveri-form__success { margin: 0; padding: 0.85rem 1rem; background: var(--accent-soft); border-radius: 9px; font-weight: 550; }
+.skriveri-form__restricted { margin: 0; color: var(--muted); }
+
+/* Blocks: the sections a page's blocks field renders, one view each (resources/views/blocks). */
+.block + .block { margin-top: 3rem; }
+.block h2 { font-size: 1.4rem; margin: 0 0 1rem; }
+.block-text .prose > :last-child { margin-bottom: 0; }
+
+.block-quote blockquote { margin: 0; padding: 0.25rem 0 0.25rem 1.25rem; border-left: 3px solid var(--accent); font-family: var(--serif); font-size: 1.35rem; line-height: 1.4; }
+.block-cite { margin: 0.75rem 0 0 1.25rem; color: var(--muted); font-size: 0.9rem; }
+
+.block-facts dl { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr; gap: 0.6rem 2rem; margin: 0; }
+.block-facts dt { color: var(--muted); font-size: 0.95rem; }
+.block-facts dd { margin: 0; font-weight: 550; }
+@media (max-width: 40rem) { .block-facts dl { grid-template-columns: 1fr; gap: 0.15rem; } .block-facts dd { margin-bottom: 0.6rem; } }
+
+.block-image img { display: block; max-width: 100%; height: auto; border-radius: 10px; }
+.block-image figcaption { margin-top: 0.5rem; color: var(--muted); font-size: 0.9rem; }

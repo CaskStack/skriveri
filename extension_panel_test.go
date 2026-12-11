@@ -53,6 +53,7 @@ func TestThePanelSharesTheUserAndWhatTheyCanDo(t *testing.T) {
 			"problems":   false,
 			"taxonomies": map[string]any{},
 			"globals":    map[string]any{},
+			"forms":      map[string]any{"create": false, "forms": map[string]any{}},
 		})
 
 	// nav lists only the collections the user may view.

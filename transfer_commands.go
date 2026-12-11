@@ -2,14 +2,12 @@ package skriveri
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
@@ -538,29 +536,13 @@ func slugConflictMessage(e *content.Entry, holder string) string {
 
 // sameEntry reports whether saving b over a would change nothing a store
 // keeps: the collection, site, origin, slug, status, date, and data. Data
-// is compared as JSON, so the same value read by two drivers compares
-// equal.
+// is compared in plain form ([content.SameData]), at every depth, so the
+// same value read by two drivers compares equal, a time in any location
+// among them.
 func sameEntry(a, b *content.Entry) bool {
 	if a.Collection != b.Collection || a.Site != b.Site || a.Origin != b.Origin || a.Slug != b.Slug || status(a) != status(b) || !a.Date.Equal(b.Date) {
 		return false
 	}
-	ja, errA := json.Marshal(normalTimes(a.Data))
-	jb, errB := json.Marshal(normalTimes(b.Data))
 
-	return errA == nil && errB == nil && string(ja) == string(jb)
-}
-
-// normalTimes returns data with its top-level times in UTC, so a time's
-// location does not make two equal values differ.
-func normalTimes(data map[string]any) map[string]any {
-	out := make(map[string]any, len(data))
-	for k, v := range data {
-		if t, ok := v.(time.Time); ok {
-			out[k] = t.UTC()
-			continue
-		}
-		out[k] = v
-	}
-
-	return out
+	return content.SameData(a.Data, b.Data)
 }

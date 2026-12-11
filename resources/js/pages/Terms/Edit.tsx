@@ -1,14 +1,17 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { Spinner } from '../../components/Spinner';
 import { emptyValue } from '../../fields';
-import { FieldError, FieldShell, fieldId } from '../../fields/FieldShell';
+import { FieldErrorsProvider } from '../../fields/FieldErrors';
+import { FieldError, FieldShell } from '../../fields/FieldShell';
 import { SlugInput } from '../../fields/SlugInput';
 import { termPermission, useCan } from '../../lib/can';
 import { formatDateTime, formatRelative } from '../../lib/dates';
+import { compareOrder, errorLabel as errorSummaryLabel, errorOrder, errorTargetId, summaryKeys, topLevelError, valuePathOf } from '../../lib/fieldErrors';
+import { focusValuePath } from '../../lib/structured';
 import { cpUrl } from '../../lib/paths';
 import { termSlug } from '../../lib/terms';
 import type { Blueprint, Term, TermsEditProps } from '../../types';
@@ -35,20 +38,12 @@ export default function TermsEdit() {
     return <TermForm key={term?.slug ?? `new-${taxonomy.handle}`} />;
 }
 
-function errorLabel(key: string, blueprint: Blueprint): string {
-    if (key === 'slug') return 'Slug';
-    if (key === 'title') return 'Title';
-    const handle = key.startsWith('data.') ? key.slice(5).split('.')[0] : key;
-    const field = blueprint.fields.find((f) => f.handle === handle);
-
-    return field ? field.display || field.handle : key;
+function errorLabel(key: string, errors: Record<string, string>, blueprint: Blueprint): string {
+    return errorSummaryLabel(key, errors, blueprint.fields, (k) => (k === 'slug' ? 'Slug' : k === 'title' ? 'Title' : k));
 }
 
 function errorTarget(key: string): string {
-    if (key === 'slug') return 'term-slug';
-    if (key === 'title') return 'term-title';
-
-    return fieldId(key.startsWith('data.') ? key.slice(5).split('.')[0] : key);
+    return errorTargetId(key, (k) => (k === 'slug' ? 'term-slug' : k === 'title' ? 'term-title' : k));
 }
 
 function TermForm() {
@@ -61,30 +56,26 @@ function TermForm() {
 
     const form = useForm<FormShape>(initialValues(blueprint, term));
     // The rename dialog's errors are its own; this form shows the rest.
-    const errors = Object.fromEntries(Object.entries(form.errors as Record<string, string>).filter(([key]) => key !== 'merge' && (creating || key !== 'slug')));
-    const order = (key: string) => {
-        if (key === 'title') return -2;
-        if (key === 'slug') return -1;
-        const handle = key.startsWith('data.') ? key.slice(5).split('.')[0] : key;
-        const index = blueprint.fields.findIndex((f) => f.handle === handle);
-
-        return index === -1 ? blueprint.fields.length : index;
-    };
-    const errorKeys = Object.keys(errors).sort((a, b) => order(a) - order(b));
+    const formErrors = form.errors as Record<string, string>;
+    const errors = useMemo(
+        () => Object.fromEntries(Object.entries(formErrors).filter(([key]) => key !== 'merge' && (creating || key !== 'slug'))),
+        [formErrors, creating],
+    );
+    // List problems in the order the form shows them; a nested one sits with its field.
+    const errorKeys = useMemo(
+        () =>
+            summaryKeys(errors)
+                .map((key) => ({ key, order: errorOrder(key, blueprint.fields, form.data.data, (k) => (k === 'title' ? -2 : k === 'slug' ? -1 : blueprint.fields.length)) }))
+                .sort((a, b) => compareOrder(a.order, b.order))
+                .map((e) => e.key),
+        [errors, blueprint.fields, form.data.data],
+    );
     const summaryRef = useRef<HTMLDivElement>(null);
 
     const setField = useCallback(
         (handle: string, value: unknown) => form.setData((prev) => ({ ...prev, data: { ...prev.data, [handle]: value } })),
         [form.setData],
     );
-    const fieldError = (handle: string): string | undefined => {
-        const key = `data.${handle}`;
-        if (errors[key]) return errors[key];
-        const nested = errorKeys.find((k) => k.startsWith(`${key}.`));
-
-        return nested ? errors[nested] : undefined;
-    };
-
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
         if (form.processing || readOnly) return;
@@ -199,6 +190,13 @@ function TermForm() {
                                             href={`#${errorTarget(key)}`}
                                             className="text-ink underline decoration-danger/40 underline-offset-2 hover:decoration-danger"
                                             onClick={(event) => {
+                                                const path = valuePathOf(key);
+                                                if (path !== null) {
+                                                    // A value inside a compound field may be hidden in a collapsed set.
+                                                    if (focusValuePath(path)) event.preventDefault();
+
+                                                    return;
+                                                }
                                                 const target = document.getElementById(errorTarget(key));
                                                 if (target) {
                                                     event.preventDefault();
@@ -207,7 +205,7 @@ function TermForm() {
                                                 }
                                             }}
                                         >
-                                            <span className="font-medium">{errorLabel(key, blueprint)}:</span> {errors[key]}
+                                            <span className="font-medium">{errorLabel(key, errors, blueprint)}:</span> {errors[key]}
                                         </a>
                                     </li>
                                 ))}
@@ -262,18 +260,21 @@ function TermForm() {
                                     {errors.slug && <FieldError id="term-slug-error" message={errors.slug} />}
                                 </div>
                             )}
-                            {blueprint.fields.map((field) => (
-                                <FieldShell
-                                    key={field.handle}
-                                    field={field}
-                                    value={form.data.data[field.handle]}
-                                    onChange={(value) => setField(field.handle, value)}
-                                    error={fieldError(field.handle)}
-                                    values={form.data.data}
-                                    entryOptions={options?.entries ?? {}}
-                                    termOptions={options?.terms ?? {}}
-                                />
-                            ))}
+                            <FieldErrorsProvider errors={errors} clearErrors={form.clearErrors as (...keys: string[]) => void}>
+                                {blueprint.fields.map((field) => (
+                                    <FieldShell
+                                        key={field.handle}
+                                        field={field}
+                                        value={form.data.data[field.handle]}
+                                        onChange={(value) => setField(field.handle, value)}
+                                        error={topLevelError(field, errors)}
+                                        values={form.data.data}
+                                        entryOptions={options?.entries ?? {}}
+                                        termOptions={options?.terms ?? {}}
+                                        formOptions={options?.forms ?? {}}
+                                    />
+                                ))}
+                            </FieldErrorsProvider>
                         </section>
 
                         <aside aria-label="Term details" className="space-y-4 lg:sticky lg:top-20">

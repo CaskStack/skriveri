@@ -2,6 +2,7 @@ package skriveri
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/caskstack/skriveri/content"
@@ -24,14 +25,27 @@ func termChange(ctx context.Context, from, to string) context.Context {
 	return WithRevisionMessage(ctx, msg)
 }
 
-// saveTermRewrite saves an entry whose terms a rename or delete changed,
-// and records its revision where its collection has revisions on. The
-// history is taken before the change, so mutate is called after it.
-func (c *CMS) saveTermRewrite(ctx context.Context, s storage.Store, e *content.Entry, mutate func()) error {
+// saveTermRewrite rewrites an entry whose terms a rename or delete changes,
+// and records its revision where its collection has revisions on. It reads
+// the entry again just before changing it, so an edit made since the entry
+// was found is kept, and change gets that fresh copy: it applies the
+// rewrite and reports whether the copy still held the term. An entry that
+// no longer holds it, or no longer exists, is left alone, and the result is
+// false. The history is taken before the change.
+func (c *CMS) saveTermRewrite(ctx context.Context, s storage.Store, id string, change func(*content.Entry) bool) (bool, error) {
+	e, err := s.Entries().Find(ctx, id)
+	if errors.Is(err, storage.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
 	h := c.entryHistory(ctx, s, e)
-	mutate()
+	if !change(e) {
+		return false, nil
+	}
 	if err := s.Entries().Save(ctx, e); err != nil {
-		return err
+		return false, err
 	}
 	if h != nil {
 		saved, err := s.Entries().Find(ctx, e.ID)
@@ -41,20 +55,30 @@ func (c *CMS) saveTermRewrite(ctx context.Context, s storage.Store, e *content.E
 		h.recordEntry(ctx, saved)
 	}
 
-	return nil
+	return true, nil
 }
 
-// saveGlobalTermRewrite saves a global set's values whose terms a rename
-// or delete changed, and records their revision where the set has
-// revisions on. As with saveTermRewrite, mutate makes the change once the
-// history has the values before it.
-func (c *CMS) saveGlobalTermRewrite(ctx context.Context, s storage.Store, values *content.GlobalValues, mutate func()) error {
-	h := c.globalHistory(ctx, s, values.Handle, values.Site)
-	mutate()
+// saveGlobalTermRewrite rewrites a global set's values whose terms a rename
+// or delete changes, and records their revision where the set has
+// revisions on. As with saveTermRewrite, it reads the values again just
+// before changing them, and change reports whether that copy still held
+// the term.
+func (c *CMS) saveGlobalTermRewrite(ctx context.Context, s storage.Store, handle, site string, change func(*content.GlobalValues) bool) (bool, error) {
+	values, err := s.Globals().FindInSite(ctx, handle, site)
+	if errors.Is(err, storage.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	h := c.globalHistory(ctx, s, handle, site)
+	if !change(values) {
+		return false, nil
+	}
 	if err := s.Globals().Save(ctx, values); err != nil {
-		return err
+		return false, err
 	}
 	h.recordGlobal(ctx, values.Data)
 
-	return nil
+	return true, nil
 }

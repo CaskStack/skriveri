@@ -179,8 +179,10 @@ const AttrCollection = "collection"
 // attribute: queries choose a site with [EntryQuery.Site].
 const AttrSite = "site"
 
-// CloneData returns a deep copy of a data map: nested maps and slices are
-// copied, other values are copied by assignment.
+// CloneData returns a deep copy of a data map: nested maps and slices
+// (map[string]any, []any, []map[string]any, []string, []int64) are copied
+// at every depth, so a compound value shares nothing with the original;
+// other values are copied by assignment.
 func CloneData(data map[string]any) map[string]any {
 	if data == nil {
 		return nil
@@ -215,6 +217,15 @@ func cloneValue(v any) any {
 			return x
 		}
 		return append([]int64{}, x...)
+	case []map[string]any:
+		if x == nil {
+			return x
+		}
+		out := make([]map[string]any, len(x))
+		for i, item := range x {
+			out[i] = CloneData(item)
+		}
+		return out
 	}
 	return v
 }

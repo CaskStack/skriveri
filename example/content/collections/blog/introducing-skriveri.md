@@ -1,9 +1,9 @@
 ---
 id: 01M96QA4GS4M46KEJZK412P880
-created_at: 2026-12-06T22:22:33Z
-updated_at: 2026-12-06T22:22:33Z
 status: published
 date: 2026-10-14
+created_at: 2026-12-06T22:22:33Z
+updated_at: 2026-12-06T22:22:33Z
 title: Introducing Skriveri
 excerpt: Skriveri is a content management system for Laravel Go. Install one package and your application gets collections, blueprints, a control panel, and an MCP server for agents.
 featured: true

@@ -2,6 +2,7 @@ package skriveri
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 )
 
@@ -36,7 +37,7 @@ func (s mcpService) DeleteAssetJSON(ctx context.Context, path string) (map[strin
 	}
 	list := make([]map[string]any, len(refs))
 	for i, ref := range refs {
-		list[i] = map[string]any{"collection": ref.Collection, "id": ref.ID, "slug": ref.Slug, "title": ref.Title, "field": ref.Field}
+		list[i] = map[string]any{"kind": cmp.Or(ref.Kind, ReferenceEntry), "collection": ref.Collection, "id": ref.ID, "slug": ref.Slug, "title": ref.Title, "field": ref.Field, "site": ref.Site}
 	}
 
 	return map[string]any{"deleted": path, "references": list}, nil

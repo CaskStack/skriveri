@@ -110,7 +110,7 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 	var entry any
 	props := inertia.Props{
 		"collection": collectionJSON(col),
-		"blueprint":  blueprintJSON(bp, col),
+		"blueprint":  blueprintJSON(c.FieldTypes(), bp, col),
 		"options":    options,
 	}
 	if e != nil {
@@ -456,15 +456,14 @@ func (c *CMS) saveFailure(r *web.Request, e *content.Entry, err error) *web.Resp
 	switch {
 	case errors.As(err, &verr):
 		bp, _ := c.Blueprint(r, e.Collection)
+		scope := errorScope{types: c.FieldTypes(), bp: bp, data: e.Data}
 		var invalid validation.Errors
 		for _, fe := range verr.Errors {
 			key := fe.Field
 			if !content.IsReserved(key) {
 				key = "data." + key
 			}
-			if len(invalid.Messages(key)) == 0 {
-				invalid.Add(key, panelMessage(fe, bp))
-			}
+			scope.addError(&invalid, key, fe)
 		}
 		return invalidResponse(r, invalid)
 	case errors.As(err, &taken):

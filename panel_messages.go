@@ -1,8 +1,12 @@
 package skriveri
 
 import (
+	"cmp"
 	"fmt"
+	"strconv"
 	"strings"
+
+	"go.laravel.com/validation"
 
 	"github.com/caskstack/skriveri/content"
 )
@@ -16,8 +20,24 @@ import (
 // application's own field types, keep the service layer's message.
 
 // panelMessage returns the control panel's wording of a validation error.
-// bp is the blueprint of the entry's collection, or nil.
+// bp is the blueprint of the entry's collection, or nil. A nested field's
+// error is worded from its own field when the blueprint is enough to find
+// it; see errorScope for the data that makes it certain.
 func panelMessage(fe content.FieldError, bp *content.Blueprint) string {
+	return errorScope{bp: bp}.message(fe)
+}
+
+// errorScope is what a validation error is read against: the blueprint,
+// the data that was posted (to tell which set a row is), and the field
+// types. data and types may be nil.
+type errorScope struct {
+	types *content.FieldTypes
+	bp    *content.Blueprint
+	data  map[string]any
+}
+
+// message words an error for the people using the panel.
+func (s errorScope) message(fe content.FieldError) string {
 	switch fe.Field {
 	case content.AttrSlug:
 		if fe.Rule == "slug" {
@@ -35,23 +55,246 @@ func panelMessage(fe content.FieldError, bp *content.Blueprint) string {
 			return "Enter a valid date."
 		}
 	}
-	var f content.Field
-	if bp != nil {
-		f, _ = bp.Field(fe.Field)
+	if msg := s.setMessage(fe); msg != "" {
+		return msg
 	}
-	if msg := fieldMessage(fe, f); msg != "" {
+	f, _ := s.field(fe.Field)
+	if _, isItem := content.PathIndex(content.PathBase(fe.Field)); isItem && fe.Rule == "type" && f.Nests() {
+		return "This item can't be read. Remove it and add it again."
+	}
+	if msg := fieldMessage(s.types, fe, f); msg != "" {
 		return msg
 	}
 
 	return sentence(fe.Message)
 }
 
+// field returns the definition of the field a value path names, and
+// whether the blueprint has it. A path to a list's item ("cast.0") names
+// the list's field.
+func (s errorScope) field(path string) (content.Field, bool) {
+	if s.bp == nil {
+		return content.Field{}, false
+	}
+	if dp, ok := content.DefinitionPath(s.types, s.bp.Fields, s.data, path); ok {
+		if f, ok := s.bp.FieldAt(dp); ok {
+			return f, true
+		}
+		if f, ok := s.bp.FieldAt(content.PathParent(dp)); ok {
+			// A path to a replicator's set names the replicator.
+			return f, true
+		}
+	}
+	if s.data == nil {
+		return s.guess(path)
+	}
+
+	return content.Field{}, false
+}
+
+// guess finds a field by a value path without the data: a list's
+// positions are skipped, and a replicator's set is the first that has the
+// next handle.
+func (s errorScope) guess(path string) (content.Field, bool) {
+	fields := s.bp.Fields
+	var sets []content.FieldSet
+	var f content.Field
+	found := false
+	for i, seg := range content.SplitPath(path) {
+		if _, isIndex := content.PathIndex(seg); isIndex && i > 0 {
+			continue
+		}
+		found = false
+		for _, c := range fields {
+			if c.Handle == seg {
+				f, found = c, true
+				break
+			}
+		}
+		for _, set := range sets {
+			for _, c := range set.Fields {
+				if !found && c.Handle == seg {
+					f, found = c, true
+				}
+			}
+		}
+		if !found {
+			return content.Field{}, false
+		}
+		fields, sets = f.Fields, f.Sets
+	}
+
+	return f, found
+}
+
+// setMessage words the errors of a replicator's set itself, at
+// "blocks.2.type" or "blocks.2.enabled", or returns "".
+func (s errorScope) setMessage(fe content.FieldError) string {
+	base := content.PathBase(fe.Field)
+	if base != content.SetTypeKey && base != content.SetEnabledKey {
+		return ""
+	}
+	item := content.PathParent(fe.Field)
+	if _, isIndex := content.PathIndex(content.PathBase(item)); !isIndex {
+		return ""
+	}
+	list, ok := s.field(content.PathParent(item))
+	if !ok || len(list.Sets) == 0 {
+		return ""
+	}
+	if base == content.SetEnabledKey {
+		return "Turn this set on or off."
+	}
+	names := make([]string, len(list.Sets))
+	for i, set := range list.Sets {
+		names[i] = cmp.Or(set.Display, titleize(set.Handle))
+	}
+	if fe.Rule == "required" {
+		return "Choose the kind of set: " + strings.Join(names, ", ") + "."
+	}
+
+	return "Choose one of the sets: " + strings.Join(names, ", ") + "."
+}
+
+// label returns the path to a value as a person reads it, such as
+// "Blocks › 3rd set (Image) › Caption": each field by its display, each
+// list item by its position and, in a replicator, its set. It reads the
+// set of an item from s's data, so it names the set only when it has the
+// data.
+func (s errorScope) label(path string) string {
+	var parts []string
+	var fields []content.Field
+	if s.bp != nil {
+		fields = s.bp.Fields
+	}
+	var value any = s.data
+	var list *content.Field
+	for _, seg := range content.SplitPath(path) {
+		if list != nil {
+			l := *list
+			list = nil
+			if idx, ok := content.PathIndex(seg); ok {
+				item, _ := content.ValueAt(map[string]any{"v": value}, "v."+seg)
+				value = item
+				fields = l.Fields
+				name := ordinal(idx+1) + " row"
+				if len(l.Sets) > 0 {
+					name, fields = ordinal(idx+1)+" set", nil
+					row, _ := item.(map[string]any)
+					t, _ := row[content.SetTypeKey].(string)
+					for _, set := range l.Sets {
+						if set.Handle == t {
+							name += " (" + cmp.Or(set.Display, titleize(set.Handle)) + ")"
+							fields = set.Fields
+						}
+					}
+				}
+				parts = append(parts, name)
+				continue
+			}
+		}
+		obj, _ := value.(map[string]any)
+		value = obj[seg]
+		var f content.Field
+		known := false
+		for _, c := range fields {
+			if c.Handle == seg {
+				f, known = c, true
+				break
+			}
+		}
+		if !known {
+			parts = append(parts, titleize(seg))
+			fields = nil
+			continue
+		}
+		parts = append(parts, fieldDisplay(f))
+		fields = nil
+		switch shape, _ := compoundShape(s.types, f); {
+		case shape == content.ShapeGroup:
+			fields = f.Fields
+		case shape == content.ShapeGrid || shape == content.ShapeReplicator || len(f.Sets) > 0:
+			list = &f
+		case f.Nests() && isListValue(value):
+			list = &f
+		case f.Nests():
+			fields = f.Fields
+		}
+	}
+
+	return strings.Join(parts, " › ")
+}
+
+func isListValue(v any) bool {
+	switch v.(type) {
+	case []any, []map[string]any:
+		return true
+	}
+
+	return false
+}
+
+// ordinal writes n as "1st", "2nd", "3rd", "4th", "11th", "21st".
+func ordinal(n int) string {
+	suffix := "th"
+	if n%100 < 11 || n%100 > 13 {
+		switch n % 10 {
+		case 1:
+			suffix = "st"
+		case 2:
+			suffix = "nd"
+		case 3:
+			suffix = "rd"
+		}
+	}
+
+	return strconv.Itoa(n) + suffix
+}
+
+// errorLabelPrefix starts the keys that carry a nested error's label.
+const errorLabelPrefix = "label."
+
+// addError adds a validation error to invalid under key, keeping the first
+// message of a key. A key of a nested value (its path has more than one
+// segment) also gets its label under errorLabelPrefix + key.
+func (s errorScope) addError(invalid *validation.Errors, key string, fe content.FieldError) {
+	if len(invalid.Messages(key)) > 0 {
+		return
+	}
+	invalid.Add(key, s.message(fe))
+	if strings.Contains(fe.Field, content.PathSeparator) {
+		invalid.Add(errorLabelPrefix+key, s.label(fe.Field))
+	}
+}
+
 // fieldMessage words an error with a data field, or returns "" for a rule
 // it doesn't know.
-func fieldMessage(fe content.FieldError, f content.Field) string {
+func fieldMessage(types *content.FieldTypes, fe content.FieldError, f content.Field) string {
 	switch fe.Rule {
 	case "required":
+		switch shape, _ := compoundShape(types, f); shape {
+		case content.ShapeGrid:
+			return "Add at least one row."
+		case content.ShapeReplicator:
+			return "Add at least one set."
+		case content.ShapeGroup:
+			return "Fill in at least one field in this group."
+		}
 		return "This field is required."
+	case "min_rows":
+		if n, ok := param(fe, f, "min", "min_rows"); ok {
+			return fmt.Sprintf("Add at least %s.", count(n, "row", "rows"))
+		}
+	case "max_rows":
+		if n, ok := param(fe, f, "max", "max_rows"); ok {
+			return fmt.Sprintf("Use %s or fewer.", count(n, "row", "rows"))
+		}
+	case "max_sets":
+		if n, ok := param(fe, f, "max", "max_sets"); ok {
+			return fmt.Sprintf("Use %s or fewer.", count(n, "set", "sets"))
+		}
+	case "set_type":
+		return "Choose one of the available sets."
 	case "max_length":
 		if n, ok := param(fe, f, "max", "max_length"); ok {
 			return fmt.Sprintf("Must be %d characters or fewer.", n)
@@ -69,6 +312,12 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 		return "Choose one of: " + strings.Join(labels, ", ") + "."
 	case "max_items":
 		n, ok := param(fe, f, "max", "max_items")
+		switch shape, _ := compoundShape(types, f); shape {
+		case content.ShapeGrid, content.ShapeGroup:
+			return fmt.Sprintf("Use %s or fewer.", count(cmp.Or(n, content.MaxListItems), "row", "rows"))
+		case content.ShapeReplicator:
+			return fmt.Sprintf("Use %s or fewer.", count(cmp.Or(n, content.MaxListItems), "set", "sets"))
+		}
 		if !ok {
 			return ""
 		}
@@ -80,7 +329,10 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 		}
 		return fmt.Sprintf("Choose %s or fewer.", count(n, "item", "items"))
 	case "unique":
-		return "Each item can be chosen only once."
+		switch f.Type {
+		case "select", "entries", "assets", content.TermsFieldType:
+			return "Each item can be chosen only once."
+		}
 	case "min", "max":
 		lo, hasLo := toInt(f.Config["min"])
 		hi, hasHi := toInt(f.Config["max"])
@@ -128,6 +380,14 @@ func fieldMessage(fe content.FieldError, f content.Field) string {
 			return "Must be a list of asset paths."
 		case content.TermsFieldType:
 			return "Must be a list of terms."
+		}
+		switch shape, _ := compoundShape(types, f); shape {
+		case content.ShapeGroup:
+			return "Must be a group of fields."
+		case content.ShapeGrid:
+			return "Must be a list of rows."
+		case content.ShapeReplicator:
+			return "Must be a list of sets."
 		}
 	}
 

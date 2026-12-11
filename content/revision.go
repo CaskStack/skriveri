@@ -284,8 +284,18 @@ func SameData(a, b map[string]any) bool {
 func sameValue(a, b any) bool {
 	switch x := a.(type) {
 	case map[string]any:
+		// Both are plain already: compare without converting again.
 		y, ok := b.(map[string]any)
-		return ok && SameData(x, y)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for k, v := range x {
+			w, ok := y[k]
+			if !ok || !sameValue(v, w) {
+				return false
+			}
+		}
+		return true
 	case []string:
 		y, ok := b.([]string)
 		if !ok || len(x) != len(y) {
@@ -394,6 +404,13 @@ func PlainValue(v any) any {
 		return out
 	case map[string]any:
 		return PlainData(x)
+	case []map[string]any:
+		// A list of objects, such as an upload field's files.
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = PlainData(item)
+		}
+		return out
 	case fmt.Stringer:
 		return x.String()
 	}

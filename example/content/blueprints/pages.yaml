@@ -7,3 +7,73 @@ fields:
   - handle: content
     type: markdown
     display: Content
+  - handle: form
+    type: form
+    display: Form
+    instructions: Shown below the page's text. Choose one of the forms made under Forms, or none.
+  - handle: blocks
+    type: replicator
+    display: Blocks
+    instructions: Sections shown below the page's text, in this order.
+    config:
+      max_sets: 30
+    sets:
+      - handle: text
+        display: Text
+        fields:
+          - handle: body
+            type: markdown
+            display: Text
+            required: true
+      - handle: quote
+        display: Quote
+        fields:
+          - handle: text
+            type: textarea
+            display: Quote
+            required: true
+          - handle: cite
+            type: text
+            display: Who said it
+      - handle: image
+        display: Image
+        fields:
+          - handle: photo
+            type: assets
+            display: Image
+            config:
+              max_items: 1
+          - handle: caption
+            type: text
+            display: Caption
+      - handle: facts
+        display: Facts
+        instructions: A short list of labelled facts.
+        fields:
+          - handle: heading
+            type: text
+            display: Heading
+          - handle: items
+            type: grid
+            display: Facts
+            config:
+              max_rows: 12
+            fields:
+              - handle: label
+                type: text
+                display: Label
+                required: true
+              - handle: value
+                type: text
+                display: Value
+                required: true
+      - handle: signup
+        display: Form
+        fields:
+          - handle: heading
+            type: text
+            display: Heading
+          - handle: form
+            type: form
+            display: Form
+            required: true
