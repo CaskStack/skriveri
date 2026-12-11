@@ -170,6 +170,9 @@ type Entries struct {
 	// planned, when set, is told whether each query and count ran in SQL.
 	// Tests set it.
 	planned func(inSQL bool)
+	// reindexed, when set, is called after each batch Reindex writes.
+	// Tests set it.
+	reindexed func()
 }
 
 var (

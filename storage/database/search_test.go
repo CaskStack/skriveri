@@ -123,3 +123,122 @@ func TestSearchExistingRows(t *testing.T) {
 		check("after reindexing again", bergen, "beta", true)
 	})
 }
+
+// withField returns the compound blueprint with the field handle made
+// into f, or left out when f is nil.
+func withField(handle string, f *content.Field) *content.Blueprint {
+	bp := storagetest.CompoundBlueprint()
+	var fields []content.Field
+	for _, g := range bp.Fields {
+		switch {
+		case g.Handle != handle:
+			fields = append(fields, g)
+		case f != nil:
+			fields = append(fields, *f)
+		}
+	}
+	bp.Fields = fields
+	return bp
+}
+
+// TestSearchAFieldThatStoppedBeingCompound checks rows indexed while a
+// field was a replicator, whose search column still holds the nested text
+// under the field's key: once the field is a text field, or is gone, a
+// search naming it runs in memory and finds what the evaluator finds
+// (nothing, since the value is a list), until a save or Reindex drops the
+// stale strings and the search runs in SQL again.
+func TestSearchAFieldThatStoppedBeingCompound(t *testing.T) {
+	for name, f := range map[string]*content.Field{"now text": {Handle: "blocks", Type: "text"}, "removed": nil} {
+		t.Run(name, func(t *testing.T) {
+			dialects(t, func(t *testing.T, ctx context.Context, conn *db.DB) {
+				var inSQL bool
+				store := newStore(t, ctx, database.WithPlanObserver(func(b bool) { inSQL = b }))
+				entries := store.Entries().(*database.Entries)
+				configureStructured(t, ctx, store)
+				for _, slug := range []string{"alpha", "beta"} {
+					data := storagetest.CompoundData()
+					if slug == "beta" {
+						delete(data, "blocks")
+					}
+					if err := entries.Save(ctx, &content.Entry{Collection: "structured", Slug: slug, Data: data}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				q := content.NewQuery("structured").WithSearch("night manager", "title", "blocks")
+				check := func(when string, wantSQL bool) {
+					t.Helper()
+					got, err := entries.Query(ctx, q)
+					if err != nil || len(got) != 0 || inSQL != wantSQL {
+						t.Errorf("%s: search %q = %s, %v (in SQL %v); want [] (in SQL %v)", when, q.Search, slugList(got), err, inSQL, wantSQL)
+					}
+					if n, err := entries.Count(ctx, q); err != nil || n != 0 {
+						t.Errorf("%s: Count = %d, %v", when, n, err)
+					}
+				}
+				if got, err := entries.Query(ctx, q); err != nil || slugList(got) != "[alpha]" || !inSQL {
+					t.Fatalf("as a replicator: %s, %v (in SQL %v)", slugList(got), err, inSQL)
+				}
+				if err := store.Blueprints().Save(ctx, withField("blocks", f)); err != nil {
+					t.Fatal(err)
+				}
+				check("after the change", false)
+				// Both rows hold a fingerprint for blocks, which beta
+				// left empty.
+				if n, err := entries.Reindex(ctx, "structured"); err != nil || n != 2 {
+					t.Errorf("Reindex = %d, %v; want 2 rows changed", n, err)
+				}
+				check("after reindexing", true)
+			})
+		})
+	}
+}
+
+// TestReindexNoticesABlueprintChangedWhileItRuns checks that a blueprint
+// changed under a running Reindex is reported, not passed over: the rows
+// indexed with the old definition still search correctly, in memory, and
+// a second run catches them up.
+func TestReindexNoticesABlueprintChangedWhileItRuns(t *testing.T) {
+	dialects(t, func(t *testing.T, ctx context.Context, conn *db.DB) {
+		var inSQL bool
+		var change func()
+		store := newStore(t, ctx, database.WithPlanObserver(func(b bool) { inSQL = b }), database.WithReindexBatchHook(func() {
+			if change != nil {
+				change()
+				change = nil
+			}
+		}))
+		entries := store.Entries().(*database.Entries)
+		configureStructured(t, ctx, store)
+		if err := entries.Save(ctx, &content.Entry{Collection: "structured", Slug: "alpha", Data: storagetest.CompoundData()}); err != nil {
+			t.Fatal(err)
+		}
+		// Make the row stale, then change the blueprint again while the
+		// run that would catch it up is going.
+		bp := storagetest.CompoundBlueprint()
+		bp.Fields[1].Fields = append(bp.Fields[1].Fields, content.Field{Handle: "zip", Type: "text"})
+		if err := store.Blueprints().Save(ctx, bp); err != nil {
+			t.Fatal(err)
+		}
+		change = func() {
+			bp.Fields[1].Fields = append(bp.Fields[1].Fields, content.Field{Handle: "region", Type: "text"})
+			if err := store.Blueprints().Save(ctx, bp); err != nil {
+				t.Error(err)
+			}
+		}
+		n, err := entries.Reindex(ctx, "structured")
+		var changed *database.BlueprintChangedError
+		if !errors.As(err, &changed) || changed.Collection != "structured" || n != 1 {
+			t.Fatalf("Reindex = %d, %v; want 1 and a *BlueprintChangedError for structured", n, err)
+		}
+		q := content.NewQuery("structured").WithSearch("oslo", "address")
+		if got, err := entries.Query(ctx, q); err != nil || slugList(got) != "[alpha]" || inSQL {
+			t.Errorf("after the interrupted run: %s, %v (in SQL %v); want [alpha] in memory", slugList(got), err, inSQL)
+		}
+		if n, err := entries.Reindex(ctx, "structured"); err != nil || n != 1 {
+			t.Errorf("Reindex again = %d, %v; want 1", n, err)
+		}
+		if got, err := entries.Query(ctx, q); err != nil || slugList(got) != "[alpha]" || !inSQL {
+			t.Errorf("after the second run: %s, %v (in SQL %v); want [alpha] in SQL", slugList(got), err, inSQL)
+		}
+	})
+}

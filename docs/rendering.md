@@ -756,7 +756,7 @@ SKRIVERI_MARKDOWN_UNSAFE_HTML=true
 
 or in code, `cfg.UnsafeMarkdownHTML = true`. With it on, anyone who can edit an entry can put script on your site.
 
-Rendered HTML is cached in memory per entry, field (or value path, for a field inside a group, grid, or replicator), and update time (the last 1,024 values), so pages don't render the same Markdown on every request; an updated entry renders afresh.
+Rendered HTML is cached in memory per entry, field (or value path, for a field inside a group, grid, or replicator), update time, and the SHA-256 digest of the Markdown (the last 1,024 values, at most 32 MiB), so pages don't render the same Markdown on every request; an updated entry renders afresh, and a render is only ever reused for the very same text. A request showing a live preview renders its Markdown without reading or filling the cache.
 
 ## Testing your site
 

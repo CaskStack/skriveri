@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"go.laravel.com/db"
@@ -102,10 +104,18 @@ func (r *Entries) searchIndex(ctx context.Context, dec *decoder, collection, dat
 // correct results. It makes searches inside compound fields run in SQL
 // again for entries saved before the column held their strings (before
 // this version of Skriveri) or before their blueprint last changed a
-// compound field: until then such a search loads the rows of the
-// collection and runs in memory. It reads and writes 200 rows at a time
-// in ID order, each row in its own statement, so it can run while the
-// site is up; an entry saved meanwhile is indexed by its save.
+// compound field, or made one stop being compound: until then such a
+// search loads the rows of the collection and runs in memory. It reads and
+// writes 200 rows at a time in ID order, each row in its own statement,
+// so it can run while the site is up; an entry saved meanwhile is indexed
+// by its save.
+//
+// It reads each collection's blueprint once. If one changes what the
+// column holds while it runs, the rows it indexed before it noticed carry
+// the old definition's fingerprints: searches stay correct (those rows run
+// in memory, as before the run), but are not caught up, so Reindex returns
+// a *BlueprintChangedError, after finishing the run, saying to run it
+// again.
 func (r *Entries) Reindex(ctx context.Context, collection string) (int, error) {
 	ctx, d, err := r.conn(ctx)
 	if err != nil {
@@ -143,7 +153,7 @@ func (r *Entries) Reindex(ctx context.Context, collection string) (int, error) {
 			return changed, fmt.Errorf("skriveri: cannot reindex entries: %w", err)
 		}
 		if len(rows) == 0 {
-			return changed, nil
+			return changed, r.blueprintsUnchanged(ctx, dec)
 		}
 		for _, rw := range rows {
 			index, err := r.searchIndex(ctx, dec, rw.Collection, rw.Data)
@@ -162,7 +172,55 @@ func (r *Entries) Reindex(ctx context.Context, collection string) (int, error) {
 			}
 		}
 		after = rows[len(rows)-1].ID
+		if r.reindexed != nil {
+			r.reindexed()
+		}
 	}
+}
+
+// BlueprintChangedError is returned by [Entries.Reindex] when a
+// collection's blueprint changed what the search column holds while it
+// ran: the rows it indexed are correct to search, some of them in memory,
+// and running it again catches them up.
+type BlueprintChangedError struct {
+	// Collection is the collection whose blueprint changed.
+	Collection string
+}
+
+// Error says what changed and what to do.
+func (e *BlueprintChangedError) Error() string {
+	return fmt.Sprintf("skriveri: the blueprint of collection %q changed a compound field while its entries were reindexed, so some were indexed with the old definition: searches still find what they should, but run in memory until you reindex again", e.Collection)
+}
+
+// blueprintsUnchanged returns a *BlueprintChangedError when a blueprint
+// dec read has since changed what the search column holds.
+func (r *Entries) blueprintsUnchanged(ctx context.Context, dec *decoder) error {
+	fresh := r.decoder()
+	for _, collection := range slices.Sorted(maps.Keys(dec.blueprints)) {
+		now, err := fresh.blueprint(ctx, collection)
+		if err != nil {
+			return err
+		}
+		if r.searchShape(now) != r.searchShape(dec.blueprints[collection]) {
+			return &BlueprintChangedError{Collection: collection}
+		}
+	}
+	return nil
+}
+
+// searchShape is what, in bp, the search column's value depends on beyond
+// the data: which fields are compound, and their fingerprints.
+func (r *Entries) searchShape(bp *content.Blueprint) string {
+	if bp == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range bp.Fields {
+		if _, ok := r.types.Compound(f.Type); ok {
+			b.WriteString(f.Handle + "\x00" + fingerprint(f) + "\x00")
+		}
+	}
+	return b.String()
 }
 
 // sameJSON reports whether two JSON texts hold the same value: the

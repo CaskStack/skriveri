@@ -110,7 +110,7 @@ func (o *siteOwner) html(f content.Field, path string, v any) (template.HTML, er
 	}
 	key := o.cacheKey + "\x00" + path + "\x00" + o.updated.UTC().Format(time.RFC3339Nano)
 
-	return o.cms.site.markdown.RenderCached(key, src)
+	return o.cms.markdown(o.ctx, key, src)
 }
 
 // SiteValues is a set of field values as the public site's views see

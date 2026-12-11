@@ -6,8 +6,9 @@ package markdown
 import (
 	"bytes"
 	"container/list"
+	"context"
+	"crypto/sha256"
 	"fmt"
-	"hash/fnv"
 	"html/template"
 	"sync"
 	"sync/atomic"
@@ -15,11 +16,26 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/renderer/html"
+
+	"github.com/caskstack/skriveri/internal/sharedcache"
 )
 
 // CacheSize is how many rendered Markdown values a Renderer keeps in
-// memory. The least recently used value goes first.
-const CacheSize = 1024
+// memory, and CacheBytes how many bytes of keys and HTML, counting
+// [EntryOverhead] for each value, whichever limit is reached first. The
+// least recently used value goes first. A value that would count for more
+// than a sixteenth of CacheBytes is rendered every time instead of being
+// kept, so one huge value cannot empty the cache.
+const (
+	CacheSize  = 1024
+	CacheBytes = 32 << 20
+)
+
+// EntryOverhead is what a cached value costs besides the bytes of its key
+// (the caller's key and the 32-byte SHA-256 digest of its source) and of
+// its HTML: the list element, the map entry, and the strings' headers,
+// rounded up.
+const EntryOverhead = 192
 
 // Renderer renders Markdown to HTML and caches what it renders. It is safe
 // for concurrent use.
@@ -44,7 +60,7 @@ func New(unsafe bool) *Renderer {
 		opts = append(opts, goldmark.WithRendererOptions(html.WithUnsafe()))
 	}
 
-	return &Renderer{md: goldmark.New(opts...), cache: newCache(CacheSize)}
+	return &Renderer{md: goldmark.New(opts...), cache: newCache(CacheSize, CacheBytes)}
 }
 
 // Render converts src to HTML.
@@ -59,13 +75,22 @@ func (m *Renderer) Render(src string) (template.HTML, error) {
 }
 
 // RenderCached converts src to HTML, reusing what an earlier call rendered
-// for the same key and source. key names the value, such as an entry's ID,
-// field, and update time; the source's hash is added to it, so a changed
-// value never gets stale HTML even when its update time did not change.
-func (m *Renderer) RenderCached(key, src string) (template.HTML, error) {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(src))
-	key = fmt.Sprintf("%s\x00%d:%x", key, len(src), h.Sum64())
+// for the same key and the same source. key names the value, such as an
+// entry's ID, field, and update time, or is empty; the cache finds a
+// render by key and by the SHA-256 digest of src, so it never returns the
+// HTML of another source: not for a changed value whose update time did
+// not change, and not for a source crafted to collide with another, which
+// a non-cryptographic hash would allow.
+//
+// When ctx is marked by [sharedcache.Bypass], as a request showing a live
+// preview is, the cache is neither read nor written: src is rendered, and
+// the cache is left as it was.
+func (m *Renderer) RenderCached(ctx context.Context, key, src string) (template.HTML, error) {
+	if sharedcache.Bypassed(ctx) {
+		return m.Render(src)
+	}
+	sum := sha256.Sum256([]byte(src))
+	key = key + "\x00" + string(sum[:])
 	if out, ok := m.cache.get(key); ok {
 		return out, nil
 	}
@@ -78,13 +103,21 @@ func (m *Renderer) RenderCached(key, src string) (template.HTML, error) {
 	return out, nil
 }
 
+// Cached returns how many rendered values the renderer keeps, and the
+// bytes they count against [CacheBytes].
+func (m *Renderer) Cached() (values int, bytes int64) {
+	return m.cache.size()
+}
+
 // cache is a bounded, concurrency-safe least-recently-used cache of
 // rendered HTML.
 type cache struct {
-	mu    sync.Mutex
-	max   int
-	order *list.List // of *cached, most recently used first
-	items map[string]*list.Element
+	mu       sync.Mutex
+	max      int
+	maxBytes int64
+	bytes    int64
+	order    *list.List // of *cached, most recently used first
+	items    map[string]*list.Element
 }
 
 type cached struct {
@@ -92,8 +125,13 @@ type cached struct {
 	html template.HTML
 }
 
-func newCache(max int) *cache {
-	return &cache{max: max, order: list.New(), items: map[string]*list.Element{}}
+// cost is what a value counts against the cache's bytes.
+func (c *cached) cost() int64 {
+	return int64(len(c.key)+len(c.html)) + EntryOverhead
+}
+
+func newCache(max int, maxBytes int64) *cache {
+	return &cache{max: max, maxBytes: maxBytes, order: list.New(), items: map[string]*list.Element{}}
 }
 
 func (c *cache) get(key string) (template.HTML, bool) {
@@ -109,17 +147,33 @@ func (c *cache) get(key string) (template.HTML, bool) {
 }
 
 func (c *cache) put(key string, html template.HTML) {
+	item := &cached{key: key, html: html}
+	if item.cost() > c.maxBytes/16 {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.items[key]; ok {
-		el.Value.(*cached).html = html
+		old := el.Value.(*cached)
+		c.bytes += item.cost() - old.cost()
+		el.Value = item
 		c.order.MoveToFront(el)
-		return
+	} else {
+		c.items[key] = c.order.PushFront(item)
+		c.bytes += item.cost()
 	}
-	c.items[key] = c.order.PushFront(&cached{key: key, html: html})
-	for c.order.Len() > c.max {
+	for c.order.Len() > c.max || c.bytes > c.maxBytes {
 		oldest := c.order.Back()
 		c.order.Remove(oldest)
-		delete(c.items, oldest.Value.(*cached).key)
+		old := oldest.Value.(*cached)
+		delete(c.items, old.key)
+		c.bytes -= old.cost()
 	}
+}
+
+func (c *cache) size() (int, int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.order.Len(), c.bytes
 }

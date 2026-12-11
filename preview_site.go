@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/internal/sharedcache"
 	"github.com/caskstack/skriveri/storage"
 )
 
@@ -168,6 +169,10 @@ func previewing(r *web.Request, h web.Handler) *web.Response {
 		// As if there were no parameter.
 		return h(r)
 	}
+	// The preview shows values nobody published, perhaps of an actor who
+	// may not publish: no cache shared with other requests reads or keeps
+	// anything for this one (see internal/sharedcache).
+	r = r.WithContext(sharedcache.Bypass(r))
 	// The response is finished, so its view is rendered, with the
 	// preview's context before it is marked.
 	res := h.Respond(r)

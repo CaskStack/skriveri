@@ -406,9 +406,12 @@ func (b *Blueprint) Validate(types *FieldTypes, data map[string]any) (map[string
 // same keys and values in the same field (see [HeldSetsOf]). So a set
 // whose type the blueprint dropped does not block saving what is stored,
 // while a new or changed set of an unknown type is refused as before,
-// with the rule "set_type". With nil held it is Validate.
+// with the rule "set_type". Each held set is kept as often as held holds
+// it, anywhere at its definition path: a copy beyond that is refused with
+// the rule "set_copy", whose message says how many are held and how many
+// data has. With nil held it is Validate.
 func (b *Blueprint) ValidateKeeping(types *FieldTypes, data map[string]any, held *HeldSets) (map[string]any, error) {
-	types = types.keeping(held)
+	types = types.keeping(held, b.Fields, data)
 	verr := &ValidationError{Blueprint: b.Handle}
 	out := make(map[string]any, len(data))
 	for _, f := range b.Fields {

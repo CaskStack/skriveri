@@ -102,6 +102,7 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("SearchNested", h(testSearchNested))
 	t.Run("SearchReindex", h(testSearchReindex))
 	t.Run("SearchKeptSet", h(testSearchKeptSet))
+	t.Run("SearchAfterAFieldChangesShape", h(testSearchAfterAFieldChangesShape))
 	t.Run("CompoundFixture", h(testCompoundFixture))
 	t.Run("CompoundRoundTrip", h(testCompoundRoundTrip))
 	t.Run("CompoundUnchangedSave", h(testCompoundUnchangedSave))

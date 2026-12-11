@@ -15,8 +15,10 @@ type FieldError struct {
 	// Rule names the rule that failed, such as "required", "type",
 	// "options", "max_length", or "unknown"; for compound values also
 	// "min_rows", "max_rows", "max_sets", "max_items" (the hard cap of
-	// [MaxListItems]), and "set_type" (a set's "type" names no set; its
-	// Params "sets" lists the handles that do).
+	// [MaxListItems]), "set_type" (a set's "type" names no set; its
+	// Params "sets" lists the handles that do), and "set_copy" (a set of
+	// a type the blueprint no longer has is a copy beyond what the stored
+	// entry holds; see [HeldSets]).
 	Rule string
 	// Message says what is wrong and what a valid value looks like. It is
 	// written for agents and scripts: precise, and naming stored values

@@ -7,6 +7,12 @@ func WithPlanObserver(observe func(inSQL bool)) Option {
 	return func(r *Entries) { r.planned = observe }
 }
 
+// WithReindexBatchHook calls after once Reindex has written each batch of
+// rows, so a test can change a blueprint while it runs.
+func WithReindexBatchHook(after func()) Option {
+	return func(r *Entries) { r.reindexed = after }
+}
+
 // EncodeData is encodeData, which writes the data column.
 var EncodeData = encodeData
 

@@ -271,10 +271,11 @@ func PruneData(types *FieldTypes, fields []Field, data map[string]any) (map[stri
 // PruneDataKeeping prunes data as [PruneData] does, except that a
 // replicator set whose type the field no longer has stays, as it is, when
 // held holds it (see [HeldSets]): restoring a revision keeps a set of an
-// unknown type that the current version still holds, and drops the
-// others. With nil held it is PruneData.
+// unknown type that the current version still holds, as often as it holds
+// it, and drops the others and the copies beyond that, as a save would
+// refuse them. With nil held it is PruneData.
 func PruneDataKeeping(types *FieldTypes, fields []Field, data map[string]any, held *HeldSets) (map[string]any, []string) {
-	p := pruner{types: types, held: held}
+	p := pruner{types: types, held: held, uses: newHeldUses(types, fields, data)}
 	out, _ := p.object(fields, data, "", "", false)
 
 	return out, p.dropped
@@ -283,6 +284,7 @@ func PruneDataKeeping(types *FieldTypes, fields []Field, data map[string]any, he
 type pruner struct {
 	types   *FieldTypes
 	held    *HeldSets
+	uses    *heldUses
 	dropped []string
 }
 
@@ -346,7 +348,7 @@ func (p *pruner) compound(f Field, v any, path, def string) (any, bool) {
 		if shape == ShapeReplicator {
 			t, isString := obj[SetTypeKey].(string)
 			s, known := setIn(f.Sets, t)
-			if isString && !known && t != "" && p.held.Holds(def, obj) {
+			if g := p.held.match(def, obj); isString && !known && t != "" && g != nil && p.uses.take(g) {
 				out = append(out, item)
 				continue
 			}

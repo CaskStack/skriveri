@@ -497,8 +497,13 @@ func (n *normalizer) set(f Field, obj map[string]any, path, fieldDef string) (ma
 			}
 		}
 		if def == nil {
-			if kept, ok := n.types.keepSet(fieldDef, obj); ok {
+			kept, keep, dup := n.types.keepSet(fieldDef, obj)
+			if keep {
 				return kept, true
+			}
+			if dup != "" {
+				n.fail(tp, "set_copy", dup, map[string]any{"sets": setHandles(f)})
+				return nil, false
 			}
 			n.fail(tp, "set_type", fmt.Sprintf("names no set of this field: use one of %s; got %q (a set of a type the blueprint no longer has is kept only when the stored entry already holds it unchanged)", quoteList(setHandles(f)), t), map[string]any{"sets": setHandles(f)})
 			ok = false

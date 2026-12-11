@@ -2,9 +2,11 @@ package content
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,6 +21,15 @@ import (
 // is still refused with the "set_type" rule: that is what catches a typo
 // an editor or an agent introduces.
 //
+// Each stored set is kept once per save: a save may hold as many sets
+// equal to it as the stored entry holds, in the same field, and a copy
+// beyond that is a new set, refused with the rule "set_copy". The field is
+// the replicator's definition path, so a kept set may move anywhere the
+// same replicator is: to another position, or into another row of the
+// grid, or another set, that holds that replicator (blocks.image.credits
+// .notes in every image's every credit is one field), but never into
+// another replicator.
+//
 // A kept set is never rendered on the public site and never counts as an
 // error. The control panel shows it read-only (see [UnknownSets]).
 
@@ -29,6 +40,9 @@ import (
 type keepScope struct {
 	// held is what the stored entry holds; nil keeps nothing.
 	held *HeldSets
+	// uses counts the held sets this validation has kept, so each is kept
+	// as often as the stored entry holds it; shared by every scoped copy.
+	uses *heldUses
 	// all keeps every set whose type is a non-empty string, which is what
 	// reading stored values does: whatever is stored is held.
 	all bool
@@ -36,13 +50,61 @@ type keepScope struct {
 	path string
 }
 
-// keeping returns a view of r that keeps the sets held describes.
-func (r *FieldTypes) keeping(held *HeldSets) *FieldTypes {
+// heldUses counts, during one validation or one prune, how many sets equal
+// to each held set it has kept, and, for the messages of the copies it
+// refuses, how many the data holds.
+type heldUses struct {
+	mu   sync.Mutex
+	used map[*heldSet]int
+	// data and fields are what is validated, which found counts in.
+	data   map[string]any
+	fields []Field
+	types  *FieldTypes
+	found  map[*heldSet]int
+}
+
+func newHeldUses(types *FieldTypes, fields []Field, data map[string]any) *heldUses {
+	return &heldUses{used: map[*heldSet]int{}, types: types, fields: fields, data: data}
+}
+
+// take keeps one more set equal to g, and reports whether g is held that
+// often.
+func (u *heldUses) take(g *heldSet) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.used[g] >= g.n {
+		return false
+	}
+	u.used[g]++
+
+	return true
+}
+
+// count returns how many sets equal to g, at g's definition path, the
+// data being validated holds.
+func (u *heldUses) count(h *HeldSets, g *heldSet) int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.found == nil {
+		u.found = map[*heldSet]int{}
+		for _, set := range UnknownSets(u.types, u.fields, u.data) {
+			if m := h.match(set.DefinitionPath, set.Value); m != nil {
+				u.found[m]++
+			}
+		}
+	}
+
+	return u.found[g]
+}
+
+// keeping returns a view of r that keeps the sets held describes, each as
+// often as it is held, while validating data against fields.
+func (r *FieldTypes) keeping(held *HeldSets, fields []Field, data map[string]any) *FieldTypes {
 	if held == nil || r == nil {
 		return r
 	}
 
-	return &FieldTypes{parent: r.root(), keep: &keepScope{held: held}}
+	return &FieldTypes{parent: r.root(), keep: &keepScope{held: held, uses: newHeldUses(r.root(), fields, data)}}
 }
 
 // keepingAll returns a view of r that keeps every set of an unknown type.
@@ -82,26 +144,43 @@ func (r *FieldTypes) scopePath() string {
 
 // keepSet returns the set to keep in place of obj, a set of the replicator
 // at definition path def whose type no set of the field has, and whether
-// there is one. The set returned is a copy of the stored one.
-func (r *FieldTypes) keepSet(def string, obj map[string]any) (map[string]any, bool) {
+// there is one. The set returned is a copy of the stored one. When obj
+// equals a held set that this validation has already kept as often as it
+// is held, dup says so, for the error.
+func (r *FieldTypes) keepSet(def string, obj map[string]any) (kept map[string]any, ok bool, dup string) {
 	if r == nil || r.keep == nil {
-		return nil, false
+		return nil, false, ""
 	}
-	if t, ok := obj[SetTypeKey].(string); !ok || t == "" {
-		return nil, false
+	t, isString := obj[SetTypeKey].(string)
+	if !isString || t == "" {
+		return nil, false, ""
 	}
 	if r.keep.all {
-		return CloneData(obj), true
+		return CloneData(obj), true, ""
 	}
 	if r.keep.held == nil {
-		return nil, false
+		return nil, false, ""
 	}
-	held, ok := r.keep.held.Match(def, obj)
-	if !ok {
-		return nil, false
+	g := r.keep.held.match(def, obj)
+	if g == nil {
+		return nil, false, ""
+	}
+	if r.keep.uses != nil && !r.keep.uses.take(g) {
+		found := r.keep.uses.count(r.keep.held, g)
+		return nil, false, fmt.Sprintf("is a copy of a set whose type %q the blueprint no longer has: the stored entry holds %s of type %q equal to this one here (in %q); this save has %d. "+
+			"Such a set is kept, or moved within its field, as often as the stored entry holds it, never copied: remove the extra copies", t, plural(g.n, "set", "sets"), t, def, found)
 	}
 
-	return CloneData(held), true
+	return CloneData(g.value), true, ""
+}
+
+// plural writes n and the noun in the form n needs.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+
+	return strconv.Itoa(n) + " " + many
 }
 
 // UnknownSet is a replicator set whose "type" names no set of its field.
@@ -160,28 +239,57 @@ func UnknownSets(types *FieldTypes, fields []Field, data map[string]any) []Unkno
 }
 
 // HeldSets is the sets of an unknown type that a stored entry, global set,
-// or term holds, by the definition path of the replicator that holds them.
-// [Blueprint.ValidateKeeping] keeps a set of an unknown type that it
-// matches. The zero value and nil hold nothing.
+// or term holds, by the definition path of the replicator that holds them,
+// with how many of each it holds. [Blueprint.ValidateKeeping] keeps a set
+// of an unknown type that it matches, as often as it is held. The zero
+// value and nil hold nothing.
 type HeldSets struct {
-	byField map[string][]map[string]any
+	byField map[string][]*heldSet
+}
+
+// heldSet is one set held, and how many equal sets are held at its
+// definition path.
+type heldSet struct {
+	value map[string]any
+	n     int
 }
 
 // HeldSetsOf returns the sets of an unknown type that data holds (see
-// [UnknownSets]); with several data maps, those of all of them. It
-// returns nil when there are none.
+// [UnknownSets]); with several data maps (a global set's own values and
+// those they inherit), those of all of them, each as often as the one data
+// map that holds it most often holds it, since a save's value of a field
+// replaces one of them. It returns nil when there are none.
 func HeldSetsOf(types *FieldTypes, fields []Field, data ...map[string]any) *HeldSets {
 	var h *HeldSets
 	for _, d := range data {
+		own := &HeldSets{byField: map[string][]*heldSet{}}
 		for _, u := range UnknownSets(types, fields, d) {
+			own.add(u.DefinitionPath, u.Value, 1)
+		}
+		for def, sets := range own.byField {
 			if h == nil {
-				h = &HeldSets{byField: map[string][]map[string]any{}}
+				h = &HeldSets{byField: map[string][]*heldSet{}}
 			}
-			h.byField[u.DefinitionPath] = append(h.byField[u.DefinitionPath], u.Value)
+			for _, g := range sets {
+				if same := h.match(def, g.value); same != nil {
+					same.n = max(same.n, g.n)
+					continue
+				}
+				h.byField[def] = append(h.byField[def], &heldSet{value: g.value, n: g.n})
+			}
 		}
 	}
 
 	return h
+}
+
+// add counts n more sets equal to set at definition path def.
+func (h *HeldSets) add(def string, set map[string]any, n int) {
+	if g := h.match(def, set); g != nil {
+		g.n += n
+		return
+	}
+	h.byField[def] = append(h.byField[def], &heldSet{value: set, n: n})
 }
 
 // Match returns the stored set that set equals, among the sets of the
@@ -194,25 +302,46 @@ func HeldSetsOf(types *FieldTypes, fields []Field, data ...map[string]any) *Held
 // and a time.Time, so a revision taken while the set's type was still in
 // the blueprint, which holds its dates in plain form, matches the set as
 // the store keeps it now (see [KeptNumber]). Sets of another type never
-// match.
+// match. Match says whether a set is held at all; how often a save may
+// hold it is [HeldSets.Count].
 func (h *HeldSets) Match(def string, set map[string]any) (map[string]any, bool) {
-	if h == nil {
+	g := h.match(def, set)
+	if g == nil {
 		return nil, false
+	}
+
+	return g.value, true
+}
+
+// Count returns how many sets equal to set (as [HeldSets.Match] compares
+// them) are held at definition path def: how many a save may hold there.
+func (h *HeldSets) Count(def string, set map[string]any) int {
+	if g := h.match(def, set); g != nil {
+		return g.n
+	}
+
+	return 0
+}
+
+// match returns the held set that set equals at def, or nil.
+func (h *HeldSets) match(def string, set map[string]any) *heldSet {
+	if h == nil {
+		return nil
 	}
 	var plain map[string]any
 	for _, held := range h.byField[def] {
-		if held[SetTypeKey] != set[SetTypeKey] {
+		if held.value[SetTypeKey] != set[SetTypeKey] {
 			continue
 		}
 		if plain == nil {
 			plain = datesAsTimes(PlainData(numbersAsNumbers(set).(map[string]any))).(map[string]any)
 		}
-		if SameData(datesAsTimes(PlainData(held)).(map[string]any), plain) {
-			return held, true
+		if SameData(datesAsTimes(PlainData(held.value)).(map[string]any), plain) {
+			return held
 		}
 	}
 
-	return nil, false
+	return nil
 }
 
 // datesAsTimes returns v, in plain form, with every string that reads as
@@ -294,19 +423,20 @@ func numbersAsNumbers(v any) any {
 
 // Holds reports whether [HeldSets.Match] finds a set.
 func (h *HeldSets) Holds(def string, set map[string]any) bool {
-	_, ok := h.Match(def, set)
-
-	return ok
+	return h.match(def, set) != nil
 }
 
-// Len returns how many sets h holds.
+// Len returns how many sets h holds, counting equal sets at one definition
+// path as often as they are held.
 func (h *HeldSets) Len() int {
 	if h == nil {
 		return 0
 	}
 	n := 0
 	for _, sets := range h.byField {
-		n += len(sets)
+		for _, g := range sets {
+			n += g.n
+		}
 	}
 
 	return n

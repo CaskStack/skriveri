@@ -112,9 +112,83 @@ func TestAnUnknownSetIsKeptOnlyWhenTheStoredEntryHoldsItUnchanged(t *testing.T) 
 	if _, err := bp.ValidateKeeping(types, map[string]any{"extra": []any{video("https://example.com/v")}}, held); err == nil {
 		t.Error("a set held by blocks was kept in extra")
 	}
-	// Two copies of a held set are both kept: each is held.
-	if _, err := bp.ValidateKeeping(types, map[string]any{"blocks": []any{video("https://example.com/v"), video("https://example.com/v")}}, held); err != nil {
-		t.Errorf("two copies: %v", err)
+}
+
+// A held set is kept as often as the stored entry holds it: a copy beyond
+// that is a new set of an unknown type, refused with a message that says
+// how many are held and how many the save has.
+func TestAKeptSetIsKeptAsOftenAsItIsHeld(t *testing.T) {
+	bp, types := keptBlueprint(), content.NewFieldTypes()
+	v := video("https://example.com/v")
+	held := content.HeldSetsOf(types, bp.Fields, map[string]any{"blocks": []any{v, map[string]any{"type": "text", "body": "a"}}})
+	if held.Len() != 1 || held.Count("blocks", v) != 1 {
+		t.Fatalf("held = %d, count = %d", held.Len(), held.Count("blocks", v))
+	}
+	_, err := bp.ValidateKeeping(types, map[string]any{"blocks": []any{video("https://example.com/v"), video("https://example.com/v"), video("https://example.com/v")}}, held)
+	assertErrors(t, err, []string{"blocks.1.type set_copy", "blocks.2.type set_copy"})
+	if msg := err.Error(); !strings.Contains(msg, `the stored entry holds 1 set of type "video" equal to this one here (in "blocks"); this save has 3`) {
+		t.Errorf("the error does not say why: %v", err)
+	}
+	// One validation's use of a held set does not count against the next.
+	for range 2 {
+		if _, err := bp.ValidateKeeping(types, map[string]any{"blocks": []any{video("https://example.com/v")}}, held); err != nil {
+			t.Errorf("the one copy held: %v", err)
+		}
+	}
+
+	// Two equal sets held: two are kept, a third is refused.
+	two := content.HeldSetsOf(types, bp.Fields, map[string]any{"blocks": []any{v, video("https://example.com/v")}})
+	if two.Len() != 2 || two.Count("blocks", v) != 2 {
+		t.Fatalf("held = %d, count = %d", two.Len(), two.Count("blocks", v))
+	}
+	if _, err := bp.ValidateKeeping(types, map[string]any{"blocks": []any{video("https://example.com/v"), map[string]any{"type": "text", "body": "x"}, video("https://example.com/v")}}, two); err != nil {
+		t.Errorf("both held copies: %v", err)
+	}
+	_, err = bp.ValidateKeeping(types, map[string]any{"blocks": []any{video("https://example.com/v"), video("https://example.com/v"), video("https://example.com/v")}}, two)
+	assertErrors(t, err, []string{"blocks.2.type set_copy"})
+	if !strings.Contains(err.Error(), "holds 2 sets of type \"video\"") || !strings.Contains(err.Error(), "this save has 3") {
+		t.Errorf("error = %v", err)
+	}
+
+	// Several data maps (a global set's values and those it inherits):
+	// each set as often as the map holding it most often holds it.
+	both := content.HeldSetsOf(types, bp.Fields, map[string]any{"blocks": []any{v}}, map[string]any{"blocks": []any{v, v}}, map[string]any{"blocks": []any{v}})
+	if both.Count("blocks", v) != 2 {
+		t.Errorf("count across data maps = %d, want 2", both.Count("blocks", v))
+	}
+}
+
+// A kept set inside a grid's replicator may move to another row of the
+// grid, or of another set holding it, since that is the same field by
+// definition path; it may not be copied into another row.
+func TestAKeptSetMovesWithinItsFieldButIsNotCopied(t *testing.T) {
+	bp, types := keptBlueprint(), content.NewFieldTypes()
+	note := map[string]any{"type": "sticker", "emoji": "x"}
+	image := func(credits ...any) map[string]any {
+		return map[string]any{"type": "image", "caption": "c", "credits": credits}
+	}
+	credit := func(name string, notes ...any) map[string]any { return map[string]any{"name": name, "notes": notes} }
+	stored := map[string]any{"blocks": []any{image(credit("Ann", note), credit("Bob"))}}
+	held := content.HeldSetsOf(types, bp.Fields, stored)
+
+	// Moved to Bob's row, and to another image's credits: kept.
+	for name, data := range map[string]map[string]any{
+		"another row":   {"blocks": []any{image(credit("Ann"), credit("Bob", note))}},
+		"another image": {"blocks": []any{image(credit("Ann")), image(credit("Cy", note))}},
+	} {
+		if _, err := bp.ValidateKeeping(types, data, held); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Copied into Bob's row: refused, with the path of the copy.
+	_, err := bp.ValidateKeeping(types, map[string]any{"blocks": []any{image(credit("Ann", note), credit("Bob", note))}}, held)
+	assertErrors(t, err, []string{"blocks.0.credits.1.notes.0.type set_copy"})
+
+	// A revision restored over the stored entry keeps as many as it holds.
+	revision := map[string]any{"blocks": []any{image(credit("Ann", note, note), credit("Bob", note))}}
+	got, dropped := content.PruneDataKeeping(types, bp.Fields, revision, held)
+	if want := []string{"blocks.0.credits.0.notes.1", "blocks.0.credits.1.notes.0"}; !reflect.DeepEqual(dropped, want) {
+		t.Errorf("dropped = %v, want %v (got %#v)", dropped, want, got)
 	}
 }
 

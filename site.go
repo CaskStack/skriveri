@@ -599,13 +599,22 @@ func cutLast(path string) (before, after string, ok bool) {
 // Markdown renders Markdown to HTML as the public site's views show it:
 // GitHub Flavored Markdown, with raw HTML left out unless
 // [Config.UnsafeMarkdownHTML] is on. It is what views call as
-// skriveriMarkdown.
+// skriveriMarkdown. It keeps what it renders in the site's Markdown
+// cache, found again only for the same text.
 func (c *CMS) Markdown(src string) (template.HTML, error) {
+	return c.markdown(context.Background(), "", src)
+}
+
+// markdown renders src as [CMS.Markdown] does, for a render with ctx,
+// caching it under key (see markdown.Renderer.RenderCached). A request
+// that shows a live preview carries a mark in ctx (see previewing) that
+// keeps it out of the cache.
+func (c *CMS) markdown(ctx context.Context, key, src string) (template.HTML, error) {
 	if c.site == nil {
 		return "", errNotRegistered
 	}
 
-	return c.site.markdown.RenderCached("", src)
+	return c.site.markdown.RenderCached(ctx, key, src)
 }
 
 // registerSite sets up the public site's helpers for one application: the
@@ -696,7 +705,7 @@ func (c *CMS) entryViewFuncs(ctx context.Context) template.FuncMap {
 				return "", nil
 			}
 
-			return c.Markdown(fmt.Sprint(src))
+			return c.markdown(ctx, "", fmt.Sprint(src))
 		},
 	}
 }

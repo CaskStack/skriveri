@@ -3,8 +3,10 @@ package skriveri_test
 import (
 	"bytes"
 	"fmt"
+	"hash/fnv"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -671,4 +673,119 @@ func TestViewsLinkAnEntrysAssets(t *testing.T) {
 	// An entry without assets has none.
 	dated(s, t, "plain", "Plain", "", day, nil)
 	s.Get("/blog/plain").AssertOK().AssertDontSee(`class="cover"`)
+}
+
+// collidingMarkdown are two texts of the same length with the same FNV-1a
+// 64-bit hash, which the Markdown cache once keyed renders by: found with
+// Pollard's rho in seconds, as anyone could.
+const collidingPublic, collidingForged = "9eb6c53a048cee9e", "aa0a79c4f9ff3e5c"
+
+// markdownPreviewSite is the live preview tests' application with a news
+// page that renders its summary with skriveriMarkdown and its content as a
+// markdown field.
+func markdownPreviewSite(t *testing.T) *site {
+	t.Helper()
+	dir := t.TempDir()
+	writePreviewConfig(t, dir)
+	cms := skriveri.New(func(cfg *skriveri.Config) {
+		cfg.Authorize = func(r *web.Request) (bool, error) { return r.User[user]().IsAdmin, nil }
+		cfg.User = func(r *web.Request) (skriveri.User, error) {
+			return skriveri.User{ID: fmt.Sprint(r.User[user]().ID)}, nil
+		}
+	})
+	fx := &fakeExtension{roles: previewRoles}
+	cms.Extend(fx)
+	t.Cleanup(func() { _ = cms.Close() })
+	views := fstest.MapFS{
+		"news/show.html": {Data: []byte(`<h1>{{.Entry.Title}}</h1><div class="summary">{{skriveriMarkdown (.Entry.Get "summary")}}</div><div class="body">{{.Entry.Content}}</div>`)},
+	}
+	client := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{cms, fx},
+		Views:    views,
+		Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
+			route.Get("/news/{slug}", skriveri.Show("news", "news.show"))
+		}},
+	}, laraveltest.Env(map[string]string{"SKRIVERI_CONTENT_PATH": dir, "SKRIVERI_REVISIONS_PATH": filepath.Join(dir, "revisions"), "SKRIVERI_WATCH": "false"}))
+	s := &site{Client: client, cms: cms, dir: dir}
+	s.TravelTo(day)
+
+	return s
+}
+
+// A drafter, who may not publish, previews a draft whose text collides
+// with a published page's under a non-cryptographic hash: visitors of the
+// published page still get its own text.
+func TestAPreviewCannotPutItsMarkdownOnAPublishedPage(t *testing.T) {
+	t.Parallel()
+	h := func(s string) uint64 { x := fnv.New64a(); x.Write([]byte(s)); return x.Sum64() }
+	if collidingPublic == collidingForged || len(collidingPublic) != len(collidingForged) || h(collidingPublic) != h(collidingForged) {
+		t.Fatalf("not a collision: %x %x", h(collidingPublic), h(collidingForged))
+	}
+	s := markdownPreviewSite(t)
+	s.save(t, &content.Entry{Collection: "news", Slug: "first", Date: day.AddDate(0, 0, -1), Data: map[string]any{"title": "First", "summary": collidingPublic, "content": collidingPublic}})
+	draft := s.save(t, &content.Entry{Collection: "news", Slug: "secret", Status: content.StatusDraft, Date: day, Data: map[string]any{"title": "Secret", "summary": "x"}})
+
+	drafter := withRoles(skriveri.WithActor(s.ctx(), skriveri.Actor{ID: "7"}), "drafter")
+	p, err := s.cms.StartPreview(drafter, skriveri.PreviewInput{Collection: "news", Entry: draft.ID, Slug: "secret", Status: content.StatusDraft, Date: day,
+		Values: map[string]any{"title": "Secret", "summary": collidingForged, "content": collidingForged}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ActingAs(admin).WithHeader("X-Roles", "drafter").Get(p.URL).AssertOK().AssertSee(collidingForged)
+
+	res := s.Get("/news/first").AssertOK()
+	res.AssertSee(collidingPublic).AssertDontSee(collidingForged)
+	// Without any preview, the same texts from two callers never share a
+	// render either.
+	public, err := s.cms.Markdown(collidingPublic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged, err := s.cms.Markdown(collidingForged)
+	if err != nil || !strings.Contains(string(public), collidingPublic) || !strings.Contains(string(forged), collidingForged) {
+		t.Errorf("Markdown = %q and %q, %v", public, forged, err)
+	}
+}
+
+// A request showing a preview renders its Markdown afresh, and neither
+// reads nor fills the cache visitors' pages share.
+func TestAPreviewLeavesTheMarkdownCacheAlone(t *testing.T) {
+	t.Parallel()
+	s := markdownPreviewSite(t)
+	e := s.save(t, &content.Entry{Collection: "news", Slug: "first", Date: day.AddDate(0, 0, -1), Data: map[string]any{"title": "First", "summary": "Stored *summary*", "content": "Stored **body**"}})
+	s.Get("/news/first").AssertOK().AssertSee("<em>summary</em>").AssertSee("<strong>body</strong>")
+	cached, renders := skriveri.MarkdownCached(s.cms), skriveri.MarkdownRenders(s.cms)
+	if cached != 2 {
+		t.Fatalf("a visitor's page cached %d values, want 2", cached)
+	}
+
+	// The same values in a preview: rendered again, not read from the
+	// cache; then new values: rendered, not kept.
+	writer := withRoles(skriveri.WithActor(s.ctx(), skriveri.Actor{ID: "7"}), "writer")
+	for i, values := range []map[string]any{
+		{"title": "First", "summary": "Stored *summary*", "content": "Stored **body**"},
+		{"title": "First", "summary": "Previewed *summary*", "content": "Previewed **body**"},
+	} {
+		p, err := s.cms.StartPreview(writer, skriveri.PreviewInput{Collection: "news", Entry: e.ID, Slug: "first", Status: content.StatusPublished, Date: e.Date, Values: values})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := s.ActingAs(admin).WithHeader("X-Roles", "writer").Get(p.URL).AssertOK().AssertHeader("X-Skriveri-Preview", "1")
+		if i == 1 {
+			res.AssertSee("<em>summary</em>").AssertSee("Previewed")
+		}
+		if got := skriveri.MarkdownRenders(s.cms); got != renders+2 {
+			t.Errorf("preview %d: %d renders, want 2", i, got-renders)
+		}
+		renders = skriveri.MarkdownRenders(s.cms)
+		if got := skriveri.MarkdownCached(s.cms); got != cached {
+			t.Errorf("preview %d: the cache holds %d values, want the %d it held before", i, got, cached)
+		}
+	}
+
+	// A visitor afterwards gets the stored values, from the cache.
+	s.Get("/news/first").AssertOK().AssertSee("Stored").AssertDontSee("Previewed")
+	if got := skriveri.MarkdownRenders(s.cms); got != renders {
+		t.Errorf("a visitor's page after the previews rendered %d values, want 0 (both cached)", got-renders)
+	}
 }

@@ -313,3 +313,100 @@ func testSearchKeptSet(t *testing.T, s *suite) {
 		}
 	}
 }
+
+// testSearchAfterAFieldChangesShape checks a search naming a field whose
+// definition changed shape after entries were saved: a replicator that
+// becomes a text field, or leaves the blueprint, or comes back; a text
+// field that becomes a replicator; a replicator that comes back as a
+// group. Whatever a driver kept for the old shape, every search answers as the evaluator does with the blueprint
+// now: before the entries are saved again, after, and after a reindex.
+func testSearchAfterAFieldChangesShape(t *testing.T, s *suite) {
+	replicator := content.Field{Handle: "blocks", Type: "replicator", Sets: []content.FieldSet{
+		{Handle: "text", Fields: []content.Field{{Handle: "body", Type: "text"}}},
+	}}
+	note := content.Field{Handle: "note", Type: "text"}
+	bp := &content.Blueprint{Handle: "shapes", Fields: []content.Field{{Handle: "title", Type: "text"}, replicator, note}}
+	if err := s.store.Blueprints().Save(s.ctx, bp); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Collections().Save(s.ctx, &content.Collection{Handle: "shapes", Blueprint: "shapes"}); err != nil {
+		t.Fatal(err)
+	}
+	for slug, data := range map[string]map[string]any{
+		"nested": {"title": "Nested", "blocks": []any{
+			map[string]any{"type": "text", "body": "Zanzibar shown"},
+			map[string]any{"type": "text", "enabled": false, "body": "Zanzibar hidden"},
+		}},
+		"plain": {"title": "Plain", "note": "Zanzibar note"},
+		"text":  {"title": "Text", "blocks": "Zanzibar as text"},
+		"none":  {"title": "None"},
+	} {
+		if err := s.entries().Save(s.ctx, &content.Entry{Collection: "shapes", Slug: slug, Data: data}); err != nil {
+			t.Fatalf("saving shapes/%s: %v", slug, err)
+		}
+	}
+	check := func(when string) {
+		t.Helper()
+		t.Run(when, func(t *testing.T) {
+			all, err := s.entries().Query(s.ctx, content.NewQuery("shapes"))
+			if err != nil || len(all) != 4 {
+				t.Fatalf("Query = %d entries, %v", len(all), err)
+			}
+			for _, fields := range [][]string{{"title", "blocks"}, {"blocks"}, {"note"}, {"blocks", "note"}, nil} {
+				for _, hidden := range []bool{false, true} {
+					q := content.NewQuery("shapes").WithSearch("zanzibar", fields...).WithSearchHidden(hidden)
+					s.checkQuery(t, all, q)
+					s.checkQuery(t, all, q.OrderBy(content.AttrSlug, content.Desc).WithLimit(1))
+				}
+			}
+		})
+	}
+	resave := func() {
+		t.Helper()
+		all, err := s.entries().Query(s.ctx, content.NewQuery("shapes"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range all {
+			e.Data["title"] = e.Data["title"].(string) + "!"
+			if err := s.entries().Save(s.ctx, e); err != nil {
+				t.Fatalf("saving %s again: %v", e.Slug, err)
+			}
+		}
+	}
+	reindex := func() {
+		t.Helper()
+		if re, ok := s.entries().(storage.EntryReindexer); ok {
+			if _, err := re.Reindex(s.ctx, "shapes"); err != nil {
+				t.Fatalf("Reindex: %v", err)
+			}
+		}
+	}
+	check("as saved")
+	for _, change := range []struct {
+		name   string
+		fields []content.Field
+	}{
+		{"a replicator that became a text field", []content.Field{{Handle: "title", Type: "text"}, {Handle: "blocks", Type: "text"}, note}},
+		{"back to a replicator", []content.Field{{Handle: "title", Type: "text"}, replicator, note}},
+		{"a replicator that left the blueprint", []content.Field{{Handle: "title", Type: "text"}, note}},
+		{"a text field that became a replicator", []content.Field{{Handle: "title", Type: "text"}, replicator, {Handle: "note", Type: "replicator", Sets: replicator.Sets}}},
+		{"a field that came back as a group", []content.Field{{Handle: "title", Type: "text"}, {Handle: "blocks", Type: "group", Fields: []content.Field{{Handle: "body", Type: "text"}}}, note}},
+	} {
+		// Each change starts from rows indexed with the replicator.
+		if err := s.store.Blueprints().Save(s.ctx, bp); err != nil {
+			t.Fatal(err)
+		}
+		resave()
+		reindex()
+		changed := &content.Blueprint{Handle: "shapes", Fields: change.fields}
+		if err := s.store.Blueprints().Save(s.ctx, changed); err != nil {
+			t.Fatal(err)
+		}
+		check(change.name)
+		resave()
+		check(change.name + ", saved again")
+		reindex()
+		check(change.name + ", reindexed")
+	}
+}

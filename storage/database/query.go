@@ -147,9 +147,10 @@ type planner struct {
 	p        *plan
 	used     map[string]needs
 	order    []string
-	// indexed holds, for each compound field the search reads from the
+	// indexed holds, for each data field the search reads from the
 	// search column, the SQL that a row's strings for it were indexed
-	// with the field's current definition.
+	// with the field's current definition: for a compound field, with
+	// its fingerprint; for any other, while it was not compound.
 	indexed []string
 }
 
@@ -406,6 +407,13 @@ func (pl *planner) search(q content.EntryQuery, text string) {
 			continue
 		}
 		pl.use(field, 0)
+		// The search column holds the field's string under its key,
+		// unless the row was indexed while the field was compound (or
+		// before it left the blueprint as a compound field): then the
+		// key holds nested strings the evaluator never finds in this
+		// field, beside a fingerprint. Such a row makes the query run
+		// in memory until it is saved or reindexed, which drops them.
+		pl.indexed = append(pl.indexed, d.field("search", field+searchindex.FingerprintSuffix).is(jsonNull))
 		terms = append(terms, d.contains(d.field("search", field).str()))
 		args = append(args, text)
 	}

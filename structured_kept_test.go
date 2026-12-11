@@ -437,3 +437,65 @@ func TestPatchingAnEntryThatHoldsAKeptSetKeepsTheSet(t *testing.T) {
 		}
 	})
 }
+
+// A save may hold a kept set as often as the stored entry holds it, no
+// more: tripling it through the service, an agent, or the control panel
+// is refused, saying how many are held, as a patch's insert is refused.
+func TestASaveCannotCopyAKeptSet(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := patchSite(t, "", driver...)
+		doc := keptDoc(t, s)
+		video := doc.Data["blocks"].([]any)[1]
+		tripled := func() map[string]any {
+			data := content.CloneData(doc.Data)
+			data["blocks"] = []any{video, map[string]any{"type": "text", "body": "x"}, video, video}
+			return data
+		}
+
+		e := doc.Clone()
+		e.Data = tripled()
+		_, err := s.cms.SaveEntry(s.ctx(), e)
+		verr := validation(t, err)
+		if len(verr.Errors) != 2 || verr.Errors[0].Field != "blocks.2.type" || verr.Errors[1].Field != "blocks.3.type" || verr.Errors[0].Rule != "set_copy" {
+			t.Fatalf("errors = %+v", verr.Errors)
+		}
+		if msg := verr.Errors[0].Message; !strings.Contains(msg, `the stored entry holds 1 set of type "video" equal to this one here (in "blocks"); this save has 3`) {
+			t.Errorf("message = %q", msg)
+		}
+
+		// Moving it is still a save of what is stored.
+		e = doc.Clone()
+		e.Data["blocks"] = []any{video, map[string]any{"type": "text", "body": "x"}}
+		if _, err := s.cms.SaveEntry(s.ctx(), e); err != nil {
+			t.Fatalf("moving the kept set: %v", err)
+		}
+		doc, err = s.cms.Entry(s.ctx(), doc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// An agent's update_entry.
+		raw, err := json.Marshal(tripled())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var data map[string]any
+		_ = json.Unmarshal(raw, &data)
+		out, isErr := mcpCall(t, s, "update_entry", map[string]any{"id": doc.ID, "data": data})
+		if !isErr || !strings.Contains(fmt.Sprint(out), "set_copy") || !strings.Contains(fmt.Sprint(out), "this save has 3") {
+			t.Errorf("update_entry tripling a kept set = %v, %v", isErr, out)
+		}
+
+		// The control panel.
+		edit := "/cp/collections/docs/" + doc.ID
+		asInertia(s.with("all")).WithoutRedirects().From(edit).
+			PutBody(edit, "application/json", jsonBody(t, payload("kept", "published", nil, data))).
+			AssertRedirectBackWithErrors("data.blocks.2.type", "data.blocks.3.type")
+
+		after, err := s.cms.Entry(s.ctx(), doc.ID)
+		if err != nil || !reflect.DeepEqual(after.Data["blocks"], doc.Data["blocks"]) {
+			t.Errorf("a refused save changed the entry: %v\n%#v", err, after.Data["blocks"])
+		}
+	})
+}

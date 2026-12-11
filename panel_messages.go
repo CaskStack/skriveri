@@ -295,6 +295,8 @@ func fieldMessage(types *content.FieldTypes, fe content.FieldError, f content.Fi
 		}
 	case "set_type":
 		return "Choose one of the available blocks."
+	case "set_copy":
+		return "This block's type is no longer available, so it can be kept or moved but not copied. Remove the copy."
 	case "max_length":
 		if n, ok := param(fe, f, "max", "max_length"); ok {
 			return fmt.Sprintf("Must be %d characters or fewer.", n)

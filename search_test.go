@@ -200,3 +200,55 @@ func TestTheSearchReindexCommandRebuildsStaleRows(t *testing.T) {
 		t.Errorf("a search after the reindex found %v, %v", slugsOf(got), err)
 	}
 }
+
+// A search naming a field that was a replicator when the docs were saved,
+// and is now a text field, gone, a field of an application's own type, or
+// an application's own grid, answers as the evaluator does on both
+// drivers: the stored value is a list of blocks, which only a compound
+// field of the current definition searches inside.
+func TestSearchAFieldWhoseShapeChangedAfterSaving(t *testing.T) {
+	t.Parallel()
+	links := []content.Field{{Handle: "caption", Type: "text"}}
+	for name, tc := range map[string]struct {
+		f    *content.Field
+		want string
+	}{
+		"now text":                  {&content.Field{Handle: "blocks", Type: "text"}, ""},
+		"removed":                   {nil, ""},
+		"now an application's":      {&content.Field{Handle: "blocks", Type: "color"}, ""},
+		"now an application's grid": {&content.Field{Handle: "blocks", Type: "links", Fields: links}, "shown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+				s := structuredSiteWith(t, []content.FieldType{colorType{}, linksType{}}, driver...)
+				searchDocs(t, s)
+				st, err := s.cms.Store()
+				if err != nil {
+					t.Fatal(err)
+				}
+				bp := docsBlueprint()
+				var fields []content.Field
+				for _, f := range bp.Fields {
+					switch {
+					case f.Handle != "blocks":
+						fields = append(fields, f)
+					case tc.f != nil:
+						fields = append(fields, *tc.f)
+					}
+				}
+				bp.Fields = fields
+				if err := st.Blueprints().Save(s.ctx(), bp); err != nil {
+					t.Fatal(err)
+				}
+				got, err := s.cms.Entries(s.ctx(), content.NewQuery("docs").WithSearch("zanzibar", "title", "blocks"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Join(slugsOf(got), " ") != tc.want {
+					t.Errorf("a search for text a block held = %v; want [%s], as the evaluator finds", slugsOf(got), tc.want)
+				}
+			})
+		})
+	}
+}
