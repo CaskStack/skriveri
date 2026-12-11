@@ -43,7 +43,7 @@ func (c *CMS) Store() (storage.Store, error) {
 		c.reporter, _ = c.store.(problemReporter)
 		return c.store, nil
 	}
-	opts := []flatfile.Option{flatfile.WithFieldTypes(c.types)}
+	opts := []flatfile.Option{flatfile.WithFieldTypes(c.types), flatfile.WithFormFieldTypes(c.forms.types)}
 	if !c.cfg.Watch {
 		opts = append(opts, flatfile.WithoutWatching())
 	}
@@ -143,6 +143,12 @@ type problemReporter interface {
 // named like a term attribute, a taxonomy route without {slug}, and with
 // the database driver a terms table that cannot be read.
 //
+// Forms are checked too: a connection whose connector is not registered
+// or refuses its settings, a {{token}} or field: reference that names no
+// field, a place submissions cannot be written to (with the database
+// driver, a missing table), submissions that cannot be read, and the
+// last connections and listeners that failed.
+//
 // The [ProblemReporter] extensions add their own problems last.
 //
 // A context that an [Authorizer] refuses "view problems" gets none: use
@@ -190,6 +196,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 		}
 	}
 	out = append(out, c.revisionProblems(ctx, s)...)
+	out = append(out, c.formProblems(ctx, s)...)
 	out = append(out, c.assetProblems(ctx)...)
 
 	return append(out, c.extensionProblems(ctx)...)

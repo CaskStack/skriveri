@@ -171,6 +171,64 @@ type Config struct {
 	// upload route's request limit follows from it.
 	AssetMaxSize int64
 
+	// FormsEnabled turns on the public site's route that takes form
+	// submissions (see FormsPath). SKRIVERI_FORMS_ENABLED sets it, and it
+	// is on unless set.
+	FormsEnabled bool
+	// FormsPath is the path the submit route is below: a form takes its
+	// submissions at FormsPath/{form}. SKRIVERI_FORMS_PATH sets it, and it
+	// is /skriveri/forms unless set.
+	FormsPath string
+	// FormsRateLimit is how many submissions a client may post per minute,
+	// to all forms together; 0 means no limit. SKRIVERI_FORMS_RATE_LIMIT
+	// sets it, and it is 10 unless set.
+	FormsRateLimit int
+	// SubmissionsPath is the directory where the flat-file driver keeps
+	// form submissions, which are runtime data and so outside the content
+	// directory. SKRIVERI_SUBMISSIONS_PATH sets it, and it is
+	// storage/skriveri/submissions unless set; a relative path is resolved
+	// against the application's base path. The database driver keeps
+	// submissions in its skriveri_submissions table instead.
+	SubmissionsPath string
+	// Submissions, when set, is the submission repository Skriveri uses
+	// instead of the one the driver chooses.
+	Submissions storage.SubmissionRepository
+	// FormsSpamDays is how many days submissions marked as spam are kept
+	// before PruneSubmissions deletes them; 0 keeps them.
+	// SKRIVERI_FORMS_SPAM_DAYS sets it, and it is 30 unless set.
+	FormsSpamDays int
+	// FormsUploadsDisk names the storage disk (one of
+	// config.Filesystems.Disks) that holds the files visitors upload to
+	// forms until a form's connections have used them. It must be private.
+	// SKRIVERI_FORMS_UPLOADS_DISK sets it, and it is "local" unless set.
+	FormsUploadsDisk string
+	// FormsUploadsPath is the directory on FormsUploadsDisk where those
+	// files are kept. SKRIVERI_FORMS_UPLOADS_PATH sets it, and it is
+	// skriveri/form-uploads unless set.
+	FormsUploadsPath string
+	// FormsUploadMaxSize is the most bytes one file uploaded to a form may
+	// have, whatever the form's own limit says.
+	// SKRIVERI_FORMS_UPLOAD_MAX_SIZE sets it, and it is 10 MiB unless set.
+	FormsUploadMaxSize int64
+	// FormsCSVDelimiter separates the cells of a CSV export: one
+	// character, or the word "tab". SKRIVERI_FORMS_CSV_DELIMITER sets it,
+	// and it is "," unless set.
+	FormsCSVDelimiter string
+	// FormsCSVHeaders chooses what the first row of a CSV export holds:
+	// "handle" (the fields' handles) or "display" (their labels).
+	// SKRIVERI_FORMS_CSV_HEADERS sets it, and it is "handle" unless set.
+	FormsCSVHeaders string
+	// FormFieldTypes are form field types to register alongside the
+	// built-in ones. A type with the name of a built-in type replaces it.
+	FormFieldTypes []content.FormFieldType
+	// FormConnectors are the connectors, besides the built-in ones, that
+	// forms may send their submissions to. A handle used twice, or by a
+	// built-in connector, fails the start.
+	FormConnectors []FormConnector
+	// FormExporters are the export formats, besides csv and json, that
+	// submissions may be exported in.
+	FormExporters []FormExporter
+
 	// MCP turns on the MCP server's HTTP route, through which AI agents
 	// operate content (see docs/agents.md). SKRIVERI_MCP_ENABLED sets it,
 	// and it is off unless set. The skriveri:mcp command serves the same
@@ -227,6 +285,10 @@ type CMS struct {
 	// revs is the revision repository; see revisions.go.
 	revs revisionState
 
+	// forms is the forms' state: field types, connectors, exporters, and
+	// the submission repository; see forms.go.
+	forms formState
+
 	// extensions are the installed extensions; see extension.go.
 	extensions []Extension
 }
@@ -260,6 +322,17 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		Watch:              env.Bool("SKRIVERI_WATCH", true),
 		RevisionsPath:      env.String("SKRIVERI_REVISIONS_PATH", DefaultRevisionsPath),
 
+		FormsEnabled:       env.Bool("SKRIVERI_FORMS_ENABLED", true),
+		FormsPath:          env.String("SKRIVERI_FORMS_PATH", DefaultFormsPath),
+		FormsRateLimit:     env.Int("SKRIVERI_FORMS_RATE_LIMIT", defaultFormsRateLimit),
+		SubmissionsPath:    env.String("SKRIVERI_SUBMISSIONS_PATH", DefaultSubmissionsPath),
+		FormsSpamDays:      env.Int("SKRIVERI_FORMS_SPAM_DAYS", defaultFormsSpamDays),
+		FormsUploadsDisk:   env.String("SKRIVERI_FORMS_UPLOADS_DISK", "local"),
+		FormsUploadsPath:   env.String("SKRIVERI_FORMS_UPLOADS_PATH", DefaultFormsUploadsPath),
+		FormsUploadMaxSize: int64(env.Int("SKRIVERI_FORMS_UPLOAD_MAX_SIZE", defaultFormsUploadMaxSize)),
+		FormsCSVDelimiter:  env.String("SKRIVERI_FORMS_CSV_DELIMITER", ","),
+		FormsCSVHeaders:    env.String("SKRIVERI_FORMS_CSV_HEADERS", "handle"),
+
 		UnsafeMarkdownHTML: env.Bool("SKRIVERI_MARKDOWN_UNSAFE_HTML", false),
 
 		AssetsDisk:      env.String("SKRIVERI_ASSETS_DISK", "public"),
@@ -290,7 +363,14 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	if err := checkAssets(&cfg); err != nil {
 		return err
 	}
+	if err := checkForms(&cfg, app.Config().App.BasePath); err != nil {
+		return err
+	}
 	types, err := fieldTypes(cfg.FieldTypes)
+	if err != nil {
+		return err
+	}
+	forms, err := newFormState(&cfg)
 	if err != nil {
 		return err
 	}
@@ -301,6 +381,8 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	c.types = types
 	c.basePath = app.Config().App.BasePath
 	c.revs.reset()
+	c.forms.reset(forms)
+	c.registerForms(app)
 
 	app.Services(c)
 	app.Commands(c.commands()...)

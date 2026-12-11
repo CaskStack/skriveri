@@ -38,8 +38,9 @@ import (
 // interfaces: [Authorizer], [SiteScoper], [EntryChecker], [GlobalPlacer],
 // [EntryPresenter], [GlobalPresenter], [PanelMiddleware], [PanelRoutes],
 // [PanelSharer], [PanelPager], [CommandFlagger], [MCPExtender],
-// [ProblemReporter], [Exporter], [PublicRouter], [PublicURLer], and
-// [PublicPager].
+// [ProblemReporter], [Exporter], [PublicRouter], [PublicURLer],
+// [PublicPager], [SubmissionChecker], [SubmissionListener],
+// [FormConnectorProvider], and [FormConfigurer].
 type Extension interface {
 	// ExtensionName names the extension in messages, such as "audit".
 	ExtensionName() string
@@ -143,6 +144,13 @@ const (
 	AbilityTaxonomies = "taxonomies"
 	// AbilityRevisions is pruning revisions.
 	AbilityRevisions = "revisions"
+	// AbilityForms is an action on forms: create, and with a form as its
+	// handle, configure (change its definition, delete it).
+	AbilityForms = "forms"
+	// AbilitySubmissions is an action on a form's submissions, with the
+	// form as its handle: view, edit (mark as spam or not), delete, or
+	// submit (the visitor's call, usually with no actor).
+	AbilitySubmissions = "submissions"
 )
 
 // Ability is one thing a call to the service layer is about to do, which
@@ -158,7 +166,11 @@ const (
 //   - globals: view and edit;
 //   - assets: view, upload, and delete; asset folders: manage;
 //   - problems: view;
-//   - collections, global sets, and taxonomies: create; revisions: prune.
+//   - collections, global sets, and taxonomies: create; revisions: prune;
+//   - forms: create, and configure on a form; submissions, with the form
+//     as the handle: view (reading a form, its submissions, and exporting
+//     them), edit (marking as spam, making fake ones), delete, and submit,
+//     which the public site asks with no actor.
 type Ability struct {
 	// Action is what the call does, such as "view", "edit", "publish",
 	// "upload", "manage", "create", or "prune".
@@ -193,6 +205,18 @@ func TermAbility(action content.TermAction, taxonomy string) Ability {
 // global set's values.
 func GlobalAbility(action content.EntryAction, set string) Ability {
 	return Ability{Action: string(action), Kind: AbilityGlobals, Handle: set}
+}
+
+// FormAbility returns the ability of an action on a form: create with no
+// handle, or configure on the form with its handle.
+func FormAbility(action content.EntryAction, form string) Ability {
+	return Ability{Action: string(action), Kind: AbilityForms, Handle: form}
+}
+
+// SubmissionAbility returns the ability of an action (view, edit, delete,
+// or submit) on a form's submissions.
+func SubmissionAbility(action content.EntryAction, form string) Ability {
+	return Ability{Action: string(action), Kind: AbilitySubmissions, Handle: form}
 }
 
 // Authorizer decides whether the context of a call may do what it is
@@ -712,4 +736,81 @@ func (c *CMS) publicPage(r *web.Request, e *SiteEntry, page *PublicEntryPage) er
 	}
 
 	return nil
+}
+
+// SubmissionCheck is a visitor's submission about to be validated, which
+// each [SubmissionChecker] looks at: the values as the visitor sent them,
+// and the other keys of the request.
+type SubmissionCheck struct {
+	// Form is the form's definition, a copy.
+	Form *content.Form
+	// Data is what the visitor sent, by field handle, before validation: a
+	// copy the checker may read.
+	Data map[string]any
+	// Extra holds the request's other keys, such as a CAPTCHA's response,
+	// which are never stored.
+	Extra map[string]string
+
+	problems  []content.FieldError
+	discarded *string
+	spam      *string
+}
+
+// Fail adds problems to the submission's *content.ValidationError, which
+// lists them with the problems of its validation.
+func (c *SubmissionCheck) Fail(problems ...content.FieldError) {
+	c.problems = append(c.problems, problems...)
+}
+
+// Discard drops the submission: it is answered as a success, as spam is, and
+// kept nowhere. The checkers after this one do not run.
+func (c *SubmissionCheck) Discard(reason string) {
+	c.discarded = &reason
+}
+
+// MarkSpam marks the submission as spam: it is answered as a success,
+// stored with the status spam when the form stores (and not finalized), and
+// otherwise dropped.
+func (c *SubmissionCheck) MarkSpam(reason string) {
+	c.spam = &reason
+}
+
+// SubmissionChecker checks a submission to a form before it is validated,
+// such as to verify a CAPTCHA or ask a spam filter. It runs after the
+// restrictions and the honeypot, and for every form.
+type SubmissionChecker interface {
+	// CheckSubmission reports what it finds with check's [SubmissionCheck.Fail],
+	// [SubmissionCheck.Discard], and [SubmissionCheck.MarkSpam]. An error
+	// stops the submission, which fails with it.
+	CheckSubmission(ctx context.Context, check *SubmissionCheck) error
+}
+
+// SubmissionListener is told of each submission once it is finalized: kept,
+// and sent to its connections. It also hears of a submission marked as not
+// spam, once, when it is finalized then. It is not told of spam.
+type SubmissionListener interface {
+	// FormSubmitted handles a submission; form and s are copies. An error
+	// does not fail the submission, which is accepted: it is logged and
+	// listed by [CMS.Problems], the last ten of them.
+	FormSubmitted(ctx context.Context, form *content.Form, s *content.Submission) error
+}
+
+// FormConnectorProvider adds connectors that forms may send their
+// submissions to. It is asked each time the connectors are used, so the
+// connectors it returns may depend on what the extension has set up since
+// Register. A connector whose handle is taken is not used, and
+// [CMS.Problems] reports it.
+type FormConnectorProvider interface {
+	FormConnectors() []FormConnector
+}
+
+// FormConfigurer adds settings to forms, which the form's settings page
+// shows in sections of their own, and which are stored in the form's YAML
+// under config.
+type FormConfigurer interface {
+	// FormConfigFields returns the sections of fields the extension adds
+	// to the form with a handle ("" for a form that is not made yet). The
+	// fields are checked when a form is saved, and a key of the form's
+	// config that no installed extension describes is refused.
+	FormConfigFields(form string) []FormConfigSection
 }
