@@ -96,3 +96,7 @@ func (u *FakeUploads) expireOrphans(_ context.Context, live []string, _ time.Tim
 
 	return 0, nil
 }
+
+// MarkdownRenders returns how many times the public site has converted
+// Markdown, as opposed to reusing what it cached.
+func MarkdownRenders(c *CMS) int64 { return c.site.markdown.Renders() }

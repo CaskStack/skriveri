@@ -261,6 +261,7 @@ It returns a `*skriveri.SiteGlobal`, whose methods match `SiteEntry`'s:
 | `.Assets "field"`, `.Asset "field"` | An `assets` field's assets with their public URLs, as on an entry. |
 | `.Related "field"` | The public entries an `entries` field links to, in order, leaving out drafts, scheduled entries, and entries that no longer exist. |
 | `.Form "field"` | The form a `form` field names, or nothing, as on an entry. |
+| `.Group "field"`, `.Rows "field"`, `.Blocks "field"` | A group, grid, or replicator field's values; see [Structured content](#structured-content). |
 
 A set with no values yet renders as empty, so a layout works before anyone has saved one. An unknown set fails the render, so a typo shows up in your tests.
 
@@ -290,6 +291,177 @@ An `assets` field holds paths relative to the assets root (`SKRIVERI_ASSETS_PATH
 A `SiteAsset` has `Path`, `Name`, `URL`, `MIME`, `Kind` (`image`, `video`, `audio`, `document`, or `other`), and `IsImage`. They come from the path alone: rendering reads no files and makes no requests to the disk, so a page stays fast on S3, and an asset deleted since the entry was saved still gives a URL (which then answers `404`). A path that isn't a safe relative path, such as one with `..`, is skipped. Outside an entry, `{{skriveriAssetURL "images/logo.png"}}` gives an asset's URL.
 
 The public disk serves its files at `/storage/...` itself; see the README's [Assets](../README.md#assets) section.
+
+## Structured content
+
+Three field types nest other fields: a `group` (one object of child fields, such as an address), a `grid` (a list of rows with the same fields, such as a cast), and a `replicator` (a list of blocks, each of one of several kinds of set, such as a page's text and image blocks). Their children can be any field type, to four levels deep. The stored values are plain data (`.Get` returns them as maps and lists), but a template reads them with the same methods it reads an entry's own fields with.
+
+An entry, a global set, a term, and each group, row, and block all offer these methods, by the handle of a field inside them:
+
+| Method | Returns |
+| --- | --- |
+| `.Get "field"` | The field's value, or nothing. |
+| `.Has "field"` | Whether the field has a value. |
+| `.HTML "field"` | A `markdown` field rendered to HTML, with the entry's safety setting; any other field's value escaped as text. |
+| `.Assets "field"`, `.Asset "field"` | An `assets` field's assets with their public URLs. |
+| `.Related "field"` | The public entries an `entries` field links to. |
+| `.Terms "field"` | The terms a `terms` field holds. |
+| `.Form "field"` | The form a `form` field names, or nothing. |
+| `.Group "field"` | A `group` field's values, or nothing when it is empty, so `with` skips it. |
+| `.Rows "field"` | A `grid` field's rows, in order. |
+| `.Blocks "field"` | A `replicator` field's blocks, in order, without the sets that are switched off. |
+
+`.Group`, each of `.Rows`, and each of `.Blocks` is a `*skriveri.SiteValues`: it has the methods above, and the fields below. Everything works the same at any depth, so a block's grid's row has `.HTML` and `.Asset` too.
+
+| Field | Holds |
+| --- | --- |
+| `.Type` | A block's set handle, such as `image`; empty for a group or a row. |
+| `.Index` | The position among the rows, or among the enabled blocks, from 0. |
+| `.First`, `.Last` | Whether it is the first or the last of the rows or the enabled blocks. |
+| `.Path` | Where the values are in the entry's data, such as `address` or `blocks.2`. A block's position counts the sets that are switched off. |
+| `.Data` | The values by field handle. Don't change it. |
+| `.Entry`, `.Owner` | The entry the values are in (nothing for a global set or a term), and the entry, global set, or term. |
+| `.Extra` | The data `skriveriBlocks` was given, or nothing. |
+
+### Groups and grids
+
+```yaml
+# content/blueprints/show.yaml
+title: Show
+fields:
+  - {handle: title, type: text, required: true}
+  - handle: address
+    type: group
+    fields:
+      - {handle: street, type: text}
+      - {handle: city, type: text}
+  - handle: cast
+    type: grid
+    fields:
+      - {handle: actor, type: text}
+      - {handle: bio, type: markdown}
+```
+
+```html
+{{with .Entry.Group "address"}}
+    <address>{{.Get "street"}}, {{.Get "city"}}</address>
+{{end}}
+
+<ul>
+    {{range .Entry.Rows "cast"}}
+        <li>{{.Get "actor"}}{{.HTML "bio"}}</li>
+    {{end}}
+</ul>
+```
+
+`.Group` gives nothing for a group with no values, so `with` skips it. A grid that is empty ranges zero times.
+
+### Blocks
+
+A replicator stores each block as its set's handle under `type` (and `enabled: false` for a set that an editor switched off, which stays in the file but never reaches the site). `.Blocks` returns the enabled blocks, so one template can handle each kind:
+
+```html
+{{range .Entry.Blocks "blocks"}}
+    {{if eq .Type "text"}}
+        <section class="text">{{.HTML "body"}}</section>
+    {{else if eq .Type "image"}}
+        <figure>{{with .Asset "photo"}}<img src="{{.URL}}" alt="">{{end}}</figure>
+    {{end}}
+{{end}}
+```
+
+### Rendering blocks through views
+
+Go templates can't call a template by a computed name, so the `skriveriBlocks` view function does it: it renders each block with the application's view for its set, `blocks/<set handle>`, and joins the results in order. With this blueprint:
+
+```yaml
+# content/blueprints/page.yaml
+title: Page
+fields:
+  - {handle: title, type: text, required: true}
+  - handle: blocks
+    type: replicator
+    sets:
+      - handle: text
+        display: Text
+        fields:
+          - {handle: body, type: markdown}
+      - handle: image
+        display: Image
+        fields:
+          - {handle: photo, type: assets, config: {max_items: 1}}
+          - {handle: caption, type: text}
+```
+
+write a view for each set, which receives the block as its data:
+
+```html
+<!-- resources/views/blocks/text.html -->
+<section class="text">{{.HTML "body"}}</section>
+```
+
+```html
+<!-- resources/views/blocks/image.html -->
+<figure>
+    {{with .Asset "photo"}}<img src="{{.URL}}" alt="">{{end}}
+    {{with .Get "caption"}}<figcaption>{{.}}</figcaption>{{end}}
+</figure>
+```
+
+and one line in the page's view:
+
+```html
+{{skriveriBlocks (.Entry.Blocks "blocks")}}
+```
+
+A block's view has everything a view has, such as `route`, `url`, `csrfField`, and `shared`, and the block as its data (`.Get`, `.HTML`, `.Type`, `.Index`, and the rest), plus `.Entry` and `.Owner` for the entry it is in: `{{.Entry.Title}}`. It can't see the page's own data (such as `.Collection`), because a view function receives none; pass what a block needs as the third argument.
+
+`skriveriBlocks` takes the blocks (from `.Blocks` of an entry, a global set, a term, or any group, row, or block), then optionally the directory of views and a map of extra data:
+
+```html
+{{skriveriBlocks (.Entry.Blocks "blocks")}}
+{{skriveriBlocks (.Entry.Blocks "sidebar") "sidebar"}}
+{{skriveriBlocks (.Entry.Blocks "blocks") "landing/blocks" (dict "Compact" true)}}
+```
+
+The directory defaults to `blocks`; the second line uses `resources/views/sidebar/<set handle>.html`, so two replicators on a site can have different looks. The map arrives as `.Extra` in each block's view. A block inside a block renders the same way: call `skriveriBlocks` in the block's own view.
+
+A block whose set has no view is a mistake you want to hear about in development and not on a published page:
+
+- In the `local` environment the render fails, naming the file to create (`resources/views/blocks/signup.html`).
+- Elsewhere the block renders nothing and the page keeps working. Skriveri logs a warning the first time, and `CMS.Problems` (which `skriveri:doctor`, the control panel, and the agents' problems tool show) lists the missing file.
+
+### Markdown, caching, and safety
+
+`.HTML "field"` on a nested field is cached like a top-level one: the rendered Markdown is kept in memory by entry, value path (`blocks.2.body`), and update time (see [Markdown and safety](#markdown-and-safety)), so a page of thirty text blocks renders each block's Markdown once, not on every request, and an updated entry renders afresh. Raw HTML in Markdown is left out unless you turned it on, and every other value is escaped, at any depth.
+
+A group, a grid, and a replicator have no HTML of their own. `{{.Entry.HTML "address"}}` would otherwise print a Go map, so it is an error in the `local` environment ("use Group, Rows, or Blocks...") and, elsewhere, a logged warning that renders nothing. Calling `.Group` on a grid, or asking for a field the blueprint does not have, is treated the same way.
+
+Content that does not match the blueprint, such as a hand-edited file with a number where a block should be, never fails a page: Skriveri logs a warning and leaves out what it cannot read. A block whose `type` the field does not have is left out too.
+
+### Structured content in Inertia pages
+
+`ShowPage` and `IndexPage` send nested values in `data`, with dates formatted as for top-level fields, and rendered Markdown in `html`. The sets that are switched off are left out of both, so they never reach a public page. `html` holds each nested markdown field that has a value under its path in the `data` that is sent:
+
+```jsonc
+{
+  "data": {
+    "title": "The show",
+    "address": { "city": "Oslo", "note": "A **bold** note" },
+    "blocks": [
+      { "type": "text", "body": "First *block*" },
+      { "type": "image", "photo": ["images/night.png"], "caption": "The Night Manager" }
+    ]
+  },
+  "html": {
+    "intro": "",                               // top-level markdown fields are always present
+    "address.note": "<p>A <strong>bold</strong> note</p>\n",
+    "blocks.0.body": "<p>First <em>block</em></p>\n"
+  }
+}
+```
+
+Because the disabled sets are left out, `blocks.1` is the second block that is sent, not the second one in the file. Read `html["blocks." + index + ".body"]` with the index from `data.blocks.map(...)`.
 
 ## Taxonomies
 
@@ -479,7 +651,7 @@ route.Get("/blog/{slug}", skriveri.ShowPage("blog", "Blog/Show"))
 }
 ```
 
-`data` holds dates as `YYYY-MM-DD` (or RFC 3339 for a date field with `time`), as the control panel reads them. Render `html` with `dangerouslySetInnerHTML`; it is safe by default, as the next section explains.
+`data` holds dates as `YYYY-MM-DD` (or RFC 3339 for a date field with `time`), as the control panel reads them; a group, grid, or replicator's values are nested in it, without the sets that are switched off, and `html` also holds the nested markdown fields by path (`"blocks.0.body"`; see [Structured content in Inertia pages](#structured-content-in-inertia-pages)). Render `html` with `dangerouslySetInnerHTML`; it is safe by default, as the next section explains.
 
 ## Markdown and safety
 
@@ -493,7 +665,7 @@ SKRIVERI_MARKDOWN_UNSAFE_HTML=true
 
 or in code, `cfg.UnsafeMarkdownHTML = true`. With it on, anyone who can edit an entry can put script on your site.
 
-Rendered HTML is cached in memory per entry, field, and update time (the last 1,024 values), so pages don't render the same Markdown on every request; an updated entry renders afresh.
+Rendered HTML is cached in memory per entry, field (or value path, for a field inside a group, grid, or replicator), and update time (the last 1,024 values), so pages don't render the same Markdown on every request; an updated entry renders afresh.
 
 ## Testing your site
 

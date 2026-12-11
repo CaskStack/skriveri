@@ -52,79 +52,74 @@ func (g *SiteGlobal) Get(handle string) any {
 // Has reports whether a field has a value. Empty values are never stored,
 // so a field with a value is never empty.
 func (g *SiteGlobal) Has(handle string) bool {
-	v, ok := g.Data[handle]
-
-	return ok && v != nil
+	return g.values().Has(handle)
 }
 
 // HTML returns a field's value as HTML, as [SiteEntry.HTML] does: a
 // markdown field is rendered from Markdown, cached in memory by set, field,
 // and update time; any other field's value is escaped as text.
 func (g *SiteGlobal) HTML(handle string) (template.HTML, error) {
-	v, ok := g.Data[handle]
-	if !ok || v == nil {
-		return "", nil
-	}
-	f, _ := g.bp.Field(handle)
-	if f.Type != "markdown" {
-		return template.HTML(template.HTMLEscapeString(fmt.Sprint(v))), nil
-	}
-	src, ok := v.(string)
-	if !ok {
-		return "", fmt.Errorf("skriveri: field %q of global set %q holds %T, not Markdown text", handle, g.Handle, v)
-	}
-	key := "global\x00" + g.Handle + "\x00" + handle + "\x00" + g.UpdatedAt.UTC().Format(time.RFC3339Nano)
-
-	return g.cms.site.markdown.RenderCached(key, src)
+	return g.values().HTML(handle)
 }
 
 // Assets returns the assets an assets field names, with their public
 // URLs, as [SiteEntry.Assets] does.
 func (g *SiteGlobal) Assets(handle string) ([]SiteAsset, error) {
-	paths := stringList(g.Data[handle])
-	out := make([]SiteAsset, 0, len(paths))
-	for _, p := range paths {
-		if content.CheckAssetPath(p, "path", false) != nil {
-			continue
-		}
-		a, err := g.cms.siteAsset(g.ctx, p)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-
-	return out, nil
+	return g.values().Assets(handle)
 }
 
 // Asset returns the first asset an assets field names, or nil, so {{with}}
 // skips a field without one.
 func (g *SiteGlobal) Asset(handle string) (*SiteAsset, error) {
-	list, err := g.Assets(handle)
-	if err != nil || len(list) == 0 {
-		return nil, err
-	}
-
-	return &list[0], nil
+	return g.values().Asset(handle)
 }
 
 // Related returns the entries an entries field links to, in the field's
 // order, leaving out entries that no longer exist and those the public
 // site doesn't show, as [SiteEntry.Related] does.
 func (g *SiteGlobal) Related(handle string) ([]*SiteEntry, error) {
-	ids := stringList(g.Data[handle])
-	if len(ids) == 0 {
-		return nil, nil
+	return g.values().Related(handle)
+}
+
+// Terms returns the terms a terms field holds; see [SiteValues.Terms].
+func (g *SiteGlobal) Terms(handle string) ([]*SiteTerm, error) {
+	return g.values().Terms(handle)
+}
+
+// Group returns the values of a group field, or nil when it has none; see
+// [SiteValues.Group].
+func (g *SiteGlobal) Group(handle string) (*SiteValues, error) {
+	return g.values().Group(handle)
+}
+
+// Rows returns the rows of a grid field; see [SiteValues.Rows].
+func (g *SiteGlobal) Rows(handle string) ([]*SiteValues, error) {
+	return g.values().Rows(handle)
+}
+
+// Blocks returns the enabled sets of a replicator field; see
+// [SiteValues.Blocks].
+func (g *SiteGlobal) Blocks(handle string) ([]*SiteValues, error) {
+	return g.values().Blocks(handle)
+}
+
+// values returns the set's fields as SiteValues, which hold the methods
+// the set shares with the groups, rows, and blocks inside it.
+func (g *SiteGlobal) values() *SiteValues {
+	var fields []content.Field
+	if g.bp != nil {
+		fields = g.bp.Fields
 	}
-	p, err := g.related()
-	if err != nil {
-		return nil, err
+	o := &siteOwner{
+		cms: g.cms, ctx: g.ctx, self: g,
+		label:     fmt.Sprintf("global set %q", g.Handle),
+		blueprint: fmt.Sprintf("global set %q", g.Handle),
+		cacheKey:  "global\x00" + g.Handle,
+		updated:   g.UpdatedAt,
+		presenter: g.related,
 	}
 
-	return p.related(ids)
+	return o.root(fields, g.Data)
 }
 
 // related presents the public entries with the given IDs, in order,

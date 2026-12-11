@@ -210,10 +210,10 @@ func (c *CMS) fieldForm(ctx context.Context, value any) (*SiteForm, error) {
 //
 //	{{with .Entry.Form "form"}}{{template "skriveri::form" .}}{{end}}
 func (e *SiteEntry) Form(handle string) (*SiteForm, error) {
-	return e.p.cms.fieldForm(e.p.ctx, e.entry.Data[handle])
+	return e.values().Form(handle)
 }
 
 // Form returns the form a form field names, as [SiteEntry.Form] does.
 func (g *SiteGlobal) Form(handle string) (*SiteForm, error) {
-	return g.cms.fieldForm(g.ctx, g.Data[handle])
+	return g.values().Form(handle)
 }
