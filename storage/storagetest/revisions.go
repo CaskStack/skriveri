@@ -28,6 +28,7 @@ func RunRevisions(t *testing.T, newRepo func(t *testing.T) (storage.RevisionRepo
 	}
 	t.Run("AddAndFind", h(testRevisionAddAndFind))
 	t.Run("RoundTrip", h(testRevisionRoundTrip))
+	t.Run("Compound", h(testRevisionCompound))
 	t.Run("KeepsIDAndTime", h(testRevisionKeepsIDAndTime))
 	t.Run("Invalid", h(testRevisionInvalid))
 	t.Run("NotFound", h(testRevisionNotFound))
@@ -483,5 +484,41 @@ func testRevisionConcurrentAppends(t *testing.T, r storage.RevisionRepository, c
 	}
 	if list := listRevisions(t, r, ctx, s, storage.RevisionPage{}); list[0].Data["title"] != "late4" {
 		t.Fatalf("the newest revision after pruning is %v, want late4", list[0].Data["title"])
+	}
+}
+
+// testRevisionCompound stores the snapshot of an entry holding compound
+// values: it comes back in plain form (nested dates as RFC 3339 strings),
+// and normalising it through the blueprint, as restoring it does, gives
+// the canonical values again.
+func testRevisionCompound(t *testing.T, r storage.RevisionRepository, ctx context.Context) {
+	types := content.NewFieldTypes()
+	e := &content.Entry{ID: entryA, Collection: "structured", Slug: "page", Data: CompoundData()}
+	rev := addRevision(t, r, ctx, content.RevisionOf(e, content.RevisionUpdated))
+	got, err := r.Find(ctx, rev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := sameValues(content.PlainData(CompoundData()), got.Data); d != "" {
+		t.Errorf("snapshot read back:\n%s", d)
+	}
+	if !content.SameSnapshot(got, content.RevisionOf(e, content.RevisionUpdated)) {
+		t.Errorf("SameSnapshot is false for the stored snapshot and the entry's")
+	}
+	restored, err := CompoundBlueprint().Validate(types, got.Data)
+	if err != nil {
+		t.Fatalf("the snapshot does not validate: %v", err)
+	}
+	if d := sameValues(CompoundData(), restored); d != "" {
+		t.Errorf("the snapshot, normalised:\n%s", d)
+	}
+	got.Data["blocks"].([]any)[3].(map[string]any)["topics"].([]string)[0] = "changed"
+	got.Data["address"].(map[string]any)["city"] = "changed"
+	again, err := r.Find(ctx, rev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := sameValues(content.PlainData(CompoundData()), again.Data); d != "" {
+		t.Errorf("changing a returned snapshot changed the store:\n%s", d)
 	}
 }

@@ -166,11 +166,11 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		// Compare what each would write rather than the file itself, so a
 		// save that changes nothing leaves a hand-written file, whose keys
 		// may come in another order or carry comments, as it is.
-		same, err := render(ent, bp)
+		same, err := render(ent, bp, s.types)
 		if err != nil {
 			return err
 		}
-		was, err := render(existing.entry, bp)
+		was, err := render(existing.entry, bp, s.types)
 		if err != nil {
 			return err
 		}
@@ -188,7 +188,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		ent.UpdatedAt = now
 	}
 
-	raw, err := render(ent, bp)
+	raw, err := render(ent, bp, s.types)
 	if err != nil {
 		return err
 	}

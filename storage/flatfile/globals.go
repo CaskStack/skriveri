@@ -156,8 +156,9 @@ func (s *Store) scanGlobalValues(idx *index, handle, site, path string) {
 }
 
 // renderGlobals writes a global set's values as a YAML mapping: fields in
-// blueprint order, then other keys sorted. Empty values are "{}".
-func renderGlobals(g *content.GlobalValues, bp *content.Blueprint) ([]byte, error) {
+// blueprint order, then other keys sorted, compound values in canonical
+// form at every depth (see writer). Empty values are "{}".
+func renderGlobals(g *content.GlobalValues, bp *content.Blueprint, types *content.FieldTypes) ([]byte, error) {
 	if len(g.Data) == 0 {
 		return []byte("{}\n"), nil
 	}
@@ -178,7 +179,7 @@ func renderGlobals(g *content.GlobalValues, bp *content.Blueprint) ([]byte, erro
 	}
 	sort.Strings(rest)
 	for _, k := range append(keys, rest...) {
-		n, err := valueNode(g.Data[k])
+		n, err := valueNode(types, bp, k, g.Data[k])
 		if err != nil {
 			return nil, fmt.Errorf("skriveri: field %q of global set %q cannot be written as YAML: %w", k, g.Handle, err)
 		}
@@ -242,10 +243,8 @@ func parseGlobals(raw []byte, handle string, bp *content.Blueprint, types *conte
 		if !ok {
 			continue
 		}
-		if ft, ok := types.Get(f.Type); ok {
-			if nv, err := ft.Normalize(f, v); err == nil {
-				g.Data[f.Handle] = nv
-			}
+		if nv, ok, _ := normalizeField(types, f, v); ok {
+			g.Data[f.Handle] = nv
 		}
 	}
 
@@ -374,7 +373,7 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 		return &storage.NotFoundError{Kind: content.KindGlobalSet, Key: values.Handle}
 	}
 	bp := idx.globalBlueprint(set)
-	raw, err := renderGlobals(values, bp)
+	raw, err := renderGlobals(values, bp, s.types)
 	if err != nil {
 		return err
 	}
@@ -385,7 +384,7 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	if existing != nil {
 		was = existing.values
 	}
-	before, err := renderGlobals(was, bp)
+	before, err := renderGlobals(was, bp, s.types)
 	if err != nil {
 		return err
 	}

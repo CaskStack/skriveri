@@ -736,7 +736,7 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 	} else {
 		// Write the file as a save would, so the next save that changes
 		// nothing leaves it as it is.
-		if out, err = render(e, bp); err != nil {
+		if out, err = render(e, bp, s.types); err != nil {
 			return nil, nil, err
 		}
 		canonical, err := parse(out, c.Handle, site, slug, bp, s.types)
