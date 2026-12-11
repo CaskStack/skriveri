@@ -22,14 +22,24 @@ import (
 // left out; q's limit and offset count only the entries that are shown.
 // The current time comes from the application's clock in ctx (so a test's
 // time travel moves it), or the system clock when ctx carries none.
+//
+// With a live preview in ctx (see [PreviewParameter]), the previewed entry
+// takes the place of its stored version, where that is selected; the list
+// keeps its stored order and members.
 func (c *CMS) Published(ctx context.Context, q content.EntryQuery) ([]*content.Entry, int, error) {
-	return c.published(ctx, q, false)
+	entries, total, err := c.published(ctx, q, false)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return c.overlay(ctx, entries), total, nil
 }
 
 // PublishedBySlug returns the entry with the given slug in a collection when
 // the public site shows it, and otherwise an error matching
 // [storage.ErrNotFound], so a draft or a scheduled entry is as missing as
-// one that does not exist.
+// one that does not exist. With a live preview in ctx, the previewed entry
+// takes the place of its stored version, as in [CMS.Published].
 func (c *CMS) PublishedBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
 	q := content.NewQuery(collection).Where(content.AttrSlug, content.Eq, slug)
 	entries, _, err := c.published(ctx, q.WithLimit(1), false)
@@ -40,7 +50,7 @@ func (c *CMS) PublishedBySlug(ctx context.Context, collection, slug string) (*co
 		return nil, &storage.NotFoundError{Kind: "entry", Key: collection + "/" + slug}
 	}
 
-	return entries[0], nil
+	return c.overlay(ctx, entries)[0], nil
 }
 
 // published is Published, optionally keeping entries dated in the future.

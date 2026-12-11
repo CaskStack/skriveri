@@ -171,14 +171,14 @@ type IndexData struct {
 func Show(collection, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
-	return func(r *web.Request) *web.Response {
+	return withPreview(func(r *web.Request) *web.Response {
 		e, col, extra, res := showEntry(r, collection, o)
 		if res != nil {
 			return res
 		}
 
 		return web.View(name, ShowData{Entry: e, Collection: siteCollection(col), Extra: extra})
-	}
+	})
 }
 
 // ShowPage is [Show] for an application whose site is an Inertia frontend:
@@ -195,7 +195,7 @@ func Show(collection, name string, opts ...SiteOption) web.Handler {
 func ShowPage(collection, component string, opts ...SiteOption) web.Handler {
 	o := siteOpts(opts)
 
-	return func(r *web.Request) *web.Response {
+	return withPreview(func(r *web.Request) *web.Response {
 		e, col, extra, res := showEntry(r, collection, o)
 		if res != nil {
 			return res
@@ -215,7 +215,7 @@ func ShowPage(collection, component string, opts ...SiteOption) web.Handler {
 		}
 
 		return inertia.Render(component, props)
-	}
+	})
 }
 
 // showEntry finds the public entry a Show route names, merges its head
@@ -230,21 +230,27 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 		return nil, nil, nil, notFound(r)
 	}
 	q := amend(content.NewQuery(col.Handle).Where(content.AttrSlug, content.Eq, slug), o)
-	entries, _, err := p.cms.published(r, q.WithLimit(1).WithOffset(0), o.includeFuture)
-	if err != nil {
-		return nil, nil, nil, web.Fail(err)
-	}
-	if len(entries) == 0 {
-		return nil, nil, nil, notFound(r)
+	// A live preview is found by its previewed slug, whatever its status
+	// or date; its stored version no longer answers.
+	found := p.cms.previewShow(r, q)
+	if found == nil {
+		entries, _, err := p.cms.published(r, q.WithLimit(1).WithOffset(0), o.includeFuture)
+		if err != nil {
+			return nil, nil, nil, web.Fail(err)
+		}
+		if len(entries) == 0 || p.cms.previewHides(r, entries[0]) {
+			return nil, nil, nil, notFound(r)
+		}
+		found = entries[0]
 	}
 	for _, name := range []string{content.AttrID, "year", "month", "day"} {
 		if got := r.PathValue(name); got != "" {
-			if want, _ := paramValue(entries[0], name); got != want {
+			if want, _ := paramValue(found, name); got != want {
 				return nil, nil, nil, notFound(r)
 			}
 		}
 	}
-	e, err := p.entry(entries[0])
+	e, err := p.entry(found)
 	if err != nil {
 		return nil, nil, nil, web.Fail(err)
 	}
@@ -346,7 +352,7 @@ func entryHead(e *SiteEntry) head.Head {
 func Index(collection, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
-	return func(r *web.Request) *web.Response {
+	return withPreview(func(r *web.Request) *web.Response {
 		if o.optionalView && !view.Exists(r, name) {
 			return web.Abort(http.StatusNotFound)
 		}
@@ -361,7 +367,7 @@ func Index(collection, name string, opts ...SiteOption) web.Handler {
 			Paginator:  pagination.New(entries, total, page),
 			Extra:      extra,
 		})
-	}
+	})
 }
 
 // IndexPage is [Index] for an application whose site is an Inertia
@@ -375,7 +381,7 @@ func Index(collection, name string, opts ...SiteOption) web.Handler {
 func IndexPage(collection, component string, opts ...SiteOption) web.Handler {
 	o := siteOpts(opts)
 
-	return func(r *web.Request) *web.Response {
+	return withPreview(func(r *web.Request) *web.Response {
 		entries, col, page, total, extra, res := indexEntries(r, collection, o)
 		if res != nil {
 			return res
@@ -401,7 +407,7 @@ func IndexPage(collection, component string, opts ...SiteOption) web.Handler {
 		props["pagination"] = meta
 
 		return inertia.Render(component, props)
-	}
+	})
 }
 
 // indexEntries reads the page of public entries an Index route shows.

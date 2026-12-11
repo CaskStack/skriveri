@@ -355,7 +355,7 @@ type TermIndexData struct {
 func ShowTerm(taxonomy, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
-	return func(r *web.Request) *web.Response {
+	return withPreview(func(r *web.Request) *web.Response {
 		if o.optionalView && !view.Exists(r, name) {
 			return web.Abort(http.StatusNotFound)
 		}
@@ -366,7 +366,7 @@ func ShowTerm(taxonomy, name string, opts ...SiteOption) web.Handler {
 		d.Paginator = pagination.New(d.Entries, total, page)
 
 		return web.View(name, d)
-	}
+	})
 }
 
 // ShowTermPage is [ShowTerm] for an Inertia frontend: it renders the page
@@ -377,7 +377,7 @@ func ShowTerm(taxonomy, name string, opts ...SiteOption) web.Handler {
 func ShowTermPage(taxonomy, component string, opts ...SiteOption) web.Handler {
 	o := siteOpts(opts)
 
-	return func(r *web.Request) *web.Response {
+	return withPreview(func(r *web.Request) *web.Response {
 		d, page, total, res := termPage(r, taxonomy, o)
 		if res != nil {
 			return res
@@ -408,7 +408,7 @@ func ShowTermPage(taxonomy, component string, opts ...SiteOption) web.Handler {
 		props["pagination"] = meta
 
 		return inertia.Render(component, props)
-	}
+	})
 }
 
 // termPage reads what a term's page shows.
@@ -466,7 +466,7 @@ func termPage(r *web.Request, taxonomy string, o siteOptions) (TermData, paginat
 func TermIndex(taxonomy, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
-	return func(r *web.Request) *web.Response {
+	return withPreview(func(r *web.Request) *web.Response {
 		if o.optionalView && !view.Exists(r, name) {
 			return web.Abort(http.StatusNotFound)
 		}
@@ -476,7 +476,7 @@ func TermIndex(taxonomy, name string, opts ...SiteOption) web.Handler {
 		}
 
 		return web.View(name, d)
-	}
+	})
 }
 
 // TermIndexPage is [TermIndex] for an Inertia frontend: it renders the page
@@ -486,7 +486,7 @@ func TermIndex(taxonomy, name string, opts ...SiteOption) web.Handler {
 func TermIndexPage(taxonomy, component string, opts ...SiteOption) web.Handler {
 	o := siteOpts(opts)
 
-	return func(r *web.Request) *web.Response {
+	return withPreview(func(r *web.Request) *web.Response {
 		d, res := termIndex(r, taxonomy, o)
 		if res != nil {
 			return res
@@ -507,7 +507,7 @@ func TermIndexPage(taxonomy, component string, opts ...SiteOption) web.Handler {
 		props["terms"] = terms
 
 		return inertia.Render(component, props)
-	}
+	})
 }
 
 func termIndex(r *web.Request, taxonomy string, o siteOptions) (TermIndexData, *web.Response) {
