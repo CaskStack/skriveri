@@ -15,6 +15,7 @@ An extension changes what Skriveri does from the inside: who may do what, which 
 - [The MCP server](#the-mcp-server)
 - [The public site](#the-public-site)
 - [Forms](#forms)
+- [A field type with fields of its own](#a-field-type-with-fields-of-its-own)
 - [Helpers](#helpers)
 - [A worked example: a content freeze](#a-worked-example-a-content-freeze)
 - [Rules](#rules)
@@ -288,6 +289,121 @@ connections:
       message: "{{name}} wrote in"
       topic: contact
 ```
+
+## A field type with fields of its own
+
+`Config.FieldTypes` adds [content field types](architecture.md#content-model) to the built-in ones (`skriveri.New(func(cfg *skriveri.Config) { cfg.FieldTypes = append(cfg.FieldTypes, links.Type{}) })`). A type that holds the values of other fields, as `group`, `grid`, and `replicator` do, is a `content.CompoundType`: a `content.FieldType` (`Name`, `Describe`, `Normalize`, `Schema`) with three more methods:
+
+| Method | Does |
+| --- | --- |
+| `Shape() content.CompoundShape` | Says how the value is laid out: `ShapeGroup` (a `map[string]any` of the field's `fields`), `ShapeGrid` (a list of such maps, the rows), or `ShapeReplicator` (a list of maps tagged with `type`, one of the field's `sets`). It does not depend on the field. |
+| `NormalizeWith(types, field, value)` | Checks a non-nil value and returns it in canonical form, normalising each child with its own type from `types`. On failure it returns a `*content.ValidationError` whose errors' `Field` are paths relative to the value (`""` for the value itself, `city`, `2.caption`), or a `*content.FieldError`. |
+| `SchemaWith(types, field)` | Returns the JSON Schema of the value, describing each child with its own type from `types`. |
+
+`Normalize` and `Schema` of the interface get no registry, so a type that has none returns an error and an empty schema: every caller in Skriveri that holds a compound type calls `NormalizeWith` and `SchemaWith` instead (`FieldTypes.Normalize(field, value)` does it for you). Build the two methods on the helpers the built-in types are built on:
+
+| Helper | For |
+| --- | --- |
+| `content.NormalizeCompound(types, shape, field, value)` | Normalises a value of a shape as the built-in types do: every child by its type, empty values left out, limits applied, every failure listed by path. Add your own rules to what it returns. |
+| `content.CompoundSchema(types, shape, field)` | The JSON Schema of a value of a shape. |
+| `content.DescribeCompound(shape, field)` | A sentence saying what a valid value looks like, for `Describe` and for error messages. |
+| `content.CheckCompoundConfig(shape, field)` | Checks the shape's config (`min_rows`, `max_rows`, `max_sets`); call it from `CheckConfig` if the type implements `content.ConfigChecker`. |
+
+`Blueprint.Check`, `Validate`, and `JSONSchema`, the walkers, both storage drivers, the revisions' diff, and the references code use only that interface, so a type you register works wherever a built-in one does:
+
+- **Blueprints.** A field of your type lists `fields:` (a group or grid shape) or `sets:` (a replicator shape) as the built-in ones do, and `Blueprint.Check` applies the same rules to them: handles, nesting at most 4 deep, and the reserved `type` and `enabled` in a set.
+- **Storage.** Both drivers store any compound type, because its value has one of the three shapes: the flat-file driver writes the keys in the blueprint's order and nested dates as dates, the database driver keeps JSON, and both read the value back through `NormalizeWith`. A condition or order on the field is answered in memory by the database driver, as for any compound field.
+- **Errors.** The paths of your errors are made absolute for you (`links.2.label`), in the panel (`data.links.2.label`), the console, and MCP.
+- **The control panel.** For a field of another type the panel's `blueprint` carries `handle`, `type`, `display`, `instructions`, `required`, and `config`, but not the child `fields` or `sets`: the panel describes those for `group`, `grid`, and `replicator` only.
+
+### A worked example: a links field
+
+A `links` field is a grid of labelled links in which no label is used twice. The blueprint lists the row's fields, so an application can add a `target` or an `icon` to its rows without changing the type; the type adds one rule on top of the grid's own.
+
+```go
+package links
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/caskstack/skriveri/content"
+)
+
+// Type is the "links" field type.
+type Type struct{}
+
+func (Type) Name() string                 { return "links" }
+func (Type) Shape() content.CompoundShape { return content.ShapeGrid }
+
+func (Type) Describe(f content.Field) string {
+	return content.DescribeCompound(content.ShapeGrid, f) + "; no two rows may share a label"
+}
+
+// Normalize and Schema are called by code that has no registry; Skriveri
+// calls NormalizeWith and SchemaWith.
+func (Type) Normalize(content.Field, any) (any, error) {
+	return nil, errors.New("links: normalise with NormalizeWith")
+}
+
+func (Type) Schema(content.Field) map[string]any { return map[string]any{"type": "array"} }
+
+func (Type) CheckConfig(f content.Field) error {
+	return content.CheckCompoundConfig(content.ShapeGrid, f)
+}
+
+func (Type) SchemaWith(types *content.FieldTypes, f content.Field) map[string]any {
+	return content.CompoundSchema(types, content.ShapeGrid, f)
+}
+
+func (Type) NormalizeWith(types *content.FieldTypes, f content.Field, v any) (any, error) {
+	out, err := content.NormalizeCompound(types, content.ShapeGrid, f, v)
+	if err != nil {
+		return nil, err
+	}
+	rows, _ := out.([]any)
+	first := map[string]int{}
+	var failed content.ValidationError
+	for i, row := range rows {
+		label, _ := row.(map[string]any)["label"].(string)
+		if label == "" {
+			continue
+		}
+		if j, taken := first[label]; taken {
+			failed.Errors = append(failed.Errors, content.FieldError{
+				Field:   fmt.Sprintf("%d.label", i),
+				Rule:    "label_taken",
+				Message: fmt.Sprintf("is %q, which row %d already uses; give each row its own label", label, j),
+				Params:  map[string]any{"first": j},
+			})
+			continue
+		}
+		first[label] = i
+	}
+	if len(failed.Errors) > 0 {
+		return nil, &failed
+	}
+
+	return out, nil
+}
+```
+
+Register it, and use it in a blueprint:
+
+```yaml
+# content/blueprints/page.yaml
+title: Page
+fields:
+  - {handle: title, type: text, required: true}
+  - handle: links
+    type: links
+    config: {max_rows: 8}
+    fields:
+      - {handle: label, type: text, required: true}
+      - {handle: url, type: text, required: true}
+```
+
+A page with the label `Docs` in two rows is refused with one error, `links.1.label` (rule `label_taken`, params `{first: 0}`), which the panel shows as `data.links.1.label`. The type's own rule runs after the grid's checks pass: a first row with no `url` is `links.0.url`, and a ninth row is `links` with the rule `max_rows`.
 
 ## Helpers
 

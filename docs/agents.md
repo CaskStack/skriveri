@@ -151,7 +151,7 @@ The server tells the agent how to work when it connects: call `list_collections`
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `list_collections` | none | `{collections: [{handle, title, dated, route, blueprint, count}]}` |
-| `get_collection` | `collection` | `{collection: {handle, title, dated, route, blueprint, count, default_order}, blueprint: {handle, title, fields: [{handle, type, display, instructions, required, config}]}, schema}`. `schema` is the JSON Schema (draft 2020-12) an entry's `data` must satisfy. |
+| `get_collection` | `collection` | `{collection: {handle, title, dated, route, blueprint, count, default_order}, blueprint: {handle, title, fields: [{handle, type, display, instructions, required, config, fields?, sets?}]}, schema}`. `fields` (a group's or grid's) and `sets` (a replicator's, each `{handle, display, instructions, fields}`) hold the child fields of a [structured field](#structured-content). `schema` is the JSON Schema (draft 2020-12) an entry's `data` must satisfy. |
 | `list_entries` | `collection`, and optionally `status` (`draft` or `published`), `search` (title or slug, ignoring case), `where: [{field, op, value}]`, `order_by: [{field, dir}]`, `limit` (1 to 100, 25 unless set), `offset` | `{collection, entries: [{id, slug, title, status, scheduled, date, updated_at}], total, limit, offset, has_more}` |
 | `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, data}}` |
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date`, `message` | `{entry}` as `get_entry` returns it |
@@ -196,13 +196,82 @@ Collections and global sets with `revisions: true` keep a history (see [Revision
 
 Extensions may add tools, arguments to these tools, keys to their results, and instructions (see [Extensions](extensions.md#the-mcp-server)); Skriveri Pro's several sites add `list_sites`, `localize_entry`, and a `site` argument, described in Pro's docs. An extension's tools that change content are left out of a read-only server too.
 
-`update_entry` changes only what it is given. Data keys it receives replace those fields' values, a key set to `null` removes that field, and keys it doesn't receive keep their values. The whole entry is then validated again, as a save from the control panel is.
+`update_entry` changes only what it is given. Data keys it receives replace those fields' values, a key set to `null` removes that field, and keys it doesn't receive keep their values. A group, grid, or replicator field is replaced whole, not merged (see [Structured content](#structured-content)). The whole entry is then validated again, as a save from the control panel is.
 
 When `create_entry` gets no `slug`, it derives one from `data.title`: it lower-cases the title, writes common accented Latin letters without their accents (`é` becomes `e`, `æ` `ae`, `ø` `o`, `å` `a`, `ß` `ss`), turns every run of other characters into one hyphen, trims hyphens from both ends, and cuts the result to 200 characters at a hyphen. So `Hello, World!` becomes `hello-world`. If the slug is already used, the call fails with `slug_taken`. If there is no title to derive a slug from because the data is invalid (a required title is missing, say), the call fails with `validation_failed`, listing the title and every other problem with the data, and its message says a slug can be passed or is derived from the title. Only when the data is otherwise valid and the title still gives no usable slug (`"!!!"`, say) does it fail with `invalid_arguments` for `slug`, and the agent passes a slug of its own.
 
 Dates are RFC 3339 in UTC, such as `2024-05-01T14:30:00Z`, or `YYYY-MM-DD` for midnight UTC. `create_entry` in a dated collection without a `date` dates the entry now, by the application's clock; `update_entry` never adds a date it isn't given. `scheduled` is true for a published entry whose date is in the future: the site shows it once its date passes.
 
 A problem's `kind` is `unreadable` (the file was skipped and is not on the site), `invalid` (the file was loaded and is still shown, but has values its blueprint doesn't allow), or `missing` (the content directory was not found, so there is no content at all: the server is usually running from the wrong directory). Its `path` is relative to the application's base path when the file is inside it. In `data`, a `date` field is `YYYY-MM-DD`, or RFC 3339 when its config has `time: true`.
+
+## Structured content
+
+A blueprint may nest fields: a `group` is an object, a `grid` a list of rows with the same fields, and a `replicator` a list of blocks, each one of several kinds of set. An agent writes them as nested JSON in `data`, as it writes any other value. The model is in [architecture.md](architecture.md#structured-content); this is how to work with it.
+
+**Learn the shape from the schema.** `get_collection` and `get_global` return a JSON Schema that describes every level, and a blueprint's `fields` list each group's and grid's child `fields` and each replicator's `sets`. In the schema a group is an object, a grid an array of row objects, and a replicator an array whose items are `oneOf` one object for each set, with the set's handle as the `const` of its `type` property and an optional boolean `enabled`. Every object lists its required fields and allows no others (`additionalProperties: false`), so a made-up key is an error, not ignored. The `description` of each field says what a valid value looks like and, for a list, its limits. An excerpt of the schema of a page with a `cast` grid and a `blocks` replicator (abridged):
+
+```jsonc
+"cast": {
+  "type": "array",
+  "maxItems": 20,
+  "description": "Must be a list of rows, each an object with the fields \"actor\" (required), \"character\", at most 20 rows.",
+  "items": {
+    "type": "object",
+    "properties": {
+      "actor": { "type": "string", "description": "Must be a single line of text." },
+      "character": { "type": "string", "description": "Must be a single line of text." }
+    },
+    "required": ["actor"],
+    "additionalProperties": false
+  }
+},
+"blocks": {
+  "type": "array",
+  "maxItems": 50,
+  "items": {
+    "oneOf": [
+      {
+        "type": "object",
+        "title": "Text",
+        "properties": {
+          "type": { "const": "text", "description": "The set's handle." },
+          "enabled": { "type": "boolean", "description": "false hides the set from the site; leave it out to show it." },
+          "body": { "type": "string", "contentMediaType": "text/markdown", "description": "Must be a Markdown string." }
+        },
+        "required": ["type", "body"],
+        "additionalProperties": false
+      },
+      { "type": "object", "title": "Image", "...": "one object for each set: this one has photo and caption" }
+    ]
+  }
+}
+```
+
+So a page of blocks is `data: {"title": "The show", "blocks": [{"type": "text", "body": "..."}, {"type": "image", "photo": ["night-manager.jpg"], "caption": "The Night Manager"}, {"type": "signup", "enabled": false, "form": "newsletter"}]}`. A set must name one of the field's sets in `type`. `enabled: false` keeps a set in the content and hides it from the public site; `enabled: true` is the same as leaving it out. Empty values (`null`, `""`, `[]`, `{}`) at any depth mean "no value" and are not stored, and a grid row left with nothing in it is dropped.
+
+**Replace the whole field.** `update_entry`, `update_global`, and `save_term` replace a compound field's value; they do not merge into it. To change one row or block, the agent reads the entry with `get_entry` (or `get_global`), changes the list, and sends the field's full value back. A key left out of the call keeps its value, and a compound field set to `null` is removed. There are no row ids, so rows and blocks are named by their position, and sending a list in a new order reorders it. An entry's history compares rows by position too: a list that loses its first row shows as changed rows and a removed last one.
+
+**Errors name the value.** A `validation_failed` error's `field` is the dotted path of the failing value, with a row's or block's position (from 0) after its list's handle, and `path` repeats it as segments (a top-level field has none). Every failing value is listed, in the blueprint's order. `params` holds what a program needs: `{"max": 50}` for too many blocks, `{"sets": ["text", "image", "signup"]}` for a block whose `type` names no set. For example, a page whose address has no city, whose first cast row has no actor, whose second block is a `video`, and whose third has a key its set does not define answers (without its `message` and `blueprint`):
+
+```json
+{
+  "code": "validation_failed",
+  "collection": "pages",
+  "entry": "the-show",
+  "errors": [
+    {"field": "address.city", "path": ["address", "city"], "rule": "required", "message": "is required: provide a single line of text"},
+    {"field": "cast.0.actor", "path": ["cast", "0", "actor"], "rule": "required", "message": "is required: provide a single line of text"},
+    {"field": "blocks.1.type", "path": ["blocks", "1", "type"], "rule": "set_type", "message": "names no set of this field: use one of \"text\", \"image\", \"signup\"; got \"video\"", "params": {"sets": ["text", "image", "signup"]}},
+    {"field": "blocks.2.alt", "path": ["blocks", "2", "alt"], "rule": "unknown", "message": "is not a field of set \"image\"; remove it or use one of: photo, caption"}
+  ]
+}
+```
+
+The rules a compound value adds are `required`, `type` (the wrong kind of value, or a row that is not an object), `unknown`, `set_type`, `min_rows`, `max_rows`, `max_sets`, and `max_items` (more than 500); the rest are the leaf field's own. The keys of a block whose `type` is missing or unknown are not checked until its `type` is fixed.
+
+**On the console.** `skriveri:entry` and `skriveri:global` show a compound value in their table as a summary (`2 fields` for a group, `3 items` for a grid or replicator), and print the value after the table as indented YAML under the field's handle, with its keys sorted and its dates in plain form; `skriveri:revision` shows the summaries only. `--json` prints the data as `get_entry` does. `skriveri:global:set` takes a YAML or JSON value and replaces the whole field. `skriveri:schema {collection}` prints the schema.
+
+**In the files.** An agent editing flat files writes the same values as YAML in the front matter, in any key order: Skriveri reads them, and writes the keys in the blueprint's order the next time it saves the entry (see [Storage](architecture.md#storage)). A value that does not fit its blueprint still loads and is still shown, and `content_problems` lists the file with the path of each failing value, such as `field "blocks.1.seats": must be a whole number`.
 
 ## Forms
 
@@ -233,7 +302,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 
 | Code | Means | Details |
 | --- | --- | --- |
-| `validation_failed` | The entry is invalid. Every problem is listed at once: the entry's own attributes (`slug`, `status`, `date`) and its data alike. | `collection`, `entry` (its ID or slug, or `null` when it has neither yet), `blueprint`, and `errors: [{field, rule, message, params?}]`, where `message` says what a valid value looks like and `params` holds the rule's limits, such as `{"max": 200}` for `max_length`. |
+| `validation_failed` | The entry is invalid. Every problem is listed at once: the entry's own attributes (`slug`, `status`, `date`) and its data alike. | `collection`, `entry` (its ID or slug, or `null` when it has neither yet), `blueprint`, and `errors: [{field, rule, message, path?, params?}]`, where `message` says what a valid value looks like, `params` holds the rule's limits, such as `{"max": 200}` for `max_length`, and `path` is a nested field's `field` split into its segments (see [Structured content](#structured-content)). |
 | `collection_not_found` | No collection has that handle. | `collection`, and `collections`, the handles that exist. |
 | `entry_not_found` | No entry has that ID, or that slug in the collection. | `key` |
 | `global_not_found` | No global set has that handle. | `global`, and `globals`, the handles that exist. |
