@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	laravel "go.laravel.com"
@@ -380,7 +381,7 @@ func (cmd *formCommand) run(ctx context.Context, con *console.Console) error {
 		return err
 	}
 	if cmd.json {
-		def, err := formDefinitionJSON(f)
+		def, complete, err := cmd.cms.formDefinitionFor(ctx, f)
 		if err != nil {
 			return err
 		}
@@ -388,7 +389,7 @@ func (cmd *formCommand) run(ctx context.Context, con *console.Console) error {
 		if err != nil {
 			return err
 		}
-		return writeJSON(con, map[string]any{"form": cmd.cms.formJSON(f, n), "definition": def, "schema": schema})
+		return writeJSON(con, map[string]any{"form": cmd.cms.formJSON(f, n), "definition": def, "definition_complete": complete, "schema": schema})
 	}
 
 	kept := strconv.Itoa(n.submitted) + " submitted"
@@ -842,9 +843,31 @@ func (cmd *submissionsCommand) run(ctx context.Context, con *console.Console) er
 // shownFields is how many of a form's fields a submissions table shows.
 const shownFields = 3
 
+// printable replaces what would act on a terminal, or reorder what is
+// shown, with U+FFFD: control characters other than line feed and tab, and
+// the bidirectional override and isolate characters. Values are cleaned
+// when they are stored, but a submission stored before that, or by another
+// writer, may still hold them; --json prints values exactly as stored.
+func printable(s string) string {
+	bad := func(r rune) bool {
+		return r != '\n' && r != '\t' && (unicode.IsControl(r) || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069)
+	}
+	if !strings.ContainsFunc(s, bad) {
+		return s
+	}
+
+	return strings.Map(func(r rune) rune {
+		if bad(r) {
+			return '\uFFFD'
+		}
+
+		return r
+	}, s)
+}
+
 // oneLine cuts a value to a line of at most n characters.
 func oneLine(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(printable(s)), " ")
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
@@ -962,11 +985,12 @@ func (cmd *submissionCommand) run(ctx context.Context, con *console.Console) err
 		if sf.Value == nil {
 			text = "-"
 		}
+		text, label := printable(text), printable(sf.Label)
 		if strings.Contains(text, "\n") {
-			long = append(long, [2]string{sf.Label, text})
+			long = append(long, [2]string{label, text})
 			continue
 		}
-		rows = append(rows, []string{sf.Label, text})
+		rows = append(rows, []string{label, text})
 	}
 	if len(rows) > 0 {
 		con.NewLine()

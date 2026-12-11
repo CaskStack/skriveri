@@ -861,3 +861,29 @@ func TestSaveFormsDescriptionExampleWorks(t *testing.T) {
 	}
 	t.Fatal("no save_form")
 }
+
+func TestGetFormLeavesConnectionsAndConfigOutForAnActorWhoMayNotConfigure(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		secret := "https://hooks.example.com/services/T0/B0/s3cr3t"
+		const yaml = "fields:\n  - {handle: name, type: text}\nconfig:\n  tracker: {token: s3cr3t}\nconnections:\n  webhook:\n    - {id: w1, url: \"https://hooks.example.com/services/T0/B0/s3cr3t\"}\n"
+		for _, c := range []struct {
+			role     string
+			complete bool
+		}{{"reader", false}, {"builder", true}} {
+			s := mcpFormSite(t, driver, c.role, formOptions{forms: map[string]string{"hooked.yaml": yaml}})
+			res := mcpRaw(t, s.site, "get_form", map[string]any{"form": "hooked"})
+			if res.IsError {
+				t.Fatalf("%s: get_form: %+v", c.role, res.StructuredContent)
+			}
+			def := res.StructuredContent["definition"].(map[string]any)
+			_, hasConns := def["connections"]
+			_, hasConfig := def["config"]
+			if res.StructuredContent["definition_complete"] != c.complete || hasConns != c.complete || hasConfig != c.complete {
+				t.Errorf("%s: definition_complete = %v, connections = %v, config = %v", c.role, res.StructuredContent["definition_complete"], hasConns, hasConfig)
+			}
+			if !c.complete && strings.Contains(res.text(), secret) {
+				t.Errorf("%s: the result carries the webhook address: %s", c.role, res.text())
+			}
+		}
+	})
+}

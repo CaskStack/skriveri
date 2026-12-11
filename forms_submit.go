@@ -12,7 +12,6 @@ import (
 	"go.laravel.com/date"
 
 	"github.com/caskstack/skriveri/content"
-	"github.com/caskstack/skriveri/storage"
 )
 
 // The submit pipeline: what a visitor's submission to a form goes through.
@@ -126,8 +125,10 @@ func (e *FormDeliveryError) Error() string { return "skriveri: " + e.Message() }
 // Unwrap returns the connections' errors.
 func (e *FormDeliveryError) Unwrap() []error { return e.Errors }
 
-// restriction returns why a form takes no submission now, or nil.
-func (c *CMS) restriction(ctx context.Context, form *content.Form, authenticated bool) (*FormRestrictedError, error) {
+// restriction returns why a form takes no submission now, or nil. A form's
+// submissions are counted against its limit with [CMS.realSubmissions]; strict
+// is for a submission being made, which counts for real near the limit.
+func (c *CMS) restriction(ctx context.Context, form *content.Form, authenticated, strict bool) (*FormRestrictedError, error) {
 	a := form.Access
 	if a == nil {
 		return nil, nil
@@ -140,18 +141,7 @@ func (c *CMS) restriction(ctx context.Context, form *content.Form, authenticated
 		return &FormRestrictedError{Form: form.Handle, Restriction: CodeLoginRequired, Text: cmpOr(a.LoginMessage, "Sign in to use this form.")}, nil
 	}
 	if a.Limit > 0 {
-		repo, err := c.SubmissionStore()
-		if err != nil {
-			return nil, err
-		}
-		real := false
-		n, err := repo.Count(ctx, storage.SubmissionQuery{
-			Form:   form.Handle,
-			Site:   content.AllSites,
-			Status: content.SubmissionSubmitted,
-			Fake:   &real,
-			Since:  limitPeriodStart(now, a.LimitPeriod),
-		})
+		n, err := c.realSubmissions(ctx, form.Handle, limitPeriodStart(now, a.LimitPeriod), a.Limit, strict)
 		if err != nil {
 			return nil, err
 		}
@@ -201,7 +191,7 @@ func (c *CMS) FormRestriction(ctx context.Context, handle string, authenticated 
 		return nil, err
 	}
 
-	return c.restriction(ctx, form, authenticated)
+	return c.restriction(ctx, form, authenticated, false)
 }
 
 // spamVerdict says a submission was caught as spam.
@@ -237,7 +227,7 @@ func (c *CMS) prepareSubmission(ctx context.Context, handle string, in FormInput
 	if err := c.allowSubmissions(ctx, content.ActionSubmit, handle); err != nil { // 2
 		return nil, err
 	}
-	if rerr, err := c.restriction(ctx, form, in.Authenticated); err != nil { // 3
+	if rerr, err := c.restriction(ctx, form, in.Authenticated, true); err != nil { // 3
 		return nil, err
 	} else if rerr != nil {
 		return nil, rerr
@@ -590,7 +580,7 @@ func (c *CMS) dispatchConnections(ctx context.Context, form *content.Form, sub *
 			err = c.setUploadValues(form, sub, values)
 		}
 		if err != nil {
-			c.formFailed(ctx, form.Handle, fmt.Sprintf("the files uploaded with submission %s to form %q could not be moved to the assets: %v", sub.ID, form.Handle, err))
+			c.formFailedDetail(ctx, form.Handle, fmt.Sprintf("the files uploaded with submission %s to form %q could not be moved to the assets", sub.ID, form.Handle), err)
 		}
 	}
 	dispatch := c.forms.dispatch
@@ -615,7 +605,7 @@ func (c *CMS) dispatchConnections(ctx context.Context, form *content.Form, sub *
 			}
 			if err != nil {
 				out.errs = append(out.errs, fmt.Errorf("%s: %w", where, err))
-				c.formFailed(ctx, form.Handle, fmt.Sprintf("submission %s to form %q was received, but its %s could not be dispatched: %v", sub.ID, form.Handle, where, err))
+				c.formFailedDetail(ctx, form.Handle, fmt.Sprintf("submission %s to form %q was received, but its %s could not be dispatched", sub.ID, form.Handle, where), err)
 				continue
 			}
 			out.sent++
@@ -647,7 +637,7 @@ func (c *CMS) markFinalized(ctx context.Context, form *content.Form, sub *conten
 func (c *CMS) runListeners(ctx context.Context, form *content.Form, sub *content.Submission) {
 	for _, h := range hooks[SubmissionListener](c) {
 		if err := h.FormSubmitted(ctx, form.Clone(), sub.Clone()); err != nil {
-			c.formFailed(ctx, form.Handle, fmt.Sprintf("submission %s to form %q was received, but the extension %s failed handling it: %v", sub.ID, form.Handle, extensionName(h), err))
+			c.formFailedDetail(ctx, form.Handle, fmt.Sprintf("submission %s to form %q was received, but the extension %s failed handling it", sub.ID, form.Handle, extensionName(h)), err)
 		}
 	}
 }

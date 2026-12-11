@@ -72,6 +72,9 @@ func (formUploadType) CheckConfig(f Field) error {
 			if !validUploadExtension(e) {
 				return fmt.Errorf(`config "extensions" holds %q: write an extension in lower case without a dot, such as "pdf"`, e)
 			}
+			if IsActiveContentExtension(e) {
+				return fmt.Errorf(`config "extensions" holds %q, which a form never takes from visitors: a file of that type runs in a browser or on a server (active content), and uploads are served from the site's own origin. Leave it out; never allowed are %s`, e, strings.Join(activeContentExtensions, ", "))
+			}
 		}
 	}
 	if err := checkConfigBool(f, "store"); err != nil {
@@ -172,6 +175,9 @@ func uploadFile(f Field, i int, item any) (map[string]any, *FieldError) {
 		}
 		out["path"] = p
 	}
+	if ext := strings.ToLower(AssetExtension(name)); IsActiveContentExtension(ext) {
+		return nil, Invalid("file_type", "file %d: %q is active content (%s), which a form never takes from visitors: upload a file of another type%s", i, name, ext, allowedUploadTypes(f)).With("item", i).With("extension", ext)
+	}
 	if exts, bad := toStringList(f.Config["extensions"]); bad == 0 && len(exts) > 0 {
 		ext := strings.ToLower(AssetExtension(name))
 		if !inList(exts, ext) {
@@ -180,6 +186,16 @@ func uploadFile(f Field, i int, item any) (map[string]any, *FieldError) {
 	}
 
 	return out, nil
+}
+
+// allowedUploadTypes words the field's own extensions for an error, or
+// nothing when it has none.
+func allowedUploadTypes(f Field) string {
+	if exts, bad := toStringList(f.Config["extensions"]); bad == 0 && len(exts) > 0 {
+		return ", one of " + quoteList(exts)
+	}
+
+	return ""
 }
 
 func (t formUploadType) Normalize(f Field, v any) (any, error) {

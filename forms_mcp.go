@@ -118,7 +118,7 @@ func (s mcpService) FormJSON(ctx context.Context, handle string) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	def, err := formDefinitionJSON(f)
+	def, complete, err := s.CMS.formDefinitionFor(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -132,14 +132,39 @@ func (s mcpService) FormJSON(ctx context.Context, handle string) (map[string]any
 	}
 
 	return map[string]any{
-		"handle":      f.Handle,
-		"title":       formTitle(f),
-		"stores":      f.Stores(),
-		"definition":  def,
-		"schema":      schema,
-		"submissions": counts,
-		"submit":      s.formSubmitJSON(f.Handle),
+		"handle":     f.Handle,
+		"title":      formTitle(f),
+		"stores":     f.Stores(),
+		"definition": def,
+		// definition_complete is false when the actor may not configure the
+		// form, so the definition leaves out connections and config: an
+		// agent must not pass it back to save_form as the whole definition.
+		"definition_complete": complete,
+		"schema":              schema,
+		"submissions":         counts,
+		"submit":              s.formSubmitJSON(f.Handle),
 	}, nil
+}
+
+// formDefinitionFor returns a form's definition as [formDefinitionJSON]
+// does, for what ctx may see, and whether it is the whole definition. An
+// actor who may view a form's submissions but not configure it (the panel's
+// settings page needs the configure ability) gets the definition without
+// its connections (webhook addresses can carry secrets, and email
+// addresses are private) and its config; complete is then false. Every
+// route that shows a definition to an actor goes through here.
+func (c *CMS) formDefinitionFor(ctx context.Context, f *content.Form) (def map[string]any, complete bool, err error) {
+	def, err = formDefinitionJSON(f)
+	if err != nil {
+		return nil, false, err
+	}
+	if c.Can(ctx, FormAbility(content.ActionConfigure, f.Handle)) {
+		return def, true, nil
+	}
+	delete(def, "connections")
+	delete(def, "config")
+
+	return def, false, nil
 }
 
 // formDefinitionJSON returns a form's definition in the shape of its YAML

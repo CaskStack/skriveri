@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -298,6 +299,27 @@ var DefaultAssetExtensions = []string{
 	"mp4", "webm", "mov",
 	"zip",
 	"doc", "docx", "xls", "xlsx", "ppt", "pptx",
+}
+
+// activeContentExtensions are the extensions of files a browser or a server
+// runs or interprets: markup and script a page would execute with the
+// site's cookies, and server-side scripts. A file a visitor uploads to a form
+// is never one of them, whatever [Config.AssetExtensions] allows.
+var activeContentExtensions = []string{
+	"svg", "svgz", "html", "htm", "xhtml", "xht", "shtml", "xml", "xsl", "xslt",
+	"js", "mjs", "cjs", "css", "htc", "hta", "swf",
+	"php", "php3", "php4", "php5", "phtml", "phar", "jsp", "jspx", "asp", "aspx", "cgi",
+}
+
+// ActiveContentExtensions returns the extensions (lowercase, without the
+// dot) that a form's upload field never takes from visitors: svg, html, xml,
+// js, css, php, and the like.
+func ActiveContentExtensions() []string { return slices.Clone(activeContentExtensions) }
+
+// IsActiveContentExtension reports whether ext, in any letter case and with
+// or without a leading dot, is one of [ActiveContentExtensions].
+func IsActiveContentExtension(ext string) bool {
+	return slices.Contains(activeContentExtensions, strings.ToLower(strings.TrimPrefix(ext, ".")))
 }
 
 // The kinds of asset, which [AssetKind] returns.

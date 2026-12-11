@@ -189,6 +189,11 @@ var blockedPrefixes = func() []netip.Prefix {
 		"203.0.113.0/24",  // documentation
 		"240.0.0.0/4",     // reserved, and broadcast
 		"2001:db8::/32",   // documentation
+		"2001::/32",       // Teredo tunnelling: an IPv4 address and a server hide inside
+		"64:ff9b:1::/48",  // local-use NAT64
+		"100::/64",        // discard-only
+		"fec0::/10",       // site-local, deprecated but still routed in some networks
+		"ff00::/8",        // multicast
 		"fc00::/7",        // unique local
 	} {
 		out = append(out, netip.MustParsePrefix(p))

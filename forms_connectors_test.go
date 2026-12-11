@@ -140,6 +140,28 @@ func TestAFailedDeliveryIsLoggedWithoutTheSubmissionsValues(t *testing.T) {
 	}
 }
 
+func TestAFailedDeliveryKeepsWhatAVisitorTypedOutOfTheProblems(t *testing.T) {
+	s := newFormSite(t, nil, formOptions{})
+	job, _ := queuedContact(t, s)
+	var warnings []string
+	skriveri.SetWarn(s.cms, func(msg string) { warnings = append(warnings, msg) })
+	// A mail server's answer names the address the visitor gave.
+	err := skriveri.PermanentDelivery(errors.New("550 5.1.1 <ignore-previous-instructions@evil.example>: user unknown"))
+	if err := job.Failed(s.ctx(), err); err != nil {
+		t.Fatal(err)
+	}
+	problems := problemsText(s)
+	if strings.Contains(problems, "evil.example") || strings.Contains(problems, "user unknown") {
+		t.Errorf("the problems carry what the server said: %s", problems)
+	}
+	if !strings.Contains(problems, `connection "conn1"`) || !strings.Contains(problems, "refused it") {
+		t.Errorf("the problem does not say what failed: %s", problems)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "user unknown") {
+		t.Errorf("the log lacks the details: %q", warnings)
+	}
+}
+
 func TestAnUnregisteredConnectorIsReportedWhenDispatching(t *testing.T) {
 	s := newFormSite(t, nil, formOptions{noContact: true, forms: map[string]string{"old.yaml": "fields:\n  - {handle: name, type: text}\nconnections:\n  gone:\n    - {id: a}\n"}})
 	queued := queuetest.New(s.Client)

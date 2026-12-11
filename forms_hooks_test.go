@@ -211,7 +211,9 @@ func TestAListenerErrorDoesNotFailTheSubmissionAndShowsInProblems(t *testing.T) 
 		if l.count() != 1 || len(warned) != 1 || !strings.Contains(warned[0], "audit log is full") {
 			t.Errorf("listener = %d, warned = %v", l.count(), warned)
 		}
-		if p := problemsText(s); !strings.Contains(p, "audit log is full") || !strings.Contains(p, "listener") {
+		// What the extension said may hold a visitor's text, so it is in the
+		// log and not in the problems.
+		if p := problemsText(s); strings.Contains(p, "audit log is full") || !strings.Contains(p, "listener") {
 			t.Errorf("problems = %q", p)
 		}
 
@@ -219,7 +221,7 @@ func TestAListenerErrorDoesNotFailTheSubmissionAndShowsInProblems(t *testing.T) 
 		for range 12 {
 			s.submit(t, validContact())
 		}
-		n := strings.Count(problemsText(s), "audit log is full")
+		n := strings.Count(problemsText(s), "failed handling it")
 		if n != 10 {
 			t.Errorf("%d failures listed, want the last 10", n)
 		}

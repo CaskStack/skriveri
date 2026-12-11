@@ -113,13 +113,29 @@ func validateOver(t *testing.T, validate func(any) (any, *content.FieldError), v
 
 func TestValidEmailAddress(t *testing.T) {
 	for s, want := range map[string]bool{
-		"ada@example.com":   true,
-		" ada@example.com":  false, // not trimmed here
-		"ada@example.com\n": false,
-		"ada@localhost":     false,
-		"":                  false,
-		"é@example.com":     true,
-		"ada@exämple.com":   true,
+		"ada@example.com":                       true,
+		" ada@example.com":                      false, // not trimmed here
+		"ada@example.com\n":                     false,
+		"ada@localhost":                         false,
+		"":                                      false,
+		"é@example.com":                         true,
+		"ada@exämple.com":                       true,
+		"ada@例え.jp":                             true, // internationalised domains still work
+		"ada@xn--n3h.com":                       true,
+		"a@[127.0.0.1]":                         false,
+		"a@127.0.0.1":                           false,
+		"a@example.123":                         false,
+		"a@-.com":                               false,
+		"a@-a.com":                              false,
+		"a@a-.com":                              false,
+		"a@a..com":                              false,
+		"a@.com":                                false,
+		"a@example.com.":                        false,
+		"a@" + strings.Repeat("a", 64) + ".com": false,
+		"a@" + strings.Repeat("a", 63) + ".com": true,
+		"a%b@example.com":                       false,
+		"a!b@example.com":                       false,
+		"a@b%c.com":                             false,
 	} {
 		if got := content.ValidEmailAddress(s); got != want {
 			t.Errorf("%q: got %v", s, got)

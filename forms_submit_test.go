@@ -1,9 +1,12 @@
 package skriveri_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/caskstack/skriveri"
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
+	"github.com/caskstack/skriveri/storage/flatfile"
 )
 
 func TestASubmissionIsStoredFinalizedAndDelivered(t *testing.T) {
@@ -392,7 +396,8 @@ func TestAFailingConnectionDoesNotFailAStoredSubmission(t *testing.T) {
 			t.Errorf("warnings = %q", warned)
 		}
 		text := problemsText(s)
-		if !strings.Contains(text, "the service is down") || !strings.Contains(text, "forms/contact.yaml") {
+		// The service's words are in the log; the problem says what failed.
+		if strings.Contains(text, "the service is down") || !strings.Contains(text, "could not be dispatched") || !strings.Contains(text, "forms/contact.yaml") {
 			t.Errorf("Problems = %s", text)
 		}
 	})
@@ -493,7 +498,7 @@ func TestAnUnregisteredConnectorFailsTheDispatchOnly(t *testing.T) {
 	if _, err := s.cms.SubmitForm(s.ctx(), "old", named("x")); err != nil {
 		t.Fatalf("a stored submission to a form with a missing connector: %v", err)
 	}
-	if text := problemsText(s); !strings.Contains(text, `no connector "gone"`) || !strings.Contains(text, `connector "gone", which is not registered`) {
+	if text := problemsText(s); !strings.Contains(text, `no connector "gone"`) || !strings.Contains(text, "could not be dispatched") {
 		t.Errorf("Problems = %s", text)
 	}
 }
@@ -688,4 +693,97 @@ func TestSubmissionAndFormAbilitiesAreNamedAsDocumented(t *testing.T) {
 			t.Errorf("%+v = %q, want %q", tc.a, got, tc.want)
 		}
 	}
+}
+
+// countingSubmissions counts how often the submissions are counted.
+type countingSubmissions struct {
+	storage.SubmissionRepository
+	counts atomic.Int64
+}
+
+func (c *countingSubmissions) Count(ctx context.Context, q storage.SubmissionQuery) (int, error) {
+	c.counts.Add(1)
+
+	return c.SubmissionRepository.Count(ctx, q)
+}
+
+func TestTheLimitIsNotCountedAgainOnEveryPageButIsOnEveryPostNearIt(t *testing.T) {
+	repo := &countingSubmissions{SubmissionRepository: flatfile.NewSubmissions(t.TempDir())}
+	s := newFormSite(t, nil, formOptions{noContact: true, configure: func(c *skriveri.Config) { c.Submissions = repo }})
+	s.saveForm(t, "far", accessForm("  limit: 100\n"))
+	s.saveForm(t, "near", accessForm("  limit: 3\n"))
+	s.TravelTo(time.Date(2027, 3, 10, 12, 0, 0, 0, time.UTC))
+	show := func(form string) {
+		t.Helper()
+		if r, err := s.cms.FormRestriction(s.ctx(), form, false); err != nil || r != nil {
+			t.Fatalf("FormRestriction(%s) = %v, %v", form, r, err)
+		}
+	}
+
+	// A page that shows the form counts once for the pages that follow.
+	repo.counts.Store(0)
+	for range 20 {
+		show("far")
+	}
+	if n := repo.counts.Load(); n != 1 {
+		t.Errorf("20 page views counted %d times, want 1", n)
+	}
+	// A change through the service layer is seen at once.
+	if _, err := s.cms.SubmitForm(s.ctx(), "far", named("x")); err != nil {
+		t.Fatal(err)
+	}
+	repo.counts.Store(0)
+	show("far")
+	show("far")
+	if n := repo.counts.Load(); n != 1 {
+		t.Errorf("after a submission, 2 page views counted %d times, want 1", n)
+	}
+	// The count is not trusted for long.
+	s.Travel(6 * time.Second)
+	show("far")
+	if n := repo.counts.Load(); n != 2 {
+		t.Errorf("after the lifetime, counted %d times, want 2", n)
+	}
+
+	// Near its limit, a form counts for real on every POST, and a page
+	// view sees a submission made through the service layer at once.
+	for i := range 3 {
+		show("near")
+		if _, err := s.cms.SubmitForm(s.ctx(), "near", named("x")); err != nil {
+			t.Fatalf("submission %d: %v", i+1, err)
+		}
+	}
+	_, err := s.cms.SubmitForm(s.ctx(), "near", named("x"))
+	if rerr := asError[*skriveri.FormRestrictedError](t, err); rerr.Code() != "form_limit_reached" {
+		t.Errorf("code = %s", rerr.Code())
+	}
+	if r, err := s.cms.FormRestriction(s.ctx(), "near", false); err != nil || r == nil {
+		t.Errorf("the page of a full form = %v, %v", r, err)
+	}
+	// Deleting a submission opens the form again, at once.
+	list := s.listed(t, "near", skriveri.SubmissionFilter{})
+	if err := s.cms.DeleteSubmission(s.ctx(), "near", list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	show("near")
+	if _, err := s.cms.SubmitForm(s.ctx(), "near", named("x")); err != nil {
+		t.Errorf("after a delete: %v", err)
+	}
+}
+
+func TestConcurrentSubmissionsAndPageViewsAreRaceFree(t *testing.T) {
+	s := newFormSite(t, nil, formOptions{noContact: true})
+	s.saveForm(t, "busy", accessForm("  limit: 50\n"))
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 5 {
+				_, _ = s.cms.FormRestriction(s.ctx(), "busy", false)
+				_, _ = s.cms.SubmitForm(s.ctx(), "busy", named("x"))
+			}
+		}()
+	}
+	wg.Wait()
 }

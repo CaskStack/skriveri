@@ -61,6 +61,10 @@ type formUploads interface {
 	// expire deletes the form's temporary files older than cutoff, and
 	// returns how many it deleted.
 	expire(ctx context.Context, form string, cutoff time.Time) (int, error)
+	// expireOrphans does what expire does for every form that keeps files
+	// and is not one of live: the forms that were deleted, or whose files
+	// were left by an earlier version. It returns how many files it deleted.
+	expireOrphans(ctx context.Context, live []string, cutoff time.Time) (int, error)
 }
 
 // uploadsKeepTime is how long temporary files are kept: PruneSubmissions
@@ -93,6 +97,10 @@ func (unavailableUploads) discard(context.Context, string, string) error { retur
 func (unavailableUploads) discardForm(context.Context, string) error { return nil }
 
 func (unavailableUploads) expire(context.Context, string, time.Time) (int, error) { return 0, nil }
+
+func (unavailableUploads) expireOrphans(context.Context, []string, time.Time) (int, error) {
+	return 0, nil
+}
 
 // cleanUploadName returns a visitor's file name as it is kept: the last
 // element of any path, without control characters, and at most 255
@@ -209,6 +217,14 @@ func (c *CMS) checkUploads(ctx context.Context, form *content.Form, in FormInput
 	return pending, problems, nil
 }
 
+// formUploadExtensions returns the extensions a visitor may upload to a
+// form: [Config.AssetExtensions] without the active content types
+// ([content.ActiveContentExtensions], such as svg and html), which a
+// visitor's file never is, whatever the application allows its editors.
+func (c *CMS) formUploadExtensions() []string {
+	return slices.DeleteFunc(slices.Clone(c.cfg.AssetExtensions), content.IsActiveContentExtension)
+}
+
 // checkUpload checks one file against the global limits: its size, its
 // extension, and its content. The field's own limits are checked by its
 // type, from the placeholder values.
@@ -218,9 +234,9 @@ func (c *CMS) checkUpload(ctx context.Context, field content.FormField, i int, f
 		out = append(out, content.FieldError{Field: field.Handle, Rule: "file_size", Params: map[string]any{"item": i, "max": c.cfg.FormsUploadMaxSize},
 			Message: fmt.Sprintf("file %d: %q is %s; the most a form takes is %s (SKRIVERI_FORMS_UPLOAD_MAX_SIZE)", i, f.Name, formatBytes(f.Size), formatBytes(c.cfg.FormsUploadMaxSize))})
 	}
-	if !slices.Contains(c.cfg.AssetExtensions, ext) {
-		out = append(out, content.FieldError{Field: field.Handle, Rule: "file_type", Params: map[string]any{"item": i, "extensions": slices.Clone(c.cfg.AssetExtensions)},
-			Message: fmt.Sprintf("file %d: %q is not a type that may be uploaded: its extension must be one of %s", i, f.Name, strings.Join(c.cfg.AssetExtensions, ", "))})
+	if allowed := c.formUploadExtensions(); !slices.Contains(allowed, ext) {
+		out = append(out, content.FieldError{Field: field.Handle, Rule: "file_type", Params: map[string]any{"item": i, "extensions": allowed},
+			Message: fmt.Sprintf("file %d: %q is not a type that may be uploaded: its extension must be one of %s", i, f.Name, strings.Join(allowed, ", "))})
 
 		return out, nil
 	}

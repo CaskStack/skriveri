@@ -321,7 +321,9 @@ const maxEmailLength = 254
 // ValidEmailAddress reports whether s is a single email address as an email
 // field accepts it: at most 254 characters on one line, a bare address (no
 // display name, angle brackets, or comment) that net/mail parses, with a
-// dot in its domain (not first, not last, never doubled). It does not trim s.
+// dot in its domain, whose labels are well formed (see validEmailDomain: no
+// domain literals, no IP addresses), and no "%" or "!" in its local part. It
+// does not trim s.
 func ValidEmailAddress(s string) bool {
 	if s == "" || utf8.RuneCountInString(s) > maxEmailLength || strings.ContainsAny(s, "\r\n") {
 		return false
@@ -331,9 +333,39 @@ func ValidEmailAddress(s string) bool {
 		return false
 	}
 	at := strings.LastIndexByte(s, '@')
-	domain := s[at+1:]
+	if at <= 0 || strings.ContainsAny(s[:at], "%!") {
+		// "%" and "!" in the local part are the source-routing forms of
+		// old mail systems: a@b%c.com is mailed to a@b by way of c.com.
+		return false
+	}
 
-	return at > 0 && strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".") && !strings.Contains(domain, "..")
+	return validEmailDomain(s[at+1:])
+}
+
+// validEmailDomain reports whether domain is a host name an address may
+// have: dotted, each label of 1 to 63 characters that does not start or end
+// with a hyphen, and a last label that is not all digits (so an IP address
+// is not a domain). A domain literal such as [127.0.0.1] is not a domain, and ASCII
+// characters other than letters, digits, and hyphens are not allowed.
+// Internationalised labels (é, ä, and so on) are allowed.
+func validEmailDomain(domain string) bool {
+	if !strings.Contains(domain, ".") || strings.ContainsAny(domain, "[]") {
+		return false
+	}
+	for _, r := range domain {
+		if r < utf8.RuneSelf && r != '.' && r != '-' && !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9') {
+			return false
+		}
+	}
+	labels := strings.Split(domain, ".")
+	for _, l := range labels {
+		if l == "" || utf8.RuneCountInString(l) > 63 || strings.HasPrefix(l, "-") || strings.HasSuffix(l, "-") {
+			return false
+		}
+	}
+	last := labels[len(labels)-1]
+
+	return strings.Trim(last, "0123456789") != ""
 }
 
 type emailType struct{}

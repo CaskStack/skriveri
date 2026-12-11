@@ -147,3 +147,33 @@ func TestFormTextTypesInAForm(t *testing.T) {
 		t.Errorf("bad url: %v", err)
 	}
 }
+
+func TestFormTextTypesRemoveControlAndBidiCharacters(t *testing.T) {
+	const (
+		esc = "\x1b[31m"
+		rlo = "‮"
+	)
+	for _, tc := range []struct {
+		typ, in, want string
+	}{
+		{"text", "Ada" + esc + "!", "Ada[31m!"},
+		{"text", "a\x07b\x7fc\u0085d\u009be", "abcde"},
+		{"text", "gnp" + rlo + "gpj.exe", "gnpgpj.exe"},
+		{"text", "x⁦y⁩z", "xyz"},
+		{"text", "tab\there", "tab\there"},
+		{"text", "family \U0001F468‍\U0001F469‍\U0001F467", "family \U0001F468‍\U0001F469‍\U0001F467"},
+		{"text", "ZWNJ‌ok", "ZWNJ‌ok"},
+		{"textarea", "one\r\ntwo\x1b\rthree\tx", "one\ntwo\nthree\tx"},
+		{"name", "Ada\x1b[2J", "Ada[2J"},
+		{"email", "ada\x1b@example.com", "ada@example.com"},
+		{"email", "ada@example.com" + rlo, "ada@example.com"},
+		{"phone", "+47 22\x1b 33", "+47 22 33"},
+		{"url", "https://example.com/‮a", "https://example.com/a"},
+	} {
+		ft := formType(t, tc.typ)
+		got, err := ft.Normalize(fieldOf("f", nil), tc.in)
+		if err != nil || got != tc.want {
+			t.Errorf("%s %q = %q, %v; want %q", tc.typ, tc.in, got, err, tc.want)
+		}
+	}
+}

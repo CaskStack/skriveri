@@ -213,3 +213,37 @@ func TestPruneAndDeleteAskTheUploadsSeamToCleanUp(t *testing.T) {
 		t.Errorf("calls = %s", got)
 	}
 }
+
+func TestVisitorsNeverUploadActiveContentWhateverTheAssetExtensionsAre(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newFormSite(t, driver, formOptions{noContact: true, configure: func(c *skriveri.Config) {
+			c.AssetExtensions = append(c.AssetExtensions, "svg", "html", "js", "php")
+		}})
+		s.saveForm(t, "any", "fields:\n  - {handle: file, type: upload, config: {max_files: 3}}\n")
+		u := &skriveri.FakeUploads{}
+		skriveri.SetUploads(s.cms, u)
+		for _, name := range []string{"logo.svg", "page.html", "x.js", "shell.php"} {
+			_, err := s.cms.SubmitForm(s.ctx(), "any", skriveri.FormInput{Files: map[string][]skriveri.FormFile{"file": {formFile(name, "<svg/>")}}})
+			var verr *content.ValidationError
+			if !errors.As(err, &verr) {
+				t.Fatalf("%s: err = %v", name, err)
+			}
+			msg := verr.Error()
+			if got := fieldRules(err); len(got) == 0 || got[0] != "file:file_type" || strings.Contains(msg, "svg,") || !strings.Contains(msg, "pdf") {
+				t.Errorf("%s: rules %v, message %s", name, got, msg)
+			}
+		}
+		if calls := u.Recorded(); len(calls) != 0 {
+			t.Errorf("files were kept: %v", calls)
+		}
+	})
+}
+
+func TestAFormThatListsActiveContentExtensionsIsRefused(t *testing.T) {
+	s := newFormSite(t, nil, formOptions{noContact: true})
+	f := parseForm(t, "bad", "fields:\n  - {handle: file, type: upload, config: {extensions: [pdf, svg]}}\n")
+	err := s.cms.SaveForm(s.ctx(), f, true)
+	if err == nil || !strings.Contains(err.Error(), `"svg"`) || !strings.Contains(err.Error(), "active content") {
+		t.Fatalf("SaveForm = %v", err)
+	}
+}

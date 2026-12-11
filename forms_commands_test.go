@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/laraveltest"
 
 	"github.com/caskstack/skriveri"
+	"github.com/caskstack/skriveri/content"
 )
 
 // failure is the JSON a command prints for an error.
@@ -441,4 +442,34 @@ func TestDoctorShowsTheFormsProblems(t *testing.T) {
 		t.Errorf("problems = %v", problems)
 	}
 	s.Command("skriveri:doctor").AssertExitCode(1).AssertOutputContains("broken")
+}
+
+func TestTheConsolePrintsStoredControlCharactersAsReplacements(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newFormSite(t, driver, formOptions{})
+		// Stored behind the field types' back, as an older version or
+		// another writer could have.
+		sub := &content.Submission{Form: "contact", Status: content.SubmissionSubmitted, Data: map[string]any{
+			"name": "Eve\x1b[2J‮gnp", "email": "eve@example.com", "message": "line\x1b[31m one\nline two⁧",
+		}}
+		if err := s.repo(t).Save(s.ctx(), sub); err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range []string{"skriveri:submissions contact", "skriveri:submission contact " + sub.ID} {
+			out := s.Command(line).AssertSuccessful().Stdout
+			for _, r := range out {
+				if r == '\x1b' || r == '‮' || r == '⁧' {
+					t.Errorf("%s printed %U", line, r)
+				}
+			}
+			if !strings.Contains(out, "Eve") {
+				t.Errorf("%s did not print the value: %s", line, out)
+			}
+		}
+		// --json stays exact.
+		raw := decode[map[string]any](t, s.Command("skriveri:submission contact "+sub.ID+" --json").AssertSuccessful())
+		if raw["data"].(map[string]any)["name"] != "Eve\x1b[2J‮gnp" {
+			t.Errorf("json name = %q", raw["data"].(map[string]any)["name"])
+		}
+	})
 }

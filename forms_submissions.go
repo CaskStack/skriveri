@@ -248,7 +248,27 @@ func (c *CMS) PruneSubmissions(ctx context.Context, form string) (PruneResult, e
 		return PruneResult{}, err
 	}
 
-	return c.prune(ctx, forms, site)
+	res, err := c.prune(ctx, forms, site)
+	if err != nil || form != "" {
+		return res, err
+	}
+
+	return c.pruneOrphanUploads(ctx, forms, res)
+}
+
+// pruneOrphanUploads adds to res the files it deleted for forms that no
+// longer exist: the temporary files of a form deleted by its file being
+// removed, or by an earlier version, older than a day. live is every form
+// that does exist.
+func (c *CMS) pruneOrphanUploads(ctx context.Context, live []*content.Form, res PruneResult) (PruneResult, error) {
+	handles := make([]string, len(live))
+	for i, f := range live {
+		handles[i] = f.Handle
+	}
+	n, err := c.forms.uploads.expireOrphans(ctx, handles, clockNow(ctx).Add(-uploadsKeepTime))
+	res.Uploads += n
+
+	return res, err
 }
 
 // pruneForms returns the forms a prune is about.
@@ -324,7 +344,11 @@ func (pruneSubmissionsJob) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.prune(ctx, forms, content.AllSites)
+	res, err := c.prune(ctx, forms, content.AllSites)
+	if err != nil {
+		return err
+	}
+	_, err = c.pruneOrphanUploads(ctx, forms, res)
 
 	return err
 }
