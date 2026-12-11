@@ -159,10 +159,9 @@ func formFieldTypes(extra []content.FormFieldType) (*content.FormFieldTypes, err
 func formConnectors(cfg *Config, settingsTypes *content.FieldTypes) (map[string]FormConnector, error) {
 	out := map[string]FormConnector{}
 	from := map[string]string{}
-	for i, conn := range builtinFormConnectors(settingsTypes) {
+	for _, conn := range builtinFormConnectors(settingsTypes) {
 		h := conn.Handle()
 		out[h], from[h] = conn, fmt.Sprintf("the built-in connector %q", h)
-		_ = i
 	}
 	for i, conn := range cfg.FormConnectors {
 		where := fmt.Sprintf("Config.FormConnectors[%d]", i)

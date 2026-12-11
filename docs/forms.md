@@ -281,9 +281,9 @@ Outside the `local` environment the host must resolve to public addresses, which
 
 An `upload` field takes files, and only in a multipart post. A visitor can't post an upload field's value as text.
 
-Each file is checked before anything is written: its size against `SKRIVERI_FORMS_UPLOAD_MAX_SIZE` (10 MiB) and the field's `max_size`, its extension against the application's allowed asset extensions (`Config.AssetExtensions`) and the field's `extensions`, its content against its extension (an HTML file named `photo.png` is refused), and the field's `max_files`.
+Each file is checked before anything is written: its size against `SKRIVERI_FORMS_UPLOAD_MAX_SIZE` (10 MiB) and the field's `max_size`, its extension against the application's allowed asset extensions (`Config.AssetExtensions`) and the field's `extensions`, its content against its extension (an HTML file named `photo.png` is refused), and the field's `max_files`. A visitor's file is never active content: `svg`, `html`, `xml`, `js`, `css`, `php`, and the like are refused whatever `Config.AssetExtensions` allows, and a form whose upload field lists one is not saved.
 
-Files are kept on a private disk, `SKRIVERI_FORMS_UPLOADS_DISK` (the `local` disk unless set; a disk with public URLs is refused and `skriveri:doctor` says so), under `SKRIVERI_FORMS_UPLOADS_PATH` (`skriveri/form-uploads`: relative, no `..`) as `<form>/<submission id>/<n>-<safe name>`. They stay there for 24 hours, and the prune job then removes those no connection used. Deleting a submission deletes its files.
+Files are kept on a private disk, `SKRIVERI_FORMS_UPLOADS_DISK` (the `local` disk unless set; a disk with public URLs is refused and `skriveri:doctor` says so), under `SKRIVERI_FORMS_UPLOADS_PATH` (`skriveri/form-uploads`: relative, no `..`) as `<form>/<submission id>/<n>-<safe name>`. They stay there for 24 hours, and the prune job then removes those no connection used. Deleting a submission deletes its files, deleting a form deletes all of its files, and the prune removes what a form that no longer exists left behind.
 
 An email connection with `attachments` attaches them. A field with `store: true` also copies each file into the assets, under the field's `folder` or `forms/<form handle>`, never overwriting a file, so editors can use them; the submission's value then has the asset `path`. The value is `{name, size, type}`, and `path` when stored.
 
@@ -353,7 +353,7 @@ Every command that prints data takes `--json`.
 | Command | What it does |
 | --- | --- |
 | `skriveri:forms` | Lists the forms. With `--json`: `[{handle, title, stores, fields, connections, submissions, spam, fake, latest}]`. |
-| `skriveri:form [form]` | Shows a form: its definition and the JSON Schema of a submission. With `--json`: `{form, definition, schema}`. |
+| `skriveri:form [form]` | Shows a form: its definition and the JSON Schema of a submission. With `--json`: `{form, definition, definition_complete, schema}`; the definition leaves out `connections` and `config`, and `definition_complete` is false, for an actor who may not configure the form. |
 | `skriveri:form:fieldtypes` | Lists the field types with what they take: `{name, input, description, config_keys}`. |
 | `skriveri:make:form [handle]` | Writes a form file. `--fields HANDLE:TYPE,...` (name, email, and message unless set), `--title`, `--to ADDRESS` (adds an email connection with `reply_to: field:email`). It never overwrites a file. With `--json`: `{form, definition, path, paste, submissions, connection}`. |
 | `skriveri:form:delete [form]` | Deletes a form. It refuses while the form has submissions unless `--with-submissions` is given. |
@@ -396,3 +396,7 @@ Calls ask the abilities `forms` (`create`, and `configure` on a form) and `submi
 - **A form is one page.** There are no multi-page forms and no partial submissions.
 - **Delivery is retried.** A job that fails, such as by a timeout after the destination accepted the submission, is tried again, so a destination may see one twice. A webhook's payload carries the submission's `id` to de-duplicate on.
 - **Rate limiting is per client and shared by all forms,** not one budget for each form.
+- **A `field:` recipient sends mail where a visitor says.** A connection whose `to` or `cc` is `field:<handle>` sends the form's email, with the visitor's text in it, to whatever address the visitor types, from your domain. The rate limit is per client, so it doesn't stop many clients. Use `field:` for `reply_to` freely; for `to`, keep the template short and add a `SubmissionChecker` (a CAPTCHA) to a form that is abused.
+- **Who may configure a form may read what it receives.** The `configure` ability lets a user add a connection that sends every later submission to an address or URL of their choosing, so give it only to people who may see submissions.
+- **A form's submission limit is counted every few seconds,** not on every page view, so a page may show a form as open for up to five seconds after the last place was taken. A submission is still counted when it is posted near the limit; submissions posted at the same moment can pass it.
+- **The `local` environment relaxes forms:** fake submissions are allowed and a webhook may reach private addresses. Don't run a public site with `APP_ENV=local`.
