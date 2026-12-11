@@ -193,6 +193,8 @@ type record struct {
 	entry *content.Entry
 	path  string
 	raw   []byte
+	// kept are the sets kept as stored the file holds (see keptSet).
+	kept keptSets
 }
 
 // index is the in-memory view of the root directory.
@@ -701,7 +703,7 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 	}
 	warnings := p.warnings
 	if len(p.missing) == 0 {
-		return &record{entry: p.entry, path: path, raw: raw}, warnings, nil
+		return &record{entry: p.entry, path: path, raw: raw, kept: p.kept}, warnings, nil
 	}
 
 	// Backfill the ID and timestamps, and write them to the file.
@@ -736,7 +738,7 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 	} else {
 		// Write the file as a save would, so the next save that changes
 		// nothing leaves it as it is.
-		if out, err = render(e, bp, s.types); err != nil {
+		if out, err = render(e, bp, s.types, p.kept); err != nil {
 			return nil, nil, err
 		}
 		canonical, err := parse(out, c.Handle, site, slug, bp, s.types)
@@ -744,10 +746,11 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 			return nil, nil, fmt.Errorf("the entry could not be read back after giving it its %s: %w", strings.Join(p.missing, ", "), err)
 		}
 		e, warnings = canonical.entry, canonical.warnings
+		p.kept = canonical.kept
 	}
 	if err := content.WriteFileAtomic(path, out); err != nil {
 		warnings = append(warnings, fmt.Errorf("could not write the assigned %s back to the file, so it will change on the next load: %w", strings.Join(p.missing, ", "), err))
-		return &record{entry: e, path: path, raw: raw}, warnings, nil
+		return &record{entry: e, path: path, raw: raw, kept: p.kept}, warnings, nil
 	}
-	return &record{entry: e, path: path, raw: out}, warnings, nil
+	return &record{entry: e, path: path, raw: out, kept: p.kept}, warnings, nil
 }

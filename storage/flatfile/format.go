@@ -62,14 +62,14 @@ func timestampNode(value string) *yaml.Node {
 }
 
 // valueNode returns the node for the value of a top-level data key.
-func valueNode(types *content.FieldTypes, bp *content.Blueprint, key string, v any) (*yaml.Node, error) {
+func (w writer) valueNode(bp *content.Blueprint, key string, v any) (*yaml.Node, error) {
 	if f, ok := bp.Field(key); ok {
-		return writer{types}.value(&f, v)
+		return w.value(&f, key, v)
 	}
 	if t, ok := v.(time.Time); ok {
 		return timestampNode(formatDate(t)), nil
 	}
-	return writer{types}.value(nil, v)
+	return w.value(nil, key, v)
 }
 
 // writer turns data values into YAML nodes, putting compound values in
@@ -79,12 +79,26 @@ func valueNode(types *content.FieldTypes, bp *content.Blueprint, key string, v a
 // sorted; and every value of a field the blueprint defines, at any depth,
 // written as the same value at the top would be (a date as YYYY-MM-DD or
 // RFC 3339 in UTC, a string that would read back as another kind
-// quoted).
-type writer struct{ types *content.FieldTypes }
+// quoted). A set of a type its field no longer has is written as it was
+// read instead (see keptSet).
+type writer struct {
+	types *content.FieldTypes
+	// kept are the sets kept as stored that the file being replaced
+	// holds; used marks those written already.
+	kept keptSets
+	used map[*yaml.Node]bool
+}
 
-// value returns the node for v, the value of field f; f is nil for a key
-// no blueprint defines, whose value is written as YAML encodes it.
-func (w writer) value(f *content.Field, v any) (*yaml.Node, error) {
+// newWriter returns a writer that writes a set kept as stored from its
+// node in kept when it can.
+func newWriter(types *content.FieldTypes, kept keptSets) writer {
+	return writer{types: types, kept: kept, used: map[*yaml.Node]bool{}}
+}
+
+// value returns the node for v, the value of field f at definition path
+// def; f is nil for a key no blueprint defines, whose value is written as
+// YAML encodes it.
+func (w writer) value(f *content.Field, def string, v any) (*yaml.Node, error) {
 	if n, ok := v.(json.Number); ok {
 		// A number as the database driver decodes one, written as a
 		// number, not as the string YAML would make of it.
@@ -108,7 +122,7 @@ func (w writer) value(f *content.Field, v any) (*yaml.Node, error) {
 	switch shape := ct.Shape(); shape {
 	case content.ShapeGroup:
 		if obj, ok := v.(map[string]any); ok {
-			return w.object(f.Fields, false, obj)
+			return w.object(f.Fields, def, false, obj)
 		}
 	case content.ShapeGrid, content.ShapeReplicator:
 		items, ok := listItems(v)
@@ -127,18 +141,24 @@ func (w writer) value(f *content.Field, v any) (*yaml.Node, error) {
 			case !ok:
 				n, err = encodeNode(item)
 			case shape == content.ShapeGrid:
-				n, err = w.object(f.Fields, false, obj)
+				n, err = w.object(f.Fields, def, false, obj)
 			default:
-				var fields []content.Field
-				if handle, ok := obj[content.SetTypeKey].(string); ok {
-					for _, s := range f.Sets {
-						if s.Handle == handle {
-							fields = s.Fields
-							break
-						}
+				var set *content.FieldSet
+				handle, isString := obj[content.SetTypeKey].(string)
+				for i := range f.Sets {
+					if isString && f.Sets[i].Handle == handle {
+						set = &f.Sets[i]
+						break
 					}
 				}
-				n, err = w.object(fields, true, obj)
+				switch {
+				case set != nil:
+					n, err = w.object(set.Fields, content.JoinPath(def, set.Handle), true, obj)
+				case isString && handle != "":
+					n, err = w.keptNode(def, obj)
+				default:
+					n, err = w.object(nil, def, true, obj)
+				}
 			}
 			if err != nil {
 				return nil, err
@@ -151,10 +171,11 @@ func (w writer) value(f *content.Field, v any) (*yaml.Node, error) {
 	return encodeNode(v)
 }
 
-// object returns the mapping node for an object holding values of fields:
-// a set's reserved keys first when set is true, then the fields' keys in
-// their order, then other keys sorted.
-func (w writer) object(fields []content.Field, set bool, obj map[string]any) (*yaml.Node, error) {
+// object returns the mapping node for an object holding values of fields,
+// whose definition paths are below def: a set's reserved keys first when
+// set is true, then the fields' keys in their order, then other keys
+// sorted.
+func (w writer) object(fields []content.Field, def string, set bool, obj map[string]any) (*yaml.Node, error) {
 	m := &yaml.Node{Kind: yaml.MappingNode}
 	done := make(map[string]bool, len(obj))
 	add := func(key string, f *content.Field) error {
@@ -167,7 +188,7 @@ func (w writer) object(fields []content.Field, set bool, obj map[string]any) (*y
 		if err != nil {
 			return err
 		}
-		n, err := w.value(f, v)
+		n, err := w.value(f, content.JoinPath(def, key), v)
 		if err != nil {
 			return fmt.Errorf("key %q: %w", key, err)
 		}
@@ -231,9 +252,11 @@ func encodeNode(v any) (*yaml.Node, error) {
 // fixed order: id, origin (if set), status, date (if set), created_at,
 // updated_at, then data
 // fields in blueprint order, then other data fields sorted by key. Compound
-// values are written in canonical form at every depth (see writer). The
-// body field's string value, if any, becomes the file body.
-func render(e *content.Entry, bp *content.Blueprint, types *content.FieldTypes) ([]byte, error) {
+// values are written in canonical form at every depth (see writer), but a
+// set kept as stored that kept holds is written from its node. The body
+// field's string value, if any, becomes the file body.
+func render(e *content.Entry, bp *content.Blueprint, types *content.FieldTypes, kept keptSets) ([]byte, error) {
+	w := newWriter(types, kept)
 	m := &yaml.Node{Kind: yaml.MappingNode}
 	add := func(key string, n *yaml.Node) {
 		m.Content = append(m.Content, scalar(key), n)
@@ -276,7 +299,7 @@ func render(e *content.Entry, bp *content.Blueprint, types *content.FieldTypes) 
 	}
 	sort.Strings(rest)
 	for _, k := range append(keys, rest...) {
-		n, err := valueNode(types, bp, k, e.Data[k])
+		n, err := w.valueNode(bp, k, e.Data[k])
 		if err != nil {
 			return nil, fmt.Errorf("skriveri: field %q of entry %q cannot be written as YAML: %w", k, e.Slug, err)
 		}
@@ -315,6 +338,8 @@ type parsed struct {
 	// bodyIgnored is true when the file has a body that is not read into
 	// the entry, so writing the entry would lose it.
 	bodyIgnored bool
+	// kept are the sets kept as stored the file holds (see keptSet).
+	kept keptSets
 }
 
 // splitFrontMatter separates the front matter from the body. A file that
@@ -415,9 +440,10 @@ func parse(raw []byte, collection, site, slug string, bp *content.Blueprint, typ
 	if err != nil {
 		return nil, err
 	}
-	p := &parsed{entry: &content.Entry{Collection: collection, Site: site, Slug: slug, Status: content.StatusPublished, Data: map[string]any{}}}
+	p := &parsed{entry: &content.Entry{Collection: collection, Site: site, Slug: slug, Status: content.StatusPublished, Data: map[string]any{}}, kept: keptSets{}}
 	e := p.entry
 	seen := map[string]bool{}
+	nodes := map[string]*yaml.Node{}
 	if hasFM && len(bytes.TrimSpace(fm)) > 0 {
 		var doc yaml.Node
 		if err := yaml.Unmarshal(fm, &doc); err != nil {
@@ -439,6 +465,7 @@ func parse(raw []byte, collection, site, slug string, bp *content.Blueprint, typ
 					return nil, fmt.Errorf("line %d: key %q appears more than once", kn.Line, key)
 				}
 				seen[key] = true
+				nodes[key] = vn
 				var v any
 				if err := vn.Decode(&v); err != nil {
 					return nil, fmt.Errorf("line %d: key %q: %w", kn.Line, key, err)
@@ -477,7 +504,7 @@ func parse(raw []byte, collection, site, slug string, bp *content.Blueprint, typ
 		if !ok || v == nil {
 			continue
 		}
-		nv, ok, err := normalizeField(types, f, v)
+		nv, ok, err := normalizeField(types, f, v, nodes[f.Handle], p.kept)
 		if err != nil {
 			p.warnings = append(p.warnings, err)
 		}
@@ -568,10 +595,15 @@ func insertKeys(raw []byte, lines []string) []byte {
 // value the type refuses stays as decoded too, and in a compound value
 // only the values that fail do (see content.FieldTypes.NormalizeStored):
 // nv holds the value to keep, and err says why, naming the path of each
-// value that failed, such as field "blocks.2.caption".
-func normalizeField(types *content.FieldTypes, f content.Field, v any) (nv any, ok bool, err error) {
+// value that failed, such as field "blocks.2.caption". A set of a type the
+// field no longer has is read as it is written in vn, the node v was
+// decoded from (see keptSet), and recorded in kept.
+func normalizeField(types *content.FieldTypes, f content.Field, v any, vn *yaml.Node, kept keptSets) (nv any, ok bool, err error) {
 	if _, known := types.Get(f.Type); !known {
 		return nil, false, nil
+	}
+	if _, compound := types.Compound(f.Type); compound {
+		v = keepAsWritten(types, f, v, vn, kept)
 	}
 	nv, err = types.NormalizeStored(f, v)
 	if err == nil {

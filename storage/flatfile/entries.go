@@ -173,10 +173,14 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	bp := idx.blueprintFor(c)
 
 	var existing *record
+	var kept keptSets
 	if ent.ID == "" {
 		ent.ID = content.NewID()
 	} else {
 		existing = idx.entries[ent.ID]
+		if existing != nil {
+			kept = existing.kept
+		}
 	}
 	if id, taken := idx.slugOwner(ent.Collection, ent.Site, ent.Slug); taken && id != ent.ID {
 		return &storage.SlugTakenError{Collection: ent.Collection, Site: ent.Site, Slug: ent.Slug, ID: id}
@@ -193,11 +197,11 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		// Compare what each would write rather than the file itself, so a
 		// save that changes nothing leaves a hand-written file, whose keys
 		// may come in another order or carry comments, as it is.
-		same, err := render(ent, bp, s.types)
+		same, err := render(ent, bp, s.types, kept)
 		if err != nil {
 			return err
 		}
-		was, err := render(existing.entry, bp, s.types)
+		was, err := render(existing.entry, bp, s.types, kept)
 		if err != nil {
 			return err
 		}
@@ -215,7 +219,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		ent.UpdatedAt = now
 	}
 
-	raw, err := render(ent, bp, s.types)
+	raw, err := render(ent, bp, s.types, kept)
 	if err != nil {
 		return err
 	}
@@ -234,7 +238,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		}
 	}
 
-	rec := &record{entry: p.entry, path: path, raw: raw}
+	rec := &record{entry: p.entry, path: path, raw: raw, kept: p.kept}
 	s.mu.Lock()
 	if existing != nil {
 		idx.remove(existing)

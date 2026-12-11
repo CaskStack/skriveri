@@ -422,7 +422,8 @@ func (c *CMS) globalHandles(ctx context.Context) ([]string, error) {
 // globalProblems lists what is wrong with the global sets, for
 // [CMS.Problems]: a set whose blueprint does not exist, values that break
 // the blueprint (kind invalid: they are still used), values that cannot be
-// read.
+// read. A replicator set of a type the blueprint no longer has does not
+// break it: it is kept, and reported as a warning by keptSetProblems.
 func (c *CMS) globalProblems(ctx context.Context, s storage.Store, configPath string) []Problem {
 	sets, err := s.GlobalSets().All(ctx)
 	if err != nil {
@@ -455,8 +456,8 @@ func (c *CMS) globalProblems(ctx context.Context, s storage.Store, configPath st
 		if len(values.Data) == 0 {
 			continue
 		}
-		// Sets of a type the blueprint dropped are warned about on their own
-		// (see keptSetProblems), not invalid.
+		// A set of a type the blueprint dropped is kept, as a save keeps
+		// it: it is a warning (see keptSetProblems), not invalid.
 		held := content.HeldSetsOf(c.types, bp.Fields, values.Data)
 		if _, err := bp.ValidateKeeping(c.types, withoutEmpty(values.Data), held); err != nil {
 			var verr *content.ValidationError

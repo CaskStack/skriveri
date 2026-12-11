@@ -82,7 +82,7 @@ func (t *Terms) term(rw termRow, bp *content.Blueprint) (*content.Term, error) {
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: term %q of taxonomy %q has data that is not a JSON object: %w", rw.Slug, rw.Taxonomy, err)
 	}
-	normalise(data, bp, t.r.types)
+	normalise(data, rw.Data, bp, t.r.types)
 	return &content.Term{
 		Taxonomy:  rw.Taxonomy,
 		Slug:      rw.Slug,
@@ -230,15 +230,9 @@ func (t *Terms) write(ctx context.Context, d sqlDialect, tm *content.Term, data 
 }
 
 // sameData reports whether stored JSON holds the data that encodes as
-// data. PostgreSQL's jsonb does not keep the text as written, so the
-// stored value is decoded and encoded again.
+// data (see sameStored).
 func sameData(stored, data string) bool {
-	m, err := decodeData(stored)
-	if err != nil {
-		return false
-	}
-	again, err := encodeData(m)
-	return err == nil && again == data
+	return sameStored(stored, data)
 }
 
 // Delete removes a term's stored data, or returns a

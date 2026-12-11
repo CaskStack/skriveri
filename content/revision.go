@@ -1,6 +1,7 @@
 package content
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -327,7 +328,9 @@ func sameValue(a, b any) bool {
 // stores, which survives a round trip through JSON and YAML unchanged, so
 // both storage drivers return the same values. Times become RFC 3339
 // strings in UTC, to the second; integers become int64; floats without a
-// fraction that fit become int64, other floats float64; lists of strings
+// fraction that fit become int64, other floats float64; a json.Number
+// (as a set kept as stored holds one, see [KeptNumber]) becomes the int64
+// or float64 it holds, as a number of another type does; lists of strings
 // become []string and other lists []any, with plain items; maps become
 // map[string]any; strings, booleans, and nil stay. Anything else becomes
 // its fmt.Sprint text.
@@ -378,6 +381,14 @@ func PlainValue(v any) any {
 		return plainFloat(float64(x))
 	case float64:
 		return plainFloat(x)
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i
+		}
+		if f, err := x.Float64(); err == nil && !math.IsInf(f, 0) {
+			return plainFloat(f)
+		}
+		return x.String()
 	case []string:
 		return append([]string{}, x...)
 	case []int64:

@@ -78,7 +78,7 @@ func (g *Globals) values(rw globalRow, bp *content.Blueprint) (*content.GlobalVa
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: the values of global set %q are not a JSON object: %w", rw.Handle, err)
 	}
-	normalise(data, bp, g.r.types)
+	normalise(data, rw.Data, bp, g.r.types)
 
 	return &content.GlobalValues{Handle: rw.Handle, Site: rw.Site, Data: data, UpdatedAt: rw.UpdatedAt.UTC()}, nil
 }
@@ -215,10 +215,8 @@ func (g *Globals) write(ctx context.Context, d sqlDialect, handle, site, data st
 		return now, err
 	}
 	old := existing[0]
-	if stored, err := decodeData(old.Data); err == nil {
-		if again, err := encodeData(stored); err == nil && again == data {
-			return old.UpdatedAt.UTC(), nil
-		}
+	if sameStored(old.Data, data) {
+		return old.UpdatedAt.UTC(), nil
 	}
 	_, err = db.Exec(ctx, "update "+table+" set "+d.q("data")+" = ?, "+d.q("updated_at")+" = ? where "+d.q("handle")+" = ? and "+d.q("site")+" = ?", data, now, handle, site)
 

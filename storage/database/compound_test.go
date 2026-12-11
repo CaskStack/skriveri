@@ -460,3 +460,96 @@ func TestCompoundApplicationType(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// TestKeptSetCopy copies an entry holding a set whose type the blueprint
+// no longer has from flat files to the database and back: the database
+// returns the set's values as the flat-file driver read them (a date-like
+// value as text, numbers with their text), and the file written at the
+// end holds the set's lines byte for byte. MySQL keeps a JSON number's
+// value but not its text, so there 1.50 comes back as 1.5.
+func TestKeptSetCopy(t *testing.T) {
+	dialects(t, func(t *testing.T, ctx context.Context, conn *db.DB) {
+		mysql := strings.HasSuffix(t.Name(), "/mysql")
+		kept := `  - type: video
+    enabled: false
+    alpha: 2026-03-01
+    big: 12345678901234567890
+    nested:
+      a:
+        - 1.50
+        - x
+        - 2026-03-01
+      z: 1.0
+    plain: "yes"
+    price: 1.50
+    quoted: 2026-03-01
+    when: 2026-03-01T10:00:00+02:00
+`
+		file := "---\nid: 01HZY3N7Q8V9W0X1Y2Z3A4B5C6\nstatus: published\ncreated_at: 2024-06-01T12:00:00Z\nupdated_at: 2024-06-01T12:00:00Z\ntitle: Kept\nblocks:\n  - type: text\n    body: Before\n" + kept + "---\n"
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "collections", "structured"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "collections", "structured", "kept.md"), []byte(file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		clock := func() time.Time { return time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC) }
+		src, err := flatfile.Open(dir, flatfile.WithoutWatching(), flatfile.WithClock(clock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer src.Close()
+		configureStructured(t, ctx, src)
+		want := map[string]any{
+			"type": "video", "enabled": false, "alpha": "2026-03-01", "big": json.Number("12345678901234567890"),
+			"nested": map[string]any{"a": []any{json.Number("1.50"), "x", "2026-03-01"}, "z": json.Number("1.0")},
+			"plain":  "yes", "price": json.Number("1.50"), "quoted": "2026-03-01", "when": "2026-03-01T10:00:00+02:00",
+		}
+		setOf := func(name string, store storage.Store) map[string]any {
+			t.Helper()
+			e, err := store.Entries().FindBySlug(ctx, "structured", "kept")
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			return e.Data["blocks"].([]any)[1].(map[string]any)
+		}
+		if got := setOf("source", src); !reflect.DeepEqual(got, want) {
+			t.Fatalf("source:\ngot  %#v\nwant %#v", got, want)
+		}
+
+		dbStore := database.NewStore(newConfig(t, t.TempDir()))
+		if _, err := storage.Copy(ctx, dbStore, src); err != nil {
+			t.Fatal(err)
+		}
+		got := setOf("database", dbStore)
+		if mysql {
+			want["price"] = 1.5
+			want["nested"].(map[string]any)["a"].([]any)[0] = 1.5
+			kept = strings.ReplaceAll(kept, "1.50", "1.5")
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("database:\ngot  %#v\nwant %#v", got, want)
+		}
+		held := content.HeldSetsOf(content.NewFieldTypes(), storagetest.CompoundBlueprint().Fields, map[string]any{"blocks": []any{setOf("source", src)}})
+		if !held.Holds("blocks", got) {
+			t.Errorf("the set read from the database does not match the one read from the file")
+		}
+
+		out := t.TempDir()
+		back, err := flatfile.Open(out, flatfile.WithoutWatching(), flatfile.WithClock(clock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer back.Close()
+		if _, err := storage.Copy(ctx, back, dbStore); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(out, "collections", "structured", "kept.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(string(b), "body: Before\n"+kept+"---\n") {
+			t.Errorf("the file after the round trip:\n%s\nwant it to end with:\n%s", b, kept)
+		}
+	})
+}

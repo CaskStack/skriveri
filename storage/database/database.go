@@ -320,7 +320,7 @@ func (d *decoder) entry(ctx context.Context, rw row) (*content.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	normalise(data, bp, d.r.types)
+	normalise(data, rw.Data, bp, d.r.types)
 	e := &content.Entry{
 		ID:         rw.ID,
 		Collection: rw.Collection,
@@ -680,12 +680,7 @@ func unchanged(old row, ent *content.Entry, data string) bool {
 	if (old.Date == nil) != ent.Date.IsZero() || (old.Date != nil && !old.Date.Equal(ent.Date)) {
 		return false
 	}
-	stored, err := decodeData(old.Data)
-	if err != nil {
-		return false
-	}
-	again, err := encodeData(stored)
-	return err == nil && again == data
+	return sameStored(old.Data, data)
 }
 
 // conflict explains a unique violation: the slug is taken, or (rarely) an

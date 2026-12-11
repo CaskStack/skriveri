@@ -402,9 +402,12 @@ func TestCompoundGlobalsAndTermFiles(t *testing.T) {
 	}
 }
 
-// A set whose type the blueprint no longer has is written with its keys in
-// a fixed order, whatever order the map had: type, enabled, then the rest
-// sorted, at every depth, so a Git diff of it is stable.
+// A set whose type the blueprint no longer has, written from its values
+// (the file holds no lines it was read from), has its keys in a fixed
+// order, whatever order the map had: type, enabled, then the rest sorted,
+// at every depth, so a Git diff of it is stable. Once the file holds it,
+// saving it again writes those lines as they are (see
+// TestKeptSetLinesSurviveASave).
 func TestCompoundKeptSetKeyOrder(t *testing.T) {
 	dir := t.TempDir()
 	s := openStructured(t, dir)

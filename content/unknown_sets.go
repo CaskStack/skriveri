@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // Replicator sets whose type has left the blueprint.
@@ -186,7 +188,13 @@ func HeldSetsOf(types *FieldTypes, fields []Field, data ...map[string]any) *Held
 // replicator at definition path def, and whether there is one. Equality
 // is that of [SameData]: every key and value, with times and numbers
 // compared in the plain form a revision stores, so a set read from JSON
-// equals the one read from the store. Sets of another type never match.
+// equals the one read from the store, and a number equals the same number
+// written another way (1.50 and 1.5). A string that reads as a date or a
+// time (2024-05-01, or RFC 3339) equals another naming the same instant,
+// and a time.Time, so a revision taken while the set's type was still in
+// the blueprint, which holds its dates in plain form, matches the set as
+// the store keeps it now (see [KeptNumber]). Sets of another type never
+// match.
 func (h *HeldSets) Match(def string, set map[string]any) (map[string]any, bool) {
 	if h == nil {
 		return nil, false
@@ -197,14 +205,61 @@ func (h *HeldSets) Match(def string, set map[string]any) (map[string]any, bool) 
 			continue
 		}
 		if plain == nil {
-			plain = numbersAsNumbers(set).(map[string]any)
+			plain = datesAsTimes(PlainData(numbersAsNumbers(set).(map[string]any))).(map[string]any)
 		}
-		if SameData(held, plain) {
+		if SameData(datesAsTimes(PlainData(held)).(map[string]any), plain) {
 			return held, true
 		}
 	}
 
 	return nil, false
+}
+
+// datesAsTimes returns v, in plain form, with every string that reads as
+// a date or a time written as a time in plain form (RFC 3339 in UTC, to
+// the second), at any depth.
+func datesAsTimes(v any) any {
+	switch x := v.(type) {
+	case string:
+		if t, ok := readsAsTime(x); ok {
+			return t.Format(time.RFC3339)
+		}
+	case []string:
+		out := make([]string, len(x))
+		for i, s := range x {
+			out[i] = datesAsTimes(s).(string)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = datesAsTimes(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			out[k] = datesAsTimes(item)
+		}
+		return out
+	}
+
+	return v
+}
+
+// readsAsTime parses s as a date (2024-05-01) or a time (RFC 3339, or
+// without a zone, in UTC), in UTC to the second.
+func readsAsTime(s string) (time.Time, bool) {
+	if len(s) < len("2006-01-02") || s[4] != '-' {
+		return time.Time{}, false
+	}
+	for _, layout := range []string{"2006-01-02", time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC().Truncate(time.Second), true
+		}
+	}
+
+	return time.Time{}, false
 }
 
 // numbersAsNumbers returns v with every json.Number in it, at any depth,
@@ -255,4 +310,89 @@ func (h *HeldSets) Len() int {
 	}
 
 	return n
+}
+
+// Values inside a set kept as stored.
+//
+// A set whose type its field no longer has cannot be read through the
+// blueprint, so both storage drivers read its values as they are written,
+// without guessing their kinds, and keep them so: a string is a string,
+// even when it looks like a date (2024-05-01 stays that text, not a
+// time.Time); true and false are bools; null is nil; a map is a
+// map[string]any with its keys as written; a list is a []string when every
+// item is a string (and when it is empty), and otherwise a []any; and a
+// number is what [KeptNumber] makes of its text. These values survive JSON
+// (the control panel sends a kept set back as it got it) and compare with
+// what JSON makes of them as [HeldSets.Match] says.
+
+// KeptNumber returns the Go value of a number written as text inside a set
+// kept as stored (see [UnknownSets]), and whether text is a number JSON
+// can hold. It is an int64 when text is how Go writes that int64 (90,
+// -4); a float64 when text is how encoding/json writes that float64 (1.5,
+// 0.25, 1e+21); and otherwise a json.Number holding text exactly as
+// written (1.50, 1.0, 1e3, -0, 12345678901234567890), so writing it back
+// writes the same text. Both storage drivers read a kept set's numbers
+// with it, so they return the same Go values for the same text.
+func KeptNumber(text string) (any, bool) {
+	if text == "" || strings.TrimSpace(text) != text || !(text[0] == '-' || text[0] >= '0' && text[0] <= '9') || !json.Valid([]byte(text)) {
+		return nil, false
+	}
+	if i, err := strconv.ParseInt(text, 10, 64); err == nil && strconv.FormatInt(i, 10) == text {
+		return i, true
+	}
+	if f, err := strconv.ParseFloat(text, 64); err == nil && !math.IsInf(f, 0) && strings.ContainsAny(text, ".eE") {
+		if b, err := json.Marshal(f); err == nil && string(b) == text {
+			return f, true
+		}
+	}
+
+	return json.Number(text), true
+}
+
+// KeepStoredSets replaces, in v, the value of field f as a storage driver
+// decoded it before normalising it, each set whose type no set of its
+// replicator has (see [UnknownSets]) with what stored returns for it, when
+// it returns true: the set read as it is written, in the form described
+// above. The UnknownSet's Path starts with f's handle. It changes v in
+// place, and returns it. types may be nil.
+func KeepStoredSets(types *FieldTypes, f Field, v any, stored func(u UnknownSet) (map[string]any, bool)) any {
+	for _, u := range UnknownSets(types, []Field{f}, map[string]any{f.Handle: v}) {
+		set, ok := stored(u)
+		if !ok {
+			continue
+		}
+		replaceAt(v, SplitPath(u.Path)[1:], set)
+	}
+
+	return v
+}
+
+// replaceAt puts value at the path segs below v, which holds maps and
+// lists as decoded; it does nothing where the path does not lead.
+func replaceAt(v any, segs []string, value any) {
+	for i, s := range segs {
+		last := i == len(segs)-1
+		switch x := v.(type) {
+		case map[string]any:
+			if last {
+				if _, ok := x[s]; ok {
+					x[s] = value
+				}
+				return
+			}
+			v = x[s]
+		case []any:
+			idx, ok := PathIndex(s)
+			if !ok || idx >= len(x) {
+				return
+			}
+			if last {
+				x[idx] = value
+				return
+			}
+			v = x[idx]
+		default:
+			return
+		}
+	}
 }

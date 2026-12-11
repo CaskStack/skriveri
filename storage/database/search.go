@@ -62,7 +62,7 @@ func (r *Entries) nestedSearch(bp *content.Blueprint, data string) (map[string]s
 			if read, err = decodeData(data); err != nil {
 				return nil, err
 			}
-			normalise(read, bp, r.types)
+			normalise(read, data, bp, r.types)
 			out = map[string]searchindex.Nested{}
 		}
 		n := searchindex.Nested{Fingerprint: fingerprint(f)}
