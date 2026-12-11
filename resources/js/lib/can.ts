@@ -22,12 +22,13 @@ export type Can = {
     assets: AssetAbilities;
     problems: boolean;
     taxonomy: (handle: string) => TaxonomyAbilities;
+    forms: { /** May create forms. */ create: boolean };
 };
 
 export function useCan(): Can {
     const { can } = usePage<SharedProps>().props;
     if (!can) {
-        return { restricted: false, collection: () => everything, global: () => allGlobals, assets: allAssets, problems: true, taxonomy: () => allTerms };
+        return { restricted: false, collection: () => everything, global: () => allGlobals, assets: allAssets, problems: true, taxonomy: () => allTerms, forms: { create: true } };
     }
 
     return {
@@ -39,6 +40,7 @@ export function useCan(): Can {
         problems: can.problems ?? false,
         // A backend that predates taxonomies sends none; it has no term pages either.
         taxonomy: (handle) => can.taxonomies?.[handle] ?? noTerms,
+        forms: { create: can.forms?.create ?? false },
     };
 }
 

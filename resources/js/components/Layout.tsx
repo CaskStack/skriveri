@@ -161,6 +161,10 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     const taxonomies = props.nav?.taxonomies ?? [];
     const globals = props.nav?.globals ?? [];
     const can = useCan();
+    // Absent from a backend that predates forms. Shown to a user who may view one, or may create the first.
+    const forms = props.nav?.forms;
+    const formsHref = cpUrl(base, 'forms');
+    const showForms = forms !== undefined && (forms.length > 0 || can.forms.create);
     // Absent from a backend that predates assets, and hidden from a user who may not view them.
     const assetsHref =
         can.assets.view && typeof props.nav?.assets?.url === 'string' && props.nav.assets.url !== '' ? props.nav.assets.url : null;
@@ -263,6 +267,33 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                                         <Link href={href} className={item(active)} aria-current={active ? 'page' : undefined}>
                                             <Icon name="globe" className={iconClass(active)} />
                                             <span className="truncate">{g.title}</span>
+                                        </Link>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </>
+                )}
+
+                {showForms && (
+                    <>
+                        <h2 className="mt-6 mb-1.5 px-2.5 text-xs font-medium tracking-wide text-subtle uppercase">Forms</h2>
+                        <ul className="space-y-0.5">
+                            <li>
+                                <Link href={formsHref} className={item(path === formsHref)} aria-current={path === formsHref ? 'page' : undefined}>
+                                    <Icon name="list" className={iconClass(path === formsHref)} />
+                                    All forms
+                                </Link>
+                            </li>
+                            {forms.map((f) => {
+                                const href = cpUrl(base, 'forms', f.handle);
+                                const active = path === href || path.startsWith(`${href}/`);
+
+                                return (
+                                    <li key={f.handle}>
+                                        <Link href={href} className={item(active)} aria-current={active ? 'page' : undefined}>
+                                            <Icon name="mail" className={iconClass(active)} />
+                                            <span className="truncate">{f.title}</span>
                                         </Link>
                                     </li>
                                 );
