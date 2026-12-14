@@ -68,6 +68,8 @@ jobs:
         run: |
           packages=$(go list -f '{{if ne .ImportPath "github.com/caskstack/skriveri/storage/database"}}{{.ImportPath}}{{end}}' ./...)
           go test -race $packages
+      - name: Repeat submission deletion under the race detector
+        run: go test -race -count=50 -run '^TestSubmissionContract$/^DeleteWhere$' ./storage/database
       - name: Database driver race tests
         env:
           SERVER_CONTRACTS: '^TestContract(Postgres|MySQL|MariaDB)$'
@@ -118,3 +120,28 @@ jobs:
         run: go work init . ..
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Verify fresh installation and upgrade from v0.3.1
+        run: |
+          go build -o "$RUNNER_TEMP/candidate" .
+          for mode in fresh upgrade; do
+            cp -R . "$RUNNER_TEMP/$mode"
+            (
+              cd "$RUNNER_TEMP/$mode"
+              rm go.work
+              cp .env.example .env
+              app="$RUNNER_TEMP/candidate"
+              if [ "$mode" = upgrade ]; then
+                go get github.com/caskstack/skriveri@v0.3.1
+                go build -o "$RUNNER_TEMP/baseline" .
+                app="$RUNNER_TEMP/baseline"
+              fi
+              "$app" key:generate > /dev/null
+              "$app" migrate --force
+              "$app" user:create editor@example.test --password="$(openssl rand -hex 24)"
+              "$app" skriveri:entry pages about --json > before.json
+              "$RUNNER_TEMP/candidate" skriveri:doctor --json
+              "$RUNNER_TEMP/candidate" skriveri:entry pages about --json > after.json
+              diff -u before.json after.json
+              diff -ru "$GITHUB_WORKSPACE/starter/content" content
+            )
+          done

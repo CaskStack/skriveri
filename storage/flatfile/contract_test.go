@@ -58,7 +58,9 @@ func TestContractWithoutARoot(t *testing.T) {
 }
 
 // TestContractReopened checks that what one store writes, a new store
-// reads back the same: every lookup goes through a freshly opened store.
+// reads back the same. Reload after each entry write so the query matrix
+// can read the same disk-built index until the next write. Collection and
+// blueprint changes already reload the index in the driver.
 func TestContractReopened(t *testing.T) {
 	storagetest.Run(t, func(t *testing.T) storage.Store {
 		dir := t.TempDir()
@@ -71,66 +73,31 @@ func TestContractReopened(t *testing.T) {
 	})
 }
 
-// reopening is a store whose entry reads first reload the index from disk.
 type reopening struct{ *flatfile.Store }
 
-func (r *reopening) Entries() storage.EntryRepository { return reloadingEntries{r.Store} }
-
-type reloadingEntries struct{ s *flatfile.Store }
-
-func (r reloadingEntries) Find(ctx context.Context, id string) (*content.Entry, error) {
-	if err := r.s.Reload(); err != nil {
-		return nil, err
-	}
-	return r.s.Entries().Find(ctx, id)
+func (r *reopening) Entries() storage.EntryRepository {
+	return reloadingEntries{EntryRepository: r.Store.Entries(), store: r.Store}
 }
 
-func (r reloadingEntries) FindBySlug(ctx context.Context, collection, slug string) (*content.Entry, error) {
-	if err := r.s.Reload(); err != nil {
-		return nil, err
-	}
-	return r.s.Entries().FindBySlug(ctx, collection, slug)
-}
-
-func (r reloadingEntries) FindBySlugInSite(ctx context.Context, collection, site, slug string) (*content.Entry, error) {
-	if err := r.s.Reload(); err != nil {
-		return nil, err
-	}
-	return r.s.Entries().FindBySlugInSite(ctx, collection, site, slug)
-}
-
-func (r reloadingEntries) Query(ctx context.Context, q content.EntryQuery) ([]*content.Entry, error) {
-	if err := r.s.Reload(); err != nil {
-		return nil, err
-	}
-	return r.s.Entries().Query(ctx, q)
-}
-
-func (r reloadingEntries) Count(ctx context.Context, q content.EntryQuery) (int, error) {
-	if err := r.s.Reload(); err != nil {
-		return 0, err
-	}
-	return r.s.Entries().Count(ctx, q)
+type reloadingEntries struct {
+	storage.EntryRepository
+	store *flatfile.Store
 }
 
 func (r reloadingEntries) Save(ctx context.Context, e *content.Entry) error {
-	return r.s.Entries().Save(ctx, e)
+	if err := r.EntryRepository.Save(ctx, e); err != nil {
+		return err
+	}
+	return r.store.Reload()
 }
 
 func (r reloadingEntries) Delete(ctx context.Context, id string) error {
-	return r.s.Entries().Delete(ctx, id)
-}
-
-func (r reloadingEntries) CountItems(ctx context.Context, q content.EntryQuery, field string) (map[string]int, error) {
-	if err := r.s.Reload(); err != nil {
-		return nil, err
+	if err := r.EntryRepository.Delete(ctx, id); err != nil {
+		return err
 	}
-	return r.s.Entries().CountItems(ctx, q, field)
+	return r.store.Reload()
 }
 
 func (r reloadingEntries) Reindex(ctx context.Context, collection string) (int, error) {
-	if err := r.s.Reload(); err != nil {
-		return 0, err
-	}
-	return r.s.Entries().(storage.EntryReindexer).Reindex(ctx, collection)
+	return r.EntryRepository.(storage.EntryReindexer).Reindex(ctx, collection)
 }
