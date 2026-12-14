@@ -108,6 +108,8 @@ func (s *composed) Globals() GlobalRepository {
 	return s.config.Globals()
 }
 
+func (s *composed) Navigations() NavigationRepository { return s.config.Navigations() }
+
 func (s *composed) Forms() FormRepository { return s.config.Forms() }
 
 func (s *composed) Close() error {

@@ -11,12 +11,12 @@ import (
 const copyPage = 500
 
 // Copy copies every blueprint, collection, taxonomy, global set, form
-// definition, entry, and term from src to dst, in every site,
+// definition, navigation, entry, and term from src to dst, in every site,
 // through the repository interfaces only, so it moves content between any
 // two drivers (for example, flat files to a database and back). It returns
 // the number of entries copied.
 //
-// Blueprints, collections, taxonomies, global set definitions, and form
+// Blueprints, collections, taxonomies, global set definitions, menus, and form
 // definitions are saved first, replacing definitions with the same handles
 // in dst; then the stored
 // values of each global set, which an unchanged value in dst leaves as it
@@ -71,6 +71,15 @@ func Copy(ctx context.Context, dst, src Store) (int, error) {
 	}
 	if err := copyForms(ctx, dst, src); err != nil {
 		return 0, err
+	}
+	menus, err := src.Navigations().All(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("skriveri: copy: cannot list navigation menus: %w", err)
+	}
+	for _, menu := range menus {
+		if err := dst.Navigations().Save(ctx, menu); err != nil {
+			return 0, fmt.Errorf("skriveri: copy: cannot save navigation %q in site %q: %w", menu.Handle, menu.Site, err)
+		}
 	}
 	n := 0
 	for _, c := range collections {

@@ -136,6 +136,8 @@ type Store interface {
 	GlobalSets() GlobalSetRepository
 	// Globals returns the repository of global sets' values.
 	Globals() GlobalRepository
+	// Navigations returns the menu definitions across all sites.
+	Navigations() NavigationRepository
 	// Forms returns the form definition repository.
 	Forms() FormRepository
 	// Close releases the store's resources, such as file watchers.
@@ -211,3 +213,13 @@ func SlugKey(collection, site, slug string) string {
 
 // Is reports whether target is [ErrSlugTaken].
 func (e *SlugTakenError) Is(target error) bool { return target == ErrSlugTaken }
+
+// NavigationRepository stores ordered menu definitions in configuration files.
+// All returns copies sorted by handle, then site. Find and Delete distinguish
+// an empty default site from a named site and return ErrNotFound when absent.
+type NavigationRepository interface {
+	All(context.Context) ([]*content.Navigation, error)
+	Find(ctx context.Context, handle, site string) (*content.Navigation, error)
+	Save(context.Context, *content.Navigation) error
+	Delete(ctx context.Context, handle, site string) error
+}

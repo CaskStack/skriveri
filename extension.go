@@ -146,6 +146,8 @@ const (
 	AbilityRevisions = "revisions"
 	// AbilitySearch is maintaining the search index: reindex.
 	AbilitySearch = "search"
+	// AbilityNavigation is creating menus, or viewing, editing or deleting one by handle.
+	AbilityNavigation = "navigation"
 	// AbilityForms is an action on forms: create, and with a form as its
 	// handle, configure (change its definition, delete it).
 	AbilityForms = "forms"
@@ -170,6 +172,7 @@ const (
 //   - problems: view;
 //   - collections, global sets, and taxonomies: create; revisions: prune;
 //     search: reindex;
+//   - navigation: create, and view, edit, or delete by handle;
 //   - forms: create, and configure on a form; submissions, with the form
 //     as the handle: view (reading a form, its submissions, and exporting
 //     them), edit (marking as spam, making fake ones), delete, and submit,
@@ -208,6 +211,12 @@ func TermAbility(action content.TermAction, taxonomy string) Ability {
 // global set's values.
 func GlobalAbility(action content.EntryAction, set string) Ability {
 	return Ability{Action: string(action), Kind: AbilityGlobals, Handle: set}
+}
+
+// NavigationAbility returns the ability to create menus (empty handle)
+// or to view, edit or delete the named menu.
+func NavigationAbility(action content.EntryAction, handle string) Ability {
+	return Ability{Action: string(action), Kind: AbilityNavigation, Handle: handle}
 }
 
 // FormAbility returns the ability of an action on a form: create with no

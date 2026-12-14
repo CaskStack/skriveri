@@ -546,3 +546,9 @@ pro := skriveripro.New(cms, func(cfg *skriveripro.Config) {
 })
 // Packages: []laravel.Package{cms, pro}
 ```
+
+## Navigation permissions
+
+An authorizer receives `NavigationAbility(content.ActionCreate, "")` to create a menu, then view, edit and delete with the menu handle. Apply site scope through `SiteScoper`. An entry link also requires permission to view that entry. The panel lists only visible menus. Public views call `PublicNavigation` using the request context.
+
+Custom implementations of `storage.Store` must now implement `Navigations() storage.NavigationRepository`. Delegate to the configuration store as the built-in database driver does. No database migration is required.

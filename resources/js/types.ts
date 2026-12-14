@@ -75,6 +75,7 @@ export type SharedProps = {
         taxonomies?: { handle: string; title: string }[];
         /** The forms the user may view; absent from a backend that predates forms. */
         forms?: { handle: string; title: string }[];
+        navigation?: boolean;
     };
     flash?: { success?: string; error?: string };
     errors: Record<string, string>;

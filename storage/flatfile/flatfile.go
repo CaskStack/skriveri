@@ -12,6 +12,7 @@
 //	globals/<handle>.yaml              global set definitions
 //	globals/<handle>/values.yaml       a global set's values, in the default site
 //	globals/<handle>/<site>.yaml       its values in another site
+//	navigation/[<site>/]<handle>.yaml  navigation menus
 //	forms/<handle>.yaml                form definitions
 //
 // An entry file is Markdown with YAML front matter. The front matter keys
@@ -208,6 +209,7 @@ type index struct {
 	problems    map[string][]problem              // by path
 	globalSets  map[string]*content.GlobalSet
 	globals     map[string]*globalRecord // by globalKey(handle, site)
+	navigations map[navigationKey]*content.Navigation
 	forms       map[string]*content.Form
 }
 
@@ -228,6 +230,7 @@ func newIndex() *index {
 		problems:    map[string][]problem{},
 		globalSets:  map[string]*content.GlobalSet{},
 		globals:     map[string]*globalRecord{},
+		navigations: map[navigationKey]*content.Navigation{},
 		forms:       map[string]*content.Form{},
 	}
 }
@@ -567,6 +570,9 @@ func (s *Store) scan() (*index, error) {
 		return nil, err
 	}
 
+	if err := s.scanNavigations(idx); err != nil {
+		return nil, err
+	}
 	if err := s.scanForms(idx); err != nil {
 		return nil, err
 	}

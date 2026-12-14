@@ -399,6 +399,10 @@ type EntryRepository interface {
 - One contract test suite (`storage/storagetest`) runs against both drivers, and the database driver's tests include a file to database to file round trip.
 - `storage.Copy` copies blueprints, collections, taxonomies, global set definitions and values, stored terms, and entries between any two stores, keeping IDs, slugs, statuses, dates, data, and `created_at`; `updated_at` becomes the time of the copy. `skriveri:export` copies the active store into a flat-file directory; `skriveri:import` copies a flat-file directory into the active store, after a plan that counts created, updated, and unchanged entries (`--dry-run` stops there) and refuses, changing nothing, when an entry's slug is taken by an entry the source doesn't have. When either side is the active content directory, its collection, blueprint, taxonomy, and global set files are left as they are written. Both report the taxonomies, stored terms, and global sets with values they copied (`taxonomies`, `terms`, `globals` in `--json`).
 
+## Navigation
+
+A menu is site-specific configuration. The flat-file repository reads and writes one YAML tree per handle and site. The composed database store delegates to the same repository. Both drivers exercise the shared navigation contract. Import and export include definitions from every site. The panel, CLI and MCP call the same CMS methods, which scope writes to the active site and validate entry access. The public helper resolves entry IDs on each request and drops branches without a visible target. Item data is an optional JSON object. See [Navigation](navigation.md).
+
 ## Globals
 
 A global set holds site-wide values edited in one place, such as the site's name, its footer, or its social links.
@@ -551,7 +555,7 @@ In this order:
 
 Structured content (the first item of the roadmap) and live preview, which was built straight after it, are done. The rest, in this order:
 
-1. Navigation and page trees: editor-managed menus (a tree of links to entries or URLs, an item's extra fields a group), and an ordered parent and child structure for a collection with nested URLs.
+1. Opt-in page trees for collections, ordered siblings, nested URLs and breadcrumbs. Navigation menus shipped on the development branch in Sprint 3.
 2. Asset metadata and image transforms: alt text and captions, rename and move, thumbnails, and resized images on demand with a cache.
 3. A blueprint editor and fieldsets: edit blueprints, collections, and global sets in the panel, and reusable field groups imported into blueprints.
 4. Working copies and scheduled publishing: draft changes to a published entry, publishing at a time, and comparing two chosen revisions in the panel.

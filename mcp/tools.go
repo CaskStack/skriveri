@@ -205,6 +205,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	t.registerAssets(add, readOnly)
 	t.registerTaxonomies(add, readOnly)
 	t.registerGlobals(add, readOnly)
+	t.registerNavigation(add, readOnly)
 	t.registerPatch(add, readOnly)
 	t.registerPreview(add, readOnly)
 	t.registerRevisions(add, readOnly)

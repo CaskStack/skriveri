@@ -11,6 +11,7 @@ The server's tools call the same service layer as the control panel and the cons
 - [Tools](#tools)
 - [Patching values](#patching-values)
 - [Previewing a change](#previewing-a-change)
+- [Navigation](#navigation)
 - [Forms](#forms)
 - [Resources](#resources)
 - [Errors](#errors)
@@ -170,6 +171,10 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `save_term` | `taxonomy`, `slug` or `title` (the slug is derived from it), and optionally `data` | `{term: {taxonomy, slug, title, data, count, created_at, updated_at}}` |
 | `rename_term` | `taxonomy`, `from`, `to`, and optionally `merge` | `{taxonomy, from, to, merged, entries}`: `entries` counts the entries changed |
 | `delete_term` | `taxonomy`, `slug`, and optionally `remove_from_entries` (true unless set) | `{taxonomy, deleted, entries}` |
+| `list_navigations` | none | `{navigations}` with the menus the caller may view on the active site |
+| `get_navigation` | `handle` | `{navigation}` with the full ordered tree |
+| `save_navigation` | `handle`, `title`, `items` | `{navigation}` after creating or replacing a menu |
+| `delete_navigation` | `handle` | `{deleted}` containing the handle. Linked entries are kept. |
 | `list_globals` | none | `{globals: [{handle, title, blueprint, updated_at}]}`; `updated_at` is `null` before a set's values are first saved |
 | `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
 | `update_global` | `handle`, `data` (at least one field), and optionally `message` | `{global}` as `get_global` returns it |
@@ -449,6 +454,37 @@ Expires 2024-05-01T12:30:00Z.
 
 `skriveri:entry:preview {id}` or `{collection} {slug}` takes the entry as `skriveri:entry` does, and `{collection}` alone previews an entry that does not exist yet. `--data` is a JSON object of the values (repeat it to merge objects), `--slug`, `--status`, and `--date` (`none` for no date) are the arguments above, and the same things are left out. `--token` updates a preview and `--token ... --end` ends it; write them as `--token=<token>`, since a token may start with `-`. `--json` prints what the tool returns (`{token, url, expires_at, problems}`, and `{"ended": true}` for `--end`), and a failure as `{"error": {"code", "message"}}` with the codes above and exit status 1 (2 for wrong arguments). Without `--json`, a value left out is listed beneath the link as `path: message`.
 
+## Navigation
+
+Call `get_navigation` before changing a menu. Send the complete tree to `save_navigation`, including any children and custom `data` you want to keep. Passing `[]` clears the menu. Omitting `items` fails. A menu can have up to 500 items across eight levels.
+
+Each item takes either an `entry` ID or a `url`. A linked entry supplies its title unless you provide a `label`. URL items require a label and accept a root-relative path, fragment, HTTP, HTTPS, mailto or tel link. The tools return the editable definition, including entry IDs for unpublished content.
+
+An example call to `save_navigation` uses these arguments.
+
+```json
+{
+  "handle": "main",
+  "title": "Main",
+  "items": [
+    {"label": "Home", "url": "/"},
+    {"label": "Help", "url": "/help", "children": [
+      {"label": "Contact", "url": "/contact", "data": {"highlight": true}}
+    ]}
+  ]
+}
+```
+
+The equivalent console commands accept `--json`. The save command takes the items array alone in `--items`. A site extension can add `--site` to the commands and `site` to the tools.
+
+```bash
+laravel skriveri:navigations --json
+laravel skriveri:navigation:save main --title=Main --items='[{"label":"Home","url":"/"}]' --json
+laravel skriveri:navigation main --json
+```
+
+Use `laravel skriveri:navigation:delete main --yes` only when the menu should be removed. Keep the YAML in source control or back it up before replacing or deleting a menu.
+
 ## Forms
 
 A form is a YAML file (see [Forms](forms.md)), and an agent builds one the way a person does. It calls `list_form_field_types` and reads `definition_schema` to learn what a form may hold, writes a definition, and calls `save_form` with `dry_run` first: a definition with problems is not saved, and `validation_failed` lists every one with the `path` into the definition (`sections[0].fields[1].config`) and a message saying what a valid value looks like. `save_form` replaces the whole definition, so to change a form the agent starts from `get_form`'s. `get_form` also says where the form takes submissions (`submit`), which is what a page or a test posts to. A form is public once a page includes it, so an agent changes only the forms it is asked to. `delete_form` refuses a form that has submissions (`form_has_submissions`, with the count) unless `with_submissions` is true, which deletes them and their uploaded files for good.
@@ -481,6 +517,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `validation_failed` | The entry is invalid. Every problem is listed at once: the entry's own attributes (`slug`, `status`, `date`) and its data alike. | `collection`, `entry` (its ID or slug, or `null` when it has neither yet), `blueprint`, and `errors: [{field, rule, message, path?, params?}]`, where `message` says what a valid value looks like, `params` holds the rule's limits, such as `{"max": 200}` for `max_length`, and `path` is a nested field's `field` split into its segments (see [Structured content](#structured-content)). |
 | `collection_not_found` | No collection has that handle. | `collection`, and `collections`, the handles that exist. |
 | `entry_not_found` | No entry has that ID, or that slug in the collection. | `key` |
+| `navigation_not_found` | No menu has that handle on the active site. | `handle`. Use `list_navigations` to check the available menus. |
 | `global_not_found` | No global set has that handle. | `global`, and `globals`, the handles that exist. |
 | `revision_not_found` | No revision has that ID; it may have been pruned. | `revision` |
 | `slug_taken` | Another entry in the collection has the slug. | `collection`, `slug`, and `id`, the entry that has it. |
@@ -539,7 +576,7 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 
 - **Off by default.** The HTTP route answers only when `SKRIVERI_MCP_ENABLED` is on, and then only to requests with the token. The stdio command runs only where someone can already run your application's commands.
 - **A long secret.** The token must be at least 32 characters, travels as a bearer token, and is compared in constant time. Rotate it by changing `SKRIVERI_MCP_TOKEN` and restarting.
-- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `patch_entry`, `delete_entry`, `preview_entry`, `end_preview`, `upload_asset`, `delete_asset`, `save_term`, `rename_term`, `delete_term`, `update_global`, `patch_global`, `restore_revision`, `save_form`, `delete_form`, `mark_submission`, and `delete_submission` altogether (`list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, `get_revision`, `list_forms`, `get_form`, `list_form_field_types`, `list_submissions`, and `get_submission` stay): the agent never sees them.
+- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `patch_entry`, `delete_entry`, `preview_entry`, `end_preview`, `upload_asset`, `delete_asset`, `save_term`, `rename_term`, `delete_term`, `save_navigation`, `delete_navigation`, `update_global`, `patch_global`, `restore_revision`, `save_form`, `delete_form`, `mark_submission`, and `delete_submission` altogether (`list_navigations`, `get_navigation`, `list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, `get_revision`, `list_forms`, `get_form`, `list_form_field_types`, `list_submissions`, and `get_submission` stay): the agent never sees them.
 - **No server files.** `upload_asset` takes the file's bytes in the call; no tool reads a path on the server's disk, and asset paths can't climb out of the assets root or reach hidden files.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.

@@ -217,6 +217,12 @@ Taxonomies, such as tags, group entries by terms: an entry's terms field holds t
 	}
 	b.WriteString("\n")
 	b.WriteString(`
+list_navigations lists the site's menus. get_navigation reads one menu and its ordered tree of links.`)
+	if !readOnly {
+		b.WriteString(` save_navigation replaces the whole tree, so keep every item, child and data field you want to retain. delete_navigation removes one menu and leaves the linked entries in place.`)
+	}
+	b.WriteString(`
+
 Global sets hold site-wide values, such as the site's name or its footer. list_globals lists them; get_global returns a set's values with the JSON Schema they must satisfy.`)
 	if !readOnly {
 		b.WriteString(` update_global changes only the fields you pass; null clears one, and a structured field is replaced whole; patch_global changes single values inside one. Its errors carry a path too.`)

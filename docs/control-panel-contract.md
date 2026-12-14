@@ -12,6 +12,7 @@ user?: { id: string; name?: string; email?: string }  // absent for a guest in l
 can?: Abilities                             // only when an extension authorizes calls (an Authorizer); absent means the user may do everything
 nav: { collections: { handle: string; title: string }[]; globals: { handle: string; title: string }[]; assets: { url: string } }  // assets.url: the Assets page's path, such as "/cp/assets"; globals: see Globals
 nav.taxonomies: { handle: string; title: string }[]  // the taxonomies whose terms the user may view; see Taxonomies
+nav.navigation: boolean // can create or view a menu in this site
 nav.forms: { handle: string; title: string }[]  // the forms whose submissions the user may view; see Forms
 errors: Record<string, string>              // Inertia validation errors
 ```
@@ -835,6 +836,7 @@ Without an `Authorizer`, everyone may do everything. A refused page request answ
 ### Shared props and the dashboard
 
 ```ts
+nav.navigation: boolean // can create or view a menu in this site
 nav.forms: { handle: string; title: string }[]      // the forms the user may view; always present, [] without forms
 can.forms: {                                         // inside the shared `can`, so only with an Authorizer
   create: boolean                                    // may create forms
@@ -1227,3 +1229,10 @@ details?: { label: string; value: string }[]
 ```
 
 With `fallback`, `values` holds the page's own values with `defaults` filling in the `inherited` fields. The page shows an inherited field disabled, marked "Inherited from <from>", with an Override button; an overridden one has a button to use the value from `from` again. A save sends only the overridden fields, so a field left out inherits. With `readonly_reason`, the form is read-only and says why. `details` adds rows to the page's details, such as the context the values are in.
+
+## Navigation
+
+- `GET /navigation` renders `Navigation/Index` with `menus: {handle, title, can_edit, can_delete}[]` and `can_create`. Only viewable menus in the active site appear.
+- `GET /navigation/create` and `GET /navigation/{handle}/edit` render `Navigation/Edit` with `menu: {handle, title, items}`, `creating`, `can_edit`, `can_delete` and `entries: {id, title, collection, slug}[]`. The picker uses the active site's viewable collections.
+- `POST /navigation` creates a menu. `PUT /navigation/{handle}` replaces one without changing its handle. Both take the complete menu as JSON, with an array of items even when empty. An item has `entry` (ID) or `url`, a `label` (required for URLs), optional object `data` and optional nested `children`. Validation uses `handle`, `title` and `items`. Redirect to edit after saving when visible.
+- `DELETE /navigation/{handle}` deletes the menu and returns to its index. Entry content is unchanged.

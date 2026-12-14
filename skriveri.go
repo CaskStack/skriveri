@@ -275,6 +275,9 @@ type CMS struct {
 	// check a folder, so two uploads in one process never pick one name.
 	assetMu sync.Mutex
 
+	// navigationMu serialises the create-or-edit decision with menu writes.
+	navigationMu sync.Mutex
+
 	// site is the public site's state; see site.go.
 	site *siteState
 

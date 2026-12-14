@@ -14,6 +14,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Content files](#content-files)
 - [Structured content](#structured-content)
 - [Live preview](#live-preview)
+- [Navigation](#navigation)
 - [Taxonomies](#taxonomies)
 - [Global sets](#global-sets)
 - [Storage drivers](#storage-drivers)
@@ -290,6 +291,10 @@ route.View("/", "home", nil).Middleware(skriveri.PreviewMiddleware{})
 
 A preview is shown only to someone signed in to the control panel who may save the entry; to everyone else the page is the one visitors see. A previewed response says so in its headers (`Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `X-Skriveri-Preview: 1`, and `frame-ancestors 'self'` unless your application forbids framing with `DENY` or `'none'`, which it keeps, leaving the split view blank), which your caches, CDN, and security headers need to allow for, and the panel and the site must share an origin. A preview lives 30 minutes in the application's cache, at most 1 MiB of values and 8 previews for one person (set `CACHE_STORE=database` or `redis` when more than one process serves the site, and for previews started by a command or a standard-input agent, which refuse otherwise), and lists keep the order and members they have in storage. Agents can start one with the `preview_entry` tool and `skriveri:entry:preview`, to show a person a proposed change before saving it. [docs/rendering.md](docs/rendering.md#live-preview) has the details for site developers, [docs/agents.md](docs/agents.md#previewing-a-change) for agents, and [docs/architecture.md](docs/architecture.md#live-preview) for how it works and its limits.
 
+## Navigation
+
+On the development branch, editors can arrange nested menus of entry references and URLs in the panel, with the console or through MCP. Use `{{range skriveriNavigation "main"}}<a href="{{.URL}}">{{.Label}}</a>{{end}}` for the top level. See [navigation menus](docs/navigation.md) for nested rendering, item metadata and permissions. This feature is scheduled for v0.4.0.
+
 ## Taxonomies
 
 A taxonomy groups entries by terms, such as tags. Define one with `skriveri:make:taxonomy tags --route=/tags/{slug}`, which writes a YAML file, and give a blueprint a `terms` field:
@@ -402,7 +407,7 @@ The entry files stay where they are; with the database driver Skriveri no longer
 laravel skriveri:export content-export
 ```
 
-The optional `forms` field in transfer JSON counts form definitions copied between directories, including planned copies on a dry run. Submissions and asset files need separate backups.
+The optional `forms` and `navigations` counts in transfer JSON report definitions copied between directories, including planned copies on a dry run. Submissions and asset files need separate backups.
 
 Export writes every collection, blueprint, form definition, and entry to the directory, creating it if needed, so it is a complete content directory; to return to flat files, export to `content` (with the database driver active), then set `SKRIVERI_DRIVER=flatfile`. Import copies another directory's collections and blueprints too, replacing those with the same handles (the active content directory's own files are never rewritten), and refuses, changing nothing, when an entry's slug is already used by a different entry; it names both. Both keep each entry's ID, slug, status, date, data, and `created_at`, but **`updated_at` becomes the time of the copy** for every entry written. Entries in the destination that the source lacks are left alone.
 

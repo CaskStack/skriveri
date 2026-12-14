@@ -1,0 +1,45 @@
+package flatfile_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage/flatfile"
+)
+
+func TestNavigationFiles(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "navigation", "fr")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"main":    "title: Menu\nitems:\n  - label: Accueil\n    url: /fr\n",
+		"unsafe":  "items:\n  - label: Go\n    url: javascript:bad\n",
+		"unknown": "site: en\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := flatfile.Open(root, flatfile.WithoutWatching(), flatfile.WithoutEntries())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Problems(); len(got) != 2 {
+		t.Fatalf("problems = %+v", got)
+	}
+	menus, err := s.Navigations().All(t.Context())
+	if err != nil || len(menus) != 1 || menus[0].Site != "fr" || menus[0].Handle != "main" || len(menus[0].Items) != 1 || menus[0].Items[0].URL != "/fr" {
+		t.Fatalf("menus = %+v, %v", menus, err)
+	}
+	if err := s.Navigations().Save(t.Context(), &content.Navigation{Handle: "main", Title: "Home"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "navigation", "main.yaml")); err != nil {
+		t.Fatal(err)
+	}
+}
