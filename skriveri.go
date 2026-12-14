@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the release of Skriveri an application has installed.
-const Version = "0.3.1"
+const Version = "0.3.2"
 
 // The content drivers [Config.Driver] chooses between.
 const (
