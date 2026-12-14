@@ -640,6 +640,9 @@ func (c *CMS) registerSite(app *laravel.Registrar) {
 // first use.
 func (c *CMS) viewFuncs(ctx context.Context) template.FuncMap {
 	funcs := c.termViewFuncs(ctx)
+	funcs["skriveriNavigation"] = func(handle string) ([]NavigationLink, error) {
+		return c.PublicNavigation(ctx, handle)
+	}
 	for name, fn := range c.entryViewFuncs(ctx) {
 		funcs[name] = fn
 	}

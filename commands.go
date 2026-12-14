@@ -26,6 +26,10 @@ import (
 func (c *CMS) commands() []laravel.Command {
 	return c.extendCommands(append([]laravel.Command{
 		&collectionsCommand{cms: c},
+		&navigationCommand{cms: c, name: listNavigations},
+		&navigationCommand{cms: c, name: getNavigation},
+		&navigationCommand{cms: c, name: saveNavigation},
+		&navigationCommand{cms: c, name: deleteNavigation},
 		&entriesCommand{cms: c},
 		&entryCommand{cms: c},
 		&entryPatchCommand{cms: c},
@@ -159,6 +163,8 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 		return c.unknownCollection(ctx, notFound.Key)
 	case errors.As(err, &notFound) && notFound.Kind == content.KindGlobalSet:
 		return c.unknownGlobal(ctx, notFound.Key)
+	case errors.As(err, &notFound) && notFound.Kind == content.KindNavigation:
+		return &commandError{code: "navigation_not_found", message: err.Error(), details: map[string]any{"handle": notFound.Key}, exit: 1}
 	case errors.As(err, &notFound) && notFound.Kind == "entry":
 		return &commandError{
 			code:    codeEntryNotFound,

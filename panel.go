@@ -66,6 +66,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	c.assetRoutes(panel)
 	c.taxonomyRoutes(panel)
 	c.globalRoutes(panel)
+	c.navigationRoutes(panel)
 	c.revisionRoutes(panel)
 	c.formRoutes(panel)
 	c.previewRoutes(panel)
@@ -197,6 +198,7 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 		"nav": map[string]any{
 			"collections": nav,
 			"globals":     c.globalsNav(r),
+			"navigation":  c.navigationVisible(r),
 			"assets":      map[string]any{"url": c.cfg.ControlPanelPath + "/assets"},
 			"taxonomies":  c.taxonomyNav(r),
 			"forms":       c.formsNav(r),

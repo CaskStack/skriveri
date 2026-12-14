@@ -23,7 +23,8 @@ The ten-minute timeout was cumulative across a package. In the merged build the 
 
 ### v0.4.0 — Structural content
 
-- [ ] Deliver item 2 in two increments. Start with ordered menus of entry references and URLs, then add opt-in page trees, nested routing and breadcrumbs.
+- [x] Sprint 3 delivers ordered menus of entry references and URLs, custom item data, keyboard and drag ordering, permission checks, CLI, MCP and public rendering.
+- [ ] Sprint 4 adds opt-in page trees, nested routing and breadcrumbs.
 - [ ] Test moves, cycles, slug collisions, unpublished entries and missing references on both drivers. Keep existing flat routes unchanged by default.
 - [ ] Exercise the same operations through the panel, CLI and MCP. Verify keyboard reordering, enforcement of permissions and the reference site's navigation.
 

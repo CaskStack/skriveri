@@ -178,6 +178,8 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 		}
 	case errors.As(err, &notFound) && notFound.Kind == "collection":
 		return t.unknownCollection(ctx, notFound.Key)
+	case errors.As(err, &notFound) && notFound.Kind == content.KindNavigation:
+		return &toolError{Code: CodeNavigationNotFound, Message: err.Error() + ". Use list_navigations to find a menu.", Details: map[string]any{"handle": notFound.Key}}
 	case errors.As(err, &notFound) && notFound.Kind == "entry":
 		return &toolError{
 			Code:    CodeEntryNotFound,
@@ -195,6 +197,12 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 			Code:    CodeInvalidQuery,
 			Message: qerr.Error(),
 			Details: map[string]any{"collection": qerr.Collection},
+		}
+	case errors.As(err, &cerr) && cerr.Kind == content.KindNavigation && len(cerr.Problems) > 0:
+		return &toolError{
+			Code:    CodeInvalidConfig,
+			Message: cerr.Error(),
+			Details: map[string]any{"kind": cerr.Kind, "handle": cerr.Handle, "problems": cerr.Problems},
 		}
 	case errors.As(err, &cerr):
 		return &toolError{

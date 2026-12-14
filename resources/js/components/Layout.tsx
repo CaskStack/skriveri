@@ -167,6 +167,8 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     const can = useCan();
     // Absent from a backend that predates forms. Shown to a user who may view one, or may create the first.
     const forms = props.nav?.forms;
+    const navigationHref = cpUrl(base, 'navigation');
+    const navigationActive = path === navigationHref || path.startsWith(navigationHref + '/');
     const formsHref = cpUrl(base, 'forms');
     const showForms = forms !== undefined && (forms.length > 0 || can.forms.create);
     // Absent from a backend that predates assets, and hidden from a user who may not view them.
@@ -206,6 +208,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                             Dashboard
                         </Link>
                     </li>
+                    {props.nav?.navigation && (
+                        <li>
+                            <Link href={navigationHref} className={item(navigationActive)} aria-current={navigationActive ? 'page' : undefined}>
+                                <Icon name="link" className={iconClass(navigationActive)} />
+                                Navigation
+                            </Link>
+                        </li>
+                    )}
                     {assetsHref && (
                         <li>
                             <Link href={assetsHref} className={item(assetsActive)} aria-current={assetsActive ? 'page' : undefined}>
