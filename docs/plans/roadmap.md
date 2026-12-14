@@ -2,6 +2,31 @@
 
 This file is a working plan, not documentation. Part A orders the features worth taking from Statamic. The feature being built gets a Part B, its execution contract, when its turn comes, because it depends on what the one before it built. A feature's lasting decisions move into `docs/architecture.md` and the other docs when it is done, and its Part B is then removed from this file.
 
+## Beta release milestones
+
+These are release targets. Mark each complete only after recording the tested commits, CI results and upgrade checks.
+
+### v0.3.2 — Reliability
+
+Keep the content format and public API compatible with v0.3.1. Defer navigation and media features.
+
+- [ ] Diagnose the database package timeout. Record individual test timings, repeat the submission deletion test 50 times under the race detector, and verify that all four database engines run in CI.
+- [ ] Verify both storage drivers, revision recovery after a failed write, and export/import of supported content. Document exclusions and backup steps.
+- [ ] Run formatting, vet, race tests, panel checks and starter tests on three consecutive clean CI runs. Verify a fresh install and an upgrade from v0.3.1.
+- [ ] Test downstream applications against the candidate, including extension authorization, site isolation, live preview and forms. After tagging, pin the release, verify downstream CI and publish upgrade and rollback instructions.
+
+### v0.4.0 — Structural content
+
+- [ ] Deliver item 2 in two increments. Start with ordered menus of entry references and URLs, then add opt-in page trees, nested routing and breadcrumbs.
+- [ ] Test moves, cycles, slug collisions, unpublished entries and missing references on both drivers. Keep existing flat routes unchanged by default.
+- [ ] Exercise the same operations through the panel, CLI and MCP. Verify keyboard reordering, enforcement of permissions and the reference site's navigation.
+
+### v0.5.0 — Public beta promotion
+
+- [ ] Deliver item 3. Verify asset moves preserve references, transformations have resource limits, and replacing an image invalidates cached variants.
+- [ ] Demonstrate the complete workflow on the reference site, from a clean install through editing a page, adding an image, previewing and publishing.
+- [ ] Before outreach, verify public installation instructions, screenshots, release notes, known limitations and a working feedback channel. Keep the beta designation visible.
+
 ## How the work is run
 
 A lead writes the plan, briefs workers, reviews and merges their branches, and runs the verification. Workers are chosen by what the task needs:
