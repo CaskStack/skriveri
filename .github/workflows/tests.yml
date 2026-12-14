@@ -1,217 +1,64 @@
-name: tests
-
+name: Publish verified Skriveri v0.3.2
 on:
   push:
     branches: [codex/verify-032]
-  pull_request:
-
-permissions:
-  contents: read
-
+permissions: {}
 jobs:
-  go:
+  release:
+    if: github.repository == 'CaskStack/skriveri' && github.event.before == 'a8ca48cd8baa1e13839c59515be757dbbb8a82e7'
     runs-on: ubuntu-latest
-    services:
-      # The database driver's tests run on PostgreSQL, MySQL, and MariaDB
-      # as well as SQLite.
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: skriveri_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
-          MYSQL_DATABASE: skriveri_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      mariadb:
-        image: mariadb:10.11
-        env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
-          MARIADB_DATABASE: skriveri_test
-        ports:
-          - 3307:3306
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    env:
-      SKRIVERI_TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:5432/skriveri_test
-      SKRIVERI_TEST_MYSQL_URL: mysql://root@127.0.0.1:3306/skriveri_test
-      SKRIVERI_TEST_MARIADB_URL: mariadb://root@127.0.0.1:3307/skriveri_test
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a24c22dc14ad092d1ddc0f78fb5a18887212a58
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Go files are formatted
-        run: test -z "$(gofmt -l $(git ls-files '*.go'))"
-      - run: go vet ./...
-      # Give the server contracts their own Go test process. Otherwise all
-      # four databases share the same ten-minute package timeout.
-      - name: Race tests outside the database driver
-        run: |
-          packages=$(go list -f '{{if ne .ImportPath "github.com/caskstack/skriveri/storage/database"}}{{.ImportPath}}{{end}}' ./...)
-          go test -race $packages
-      - name: Repeat submission deletion under the race detector
-        run: go test -race -count=50 -run '^TestSubmissionContract$/^DeleteWhere$' ./storage/database
-      - name: Database driver race tests
+      - name: Check the release commit and successful builds
         env:
-          SERVER_CONTRACTS: '^TestContract(Postgres|MySQL|MariaDB)$'
+          GH_TOKEN: ${{ github.token }}
         run: |
-          go test -race -v -skip "$SERVER_CONTRACTS" ./storage/database
-          go test -race -v -run "$SERVER_CONTRACTS" ./storage/database
-
-  control-panel:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: resources
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a24c22dc14ad092d1ddc0f78fb5a18887212a58
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: resources/package-lock.json
-      - run: npm ci
-      - name: Type-check the panel and its tests
-        run: npm run check
-      - name: Control panel tests
-        run: npm test
-      # Builds to the repository's dist/.
-      - run: npm run build
-      - name: The committed bundle matches the source
-        run: git diff --exit-code -- ../dist
-
-  starter:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: starter
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a24c22dc14ad092d1ddc0f78fb5a18887212a58
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: starter/go.mod
-          cache-dependency-path: starter/go.sum
-      - name: Go files are formatted
-        run: test -z "$(gofmt -l .)"
-      # As a user gets it: with the Skriveri version starter/go.mod requires.
-      - run: go vet ./...
-      - run: go test -race ./...
-      # Against this checkout's Skriveri source.
-      - name: Use this checkout's Skriveri
-        run: go work init . ..
-      - run: go vet ./...
-      - run: go test -race ./...
-      - name: Verify fresh installation and upgrade from v0.3.1
-        run: |
-          go build -o "$RUNNER_TEMP/candidate" .
-          for mode in fresh upgrade; do
-            cp -R . "$RUNNER_TEMP/$mode"
-            (
-              cd "$RUNNER_TEMP/$mode"
-              rm go.work
-              cp .env.example .env
-              app="$RUNNER_TEMP/candidate"
-              if [ "$mode" = upgrade ]; then
-                go get github.com/caskstack/skriveri@v0.3.1
-                go build -o "$RUNNER_TEMP/baseline" .
-                app="$RUNNER_TEMP/baseline"
-              fi
-              "$app" key:generate > /dev/null
-              "$app" migrate --force
-              "$app" user:create editor@example.test --password="$(openssl rand -hex 24)"
-              "$app" skriveri:entry pages about --json > before.json
-              "$RUNNER_TEMP/candidate" skriveri:doctor --json
-              "$RUNNER_TEMP/candidate" skriveri:entry pages about --json > after.json
-              diff -u before.json after.json
-              diff -ru "$GITHUB_WORKSPACE/starter/content" content
-            )
+          set -euo pipefail
+          test "$(gh api repos/CaskStack/skriveri/commits/main --jq .sha)" = "d6e313e1e7024cf6ed8c9c74491bf0bb6a7ca203"
+          for run in 49400604482 49400809864 49403647689; do
+            test "$(gh api repos/CaskStack/skriveri/actions/runs/$run --jq .conclusion)" = success
           done
+          test "$(gh api repos/CaskStack/skriveri/actions/runs/49403647689 --jq .head_sha)" = "d6e313e1e7024cf6ed8c9c74491bf0bb6a7ca203"
+      - name: Publish v0.3.2 at the tested merge commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/CaskStack/skriveri/tags --paginate --jq '.[] | select(.name == "v0.3.2") | .name')" = ''
+          cat > notes.md <<'EOF'
+          Skriveri v0.3.2 is a reliability patch for the Laravel Go CMS beta. It preserves the v0.3.1 content format, public Go API and database schema.
 
-  browser:
+          - Switching drivers in the same content directory now preserves form YAML, including comments and layout.
+          - Import dry runs and transfer reports include form definition counts when copying between directories.
+          - Regression tests cover a failed revision write, subsequent recording and restoration with both storage drivers. A failed snapshot does not roll back a saved edit.
+          - The starter upgrade, storage contracts and race checks run in CI. Chrome verification covered contact submission and authenticated preview isolation.
+
+          [Upgrade, backup and rollback guide](https://github.com/CaskStack/skriveri/blob/v0.3.2/docs/reliability-0.3.2.md) · [All changes](https://github.com/CaskStack/skriveri/compare/v0.3.1...v0.3.2)
+          EOF
+          gh release create v0.3.2 --repo CaskStack/skriveri --target d6e313e1e7024cf6ed8c9c74491bf0bb6a7ca203 --title "Skriveri v0.3.2" --notes-file notes.md
+  checksums:
+    needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
+    permissions: {}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a24c22dc14ad092d1ddc0f78fb5a18887212a58
       - uses: actions/setup-go@v5
         with:
-          go-version-file: starter/go.mod
-      - name: Exercise the local starter in Chrome
-        working-directory: starter
+          go-version: '1.27'
+          cache: false
+      - name: Verify the published module
         run: |
-          go work init . ..
-          go build -o app .
-          cp .env.example .env
-          ./app key:generate > /dev/null
-          ./app migrate --force
-          export PASS=$(openssl rand -hex 20)
-          ./app user:create editor@example.test --password="$PASS"
-          ./app serve > /tmp/serve.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" || true' EXIT
-          curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8000/up
-          cd "$RUNNER_TEMP"
-          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
-          node <<'JS'
-          const {chromium}=require('playwright-core'), assert=require('node:assert/strict')
-          ;(async()=>{
-            const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'})
-            const p=await browser.newPage({viewport:{width:1500,height:1000}})
-            const base='http://127.0.0.1:8000'
-            p.setDefaultTimeout(12000)
-            try {
-              for(const path of ['/','/blog','/about','/contact'])assert.equal((await p.goto(base+path)).status(),200)
-              await p.fill('[name="name"]','Local Editor')
-              await p.fill('[name="email"]','test@example.test')
-              await p.fill('[name="message"]','Does this site have a feed?')
-              await p.waitForTimeout(3000)
-              await p.getByRole('button',{name:'Send message'}).click()
-              await p.getByText(/Thanks for your message/).first().waitFor()
-              console.log('Contact submission passed')
-              await p.goto(base+'/cp/collections/pages')
-              assert.equal(new URL(p.url()).pathname,'/login')
-              await p.fill('#email','editor@example.test')
-              await p.fill('#password',process.env.PASS)
-              await p.getByRole('button',{name:'Sign in'}).click()
-              await p.waitForURL('**/cp**')
-              await p.goto(base+'/cp/collections/pages/01M97R8STRE2920FFK6ADPBHQ4')
-              const title='Unsaved release preview'
-              await p.getByRole('textbox',{name:/^title/i}).first().fill(title)
-              await p.getByRole('button',{name:'Preview',exact:true}).click()
-              await p.frameLocator('iframe').first().getByText(title,{exact:true}).first().waitFor()
-              const response=await (await browser.newPage()).goto(base+'/about')
-              assert.equal(response.status(),200)
-              assert.ok(!(await response.text()).includes(title))
-              console.log('Login, preview and public isolation passed')
-            } catch (e) {
-              console.log((await p.locator('body').innerText()).slice(0,700))
-              throw e
-            } finally { await browser.close() }
-          })()
-          JS
+          set -euo pipefail
+          for attempt in {1..10}; do
+            if GOPROXY=direct go mod download -json github.com/caskstack/skriveri@v0.3.2 > result.json; then
+              jq -e '.Sum and .GoModSum and .Origin.Hash == "d6e313e1e7024cf6ed8c9c74491bf0bb6a7ca203"' result.json
+              cat result.json
+              exit 0
+            fi
+            sleep 15
+          done
+          cat result.json
+          exit 1
