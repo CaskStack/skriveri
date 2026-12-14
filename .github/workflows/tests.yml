@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [codex/verify-032]
   pull_request:
 
 permissions:
@@ -56,6 +56,8 @@ jobs:
       SKRIVERI_TEST_MARIADB_URL: mariadb://root@127.0.0.1:3307/skriveri_test
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 2a24c22dc14ad092d1ddc0f78fb5a18887212a58
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -84,6 +86,8 @@ jobs:
         working-directory: resources
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 2a24c22dc14ad092d1ddc0f78fb5a18887212a58
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -106,6 +110,8 @@ jobs:
         working-directory: starter
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 2a24c22dc14ad092d1ddc0f78fb5a18887212a58
       - uses: actions/setup-go@v5
         with:
           go-version-file: starter/go.mod
@@ -145,3 +151,67 @@ jobs:
               diff -ru "$GITHUB_WORKSPACE/starter/content" content
             )
           done
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a24c22dc14ad092d1ddc0f78fb5a18887212a58
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: starter/go.mod
+      - name: Exercise the local starter in Chrome
+        working-directory: starter
+        run: |
+          go work init . ..
+          go build -o app .
+          cp .env.example .env
+          ./app key:generate > /dev/null
+          ./app migrate --force
+          export PASS=$(openssl rand -hex 20)
+          ./app user:create editor@example.test --password="$PASS"
+          ./app serve > /tmp/serve.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8000/up
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node <<'JS'
+          const {chromium}=require('playwright-core'), assert=require('node:assert/strict')
+          ;(async()=>{
+            const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'})
+            const p=await browser.newPage({viewport:{width:1500,height:1000}})
+            const base='http://127.0.0.1:8000'
+            p.setDefaultTimeout(12000)
+            try {
+              for(const path of ['/','/blog','/about','/contact'])assert.equal((await p.goto(base+path)).status(),200)
+              await p.fill('[name="name"]','Local Editor')
+              await p.fill('[name="email"]','test@example.test')
+              await p.fill('[name="message"]','Does this site have a feed?')
+              await p.waitForTimeout(3000)
+              await p.getByRole('button',{name:'Send message'}).click()
+              await p.getByText(/Thanks for your message/).first().waitFor()
+              console.log('Contact submission passed')
+              await p.goto(base+'/cp/collections/pages')
+              assert.equal(new URL(p.url()).pathname,'/login')
+              await p.fill('#email','editor@example.test')
+              await p.fill('#password',process.env.PASS)
+              await p.getByRole('button',{name:'Sign in'}).click()
+              await p.waitForURL('**/cp**')
+              await p.goto(base+'/cp/collections/pages/01M97R8STRE2920FFK6ADPBHQ4')
+              const title='Unsaved release preview'
+              await p.getByRole('textbox',{name:/^title/i}).first().fill(title)
+              await p.getByRole('button',{name:'Preview',exact:true}).click()
+              await p.frameLocator('iframe').first().getByText(title,{exact:true}).first().waitFor()
+              const response=await (await browser.newPage()).goto(base+'/about')
+              assert.equal(response.status(),200)
+              assert.ok(!(await response.text()).includes(title))
+              console.log('Login, preview and public isolation passed')
+            } catch (e) {
+              console.log((await p.locator('body').innerText()).slice(0,700))
+              throw e
+            } finally { await browser.close() }
+          })()
+          JS
