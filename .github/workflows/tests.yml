@@ -62,7 +62,18 @@ jobs:
       - name: Go files are formatted
         run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - run: go vet ./...
-      - run: go test -race ./...
+      # Give the server contracts their own Go test process. Otherwise all
+      # four databases share the same ten-minute package timeout.
+      - name: Race tests outside the database driver
+        run: |
+          packages=$(go list -f '{{if ne .ImportPath "github.com/caskstack/skriveri/storage/database"}}{{.ImportPath}}{{end}}' ./...)
+          go test -race $packages
+      - name: Database driver race tests
+        env:
+          SERVER_CONTRACTS: '^TestContract(Postgres|MySQL|MariaDB)$'
+        run: |
+          go test -race -v -skip "$SERVER_CONTRACTS" ./storage/database
+          go test -race -v -run "$SERVER_CONTRACTS" ./storage/database
 
   control-panel:
     runs-on: ubuntu-latest
