@@ -69,57 +69,7 @@ jobs:
           packages=$(go list -f '{{if ne .ImportPath "github.com/caskstack/skriveri/storage/database"}}{{.ImportPath}}{{end}}' ./...)
           go test -race $packages
       - name: Repeat submission deletion under the race detector
-        run: go test -race -count=50 -run '^TestSubmissionContract$/^DeleteWhere
-        env:
-          SERVER_CONTRACTS: '^TestContract(Postgres|MySQL|MariaDB)$'
-        run: |
-          go test -race -v -skip "$SERVER_CONTRACTS" ./storage/database
-          go test -race -v -run "$SERVER_CONTRACTS" ./storage/database
-
-  control-panel:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: resources
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: resources/package-lock.json
-      - run: npm ci
-      - name: Type-check the panel and its tests
-        run: npm run check
-      - name: Control panel tests
-        run: npm test
-      # Builds to the repository's dist/.
-      - run: npm run build
-      - name: The committed bundle matches the source
-        run: git diff --exit-code -- ../dist
-
-  starter:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: starter
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: starter/go.mod
-          cache-dependency-path: starter/go.sum
-      - name: Go files are formatted
-        run: test -z "$(gofmt -l .)"
-      # As a user gets it: with the Skriveri version starter/go.mod requires.
-      - run: go vet ./...
-      - run: go test -race ./...
-      # Against this checkout's Skriveri source.
-      - name: Use this checkout's Skriveri
-        run: go work init . ..
-      - run: go vet ./...
-      - run: go test -race ./...
- ./storage/database
+        run: go test -race -count=50 -run '^TestSubmissionContract$/^DeleteWhere$' ./storage/database
       - name: Database driver race tests
         env:
           SERVER_CONTRACTS: '^TestContract(Postgres|MySQL|MariaDB)$'
