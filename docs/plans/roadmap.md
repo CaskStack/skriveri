@@ -10,10 +10,16 @@ These are release targets. Mark each complete only after recording the tested co
 
 Keep the content format and public API compatible with v0.3.1. Defer navigation and media features.
 
-- [ ] Diagnose the database package timeout. Record individual test timings, repeat the submission deletion test 50 times under the race detector, and verify that all four database engines run in CI.
-- [ ] Verify both storage drivers, revision recovery after a failed write, and export/import of supported content. Document exclusions and backup steps.
-- [ ] Run formatting, vet, race tests, panel checks and starter tests on three consecutive clean CI runs. Verify a fresh install and an upgrade from v0.3.1.
-- [ ] Test downstream applications against the candidate, including extension authorization, site isolation, live preview and forms. After tagging, pin the release, verify downstream CI and publish upgrade and rollback instructions.
+- [x] Diagnose the database package timeout. Record individual test timings, repeat the submission deletion test 50 times under the race detector, and verify that all four database engines run in CI.
+- [x] Verify both storage drivers, revision recovery after a failed write, and export/import of supported content. Document exclusions and backup steps.
+- [x] Run formatting, vet, race tests, panel checks and starter tests on three consecutive clean CI runs. Verify a fresh install and an upgrade from v0.3.1.
+- [x] Test downstream applications against the candidate, including extension authorization, site isolation, live preview and forms. After tagging, pin the release, verify downstream CI and publish upgrade and rollback instructions.
+
+Released [v0.3.2](https://github.com/CaskStack/skriveri/releases/tag/v0.3.2) at `d6e313e1`. See the [upgrade and rollback guide](../reliability-0.3.2.md).
+
+The [candidate](https://github.com/CaskStack/skriveri/actions/runs/49400604482) and [independent Chrome run](https://github.com/CaskStack/skriveri/actions/runs/49400809864) tested `2a24c22d`. The [merged build](https://github.com/CaskStack/skriveri/actions/runs/49403647689) used the same Git tree. All three passed, including fresh installation, comparing the About entry and content files across the v0.3.1 upgrade, and 50 repetitions of the submission deletion test per run. Chrome verified a contact submission, sign-in and isolation of unsaved preview content.
+
+The ten-minute timeout was cumulative across a package. In the merged build the flat-file suite took 75 seconds, the first database group took 279 seconds and the server contracts took 157 seconds. PostgreSQL, MySQL and MariaDB contracts took 45, 59 and 52 seconds respectively. Both downstream applications passed their candidate and pinned v0.3.2 checks.
 
 ### v0.4.0 — Structural content
 
