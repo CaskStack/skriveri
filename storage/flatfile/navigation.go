@@ -3,6 +3,7 @@ package flatfile
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -121,10 +122,61 @@ func (r navigationRepo) Save(ctx context.Context, n *content.Navigation) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	path := s.navigationPath(n.Handle, n.Site)
-	if err := content.WriteFileAtomic(path, data); err != nil {
+	if err := s.writeNavigation(n.Handle, n.Site, data); err != nil {
 		return &content.ConfigError{Kind: content.KindNavigation, Handle: n.Handle, File: path, Err: err}
 	}
 	return s.reloadLocked()
+}
+
+// Keep mutations beneath the content root even if a directory is replaced
+// with a symlink after the index was loaded. Open the directory once so the
+// temporary file and its final name belong to the same directory.
+func (s *Store) openNavigationDir(site string, create bool) (*os.Root, error) {
+	if create {
+		if err := os.MkdirAll(s.root, 0755); err != nil {
+			return nil, err
+		}
+	}
+	root, err := os.OpenRoot(s.root)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	dir := filepath.Join("navigation", site)
+	if create {
+		if err := root.MkdirAll(dir, 0755); err != nil {
+			return nil, err
+		}
+	}
+	return root.OpenRoot(dir)
+}
+
+func (s *Store) writeNavigation(handle, site string, data []byte) error {
+	dir, err := s.openNavigationDir(site, true)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	name := ".skriveri-" + rand.Text() + ".tmp"
+	tmp, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer dir.Remove(name)
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Chmod(0644)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return dir.Rename(name, handle+".yaml")
 }
 
 func plainNavigationData(items []content.NavigationItem) {
@@ -144,7 +196,12 @@ func (r navigationRepo) Delete(ctx context.Context, handle, site string) error {
 	if _, ok := s.idx.navigations[navigationKey{handle, site}]; !ok {
 		return &storage.NotFoundError{Kind: content.KindNavigation, Key: handle}
 	}
-	if err := os.Remove(s.navigationPath(handle, site)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	dir, err := s.openNavigationDir(site, false)
+	if err == nil {
+		err = dir.Remove(handle + ".yaml")
+		dir.Close()
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("skriveri: cannot delete navigation %q in site %q: %w", handle, site, err)
 	}
 	return s.reloadLocked()

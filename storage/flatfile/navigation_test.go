@@ -64,3 +64,37 @@ func TestNavigationRejectsInvalidPathComponents(t *testing.T) {
 		}
 	}
 }
+
+func TestNavigationMutationsStayUnderContentRoot(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	s, err := flatfile.Open(root, flatfile.WithoutWatching(), flatfile.WithoutEntries())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	menus := s.Navigations()
+	n := &content.Navigation{Handle: "main", Site: "fr", Title: "Main"}
+	if err := menus.Save(t.Context(), n); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "navigation", "fr")
+	if err := os.Rename(dir, dir+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Skip(err)
+	}
+	path := filepath.Join(outside, "main.yaml")
+	if err := os.WriteFile(path, []byte("unchanged"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := menus.Save(t.Context(), n); err == nil {
+		t.Fatal("save followed redirected directory")
+	}
+	if err := menus.Delete(t.Context(), n.Handle, n.Site); err == nil {
+		t.Fatal("delete followed redirected directory")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "unchanged" {
+		t.Fatalf("outside file changed: %q, %v", data, err)
+	}
+}
