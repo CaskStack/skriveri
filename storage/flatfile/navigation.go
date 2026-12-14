@@ -21,9 +21,13 @@ type navigationRepo struct{ s *Store }
 // Navigations returns menu definitions from the configuration directory.
 func (s *Store) Navigations() storage.NavigationRepository { return navigationRepo{s} }
 
-func (s *Store) navigationDir(site string) string { return filepath.Join(s.root, "navigation", site) }
+// A validated site and handle each name a single path component.
+// Base("") is "." for the default site's navigation directory.
+func (s *Store) navigationDir(site string) string {
+	return filepath.Join(s.root, "navigation", filepath.Base(site))
+}
 func (s *Store) navigationPath(handle, site string) string {
-	return filepath.Join(s.navigationDir(site), handle+".yaml")
+	return filepath.Join(s.navigationDir(site), filepath.Base(handle)+".yaml")
 }
 
 func (s *Store) scanNavigations(idx *index) error {

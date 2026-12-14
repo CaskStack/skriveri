@@ -43,3 +43,24 @@ func TestNavigationFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNavigationRejectsInvalidPathComponents(t *testing.T) {
+	root := t.TempDir()
+	s, err := flatfile.Open(root, flatfile.WithoutWatching(), flatfile.WithoutEntries())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, n := range []content.Navigation{
+		{Handle: "../main"}, {Handle: "fr/main"}, {Handle: "main", Site: ".."}, {Handle: "main", Site: "fr/sub"},
+	} {
+		if err := s.Navigations().Save(t.Context(), &n); err == nil {
+			t.Fatalf("accepted invalid menu path %+v", n)
+		}
+	}
+	for _, path := range []string{"main.yaml", "navigation"} {
+		if _, err := os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected %s after rejected save: %v", path, err)
+		}
+	}
+}
