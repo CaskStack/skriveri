@@ -48,7 +48,9 @@ The [reference site check](https://github.com/CaskStack/skriveri-website/actions
 - [x] Resolve reusable fieldsets before local fields and preserve source imports during transfers.
 - [x] Use one authorized service for panel, CLI and MCP with stale-save and stored-value checks.
 
-See the [walkthrough and upgrade guide](../structure.md).
+Released [v0.6.0](https://github.com/CaskStack/skriveri/releases/tag/v0.6.0) at `8409912b`. The [candidate](https://github.com/CaskStack/skriveri/actions/runs/49446098772) at `96189a83` had the same Git tree. All 226 panel tests, bundle comparison, starter checks and Go race tests passed, including SQLite, PostgreSQL, MySQL and MariaDB.
+
+The upgrade from v0.5.0 preserved the About entry and starter content. In Chromium we imported Metadata into Stories, sorted Articles by the shared field and edited the fieldset at phone width. The entry and Contact forms both reflected the change. See the [walkthrough and upgrade guide](../structure.md).
 
 ## How the work is run
 
