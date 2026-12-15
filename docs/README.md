@@ -11,7 +11,7 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 
 ## Edit a site
 
-- [Follow the illustrated editor handbook](https://getskriveri.com/docs/editor-handbook) to practice on a training site.
+- [Follow the illustrated editor handbook](editor-handbook.md) to practice on a training site.
 - [Arrange pages in a tree](page-trees.md) to change their hierarchy or [edit a navigation menu](navigation.md) to change the links visitors see.
 - [Find an entry by its words](full-text-search.md), [preview unsaved changes](../README.md#live-preview) and [schedule a working copy](working-copies.md).
 - [Manage uploads](../README.md#assets), [compare revisions](working-copies.md#compare-revisions) and [manage forms and submissions](forms.md).
