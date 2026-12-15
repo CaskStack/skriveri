@@ -26,6 +26,10 @@ func (c *CMS) PatchGlobal(ctx context.Context, handle string, patch Patch) (*Glo
 	if err != nil {
 		return nil, err
 	}
+	ctx, err = protectSnapshot(ctx, GlobalVersion(g))
+	if err != nil {
+		return nil, err
+	}
 	if err := checkIfUpdatedAt(patch.IfUpdatedAt, g.UpdatedAt); err != nil {
 		err.Global = handle
 		return nil, err

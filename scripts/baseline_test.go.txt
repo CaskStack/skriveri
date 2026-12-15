@@ -1,0 +1,85 @@
+package skriveri_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"go.laravel.com/laraveltest"
+
+	"github.com/caskstack/skriveri"
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage/storagetest"
+)
+
+func TestBaseline(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := publicSiteWith(t, func(cfg *skriveri.Config) {
+			cfg.Redirects = true
+			cfg.RevisionsPath = t.TempDir()
+		}, blogRoutes(), driver...)
+		for _, p := range []string{"globals/redirects.yaml", "blueprints/redirects.yaml"} {
+			data, err := os.ReadFile(filepath.Join("docs/examples/seo-redirects", p))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, s.dir, p, string(data))
+		}
+		bp := storagetest.BlogBlueprint()
+		bp.Fields = append(bp.Fields, content.Field{Handle: "seo", Type: "group", Fields: []content.Field{{Handle: "description", Type: "text"}}})
+		if err := content.SaveBlueprint(filepath.Join(s.dir, "blueprints/blog.yaml"), bp); err != nil {
+			t.Fatal(err)
+		}
+		c, ctx := s.cms, s.ctx()
+		var rules []any
+		for i := range 50 {
+			rules = append(rules, map[string]any{"from": fmt.Sprintf("/blog/old-%d", i), "to": fmt.Sprintf("/blog/post-%d", i), "status": "301"})
+		}
+		if _, err := c.SaveGlobal(ctx, "redirects", map[string]any{"rules": rules}); err != nil {
+			t.Fatal(err)
+		}
+		var live *content.Entry
+		for i := range 1000 {
+			live = dated(s, t, fmt.Sprintf("post-%d", i), fmt.Sprintf("Post %d", i), content.StatusPublished, day, map[string]any{"content": "A **short** post.", "seo": map[string]any{"description": "A nested description"}})
+		}
+		measure := func(name string, fn func(int)) {
+			fn(0)
+			var samples []time.Duration
+			for i := 1; i <= 100; i++ {
+				start := time.Now()
+				fn(i)
+				samples = append(samples, time.Since(start))
+			}
+			slices.Sort(samples)
+			t.Logf("%s p95_us=%d", name, samples[94].Microseconds())
+		}
+		measure("render", func(int) { s.Get("/blog/post-999").AssertOK() })
+		measure("list", func(int) { s.Get("/blog").AssertOK() })
+		measure("redirects", func(int) {
+			if rows, err := c.Redirects(ctx); err != nil || len(rows) != 50 {
+				t.Fatalf("redirect list %d: %v", len(rows), err)
+			}
+		})
+		measure("search", func(int) {
+			if _, count, err := c.SearchEntries(ctx, content.NewQuery("blog").WithLimit(20), "nested"); err != nil || count != 1000 {
+				t.Fatalf("search %d: %v", count, err)
+			}
+		})
+		measure("save", func(i int) { live.Data["title"] = fmt.Sprintf("Saved %d", i); live = s.save(t, live) })
+		measure("draft_and_publish", func(i int) {
+			draft := live.Clone()
+			draft.Data["title"] = fmt.Sprintf("Published %d", i)
+			w, err := c.SaveWorkingCopy(ctx, draft, c.WorkingCopyBase(live), time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			live, err = c.PublishWorkingCopy(ctx, live.ID, w.Version)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+}

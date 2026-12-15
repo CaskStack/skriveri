@@ -2,8 +2,6 @@ package skriveri
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -29,17 +27,7 @@ func (c *CMS) copies() (storage.WorkingCopyRepository, error) {
 
 // WorkingCopyBase fingerprints the live entry, including changes within one clock tick.
 func (c *CMS) WorkingCopyBase(e *content.Entry) string {
-	if e == nil {
-		return ""
-	}
-	v := e.Clone()
-	v.Date, v.CreatedAt, v.UpdatedAt = v.Date.UTC(), v.CreatedAt.UTC(), v.UpdatedAt.UTC()
-	v.Data = content.PlainData(v.Data)
-	b, err := json.Marshal(v)
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(b))
+	return EntryVersion(e)
 }
 
 func (c *CMS) copyState(ctx context.Context, id string) (*content.Entry, *content.WorkingCopy, error) {
@@ -181,7 +169,10 @@ func (c *CMS) PublishWorkingCopy(ctx context.Context, id, version string) (*cont
 		if w.Base == "" || c.WorkingCopyBase(live) != w.Base || live.Status != content.StatusPublished || w.Entry.Status != content.StatusPublished || w.Entry.Date.After(clockNow(tx)) {
 			return storage.ErrWorkingCopyConflict
 		}
-		saved, _, err = c.writeEntry(tx, w.Entry)
+		saved, _, err = c.writeEntry(WithExpectedVersion(tx, w.Base), w.Entry)
+		if errors.Is(err, ErrVersionConflict) {
+			return fmt.Errorf("%w: %w", storage.ErrWorkingCopyConflict, err)
+		}
 		return err
 	})
 	if err != nil {

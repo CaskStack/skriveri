@@ -201,6 +201,8 @@ func (c *CMS) GlobalSchema(ctx context.Context, handle string) (map[string]any, 
 // included. An unknown set is an error matching [storage.ErrNotFound].
 //
 // An actor in ctx needs edit on the set, checked before validation.
+// A direct replacement is unconditional unless ctx carries a version
+// from [WithExpectedVersion].
 //
 // The values are saved in the site ctx works in, as the [SiteScoper] and
 // the [GlobalPlacer] decide. Where they inherit another site's values,
@@ -219,6 +221,10 @@ func (c *CMS) SaveGlobal(ctx context.Context, handle string, data map[string]any
 // saveGlobal saves a set's values as SaveGlobal does, and returns the
 // revision it recorded, if any.
 func (c *CMS) saveGlobal(ctx context.Context, handle string, data map[string]any) (*Global, *content.Revision, error) {
+	// Only the repository mutation consumes this precondition. Hooks and
+	// revision recording may perform unrelated writes.
+	writeCtx := ctx
+	ctx = storage.WithoutExpectedVersion(ctx)
 	if err := c.allowGlobals(ctx, content.ActionEdit, handle); err != nil {
 		return nil, nil, err
 	}
@@ -231,7 +237,11 @@ func (c *CMS) saveGlobal(ctx context.Context, handle string, data map[string]any
 		return nil, nil, err
 	}
 	history := c.globalHistory(ctx, s, values.Handle, values.Site)
-	if err := s.Globals().Save(ctx, values); err != nil {
+	repo := s.Globals()
+	if err := requireVersioning(writeCtx, repo); err != nil {
+		return nil, nil, err
+	}
+	if err := repo.Save(writeCtx, values); err != nil {
 		return nil, nil, err
 	}
 	g, err := c.Global(ctx, handle)
@@ -248,13 +258,17 @@ func (c *CMS) saveGlobal(ctx context.Context, handle string, data map[string]any
 // clears the site's override, so the field inherits the other site's
 // value again. An actor in ctx needs edit on the set.
 //
-// The values are read and written in two steps, so of two updates at the
-// same moment, the later one wins for every field.
+// A concurrent change between read and write returns [ErrVersionConflict].
+// Use [WithExpectedVersion] to protect an earlier read by the caller.
 func (c *CMS) UpdateGlobal(ctx context.Context, handle string, changes map[string]any) (*Global, error) {
 	if err := c.allowGlobals(ctx, content.ActionEdit, handle); err != nil {
 		return nil, err
 	}
 	g, err := c.Global(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
+	ctx, err = protectSnapshot(ctx, GlobalVersion(g))
 	if err != nil {
 		return nil, err
 	}
