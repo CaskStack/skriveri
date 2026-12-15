@@ -512,7 +512,10 @@ func (c *CMS) keepPreview(ctx context.Context, token string, previous *storedPre
 		}
 		problems.Errors = slices.Concat(check.problems, problems.Errors)
 	}
-	link := c.entryURLIn(ctx, col, e)
+	link, _, _, err := c.entryLocation(ctx, col, e, nil, false)
+	if err != nil {
+		return nil, err
+	}
 	if link == "" {
 		return nil, previewNoURL(col, e)
 	}

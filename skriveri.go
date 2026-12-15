@@ -278,6 +278,9 @@ type CMS struct {
 	// navigationMu serialises the create-or-edit decision with menu writes.
 	navigationMu sync.Mutex
 
+	// pageTreeMu serialises tree edits with deletion of pages.
+	pageTreeMu sync.Mutex
+
 	// site is the public site's state; see site.go.
 	site *siteState
 

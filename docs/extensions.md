@@ -552,3 +552,9 @@ pro := skriveripro.New(cms, func(cfg *skriveripro.Config) {
 An authorizer receives `NavigationAbility(content.ActionCreate, "")` to create a menu, then view, edit and delete with the menu handle. Apply site scope through `SiteScoper`. An entry link also requires permission to view that entry. The panel lists only visible menus. Public views call `PublicNavigation` using the request context.
 
 Custom implementations of `storage.Store` must now implement `Navigations() storage.NavigationRepository`. Delegate to the configuration store as the built-in database driver does. No database migration is required.
+
+## Page trees
+
+Implement `PageTrees() storage.PageTreeRepository` on custom stores. The database driver delegates to its configuration store. The panel, service, commands and MCP tools check the active site and the collection's entry view permission. Reordering additionally requires entry edit permission. This can change public URLs immediately. Review who may edit a collection before enabling its tree.
+
+A public URL extension receives the assembled nested path. When mounting routes by hand, capture the complete slug path with `{slug...}` and pass it to the normal show handler.

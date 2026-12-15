@@ -2,7 +2,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { itemsFrom, move, problem, rowsFrom, type MenuItem } from '../lib/navigation';
+import { move } from '../lib/tree';
+import { itemsFrom, problem, rowsFrom, type MenuItem } from '../lib/navigation';
 import NavigationEdit from '../pages/Navigation/Edit';
 import NavigationIndex from '../pages/Navigation/Index';
 

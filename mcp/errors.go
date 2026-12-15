@@ -198,7 +198,7 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 			Message: qerr.Error(),
 			Details: map[string]any{"collection": qerr.Collection},
 		}
-	case errors.As(err, &cerr) && cerr.Kind == content.KindNavigation && len(cerr.Problems) > 0:
+	case errors.As(err, &cerr) && (cerr.Kind == content.KindNavigation || cerr.Kind == content.KindPageTree) && len(cerr.Problems) > 0:
 		return &toolError{
 			Code:    CodeInvalidConfig,
 			Message: cerr.Error(),

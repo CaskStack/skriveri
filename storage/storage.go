@@ -138,6 +138,8 @@ type Store interface {
 	Globals() GlobalRepository
 	// Navigations returns the menu definitions across all sites.
 	Navigations() NavigationRepository
+	// PageTrees returns page trees across all collections and sites.
+	PageTrees() PageTreeRepository
 	// Forms returns the form definition repository.
 	Forms() FormRepository
 	// Close releases the store's resources, such as file watchers.
@@ -222,4 +224,14 @@ type NavigationRepository interface {
 	Find(ctx context.Context, handle, site string) (*content.Navigation, error)
 	Save(context.Context, *content.Navigation) error
 	Delete(ctx context.Context, handle, site string) error
+}
+
+// PageTreeRepository stores page trees in configuration files. All returns
+// copies sorted by collection, then site. Find and Delete match the exact
+// site (empty for the default) and return ErrNotFound when absent.
+type PageTreeRepository interface {
+	All(context.Context) ([]*content.PageTree, error)
+	Find(ctx context.Context, collection, site string) (*content.PageTree, error)
+	Save(context.Context, *content.PageTree) error
+	Delete(ctx context.Context, collection, site string) error
 }

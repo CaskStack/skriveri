@@ -87,6 +87,7 @@ export type Collection = {
     handle: string;
     title: string;
     dated: boolean;
+    tree?: boolean;
     route: string | null;
     blueprint: string;
     /** Whether changes to its entries are recorded as revisions. Absent when the backend predates revisions. */

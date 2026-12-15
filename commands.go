@@ -26,6 +26,9 @@ import (
 func (c *CMS) commands() []laravel.Command {
 	return c.extendCommands(append([]laravel.Command{
 		&collectionsCommand{cms: c},
+		&pageTreeCommand{cms: c, name: "skriveri:tree"},
+		&pageTreeCommand{cms: c, name: "skriveri:tree:save"},
+		&pageTreeCommand{cms: c, name: "skriveri:page:move"},
 		&navigationCommand{cms: c, name: listNavigations},
 		&navigationCommand{cms: c, name: getNavigation},
 		&navigationCommand{cms: c, name: saveNavigation},

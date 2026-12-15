@@ -52,6 +52,8 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 
 	panel.Get("/", c.dashboard).Name("dashboard")
 	panel.Get("/collections/{collection}", c.entriesIndex).Name("entries.index")
+	panel.Get("/collections/{collection}/tree", c.pageTreeEdit).Name("page-tree.edit")
+	panel.Put("/collections/{collection}/tree", c.pageTreeSave).Name("page-tree.update").Limits(panelContentLimits)
 	panel.Get("/collections/{collection}/create", c.entriesCreate).Name("entries.create")
 	panel.Post("/collections/{collection}", c.entriesStore).Name("entries.store").Limits(panelContentLimits)
 	panel.Get("/collections/{collection}/{entry}", c.entriesEdit).Name("entries.edit")

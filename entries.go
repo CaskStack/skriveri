@@ -515,7 +515,7 @@ func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 	if err := c.checkSite(ctx, e.Site); err != nil {
 		return err
 	}
-	if err := s.Entries().Delete(ctx, id); err != nil {
+	if err := c.deletePageEntry(ctx, s, e); err != nil {
 		return err
 	}
 	c.recordDeletion(ctx, s, e)

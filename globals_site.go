@@ -125,6 +125,7 @@ func (g *SiteGlobal) values() *SiteValues {
 // related presents the public entries with the given IDs, in order,
 // leaving out those that don't exist or aren't public.
 func (p *presenter) related(ids []string) ([]*SiteEntry, error) {
+	indexes := pageIndexes{}
 	var out []*SiteEntry
 	for _, id := range ids {
 		found, err := p.cms.Entry(p.ctx, id)
@@ -137,11 +138,13 @@ func (p *presenter) related(ids []string) ([]*SiteEntry, error) {
 		if !public(found, p.now, p.includeFuture) {
 			continue
 		}
-		se, err := p.entry(found)
+		se, err := p.entryIn(found, indexes)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, se)
+		if se.slugPath != "" {
+			out = append(out, se)
+		}
 	}
 
 	return out, nil
