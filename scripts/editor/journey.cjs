@@ -8,6 +8,11 @@ const step = name => console.log('Checking', name);
 
 async function editor(browser, user) {
     const p = await browser.newPage({baseURL, timezoneId:'UTC', viewport:{width:1440,height:900}});
+    await signIn(p,user);
+    return p;
+}
+
+async function signIn(p,user) {
     p.setDefaultTimeout(9000);
     p.on('pageerror', e => console.error(e.message));
     await p.goto('/cp');
@@ -15,7 +20,45 @@ async function editor(browser, user) {
     await p.locator('#password').fill(process.env.EDITOR_PASSWORD);
     await button(p,'Sign in').click();
     await p.waitForURL(/\/cp\/?$/);
-    return p;
+}
+
+// A test-only extension uses Chromium's tab zoom. Pinch emulation and
+// deviceScaleFactor alone do not exercise browser text and layout zoom.
+async function zoomCheck(edit) {
+    const fs = require('node:fs');
+    const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'editor-zoom-'));
+    fs.writeFileSync(dir+'/manifest.json', JSON.stringify({
+        manifest_version:3, name:'Editor zoom check', version:'1.0',
+        background:{service_worker:'worker.js'}
+    }));
+    fs.writeFileSync(dir+'/worker.js', 'chrome.runtime.onInstalled.addListener(() => {});');
+    let ctx;
+    try {
+        ctx = await chromium.launchPersistentContext('', {
+            baseURL,channel:'chromium',headless:true,viewport:{width:1440,height:900},
+            args:['--disable-extensions-except='+dir,'--load-extension='+dir],
+        });
+        const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker',{timeout:10000});
+        const p = ctx.pages()[0];
+        await signIn(p,'alice');
+        await p.goto(edit);
+        await field(p,'title').waitFor();
+        const factor = await worker.evaluate(async () => {
+            const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+            await chrome.tabs.setZoom(tab.id,2);
+            return chrome.tabs.getZoom(tab.id);
+        });
+        assert.equal(factor,2);
+        await p.waitForFunction(()=>innerWidth<=721 && document.documentElement.scrollWidth<=innerWidth);
+        await field(p,'title').focus();
+        await p.keyboard.press('Tab');
+        await p.locator('button[form="entry-form"]').scrollIntoViewIfNeeded();
+        assert.ok(await p.locator('button[form="entry-form"]').isVisible());
+        console.log('Browser zoom',factor,'CSS width',await p.evaluate(()=>innerWidth));
+    } finally {
+        await ctx?.close();
+        fs.rmSync(dir,{recursive:true,force:true});
+    }
 }
 
 async function save(p, name) {
@@ -124,7 +167,7 @@ async function run(browser) {
         await a.frameLocator('iframe:not([aria-hidden=true])').getByText(/Accessible parking/).first().waitFor();
         await visit(null);
         await a.goto(edit);
-        await a.locator('label[for=entry-status-published]').click();
+        await a.locator('label').filter({has:a.locator('#entry-status-published')}).click();
         await a.locator('#change-message').fill('Opening edition');
         await save(a);
         await visit(title);
@@ -171,6 +214,8 @@ async function run(browser) {
         await b.waitForFunction(t=>document.getElementById('field-title')?.value===t,title);
         await visit(title);
         await visit(title,'/old-visit');
+        step('200% browser zoom');
+        await zoomCheck(edit);
     } catch (error) {
         for(const p of [a,b]) console.log(new URL(p.url()).pathname,
             (await p.locator('body').innerText()).slice(0,1300),await p.evaluate(()=>document.activeElement.id));
