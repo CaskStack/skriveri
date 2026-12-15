@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This inventory covers the v0.15.0 public beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the v0.17.1 public beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ This inventory covers the v0.15.0 public beta. **Guide** means a reader can foll
 | Redirects and SEO fields | [Guide](redirects-seo.md) | Show a custom site router |
 | Content API | [Guide](content-api.md) | Walk through an authenticated client |
 | Static caching and invalidation | [Guide](static-caching.md) | Check the lifetime across multiple instances |
+| Visual Markdown editing | [Guide](visual-editing.md) | Record real paste sessions and screen-reader results |
 | Live preview | [Guide](public-beta.md) | Refresh screenshots on current release |
 | Drafts, working copies, scheduling and revision comparison | [Guide](working-copies.md) | Show editor conflict recovery |
 | Revision restore and retention | [Reference](../README.md#revisions) | Walk through a restore |

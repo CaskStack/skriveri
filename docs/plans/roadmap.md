@@ -2,11 +2,11 @@
 
 ## Skriveri v1.0.0
 
-**Working plan · 15 December 2026 · Latest public beta [v0.15.0](https://github.com/CaskStack/skriveri/releases/tag/v0.15.0)**
+**Working plan · 15 December 2026 · [Rich Text Editing beta](https://github.com/CaskStack/skriveri/releases/tag/v0.17.0)**
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**Now building v0.16.0.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. Freeze public interfaces in v0.19.0 after themes, editing and installation have exercised them.
+**Theme work from v0.16.0 remains open.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. Freeze public interfaces in v0.19.0 after themes, editing and installation have exercised them.
 
 | Milestone | Accountable lead | Completion evidence |
 | --- | --- | --- |
@@ -89,7 +89,9 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Rich-text editing
 
-**v0.17.0 · In progress alongside v0.16.0.** Give authors a visual option while keeping Markdown and replicators first-class.
+**v0.17.0 · [Public beta](https://github.com/CaskStack/skriveri/releases/tag/v0.17.0).** [PR #44](https://github.com/CaskStack/skriveri/pull/44) shipped optional visual Markdown editing and included the Classic and Nord presets. No separate v0.16.0 beta was published. Continue the outstanding theme and human validation work above. The v0.17.1 patch corrects the version reported by the panel and MCP.
+
+- [x] Verify [Chromium editing and publishing](https://github.com/CaskStack/skriveri/actions/runs/49675399594) and [cross-client tests](../../visual_markdown_test.go) on flat files and SQLite. The checklist below tracks the broader milestone.
 
 - [x] Add an [opt-in visual draft](../visual-editing.md) for Markdown fields. [Round-trip fixtures](../../resources/js/lib/visualMarkdown.test.ts) and [panel tests](../../resources/js/fields/VisualEditor.test.tsx) cover source preservation, explicit application, discard and refusal of stale edits. The storage contract remains Markdown.
 
