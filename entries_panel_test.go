@@ -87,7 +87,7 @@ func TestTheIndexPagesSearchesAndFilters(t *testing.T) {
 			AssertOK().
 			AssertInertia("Entries/Index").
 			AssertProp("collection.handle", "blog").
-			AssertProp("filters", map[string]any{"search": "", "status": ""}).
+			AssertProp("filters", map[string]any{"search": "", "full_text": false, "status": ""}).
 			AssertProp("pagination", map[string]any{"page": 1, "per_page": 25, "total": 31}).
 			AssertProp("entries.0.slug", "post-29").
 			AssertProp("entries.0.title", "Post 29").

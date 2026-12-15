@@ -96,11 +96,12 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolListEntries,
 		Title:       "List and search entries",
-		Description: "List a collection's entries as summaries (id, slug, title, status, scheduled, date, updated_at), with the total that match. scheduled is true for a published entry dated in the future, which the site does not show until its date passes. Without order_by they come in the collection's default order (newest first for a dated collection). Filter by status, by conditions in where (all must match), and by search, which matches the title or slug ignoring case. Page with limit (default 25, at most 100) and offset. Read an entry's data with get_entry.",
+		Description: "List a collection's entries as summaries (id, slug, title, status, scheduled, date, updated_at), with the total that match. scheduled is true for a published entry dated in the future, which the site does not show until its date passes. Without order_by they come in the collection's default order (newest first for a dated collection). Filter by status, by conditions in where (all must match), and by search, which ignores case and includes nested text. Use full_text for whole-word matches across fields. Page with limit (default 25, at most 100) and offset. Read an entry's data with get_entry.",
 		InputSchema: objectSchema(map[string]any{
 			"collection": prop("string", "The collection's handle, such as \"blog\"."),
 			"status":     enumProp("Only entries with this status.", "draft", "published"),
-			"search":     prop("string", "Only entries whose title or slug contains this text, ignoring case."),
+			"search":     prop("string", "Only entries whose title, slug or nested text contains this text, ignoring case. Hidden blocks are included."),
+			"full_text":  prop("boolean", "Match every whole word in search across the slug, top-level text fields and nested text, including hidden blocks. Defaults to false."),
 			"where": map[string]any{
 				"type":        "array",
 				"description": "Conditions every listed entry must match. field is a built-in attribute (id, slug, status, date, created_at, updated_at) or a data field's handle. Strings compare case-sensitively; dates compare as instants, written as RFC 3339 or YYYY-MM-DD. A missing field matches only ne.",
@@ -453,6 +454,7 @@ func (t *tools) listEntries(ctx context.Context, raw json.RawMessage) (*sdk.Call
 		Collection string      `json:"collection"`
 		Status     string      `json:"status"`
 		Search     string      `json:"search"`
+		FullText   bool        `json:"full_text"`
 		Where      []condition `json:"where"`
 		OrderBy    []order     `json:"order_by"`
 		Limit      *int        `json:"limit"`
@@ -516,7 +518,7 @@ func (t *tools) listEntries(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	}
 	q = q.WithLimit(limit).WithOffset(args.Offset)
 
-	entries, total, err := t.svc.SearchEntries(ctx, q, args.Search)
+	entries, total, err := t.svc.SearchEntries(ctx, q.WithFullText(args.FullText), args.Search)
 	if err != nil {
 		return nil, err
 	}

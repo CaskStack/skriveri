@@ -24,14 +24,15 @@ export default function EntriesIndex() {
     const canCreate = useCan().collection(collection.handle).create;
 
     const [search, setSearch] = useState(filters.search ?? '');
+    const [fullText, setFullText] = useState(filters.full_text ?? false);
     const status = filters.status ?? '';
     const filtered = (filters.search ?? '') !== '' || status !== '';
 
     // Filtering starts again from the first page and replaces the history
     // entry, so Back leaves the list rather than undoing each keystroke.
     const pending = useRef<number | undefined>(undefined);
-    const latest = useRef({ search, status, filters });
-    latest.current = { search, status, filters };
+    const latest = useRef({ search, status, filters, fullText });
+    latest.current = { search, status, filters, fullText };
     const visit = (next: Partial<Filters>) => {
         window.clearTimeout(pending.current);
         const s = next.search ?? latest.current.search;
@@ -39,6 +40,7 @@ export default function EntriesIndex() {
         const query: Record<string, string> = {};
         if (s.trim() !== '') query.search = s.trim();
         if (st !== '') query.status = st;
+        if (next.full_text ?? latest.current.fullText) query.full_text = '1';
         router.get(href, query, { preserveState: true, preserveScroll: true, replace: true });
     };
 
@@ -55,6 +57,7 @@ export default function EntriesIndex() {
     const query: Record<string, string> = {};
     if (filters.search) query.search = filters.search;
     if (status) query.status = status;
+    if (filters.full_text) query.full_text = '1';
 
     return (
         <Layout
@@ -84,7 +87,7 @@ export default function EntriesIndex() {
             }
         >
             <div className="sk-card overflow-hidden">
-                <div className="flex flex-col gap-3 border-b border-line p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 border-b border-line p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                     <form
                         role="search"
                         className="relative w-full sm:max-w-xs"
@@ -102,11 +105,23 @@ export default function EntriesIndex() {
                             type="search"
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
-                            placeholder="Search entries"
+                            placeholder={fullText ? 'Match all words' : 'Search entries'}
                             autoComplete="off"
                             className="sk-input pl-9"
                         />
                     </form>
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                        <input
+                            className="size-4 accent-accent"
+                            type="checkbox"
+                            checked={fullText}
+                            onChange={(event) => {
+                                setFullText(event.target.checked);
+                                visit({ full_text: event.target.checked });
+                            }}
+                        />
+                        Full text
+                    </label>
                     <div role="group" aria-label="Filter by status" className="inline-flex self-start rounded-lg bg-sunken p-0.5 ring-1 ring-line ring-inset sm:self-auto">
                         {statuses.map((option) => {
                             const active = status === option.value;
@@ -137,7 +152,8 @@ export default function EntriesIndex() {
                                 className="sk-btn sk-btn-secondary mt-4"
                                 onClick={() => {
                                     setSearch('');
-                                    visit({ search: '', status: '' });
+                                    setFullText(false);
+                                    visit({ search: '', status: '', full_text: false });
                                 }}
                             >
                                 Clear filters

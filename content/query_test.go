@@ -197,3 +197,30 @@ func TestSearchInsideCompound(t *testing.T) {
 		}
 	}
 }
+
+func TestFullTextSearch(t *testing.T) {
+	t.Parallel()
+	if got := strings.Join(content.SearchWords("GO—ÆØÅ! go_2026 café Cafe\u0301 漢字"), " "); got != "go æøå 2026 café cafe\u0301 漢字" {
+		t.Fatalf("words = %q", got)
+	}
+	e := &content.Entry{Collection: "blog", Slug: "go-news", Data: map[string]any{"title": "The grape harvest", "tags": []string{"autumn"}}}
+	q := content.NewQuery("blog").WithSearch("harvest GO harvest")
+	if q.Match(e) || !q.WithFullText(true).Match(e) || q.WithFullText(true).WithFullText(false).Match(e) {
+		t.Fatal("search mode must be opt-in, independent of the original query and reversible")
+	}
+	words := q.WithFullText(true)
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"  ", true}, {"! ? _", false}, {"GO-grape", true}, {"ape", false},
+		{"new", false}, {"harvest missing", false}, {"the", true}, {"the & GO", true},
+	} {
+		if words.WithSearch(tc.text).Match(e) != tc.want {
+			t.Errorf("search %q: want %v", tc.text, tc.want)
+		}
+	}
+	if words.WithSearch("autumn", "tags").Match(e) || words.WithSearch("go", "title").Match(e) {
+		t.Fatal("searched list values or unselected fields")
+	}
+}

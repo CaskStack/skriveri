@@ -256,6 +256,9 @@ func describeQuery(q content.EntryQuery) string {
 	out := fmt.Sprintf("%s where [%s] status %q order %v limit %d offset %d", q.Collection, strings.Join(parts, "; "), q.Status, q.Orders, q.Limit, q.Offset)
 	if q.Search != "" {
 		out += fmt.Sprintf(" search %q in %v", q.Search, q.SearchFields)
+		if q.FullText {
+			out += " whole words"
+		}
 		if q.SearchHidden {
 			out += " with hidden sets"
 		}
@@ -328,6 +331,13 @@ func testSearch(t *testing.T, s *suite) {
 				s.checkQuery(t, all, q.WithStatus(content.StatusPublished).Where("count", content.Gt, 0))
 			}
 			s.checkQuery(t, all, content.NewQuery(c).WithSearch("1", "id"))
+			// Include noncanonical values, explicit field selections and a
+			// sort on lists that requires the evaluator even on indexed rows.
+			for _, text := range []string{"oslo a", "ÆRLIG æble", "Odd text", "off_sale", "2024", "body", "a"} {
+				q := content.NewQuery(c).WithFullText(true).WithSearch(text, "title", "place", "lines", "parts", "body", "day")
+				s.checkQuery(t, all, q)
+				s.checkQuery(t, all, q.WithSearchHidden(true).OrderBy("tags", content.Asc).WithOffset(1).WithLimit(2))
+			}
 		})
 	}
 

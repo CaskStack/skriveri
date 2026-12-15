@@ -240,7 +240,7 @@ export type DashboardProps = SharedProps & {
     problems: Problem[];
 };
 
-export type Filters = { search: string; status: '' | Status };
+export type Filters = { search: string; full_text: boolean; status: '' | Status };
 
 export type Pagination = { page: number; per_page: number; total: number };
 

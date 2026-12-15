@@ -357,24 +357,20 @@ func (pl *planner) canonical(field string, n needs) string {
 	return strings.Join(parts, " and ")
 }
 
-// search adds the search for text, lowercased, in fields. Attributes are
-// ASCII (IDs, slugs, and statuses), so SQL's lower folds them as Go does;
-// data fields are matched in the search column, which holds their strings
-// lowercased by Go when the entry was saved.
+// search shares the same field selection, definition fingerprints and
+// canonical-value checks between substring and full-text searches.
 func (pl *planner) search(q content.EntryQuery, text string) {
 	d, p := pl.d, pl.p
 	fields := q.Searched()
-	if !validText(text) {
+	if !validText(text) || (q.FullText && len(fields) > 64) {
 		p.exact = false
 		return
 	}
-	var terms []string
-	var args []any
+	var keys []string
 	for _, field := range fields {
 		switch field {
 		case content.AttrID, content.AttrSlug, content.AttrStatus, content.AttrOrigin:
-			terms = append(terms, d.contains("lower("+d.q(field)+")"))
-			args = append(args, text)
+			keys = append(keys, field)
 			continue
 		case content.AttrDate, content.AttrCreatedAt, content.AttrUpdatedAt:
 			continue // Times, never strings.
@@ -385,7 +381,7 @@ func (pl *planner) search(q content.EntryQuery, text string) {
 			return
 		case classCompound:
 			def := pl.def(field)
-			if !pl.builtinTree(def) || searchSeparated(text) {
+			if !pl.builtinTree(def) || (!q.FullText && searchSeparated(text)) {
 				p.exact = false
 				return
 			}
@@ -395,11 +391,9 @@ func (pl *planner) search(q content.EntryQuery, text string) {
 			// was indexed with the field's current definition.
 			key := d.field("search", field+searchindex.FingerprintSuffix).str()
 			pl.indexed = append(pl.indexed, "coalesce("+key+" = '"+fingerprint(def)+"', "+never+")")
-			terms = append(terms, d.contains(d.field("search", field).str()))
-			args = append(args, text)
+			keys = append(keys, field)
 			if q.SearchHidden {
-				terms = append(terms, d.contains(d.field("search", field+searchindex.HiddenSuffix).str()))
-				args = append(args, text)
+				keys = append(keys, field+searchindex.HiddenSuffix)
 			}
 			continue
 		case classDate, classDateTime:
@@ -414,14 +408,75 @@ func (pl *planner) search(q content.EntryQuery, text string) {
 		// field, beside a fingerprint. Such a row makes the query run
 		// in memory until it is saved or reindexed, which drops them.
 		pl.indexed = append(pl.indexed, d.field("search", field+searchindex.FingerprintSuffix).is(jsonNull))
-		terms = append(terms, d.contains(d.field("search", field).str()))
-		args = append(args, text)
+		keys = append(keys, field)
 	}
-	if len(terms) == 0 {
+	if len(keys) == 0 {
 		p.data.add(never)
 		return
 	}
+	if q.FullText {
+		pl.fullText(keys, text)
+		return
+	}
+	// Attributes are ASCII, so SQL's lower folds them as Go does.
+	// Data strings were lowercased in Go when the entry was saved.
+	terms, args := make([]string, len(keys)), make([]any, len(keys))
+	for i, key := range keys {
+		if content.IsAttribute(key) {
+			terms[i] = d.contains("lower(" + d.q(key) + ")")
+		} else {
+			terms[i] = d.contains(d.field("search", key).str())
+		}
+		args[i] = text
+	}
 	p.data.add(strings.Join(terms, " or "), args...)
+}
+
+// fullText requires every word, each in any of the selected fields. Only
+// fixed operators and wordToken's alphanumeric identifiers enter the bound
+// expression, so punctuation in user input never acts as search syntax.
+func (pl *planner) fullText(keys []string, text string) {
+	words := content.SearchWords(text)
+	if len(words) == 0 {
+		pl.p.data.add(never)
+		return
+	}
+	// Bound the size and nesting depth of the database expression. The
+	// evaluator still checks all words and fields for larger searches.
+	if len(words) > 64 || len(words)*len(keys) > 512 {
+		pl.p.exact = false
+		return
+	}
+	d := pl.d
+	column := d.q("search_words")
+	// Older and oversized rows carry NULL until they can be indexed.
+	pl.indexed = append(pl.indexed, column+" is not null")
+	var predicate, and, or, prefix string
+	switch {
+	case d.postgres():
+		predicate = "to_tsvector('simple', " + column + ") @@ to_tsquery('simple', ?)"
+		and, or = " & ", " | "
+	case d.mysql():
+		predicate = "match(" + column + ") against (? in boolean mode)"
+		and, or, prefix = " ", " ", "+"
+	default:
+		fts := d.q("skriveri_entries_fts")
+		predicate = d.q("id") + " in (select " + d.q("entry_id") + " from " + fts + " where " + column + " match ?)"
+		and, or = " AND ", " OR "
+	}
+	groups := make([]string, len(words))
+	tokens := make([]string, len(keys))
+	for i, word := range words {
+		for j, key := range keys {
+			tokens[j] = wordToken(key, word)
+		}
+		if len(tokens) == 1 {
+			groups[i] = prefix + tokens[0]
+		} else {
+			groups[i] = prefix + "(" + strings.Join(tokens, or) + ")"
+		}
+	}
+	pl.p.data.add(predicate, strings.Join(groups, and))
 }
 
 // orderBy adds an order. Values sort as [content.EntryQuery.Compare] sorts

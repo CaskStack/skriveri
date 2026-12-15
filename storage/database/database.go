@@ -37,6 +37,8 @@
 //	search      every top-level string in data, lowercased, as a JSON object,
 //	            and each compound field's strings at every depth (see
 //	            [Entries.Reindex]); Skriveri keeps it up to date for searching
+//	search_words  field-specific terms for the native full-text index, or
+//	              NULL for old or oversized documents
 //	created_at, updated_at
 //
 // The default site is stored as an empty string rather than by its handle, so that the
@@ -46,8 +48,8 @@
 // Times are stored in UTC, truncated to the second. The text columns
 // compare byte-wise, as Skriveri's queries do: they use the "C" collation
 // on PostgreSQL, utf8mb4_0900_bin on MySQL, and utf8mb4_nopad_bin on
-// MariaDB. After upgrading Skriveri, run migrate: a migration adds the
-// search column and fills it for existing entries.
+// MariaDB. After upgrading Skriveri, run migrate and then
+// skriveri:search:reindex to index existing entries for full-text search.
 //
 // # Field values
 //
@@ -81,8 +83,9 @@
 // evaluator: the collection and status; conditions on the built-in
 // attributes; conditions and orders on data fields of the built-in field
 // types and on keys the blueprint does not define, using the database's
-// JSON functions; and search, as a byte-wise substring test on the search
-// column (both sides lowercased in Go, so case folding matches Go's). Then
+// JSON functions, and search. A substring search compares lowercased
+// values byte by byte. Full-text search uses field-specific words through
+// SQLite FTS5, PostgreSQL GIN or MySQL and MariaDB FULLTEXT. Then
 // ordering, limit, offset, and Count run in SQL too, and only the requested
 // page is read.
 //
@@ -101,6 +104,9 @@
 //     application's own compound type) in a condition or order: its values
 //     are objects and lists of objects, which are not queryable, so it is
 //     answered by the evaluator's rules;
+//   - search whole words in old or oversized documents, in very large
+//     queries, or inside an InnoDB transaction whose uncommitted changes
+//     the native full-text index cannot see;
 //   - search a compound field whose strings in the search column were
 //     gathered with another definition of it than the blueprint's now (a
 //     row saved before this version or before the blueprint changed the
@@ -425,6 +431,10 @@ func (r *Entries) prepareQuery(ctx context.Context, q content.EntryQuery, read .
 		return nil, err
 	}
 	p := newPlan(d, q, bp, r.types, r.builtins, read...)
+	// InnoDB's full-text index cannot see uncommitted writes.
+	if d.mysql() && q.FullText && q.SearchText() != "" && db.InTransaction(ctx) {
+		p.exact = false
+	}
 	if p.exact && len(p.canonical) > 0 {
 		odd, err := db.Select[int](reading(ctx), "select 1 from "+d.q(Table)+" where "+p.base.sql()+" and not ("+strings.Join(p.canonical, " and ")+") limit 1", p.base.args...)
 		if err != nil {
@@ -622,6 +632,10 @@ func (r *Entries) Save(ctx context.Context, e *content.Entry) error {
 // write inserts or updates ent, setting its timestamps. It writes nothing
 // when the stored entry is the same.
 func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, data, search string, now time.Time) error {
+	words, err := wordDocument(ent, search)
+	if err != nil {
+		return err
+	}
 	var dateArg *time.Time
 	if !ent.Date.IsZero() {
 		dateArg = &ent.Date
@@ -643,15 +657,15 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 			// The entry is the same, but its search column may be from
 			// before its blueprint changed or before the column held
 			// compound fields' strings: saving it brings it up to date.
-			return r.refreshSearch(ctx, d, ent.ID, old.Data, search)
+			return r.refreshSearch(ctx, d, ent, old.Data, search, words)
 		}
 		ent.UpdatedAt = now
-		set := []string{"collection", "site", "origin", "slug", "status", "date", "data", "search", "updated_at"}
+		set := []string{"collection", "site", "origin", "slug", "status", "date", "data", "search", "search_words", "updated_at"}
 		for i, c := range set {
 			set[i] = d.q(c) + " = ?"
 		}
 		res, err := db.Exec(ctx, "update "+table+" set "+strings.Join(set, ", ")+" where "+d.q("id")+" = ?",
-			ent.Collection, ent.Site, originArg, ent.Slug, string(ent.Status), dateArg, data, search, ent.UpdatedAt, ent.ID)
+			ent.Collection, ent.Site, originArg, ent.Slug, string(ent.Status), dateArg, data, search, words, ent.UpdatedAt, ent.ID)
 		if err != nil {
 			return err
 		}
@@ -666,8 +680,8 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 		ent.CreatedAt = ent.CreatedAt.UTC().Truncate(time.Second)
 	}
 	ent.UpdatedAt = now
-	_, err = db.Exec(ctx, "insert into "+table+" ("+d.columns()+", "+d.q("search")+") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		ent.ID, ent.Collection, ent.Site, originArg, ent.Slug, string(ent.Status), dateArg, data, ent.CreatedAt, ent.UpdatedAt, search)
+	_, err = db.Exec(ctx, "insert into "+table+" ("+d.columns()+", "+d.q("search")+", "+d.q("search_words")+") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		ent.ID, ent.Collection, ent.Site, originArg, ent.Slug, string(ent.Status), dateArg, data, ent.CreatedAt, ent.UpdatedAt, search, words)
 	return err
 }
 

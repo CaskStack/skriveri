@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Op is a comparison operator in an [EntryQuery] condition.
@@ -110,7 +111,7 @@ func (o Order) check() error {
 //
 // # Search
 //
-// Search is free text. When it is not blank, an entry matches only if one
+// Search is free text. By default a nonblank search matches only if one
 // of SearchFields (by default the slug and the "title" data field) holds a
 // string that contains it, ignoring case: Search is trimmed with
 // [strings.TrimSpace], then both sides are lowercased with
@@ -118,6 +119,11 @@ func (o Order) check() error {
 // "go cms" matches "Go CMS tips", not "Go and CMS". Only string values are
 // searched; lists, numbers, booleans, and dates never match. Search
 // combines with the status and conditions with and.
+//
+// With FullText, all distinct [SearchWords] of a nonblank query must
+// occur as words somewhere in the selected fields. Order does not matter
+// and different words can match different values. A nonblank search with
+// no words matches nothing. Both modes preserve the query's sort order.
 //
 // A search field that is a compound field (a group, grid, or replicator,
 // or an application's own compound type) is searched inside: it matches
@@ -160,9 +166,12 @@ type EntryQuery struct {
 	Conditions []Condition
 	// Status, when not empty, matches only entries with that status.
 	Status Status
-	// Search, when not blank, matches only entries in which one of
-	// SearchFields contains it, ignoring case (see Search above).
+	// Search matches nonblank text against SearchFields in the current
+	// mode, ignoring case (see Search above).
 	Search string
+	// FullText matches every search word, in any order, across the
+	// selected fields instead of a single substring.
+	FullText bool
 	// SearchFields are the fields Search looks in: built-in attributes or
 	// data fields. Empty means [DefaultSearchFields].
 	SearchFields []string
@@ -216,12 +225,19 @@ func (q EntryQuery) WithStatus(s Status) EntryQuery {
 	return q
 }
 
-// WithSearch returns a copy of q that matches only entries in which one of
-// fields contains text, ignoring case. With no fields it searches
-// [DefaultSearchFields].
+// WithSearch returns a copy of q searching for text in fields, ignoring
+// case, in the current mode (see [EntryQuery.WithFullText]). With no
+// fields it searches [DefaultSearchFields].
 func (q EntryQuery) WithSearch(text string, fields ...string) EntryQuery {
 	q.Search = text
 	q.SearchFields = append([]string(nil), fields...)
+	return q
+}
+
+// WithFullText returns a copy of q using whole-word matching when enabled
+// and substring matching otherwise. See Search in [EntryQuery].
+func (q EntryQuery) WithFullText(enabled bool) EntryQuery {
+	q.FullText = enabled
 	return q
 }
 
@@ -356,11 +372,47 @@ func (q EntryQuery) MatchWith(e *Entry, types *FieldTypes, bp *Blueprint) bool {
 	return true
 }
 
-// matchSearch reports whether one of e's search fields is a string that
-// contains text, which is already lowercased, ignoring case, or is a
-// compound value that bp defines holding one.
+// SearchWords returns distinct lowercase words in first-seen order.
+// Unicode letters, numbers and marks form words. All other characters
+// separate words. Both the evaluator and the database index use this rule.
+func SearchWords(text string) []string {
+	var words []string
+	seen := make(map[string]struct{})
+	for word := range strings.FieldsFuncSeq(strings.ToLower(text), wordBoundary) {
+		if _, ok := seen[word]; !ok {
+			seen[word] = struct{}{}
+			words = append(words, word)
+		}
+	}
+	return words
+}
+
+func wordBoundary(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r)
+}
+
+// matchSearch visits the same values for both modes. In whole-word mode
+// each value can satisfy part of the query, even across field boundaries.
 func (q EntryQuery) matchSearch(e *Entry, types *FieldTypes, bp *Blueprint, text string) bool {
 	has := func(s string) bool { return strings.Contains(strings.ToLower(s), text) }
+	if q.FullText {
+		missing := make(map[string]struct{})
+		for w := range strings.FieldsFuncSeq(text, wordBoundary) {
+			missing[w] = struct{}{}
+		}
+		if len(missing) == 0 {
+			return false
+		}
+		has = func(s string) bool {
+			for w := range strings.FieldsFuncSeq(strings.ToLower(s), wordBoundary) {
+				delete(missing, w)
+				if len(missing) == 0 {
+					return true
+				}
+			}
+			return false
+		}
+	}
 	for _, f := range q.Searched() {
 		v, _ := e.Value(f)
 		if s, ok := v.(string); ok {

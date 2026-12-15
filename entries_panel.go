@@ -22,9 +22,10 @@ const perPage = 25
 
 // indexQuery is the entries index's query string.
 type indexQuery struct {
-	Search string `json:"search"`
-	Status string `json:"status"`
-	Page   int    `json:"page"`
+	Search   string `json:"search"`
+	FullText string `json:"full_text"`
+	Status   string `json:"status"`
+	Page     int    `json:"page"`
 }
 
 // entriesIndex answers GET /collections/{collection}.
@@ -38,7 +39,7 @@ func (c *CMS) entriesIndex(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	filters.Search = strings.TrimSpace(filters.Search)
-	q := defaultQuery(col)
+	q := defaultQuery(col).WithFullText(filters.FullText == "1")
 	switch s := content.Status(filters.Status); s {
 	case content.StatusDraft, content.StatusPublished:
 		q = q.WithStatus(s)
@@ -60,7 +61,7 @@ func (c *CMS) entriesIndex(r *web.Request) *web.Response {
 	return inertia.Render("Entries/Index", inertia.Props{
 		"collection": collectionJSON(col),
 		"entries":    list,
-		"filters":    map[string]any{"search": filters.Search, "status": filters.Status},
+		"filters":    map[string]any{"search": filters.Search, "full_text": q.FullText, "status": filters.Status},
 		"pagination": map[string]any{"page": filters.Page, "per_page": perPage, "total": total},
 	})
 }
