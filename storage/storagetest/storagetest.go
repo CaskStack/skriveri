@@ -103,6 +103,7 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("QueryInvalid", h(testQueryInvalid))
 	t.Run("QueryMatrix", h(testQueryMatrix))
 	t.Run("Search", h(testSearch))
+	t.Run("FullText", h(testFullText))
 	t.Run("SearchNested", h(testSearchNested))
 	t.Run("SearchReindex", h(testSearchReindex))
 	t.Run("SearchKeptSet", h(testSearchKeptSet))

@@ -439,6 +439,12 @@ func TestCompoundApplicationType(t *testing.T) {
 		if term, err := store.Terms().Find(ctx, "offices", "oslo"); err != nil || !reflect.DeepEqual(term.Data, want) {
 			t.Errorf("term: %v\n%#v", err, term)
 		}
+		// A custom type may change normalization without a blueprint
+		// change. The word index must not be used for it either.
+		postal := content.NewQuery("offices").WithFullText(true).WithSearch("0150 oslo", "post", "name")
+		if got, err := store.Entries().Query(ctx, postal); err != nil || inSQL || slugList(got) != "[oslo]" {
+			t.Errorf("custom full-text query = %s, %v (in SQL %v)", slugList(got), err, inSQL)
+		}
 		for q, wantSQL := range map[*content.EntryQuery]bool{
 			ptr(content.NewQuery("offices").Where("post", content.Eq, "x")):    false,
 			ptr(content.NewQuery("offices").OrderBy("post", content.Asc)):      false,

@@ -62,6 +62,14 @@ Released [v0.7.0](https://github.com/CaskStack/skriveri/releases/tag/v0.7.0) at 
 
 The v0.6.0 upgrade applied one migration and preserved the About entry and content files. A scheduled update ran exactly once. Chromium verified draft isolation, scheduling, mobile publication, revision comparison and discard with flat files and SQLite. See the [walkthrough and upgrade guide](../working-copies.md).
 
+### v0.8.0 — Full-text search
+
+- [x] Add optional whole-word matching across fields, with the existing substring behavior as default.
+- [x] Index field-specific terms and nested text on the four database engines and use the same rules for flat files.
+- [x] Expose the mode in the panel, CLI and MCP and test upgrade, reindexing and working-copy isolation.
+
+See the [search and upgrade guide](../full-text-search.md).
+
 ## How the work is run
 
 A lead writes the plan, briefs workers, reviews and merges their branches, and runs the verification. Workers are chosen by what the task needs:
@@ -88,7 +96,7 @@ In order, except that live preview (4) was built straight after structured conte
 | 4 | **Live preview** (done) | The public page for an entry rendered from unsaved values, beside the editor. | M | 1 (so blocks preview) | sonnet |
 | 5 | **Blueprint editor and fieldsets** (done) | Edit blueprints, collections, and global sets in the panel; reusable field groups imported into blueprints. Reuses the form builder. | L | 1 | sonnet, opus review |
 | 6 | **Working copies and scheduled publishing** (done) | Draft changes to a published entry; publish at a time. Already listed in "What's next". | M | nothing | opus storage, sonnet surfaces |
-| 7 | **Full-text search** | Database full-text indexes behind the same `Search` field, covering nested text. Already listed. | M | 1 | opus |
+| 7 | **Full-text search** (done) | Database full-text indexes behind the same `Search` field, covering nested text. Already listed. | M | 1 | opus |
 | 8 | **Git integration** | Commit panel and agent changes to the content directory, with the editor as author; flat-file driver only. | S | nothing | sonnet |
 | 9 | **Static caching** | Serve rendered pages from a cache, invalidated on save. | M | 2 (to know what a save touches) | sonnet |
 | 10 | **Content API** | A read-only JSON API for headless use, over the same service layer and authorisation. | S | nothing | sonnet |

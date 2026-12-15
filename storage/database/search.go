@@ -96,11 +96,11 @@ func (r *Entries) searchIndex(ctx context.Context, dec *decoder, collection, dat
 	return searchindex.Build(data, nested)
 }
 
-// Reindex rebuilds the search column of every entry in collection, or of
+// Reindex rebuilds both search columns of every entry in collection, or of
 // every entry when collection is empty, from its data and its collection's
 // current blueprint, and returns how many rows it changed.
 //
-// Save keeps the column up to date, so Reindex is never needed for
+// Save keeps the columns up to date, so Reindex is never needed for
 // correct results. It makes searches inside compound fields run in SQL
 // again for entries saved before the column held their strings (before
 // this version of Skriveri) or before their blueprint last changed a
@@ -131,9 +131,13 @@ func (r *Entries) Reindex(ctx context.Context, collection string) (int, error) {
 		Collection string  `db:"collection"`
 		Data       string  `db:"data"`
 		Search     *string `db:"search"`
+		Words      *string `db:"search_words"`
+		Slug       string  `db:"slug"`
+		Origin     *string `db:"origin"`
+		Status     string  `db:"status"`
 	}
 	table, id := d.q(Table), d.q("id")
-	sel := "select " + id + ", " + d.q("collection") + ", " + d.q("data") + ", " + d.q("search") + " from " + table + " where " + id + " > ?"
+	sel := "select " + id + ", " + d.q("collection") + ", " + d.q("data") + ", " + d.q("search") + ", " + d.q("search_words") + ", " + d.q("slug") + ", " + d.q("origin") + ", " + d.q("status") + " from " + table + " where " + id + " > ?"
 	if collection != "" {
 		sel += " and " + d.q("collection") + " = ?"
 	}
@@ -160,14 +164,22 @@ func (r *Entries) Reindex(ctx context.Context, collection string) (int, error) {
 			if err != nil {
 				return changed, fmt.Errorf("skriveri: cannot reindex entry %s in collection %q: %w", rw.ID, rw.Collection, err)
 			}
-			if rw.Search != nil && sameJSON(*rw.Search, index) {
+			e := &content.Entry{ID: rw.ID, Collection: rw.Collection, Slug: rw.Slug, Status: content.Status(rw.Status)}
+			if rw.Origin != nil {
+				e.Origin = *rw.Origin
+			}
+			words, err := wordDocument(e, index)
+			if err != nil {
+				return changed, fmt.Errorf("skriveri: cannot index words for entry %s: %w", rw.ID, err)
+			}
+			if currentSearch(rw.Search, rw.Words, index, words) {
 				continue
 			}
-			res, err := db.Exec(ctx, "update "+table+" set "+d.q("search")+" = ? where "+id+" = ? and "+d.sameData(), index, rw.ID, rw.Data)
+			updated, err := updateSearch(ctx, d, e, rw.Data, index, words)
 			if err != nil {
 				return changed, fmt.Errorf("skriveri: cannot reindex entry %s in collection %q: %w", rw.ID, rw.Collection, err)
 			}
-			if n, err := res.RowsAffected(); err == nil && n > 0 {
+			if updated {
 				changed++
 			}
 		}
@@ -261,18 +273,37 @@ func (d sqlDialect) sameData() string {
 	return data + " = ?"
 }
 
-// refreshSearch writes the search column of the entry with the given ID
-// when it differs from search, without touching anything else. data is
-// the data column as read: if the entry is saved meanwhile, it writes
-// nothing, since that save wrote the column.
-func (r *Entries) refreshSearch(ctx context.Context, d sqlDialect, id, data, search string) error {
+// currentSearch checks both projections, including a deliberate NULL for
+// an oversized document that must continue to use the Go evaluator.
+func currentSearch(old, oldWords *string, search string, words any) bool {
+	return old != nil && sameJSON(*old, search) &&
+		((oldWords == nil && words == nil) || (oldWords != nil && *oldWords == words))
+}
+
+// updateSearch checks every input to the two projections. A concurrent
+// change to just a slug or status must not restore an older word index.
+func updateSearch(ctx context.Context, d sqlDialect, e *content.Entry, data, search string, words any) (bool, error) {
+	res, err := db.Exec(ctx, "update "+d.q(Table)+" set "+d.q("search")+" = ?, "+d.q("search_words")+" = ? where "+d.q("id")+" = ? and "+d.sameData()+
+		" and "+d.q("collection")+" = ? and "+d.q("slug")+" = ? and "+d.q("status")+" = ? and coalesce("+d.q("origin")+", '') = ?",
+		search, words, e.ID, data, e.Collection, e.Slug, string(e.Status), e.Origin)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// refreshSearch brings the projections up to date on an unchanged save,
+// without touching the entry's timestamps.
+func (r *Entries) refreshSearch(ctx context.Context, d sqlDialect, e *content.Entry, data, search string, words any) error {
 	type stored struct {
 		Search *string `db:"search"`
+		Words  *string `db:"search_words"`
 	}
-	rows, err := db.Select[stored](reading(ctx), "select "+d.q("search")+" from "+d.q(Table)+" where "+d.q("id")+" = ?", id)
-	if err != nil || len(rows) == 0 || (rows[0].Search != nil && sameJSON(*rows[0].Search, search)) {
+	rows, err := db.Select[stored](reading(ctx), "select "+d.q("search")+", "+d.q("search_words")+" from "+d.q(Table)+" where "+d.q("id")+" = ?", e.ID)
+	if err != nil || len(rows) == 0 || currentSearch(rows[0].Search, rows[0].Words, search, words) {
 		return err
 	}
-	_, err = db.Exec(ctx, "update "+d.q(Table)+" set "+d.q("search")+" = ? where "+d.q("id")+" = ? and "+d.sameData(), search, id, data)
+	_, err = updateSearch(ctx, d, e, data, search, words)
 	return err
 }

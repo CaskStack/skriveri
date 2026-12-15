@@ -107,14 +107,14 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 | `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` (empty unless the user may view problems), `forms: DashboardForm[]` (see [Forms](#forms)) |
 | `GET /structure` | `Structure/Index` | `structure: StructureCatalog` (see [Structure](#structure)) |
 | `POST /structure` | JSON | returns the updated `StructureCatalog` |
-| `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
+| `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; full_text: boolean; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
 | `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options`, `preview`, `kept_sets: []` |
 | `POST /collections/{collection}` | redirect to the edit page | |
 | `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `options`, `preview` (see [Live preview](#live-preview)), `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
 | `PUT /collections/{collection}/{entry}` | redirect back | |
 | `DELETE /collections/{collection}/{entry}` | redirect to the index | |
 
-`{entry}` is the entry's ID. When the content can't be read (the store can't open, or the database isn't migrated), the collection and entry pages redirect to the dashboard with an `error` flash instead of failing; the dashboard lists what to fix. The index reads `search`, `status`, and `page` from the query string.
+`{entry}` is the entry's ID. When the content can't be read (the store can't open, or the database isn't migrated), the collection and entry pages redirect to the dashboard with an `error` flash instead of failing; the dashboard lists what to fix. The index reads `search`, `full_text`, `status`, and `page` from the query string. Only `full_text=1` enables whole-word matching. Every query word must occur somewhere in the entry, across the slug, text fields and nested text including hidden blocks. The default is a substring search. Changing the mode resets the page and keeps the status and search text.
 
 `options` on the edit page describes the relationship (`entries`) fields: `options.entries[path]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those. `options.terms[path]` is a `TermsFieldOptions` for each `terms` field (see [Taxonomies](#taxonomies)). `options.forms[path]` is a `FormFieldOptions` for each `form` field (see [The form field](#the-form-field)). `path` is the field's **definition path**: the handle for a top-level field, and for a field inside a compound field the path through the handles (see [Options of nested fields](#options-of-nested-fields)). Global set and term pages carry the same `options`.
 

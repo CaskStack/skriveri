@@ -187,6 +187,8 @@ func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, erro
 // from the site. The public site must not use it: a query that does not
 // set [content.EntryQuery.SearchHidden] leaves hidden text out.
 //
+// With FullText enabled, every word must occur in the selected fields,
+// which also include top-level text, textarea and Markdown values.
 // The search is part of the query ([content.EntryQuery.WithSearch]), so the
 // store filters, counts, and pages it: a search reads only the page it
 // returns.
@@ -198,7 +200,9 @@ func (c *CMS) SearchEntries(ctx context.Context, q content.EntryQuery, text stri
 			return nil, 0, err
 		}
 		for _, f := range bp.Fields {
-			if _, ok := c.types.Compound(f.Type); ok && !slices.Contains(fields, f.Handle) {
+			_, compound := c.types.Compound(f.Type)
+			prose := q.FullText && (f.Type == "text" || f.Type == "textarea" || f.Type == "markdown")
+			if (compound || prose) && !slices.Contains(fields, f.Handle) {
 				fields = append(fields, f.Handle)
 			}
 		}

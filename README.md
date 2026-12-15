@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 0.7.0 is a public beta.** [Try working copies and scheduled publishing](docs/working-copies.md), [review upgrade notes and limits](docs/working-copies.md#upgrade-from-v060) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 0.8.0 is a public beta.** [Try full-text search](docs/full-text-search.md), [review upgrade notes and limits](docs/full-text-search.md#upgrade-from-v070) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -397,7 +397,7 @@ In the control panel, the edit page gets a **What changed?** field and a **Histo
 
 An application that uses only flat files needs no database at all. Skriveri registers the migration for its entries table either way, so `migrate` creates the table in any application that has a database, and switching drivers later needs no code change. So an application with flat-file content and a database gets an unused, empty `skriveri_entries` table when you run `migrate`; leave it, and it is there if you switch. Run `migrate` after upgrading Skriveri too (then `skriveri:search:reindex`, which makes searches inside blocks fast again for entries saved before): a migration may add a column, such as the one search uses.
 
-With the database driver, filters, sorting, paging, counts, and search run in the database, so a page of a large collection reads only that page. A query falls back to loading the collection's matching entries and finishing in Go only when SQL can't match Skriveri's rules exactly: on a field type your application registered, on an order by a list field, or when an entry holds a value in a form Skriveri doesn't write (after a blueprint change or a hand edit, say). Search is a case-insensitive substring match on the title and slug, not full-text search.
+With the database driver, filters, sorting, paging, counts, and search run in the database, so a page of a large collection reads only that page. A query falls back to loading the collection's matching entries and finishing in Go only when SQL can't match Skriveri's rules exactly: on a field type your application registered, on an order by a list field, or when an entry holds a value in a form Skriveri doesn't write (after a blueprint change or a hand edit, say). Search defaults to case-insensitive substring matching. Turn on [full-text search](docs/full-text-search.md) to find whole words across fields.
 
 To move from flat files to the database:
 
@@ -470,7 +470,7 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:collections` | Lists collections with their entry counts. | `[{handle, title, dated, route, blueprint, count}]` |
 | `skriveri:working-copy {id}` | Read the shared draft or starting version. Use `:save`, `:publish` and `:discard` with its version. See the [agent guide](docs/agents.md). | `{entry, exists, version, publish_at, stale}` |
 | `skriveri:publish-due` | Publish due updates. The scheduler runs this operation every minute. | `{published}` |
-| `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--search=text` (the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
+| `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--full-text` to match all words across fields, `--search=text` (the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
 | `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |
 | `skriveri:entry:patch {id}` or `skriveri:entry:patch {collection} {slug}` | Changes values inside an entry by path, one `--op` JSON object for each operation (`set`, `remove`, `insert`, `move`, `test`) or a JSON list, saved once or not at all. `--if-updated-at`, `--message`. | The entry, as `skriveri:entry` prints it |
 | `skriveri:entry:preview {id}`, `{collection} {slug}`, or `{collection}` | Previews a change to an entry's public page without saving it, and prints the link, which a person signed in to the control panel can open. `--data` (JSON values), `--slug`, `--status`, `--date`; `--token` updates a preview and `--token --end` ends it. | `{token, url, expires_at, problems}` |

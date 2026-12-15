@@ -74,7 +74,7 @@ func TestMigrations(t *testing.T) {
 		if err != nil || !has {
 			t.Fatalf("HasTable = %v, %v; want the migration to create %s", has, err, database.Table)
 		}
-		has, err = schema.HasColumns(ctx, database.Table, "id", "collection", "site", "origin", "slug", "status", "date", "data", "created_at", "updated_at")
+		has, err = schema.HasColumns(ctx, database.Table, "id", "collection", "site", "origin", "slug", "status", "date", "data", "created_at", "updated_at", "search_words")
 		if err != nil || !has {
 			t.Errorf("HasColumns = %v, %v", has, err)
 		}
@@ -95,7 +95,7 @@ func TestMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, c := range cols {
-			nullable := c.Name == "date" || c.Name == "search" || c.Name == "origin"
+			nullable := c.Name == "date" || c.Name == "search" || c.Name == "search_words" || c.Name == "origin"
 			if nullable && !c.Nullable {
 				t.Errorf("%s is not nullable", c.Name)
 			}
