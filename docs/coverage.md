@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This inventory covers the v0.15.0 editor workflow candidate. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the v0.15.0 public beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ The [browser job](../.github/workflows/editor.yml) exercises the published depen
 
 ### Validation focus
 
-In [Chromium 141.0.7390.37 on the published SQLite starter](https://github.com/CaskStack/skriveri/actions/runs/49646236039/job/152906360718), a submission with an empty text block displayed the error summary but focus did not reach it. This affects focus order and error identification (WCAG 2.2 criteria 2.4.3 and 3.3.1). The candidate moves focus when the summary mounts in entry and global editors. A regression test checks that clearing one error while correcting another does not steal focus. The browser check activates the error link by keyboard and verifies the nested field receives focus.
+In [Chromium 141.0.7390.37 on the published SQLite starter](https://github.com/CaskStack/skriveri/actions/runs/49646236039/job/152906360718), a submission with an empty text block displayed the error summary but focus did not reach it. This affects focus order and error identification (WCAG 2.2 criteria 2.4.3 and 3.3.1). Skriveri v0.15.0 moves focus when the summary mounts in entry and global editors. A regression test checks that clearing one error while correcting another does not steal focus. The browser check activates the error link by keyboard and verifies the nested field receives focus.
 
 **Pending human evidence.** Record three first-time editor sessions, fixes and retests, and a screen-reader walkthrough at normal and 200% browser zoom using the [pilot sheet](editor-pilot.md). The Chromium job checks actual tab zoom through a temporary extension in its disposable test profile. A human still needs to check visibility, reading order and spoken feedback.
 

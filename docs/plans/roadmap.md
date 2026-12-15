@@ -6,7 +6,7 @@
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**Next up is v0.15.0.** Exercise the full editor workflow on a packaged installation. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
+**Next up is v0.16.0.** Complete the outstanding editor observations and screen-reader walkthrough alongside the contract review. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
 
 | Proposed release | Accountable lead | Completion evidence |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Prove the editor workflow
 
-**v0.15.0 · In progress.** [PR #41](https://github.com/CaskStack/skriveri/pull/41) adds a [training site and pilot sheet](../editor-pilot.md). Record human evidence separately from [automated browser results](https://github.com/CaskStack/skriveri/actions/workflows/editor.yml). The screen-reader walkthrough and three editor observations remain open.
+**v0.15.0 · Public beta with human validation pending.** [PR #41](https://github.com/CaskStack/skriveri/pull/41) adds a [training site and pilot sheet](../editor-pilot.md). Record human evidence separately from [automated browser results](https://github.com/CaskStack/skriveri/actions/workflows/editor.yml). The screen-reader walkthrough and three editor observations remain open.
 
 **Test what an adopter receives.** Use the published module without a workspace override and a separate checkout using the release source. Supply an optional training configuration with history, redirects and SEO enabled. Keep existing installations opt-in.
 
