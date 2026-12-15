@@ -13,6 +13,6 @@ This post is a **draft**, so the site doesn't show it: not on the blog, not in t
 
 Ideas for when it's finished:
 
-- the theme's colours are custom properties at the top of `public/css/site.css`;
+- the design presets live under `themes/` and the base styles in `public/css/site.css`;
 - the layout is `resources/views/layout.html`;
 - views reload from disk while `APP_DEBUG` is true, so there's nothing to rebuild.

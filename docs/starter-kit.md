@@ -9,7 +9,7 @@ The Skriveri starter kit is a complete Laravel Go application with Skriveri inst
 - A home page, a paginated blog index, post pages with reading time, a series list and related posts, a themed 404 page, an Atom feed at `/feed.xml`, and `/sitemap.xml`. Titles, descriptions, canonical links, and Open Graph tags come from the framework's head metadata.
 - A contact page at `/contact`. Its form is an ordinary Skriveri form, `content/forms/contact.yaml`, that an editor changes in the control panel like any form they create; the page shows it because its `form` field picks it, and the page view draws it with the form partial. Submissions are kept under `storage/skriveri/submissions` and need no mail setup. The file has no email connection until you add one.
 - Pages with a `blocks` replicator (text, image, quote, and form blocks), one view for each in `resources/views/blocks/`, and a Building blocks page that uses them.
-- Server-rendered Go templates and one hand-written CSS file, light and dark. There's no JavaScript build: the only requirement is Go.
+- Server-rendered Go templates and [Classic and Nord design presets](../starter/README.md#change-the-design) with light and dark colors. There's no JavaScript build: the only requirement is Go.
 - SQLite for users and sessions, a sign-in page using the framework's authentication (throttled, with CSRF protection), and a `user:create` command. The control panel's `Authorize` requires a signed-in user in every environment.
 - `AGENTS.md`, `CLAUDE.md`, and a `.mcp.json` that starts `skriveri:mcp`.
 - Feature tests for every page type, the contact form (shown, submitted, invalid, honeypot), the blocks, the feed, the sitemap, signing in, and the user command.

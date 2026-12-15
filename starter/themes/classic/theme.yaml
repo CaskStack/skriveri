@@ -1,0 +1,6 @@
+version: 1
+accent: "#b4441c"
+dark_accent: "#f0895c"
+headings: sans
+measure: 40
+radius: 0.6

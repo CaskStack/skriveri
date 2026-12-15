@@ -2,24 +2,29 @@
 
 ## Skriveri v1.0.0
 
-**Proposal for maintainers · 15 December 2026 · Baseline [v0.12.0](https://github.com/CaskStack/skriveri/releases/tag/v0.12.0)**
+**Working plan · 15 December 2026 · Latest public beta [v0.15.0](https://github.com/CaskStack/skriveri/releases/tag/v0.15.0)**
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**Next up is v0.16.0.** Complete the outstanding editor observations and screen-reader walkthrough alongside the contract review. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
+**Now building v0.16.0.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. Freeze public interfaces in v0.19.0 after themes, editing and installation have exercised them.
 
-| Proposed release | Accountable lead | Completion evidence |
+| Milestone | Accountable lead | Completion evidence |
 | --- | --- | --- |
 | [v0.13.0](#protect-edits-and-public-output) | Core maintainer | Two writers cannot silently overwrite a protected edit. A blueprint change cannot silently widen a protected feed. |
 | [v0.14.0](#prove-upgrades-and-recovery) | Storage maintainer | A populated v0.12 site survives upgrade, interruption and restoration on each supported storage path. |
-| [v0.15.0](#prove-the-editor-workflow) | Panel and documentation lead | Required browser journeys and observed editor tasks pass on a packaged installation. |
-| [v0.16.0](#freeze-the-supported-contracts) | Package and integration lead | Published support matrix, compatibility checks, performance results and downstream builds. Last planned breaking changes. |
+| [v0.15.0](#prove-the-editor-workflow) | Panel and documentation lead | Browser journeys passed. Human checks moved to v0.16.0. |
+| [v0.16.0](#themes-and-frontend-experience) | Starter and panel leads | Switch and roll back a design on a populated site. Close the deferred human checks. |
+| [v0.17.0](#rich-text-editing) | Editor lead | Optional visual editing preserves existing Markdown, structure and accessibility. |
+| [v0.18.0](#starter-kits-and-onboarding) | Starter and documentation leads | Install three kits independently and publish a first page in each. |
+| [v0.19.0](#freeze-the-supported-contracts) | Package and integration lead | Published support matrix, compatibility checks, performance results and downstream builds. Last planned breaking changes. |
 | [v1.0.0-rc.1](#run-the-release-candidate) | Release lead | Two pilot reports, rehearsed rollback and no open release blockers. |
 | [v1.0.0](#publish-and-support-the-stable-release) | Maintainer | Verified release artifact, upgrade guide, support policy and compatible consumers. |
 
-These are proposed checkpoints. A maintainer can cover several roles. Split a checkpoint if the evidence is incomplete. Start compatibility snapshots, pilot recruitment and performance measurements during v0.13.0 so the final review has a baseline. Dates depend on pilot availability and the results of the recovery drills.
+Treat each unchecked item as work remaining. Link the tested commit, fixtures, CI run or anonymized observation when checking it off. A maintainer may cover several roles. Record any deferral with its destination and approval. Start compatibility snapshots, downstream tests and performance baselines now. Release dates depend on pilot availability and results.
 
 ## What the review found
+
+Historical baseline at v0.12.0. See the milestone records below for subsequent fixes.
 
 Reviewed [main at d78a116](https://github.com/CaskStack/skriveri/tree/d78a1165b4290d29f66e126a6e841a86d9b8b53e) and its [passing CI run](https://github.com/CaskStack/skriveri/actions/runs/49503164944). The [beta record](#beta-release-milestones) includes browser checks, starter upgrades and Pro integration. Keep the shared storage contracts, Go race tests, panel tests and bundle comparison. The findings below come from source and documentation review. They identify cases to reproduce and test, with no claim of an observed production incident.
 
@@ -63,7 +68,7 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Prove the editor workflow
 
-**v0.15.0 · Public beta with human validation pending.** [PR #41](https://github.com/CaskStack/skriveri/pull/41) adds a [training site and pilot sheet](../editor-pilot.md). Record human evidence separately from [automated browser results](https://github.com/CaskStack/skriveri/actions/workflows/editor.yml). The screen-reader walkthrough and three editor observations remain open.
+**v0.15.0 · [Released](https://github.com/CaskStack/skriveri/releases/tag/v0.15.0) with human validation deferred to v0.16.0.** [Starter update](https://github.com/CaskStack/skriveri/pull/42) and [published module checks](https://github.com/CaskStack/skriveri/actions/runs/49656875841). [PR #41](https://github.com/CaskStack/skriveri/pull/41) adds a [training site and pilot sheet](../editor-pilot.md). Record human evidence separately from [automated browser results](https://github.com/CaskStack/skriveri/actions/workflows/editor.yml). The screen-reader walkthrough and three editor observations remain open.
 
 **Test what an adopter receives.** Use the published module without a workspace override and a separate checkout using the release source. Supply an optional training configuration with history, redirects and SEO enabled. Keep existing installations opt-in.
 
@@ -71,11 +76,38 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 - [ ] Check keyboard operation, visible focus, error announcements, dialog focus return, reordering without dragging, narrow screens and 200% zoom. Pair automated checks with a screen reader walkthrough. Record browser and assistive technology versions, applicable WCAG 2.2 AA findings and fixes. Any critical task without an accessible completion path blocks release.
 - [ ] Observe at least three first-time editors across the pilots. The proposed target is for each editor to publish and recover a page without maintainer intervention. Record time to first publish, failed steps and help requests. Repair the highest-friction steps and retest. Update the [handbook](../editor-handbook.md) and [coverage inventory](../coverage.md).
 
+## Themes and frontend experience
+
+**v0.16.0 · In progress.** A theme owns presentation. A kit may also supply schemas and sample content on a fresh site. Keep existing application routes, Inertia pages and embedded views working without theme configuration.
+
+- [x] **Design presets.** [PR #43](https://github.com/CaskStack/skriveri/pull/43) adds [Classic and Nord](../../starter/README.md#change-the-design). [Starter tests](../../starter/cmd/theme/main_test.go) cover invalid settings, contrast, repeated activation and rollback. [All four Chromium runs](https://github.com/CaskStack/skriveri/actions/runs/49667586023) checked light and dark accents, keyboard focus on the skip link and byte-for-byte stylesheet restoration on flat files and SQLite.
+- [ ] **Templates.** Document layout, page, collection, partial and block lookup with fallback to host defaults. Implement one override end to end with Go HTML templates. Test escaping, missing blocks, head metadata, navigation, forms, SEO and previews. Keep template installation under developer control.
+- [ ] **Management.** Add scaffolding, trusted local installation, compatibility checks and isolated preview before activation. Reject unsafe paths and incompatible packages. Verify cache invalidation and rollback on both drivers with unchanged content, URLs, drafts and uploads. Expose shared operations with machine-readable results and explicit permissions.
+- [ ] **Appearance.** Give editors a Fjord panel for approved logo, icon, colors, type, width, spacing, header, footer and dark mode settings. Include responsive preview, reset and contrast feedback. Verify authorization and site isolation. Editors cannot supply executable templates or arbitrary CSS.
+- [ ] **Human validation.** Complete both open items under [Editor Workflow](#prove-the-editor-workflow) using the [pilot sheet](../editor-pilot.md). Include a theme change and rollback in the walkthrough. Recheck critical fixes before release.
+- [ ] **Integration.** Exercise Pro and the reference website against the current beta and candidate. Record actual module versions, update pins in their own reviewed changes and repeat against the published beta.
+
+## Rich-text editing
+
+**v0.17.0 · Planned.** Give authors a visual option while keeping Markdown and replicators first-class.
+
+- [ ] Prototype headings, emphasis, lists, quotes, internal links, images with alt text, captions and blocks. Test paste from Word and Google Docs and keyboard-only use. Document the editor dependency decision and accessible fallback.
+- [ ] Define a portable representation and round-trip fixtures before committing to storage. Preserve old Markdown, unknown blocks and references. Surface lossy conversions before saving. Sanitize pasted and rendered content and test equivalent validation across panel, CLI and MCP.
+- [ ] Exercise preview, conflict handling, search, public API selection, scheduled publishing, revisions, export and restore on both drivers. Repeat the pilot editing tasks and screen-reader walkthrough on the new field.
+
+## Starter kits and onboarding
+
+**v0.18.0 · Planned.** Let a first-time user choose a design, add content and publish.
+
+- [ ] Ship Nord for editorial sites, Fjord for software sites and Vingård for hospitality. Include original or appropriately licensed sample assets, reusable blocks, menus, forms and accessible layouts. Keep the public design independent of the panel.
+- [ ] Provide a guided first run and reproducible command-line install. Show the files and requirements up front. Refuse collisions, keep credentials and submissions out of kits and test interrupted installs and retry.
+- [ ] Install each kit from a clean checkout and a published module. Measure time to first publish, replace sample content, test small screens and keyboard navigation, switch designs and restore a backup. Publish a designer guide and a worked extension example.
+
 ## Freeze the supported contracts
 
-**v0.16.0 · Make the support promise explicit.** Keep the lowercase Go module path. Start with Go 1.27.1 or later in the tested 1.27 line and the pinned Laravel Go version. Reconfirm the precise matrix at RC. A beta dependency is acceptable only if the maintainer can support a named combination and isolate incompatible upstream changes. Otherwise hold at RC.
+**v0.19.0 · Make the support promise explicit.** Keep the lowercase Go module path. Start with Go 1.27.1 or later in the tested 1.27 line and the pinned Laravel Go version. Reconfirm the precise matrix at RC. A beta dependency is acceptable only if the maintainer can support a named combination and isolate incompatible upstream changes. Otherwise hold at RC.
 
-- [ ] Publish a stability table for exported Go packages, storage interfaces, extension hooks, content files, configuration, migrations, template helpers, HTTP JSON, CLI JSON and MCP tools. Identify internal panel payloads and experimental APIs explicitly. Capture v0.12 fixtures now, record intentional changes and freeze the candidate fixtures here.
+- [ ] Publish a stability table for exported Go packages, storage interfaces, extension hooks, content files, configuration, migrations, template helpers, HTTP JSON, CLI JSON and MCP tools. Identify internal panel payloads and experimental APIs explicitly. Include theme settings, template fallback, kit manifests and rich-text serialization. Capture v0.12 fixtures, record intentional changes and freeze the candidate fixtures here.
 - [ ] Run Go API diffs, compile a small external host and extension, compare JSON and error fixtures, and check MCP discovery in writable and read-only modes over both transports. Require new storage capabilities to use optional interfaces where feasible. For 1.x, document deprecations and replacements before removal in a future major release.
 - [ ] Test the starter, Pro and reference website against both a candidate checkout and a published module. Record resolved versions. Verify permissions, host and prefix isolation, preview privacy, cache behavior, agent access and denied operations. Keep private downstream tests outside public fork jobs.
 - [ ] Establish reproducible measurements at 1,000 and 10,000 entries with nested fields and a realistic redirect list. Record hardware, driver, dataset, concurrency, cold and warm p95 latency, query counts and peak memory for rendering, listing, search, saving and publishing. Repeat three times. As a proposed threshold, investigate any regression above 20% in median p95 latency or peak memory versus v0.12 on the same runner. Publish measured limits and resolve unexplained regressions before RC.
@@ -100,7 +132,7 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ### Scope after 1.0
 
-Keep roles and multisite policy in Pro. Revisit richer forms, taxonomy hierarchies, term and global previews, collaborative editing, distributed cache invalidation and a broad Fjord redesign after pilot feedback. Fix accessibility and workflow defects as they surface. Document the single-writer flat-file model and per-process cache expiry throughout 1.x.
+Keep roles and multisite policy in Pro. Require a demonstrated use case before adding GraphQL, a marketplace, a dashboard widget system, a visual page builder or another template language. Revisit richer forms, taxonomy hierarchies, term and global previews, collaborative editing, distributed cache invalidation and a broad Fjord redesign after pilot feedback. Fix accessibility and workflow defects as they surface. Document the single-writer flat-file model and per-process cache expiry throughout 1.x.
 
 ---
 
@@ -242,4 +274,4 @@ In order, except that live preview (4) was built straight after structured conte
 | 10 | **Content API** (done) | A read-only JSON API for headless use, over the same service layer and authorisation. | S | nothing | sonnet |
 | 11 | **Redirects and SEO fields** (done) | A redirects list editors manage; a standard SEO group for blueprints. | S | 1 | sonnet, haiku |
 
-Left out on purpose: roles, permissions, and several sites (Skriveri Pro's); a WYSIWYG rich-text editor (Markdown with a replicator covers the need; see "Structured content" in `docs/architecture.md`); Statamic's templating language, addon marketplace, and widget system.
+Original scope before the v0.17.0 visual editing proposal: roles, permissions, and several sites (Skriveri Pro's); a WYSIWYG rich-text editor (Markdown with a replicator covers the need; see "Structured content" in `docs/architecture.md`); Statamic's templating language, addon marketplace, and widget system.

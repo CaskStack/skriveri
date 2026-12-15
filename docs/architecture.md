@@ -595,7 +595,7 @@ The [Content API](content-api.md) exposes published entries through explicit app
 
 ## What's next
 
-The [v1.0.0 roadmap](plans/roadmap.md) prioritizes safe editing, explicit public output, recovery and compatibility.
+The [v1.0.0 roadmap](plans/roadmap.md) adds starter themes, optional visual editing and guided installs before the v0.19.0 contract freeze. The current Markdown and replicator behavior described above remains supported.
 
 Ideas for later releases include previews of global sets and terms, hierarchical and per-collection taxonomies, and richer forms. Form ideas include multi-page forms, partial submissions, charts, hosted URLs, submission search, localised labels and submission transfer through `skriveri:export`.
 

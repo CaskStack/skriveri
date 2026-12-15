@@ -1,6 +1,6 @@
 # Skriveri Starter: instructions for coding agents
 
-This is a Laravel Go application (`go.laravel.com`) with Skriveri, a CMS package, installed. It serves a blog and pages from content files, a control panel at `/cp` for signed-in users, and an MCP server for agents. The site is server-rendered Go HTML templates and one CSS file; there is no JavaScript build.
+This is a Laravel Go application (`go.laravel.com`) with Skriveri, a CMS package, installed. It serves a blog and pages from content files, a control panel at `/cp` for signed-in users, and an MCP server for agents. The site is server-rendered Go HTML templates and local CSS; there is no JavaScript build.
 
 ## Layout
 
@@ -19,7 +19,9 @@ models/user.go          The User model.
 database/               Migrations (users, sessions, cache, jobs) and the User factory.
 resources/views/        Templates: layout.html, home.html, blog/, pages/, blocks/ (one view
                         for each block type), partials/, auth/login.html, errors/.
-public/                 css/site.css, favicon.svg, robots.txt.
+public/                 css/site.css, generated css/theme.css, favicon.svg, robots.txt.
+themes/                 Local preset manifests. Run go run ./cmd/theme check NAME, then
+                        go run ./cmd/theme activate NAME to generate the stylesheet.
 content/                Collections, blueprints, entries, and forms (see below).
 storage/skriveri/       Form submissions (flat files, ignored by Git; runtime data, not content).
 tests/                  tests.New and the feature tests.

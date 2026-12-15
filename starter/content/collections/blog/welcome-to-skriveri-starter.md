@@ -21,7 +21,7 @@ You're looking at the Skriveri starter kit: a complete [Laravel Go](https://lara
 - **Content in plain files.** Every post and page is a Markdown file under `content/collections/`, so your content is in Git with your code.
 - **A control panel** at `/cp`, for writing and publishing without touching a file. Only users you create can sign in.
 - **An MCP server**, so a coding agent such as Claude Code can read and write content through the same rules as the control panel.
-- **A theme** made of a few Go HTML templates and one CSS file. No JavaScript build, no external fonts.
+- **A theme** made of Go HTML templates and local CSS. No JavaScript build, no external fonts.
 
 ## Where things are
 
@@ -29,7 +29,7 @@ You're looking at the Skriveri starter kit: a complete [Laravel Go](https://lara
 | --- | --- |
 | Posts and pages | `content/collections/` or the control panel |
 | The fields a post has | `content/blueprints/blog.yaml` |
-| The site's look | `public/css/site.css` |
+| The site's look | `themes/` and `public/css/site.css` |
 | The page templates | `resources/views/` |
 | The site's name | `APP_NAME` in `.env` |
 

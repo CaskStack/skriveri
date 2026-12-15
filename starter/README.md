@@ -6,7 +6,7 @@ A ready-to-run [Laravel Go](https://laravel.com/go) application with [Skriveri](
 - A contact page at `/contact` with a form an editor can change in the control panel, and pages built from blocks (text, image, quote, form). Messages are kept, and can be emailed.
 - Content in Markdown files under `content/`, checked against blueprints, editable in the control panel, from the console, or by an agent.
 - A control panel at `/cp` that only signed-in users can open, in every environment.
-- Server-rendered Go templates and one CSS file. No JavaScript build, no external fonts or scripts. Light and dark themes follow the visitor's system.
+- Server-rendered Go templates and local CSS. No JavaScript build, no external fonts or scripts. Light and dark themes follow the visitor's system.
 - SQLite for users and sessions, so the only requirement is Go.
 
 Skriveri and Laravel Go are both in beta, so expect changes. Skriveri is not affiliated with or endorsed by Laravel.
@@ -70,7 +70,7 @@ gofmt -l . && go vet ./... && go test -race ./...
 | The fields of a post or page | `content/blueprints/blog.yaml`, `content/blueprints/pages.yaml` |
 | A collection's address, sorting, or dating | `content/collections/blog.yaml`, `content/collections/pages.yaml` (restart afterwards) |
 | The site's name | `APP_NAME` in `.env` |
-| The look | `public/css/site.css`: colours and fonts are custom properties at the top |
+| The look | [Design presets](#change-the-design) and base rules in `public/css/site.css` |
 | The templates | `resources/views/`: `layout.html`, `home.html`, `blog/`, `pages/`, `auth/login.html`, `errors/` |
 | The home page's text | `resources/views/home.html` |
 | The contact form | `content/forms/contact.yaml`, or the control panel's Forms page. The contact page (`content/collections/pages/contact.md`) shows it through its Form field. |
@@ -86,6 +86,31 @@ After editing content files by hand, check them:
 ```bash
 laravel skriveri:doctor
 ```
+
+## Change the design
+
+Classic is the default. Nord uses teal links, serif headings, a wider reading column and smaller corners. In a local copy of the starter, run these commands from the directory containing `go.mod`.
+
+```sh
+go run ./cmd/theme list
+go run ./cmd/theme check nord
+go run ./cmd/theme activate nord
+```
+
+Reload the site and check a post, the contact form and a missing page in light and dark mode. Tab through the links. To restore the original design, run `go run ./cmd/theme activate classic`. Append `--json` to any command for machine-readable output.
+
+To design a preset, copy `themes/nord/theme.yaml` to `themes/my-site/theme.yaml`. Keep version 1 and set the following values.
+
+| Setting | Allowed values |
+| --- | --- |
+| `accent`, `dark_accent` | Quoted six-digit hex colors for light and dark backgrounds. The check requires 4.5 to 1 contrast against the starter's default surfaces and button text. Recheck manually if you change those surfaces. |
+| `headings` | `sans` or `serif` using the local font stacks |
+| `measure` | Reading width in whole rem units, 32 through 52 |
+| `radius` | Corner radius in rem units, 0 through 2 |
+
+Run `go run ./cmd/theme check my-site` before activation. Validation does not write files. Activation replaces only the generated `public/css/theme.css`. Keep custom rules in `public/css/site.css` and design choices in the manifest. Commit the manifest and generated CSS together. Deploy the public files and refresh any cached stylesheet. No server rebuild is needed for subsequent preset changes.
+
+Presets share templates and content. Change markup in `resources/views/` and rebuild the binary for those changes. The control panel has its own styles.
 
 ## The contact form and blocks
 
