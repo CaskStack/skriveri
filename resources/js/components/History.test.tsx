@@ -1,10 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FieldChange, RevisionShow } from '../types';
-import { RevisionDialog } from './History';
+import { HistoryPanel, RevisionDialog } from './History';
 
-vi.mock('../lib/revisions', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/revisions')>()), fetchRevision: vi.fn() }));
-import { fetchRevision } from '../lib/revisions';
+vi.mock('../lib/revisions', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/revisions')>()), fetchRevision: vi.fn(), fetchHistory: vi.fn() }));
+import { fetchHistory, fetchRevision } from '../lib/revisions';
 
 const revision = { id: 'r1', subject: { type: 'entry', collection: 'pages', id: 'e1' }, action: 'updated', created_at: '2026-03-01T10:00:00Z', actor: { id: 'u1', name: 'Ann' }, message: null, title: 'Home' };
 
@@ -131,3 +131,19 @@ describe('History list items compared by content', () => {
     });
 });
 
+
+it('compares two selected revisions across history pages', async () => {
+    const data = show([]);
+    data.diff.against = 'r1';
+    vi.mocked(fetchRevision).mockResolvedValue(data);
+    vi.mocked(fetchHistory).mockImplementation(async (_, page) => ({
+        revisions: [{ ...data.diff.revision, id: 'r' + page, message: 'Edit ' + page }],
+        pagination: { total: 2, page, per_page: 1 },
+    }));
+    render(<HistoryPanel base="/cp" url="/history" />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Edit 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Older changes' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Edit 2/ }));
+    expect(await screen.findByText('The selected versions have the same values.')).toBeInTheDocument();
+    expect(fetchRevision).toHaveBeenCalledWith('/cp', 'r2', 'r1', expect.any(AbortSignal));
+});

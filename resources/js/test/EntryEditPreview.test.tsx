@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,7 @@ import { storageKey } from '../components/preview/remembered';
 import { field } from './fixtures';
 
 // The page's props, and the smallest Inertia that lets the page render and keep form state.
-const state = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
+const state = vi.hoisted(() => ({ props: {} as Record<string, unknown>, sent: vi.fn() }));
 
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
@@ -20,6 +20,7 @@ vi.mock('@inertiajs/react', () => ({
     usePage: () => ({ props: state.props, url: '/cp/collections/pages/e1' }),
     useForm: (initial: Record<string, unknown>) => {
         const [data, setDataState] = useState(initial);
+        let transform = (value: typeof data): object => value;
         return {
             data,
             errors: {},
@@ -27,9 +28,9 @@ vi.mock('@inertiajs/react', () => ({
             isDirty: JSON.stringify(data) !== JSON.stringify(initial),
             setData: (a: unknown, b?: unknown) => setDataState((prev) => (typeof a === 'string' ? { ...prev, [a]: b } : typeof a === 'function' ? (a as (p: typeof prev) => typeof prev)(prev) : (a as typeof prev))),
             clearErrors: () => {},
-            transform: () => {},
+            transform: (fn: typeof transform) => { transform = fn; },
             put: vi.fn(),
-            post: vi.fn(),
+            post: (url: string) => state.sent(url, transform(data)),
         };
     },
 }));
@@ -72,6 +73,7 @@ function stubWide(wide: boolean) {
 beforeEach(() => {
     window.localStorage.clear();
     calls = [];
+    state.sent.mockClear();
     stubWide(true);
     vi.stubGlobal(
         'fetch',
@@ -231,5 +233,74 @@ describe('the form beside the preview', () => {
         const aside = screen.getByRole('complementary', { name: 'Entry settings' });
         expect(aside.className).not.toContain('lg:sticky');
         expect(aside.parentElement?.className).not.toContain('grid-cols-[');
+    });
+});
+
+describe('working copies', () => {
+    function edit(overrides: Record<string, unknown> = {}) {
+        setProps(previewProp({ available: false }));
+        state.props.working_copy = {
+            entry: { id: 'e1', slug: 'next', status: 'published', data: { title: 'New title' }, date: null },
+            version: 'v1', publish_at: null, stale: false, can_publish: true,
+            ...overrides,
+        };
+        render(<EntriesEdit />);
+    }
+
+    const url = '/cp/collections/pages/e1/working-copy';
+    const save = () => userEvent.keyboard('{Control>}s{/Control}');
+
+    it('schedules the first copy with the base version and local wall time', async () => {
+        edit({ entry: null });
+        await userEvent.click(screen.getByLabelText('Work on a copy'));
+        const local = '2035-06-15T12:20';
+        fireEvent.change(screen.getByLabelText(/Publish at/), { target: { value: local } });
+        await save();
+        expect(state.sent).toHaveBeenCalledWith(url, expect.objectContaining({
+            version: 'v1', publish_at: new Date(local).toISOString(), data: { title: 'About' },
+        }));
+    });
+
+    it('uses saved values and clears the schedule without changing the public URL', async () => {
+        edit({ publish_at: '2035-06-15T12:20:00Z' });
+        expect(screen.getByDisplayValue('New title')).toBeInTheDocument();
+        expect(document.querySelector('a[href="/about"]')).not.toBeNull();
+        await userEvent.click(screen.getByText('Clear time'));
+        expect(screen.getByText('Publish now')).toBeDisabled();
+        await save();
+        expect(state.sent).toHaveBeenCalledWith(url, expect.objectContaining({ slug: 'next', publish_at: null }));
+    });
+
+    it('publishes only the saved version', async () => {
+        edit();
+        await userEvent.click(screen.getByText('Publish now'));
+        expect(state.sent).toHaveBeenCalledWith(url + '/publish', { version: 'v1' });
+    });
+
+    it('blocks stale saves and asks before discarding', async () => {
+        edit({ stale: true });
+        await save();
+        expect(screen.queryByText('Publish now')).toBeNull();
+        vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+        await userEvent.click(screen.getByText('Discard working copy'));
+        expect(state.sent).not.toHaveBeenCalled();
+        await userEvent.click(screen.getByText('Discard working copy'));
+        expect(state.sent).toHaveBeenCalledWith(url + '/discard', { version: 'v1' });
+    });
+
+    it('protects scheduled copies from changes by non-publishers', async () => {
+        edit({ can_publish: false, publish_at: '2035-06-15T12:20:00Z' });
+        expect(screen.getByText(/Only a publisher/)).toBeInTheDocument();
+        expect(screen.queryByText('Discard working copy')).toBeNull();
+        await save();
+        expect(state.sent).not.toHaveBeenCalled();
+    });
+
+    it('restricts contributors to copy saves when publishing is unavailable', async () => {
+        edit({ can_publish: false });
+        expect(screen.queryByText('Publish now')).toBeNull();
+        expect(screen.queryByLabelText(/Publish at/)).toBeNull();
+        await save();
+        expect(state.sent).toHaveBeenCalledWith(url, expect.objectContaining({ version: 'v1' }));
     });
 });

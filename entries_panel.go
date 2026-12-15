@@ -101,6 +101,13 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 	if e != nil {
 		data = e.Data
 	}
+	working, draft, err := c.panelWorkingCopy(r, e, bp)
+	if err != nil {
+		return c.unavailable(r, err)
+	}
+	if draft != nil {
+		data = draft.Data
+	}
 	options, err := c.fieldOptions(r, bp, col, data)
 	if err != nil {
 		return c.unavailable(r, err)
@@ -114,6 +121,9 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 	}
 	if e != nil {
 		entry = c.presentEntry(r, SurfacePanel, e, entryJSON(e, bp, clockNow(r)))
+	}
+	if working != nil {
+		props["working_copy"] = working
 	}
 	props["entry"] = entry
 	props["preview"] = c.previewProps(r, col, e)
@@ -356,6 +366,10 @@ func (c *CMS) entriesDestroy(r *web.Request) *web.Response {
 		return res
 	}
 	if err := c.DeleteEntry(c.panelChange(r, deleteMessage(r)), e.ID); err != nil {
+		if errors.Is(err, storage.ErrWorkingCopyConflict) {
+			inertia.Flash(r, "error", "Discard the working copy before deleting this entry.")
+			return web.RedirectRoute("skriveri.entries.edit", "collection", col.Handle, "entry", e.ID)
+		}
 		if cfg, ok := errors.AsType[*content.ConfigError](err); ok && col.Tree {
 			inertia.Flash(r, "error", sentence(strings.Join(cfg.Problems, " ")))
 			return web.RedirectRoute("skriveri.entries.edit", "collection", col.Handle, "entry", e.ID)

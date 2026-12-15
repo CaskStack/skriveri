@@ -263,6 +263,8 @@ export type KeptSet = {
 };
 
 export type EntriesEditProps = SharedProps & {
+    /** Present when the editor can save a private copy of the published entry. */
+    working_copy?: { version: string; entry: Entry | null; publish_at: string | null; stale: boolean; can_publish: boolean };
     collection: Collection;
     blueprint: Blueprint;
     entry: Entry | null;

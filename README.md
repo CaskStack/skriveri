@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 0.6.0 is a public beta.** [Try the blueprint editor and reusable fieldsets](docs/structure.md), [review upgrade notes and limits](docs/structure.md#upgrade-from-v050) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 0.7.0 is a public beta.** [Try working copies and scheduled publishing](docs/working-copies.md), [review upgrade notes and limits](docs/working-copies.md#upgrade-from-v060) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -468,6 +468,8 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:structure` | Lists source definitions and registered types. | `{version, field_types, definitions}` |
 | `skriveri:structure:save` | Saves a complete `--definition` at `--version`. Use `--create` for a new definition. | Updated catalog |
 | `skriveri:collections` | Lists collections with their entry counts. | `[{handle, title, dated, route, blueprint, count}]` |
+| `skriveri:working-copy {id}` | Read the shared draft or starting version. Use `:save`, `:publish` and `:discard` with its version. See the [agent guide](docs/agents.md). | `{entry, exists, version, publish_at, stale}` |
+| `skriveri:publish-due` | Publish due updates. The scheduler runs this operation every minute. | `{published}` |
 | `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--search=text` (the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
 | `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |
 | `skriveri:entry:patch {id}` or `skriveri:entry:patch {collection} {slug}` | Changes values inside an entry by path, one `--op` JSON object for each operation (`set`, `remove`, `insert`, `move`, `test`) or a JSON list, saved once or not at all. `--if-updated-at`, `--message`. | The entry, as `skriveri:entry` prints it |

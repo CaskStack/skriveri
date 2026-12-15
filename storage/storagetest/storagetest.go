@@ -80,6 +80,7 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("Collections", plain(testCollections))
 	t.Run("ConfigDelete", h(testConfigDelete))
 	t.Run("Create", h(testCreate))
+	t.Run("WorkingCopies", h(testWorkingCopies))
 	t.Run("CreateWithID", h(testCreateWithID))
 	t.Run("CreateKeepsCreatedAt", h(testCreateKeepsCreatedAt))
 	t.Run("Update", h(testUpdate))
