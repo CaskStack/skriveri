@@ -39,7 +39,7 @@ This inventory covers the v0.15.0 editor workflow candidate. **Guide** means a r
 
 The [browser job](../.github/workflows/editor.yml) exercises the published dependency and source checkout on flat files and SQLite. Each run requires an executed journey with two editors and a signed-out visitor. See the [editor handbook](editor-handbook.md) for conflict resolution and recovery.
 
-**Pending human evidence.** Record three first-time editor sessions, fixes and retests, and a screen-reader walkthrough at normal and 200% browser zoom using the [pilot sheet](editor-pilot.md). A reduced viewport alone does not verify browser zoom.
+**Pending human evidence.** Record three first-time editor sessions, fixes and retests, and a screen-reader walkthrough at normal and 200% browser zoom using the [pilot sheet](editor-pilot.md). The Chromium job checks actual tab zoom through a temporary extension in its disposable test profile. A human still needs to check visibility, reading order and spoken feedback.
 
 ## Developer paths
 

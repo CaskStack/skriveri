@@ -80,7 +80,7 @@ async function run(browser) {
     step('two signed-in editors and a separate visitor');
     const a = await editor(browser,'alice'), b = await editor(browser,'bob');
     const guest = await browser.newPage({baseURL});
-    const path = '/visit-the-vineyard';
+    let path = '/old-visit';
     const title = 'Visit the vineyard';
     const alt = 'Blue square';
     async function visit(expected, url=path) {
@@ -95,12 +95,18 @@ async function run(browser) {
         assert.match(await guest.title(),/Vineyard directions/);
         assert.match(await guest.locator('article').innerText(),/Accessible parking/);
         assert.equal(await guest.locator('article img').getAttribute('alt'),alt);
-        await guest.context().clearCookies();
-        await guest.request.get(path);
-        await guest.context().clearCookies();
-        const warm = await guest.request.get(path);
-        assert.equal(warm.headers()['x-skriveri-cache'],'HIT');
-        assert.ok((await warm.text()).includes('<h1>'+expected+'</h1>'));
+        // A delayed file watcher event can invalidate the new cache entry.
+        // Check every response for stale HTML, even on the way to a hit.
+        for (let attempt=0; attempt<5; attempt++) {
+            await guest.context().clearCookies();
+            const warm = await guest.request.get(path);
+            assert.equal(warm.status(),200);
+            assert.ok((await warm.text()).includes('<h1>'+expected+'</h1>'));
+            const cache = warm.headers()['x-skriveri-cache'];
+            if (cache==='HIT') return;
+            assert.equal(cache,'MISS');
+        }
+        assert.fail('No cache hit after five anonymous requests');
     }
     try {
         step('asset upload, alt text and keyboard focus return');
@@ -157,7 +163,7 @@ async function run(browser) {
         const edit = a.url();
         await visit(null);
         step('narrow layout and preview without public disclosure');
-        for (const width of [390,720]) {
+        for (const width of [320,390,720]) {
             await a.setViewportSize({width,height:800});
             await a.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);
             await field(a,'title').waitFor();
@@ -168,10 +174,16 @@ async function run(browser) {
         await visit(null);
         await a.goto(edit);
         await a.locator('label').filter({has:a.locator('#entry-status-published')}).click();
+        await save(a);
+        await visit(title);
+        step('move a published page and invalidate its old address');
+        path = '/visit-the-vineyard';
+        await a.locator('#entry-slug').fill(path.slice(1));
         await a.locator('#change-message').fill('Opening edition');
         await save(a);
         await visit(title);
 
+        await visit(null,'/old-visit');
         step('concurrent edit and explicit choice');
         await b.goto(edit);
         await field(b,'title').fill('Saturday visits');
@@ -179,7 +191,7 @@ async function run(browser) {
         await save(a);
         await visit('Weekend visits');
         await save(b);
-        await b.locator('#version-review').waitFor();
+        await b.waitForFunction(()=>document.activeElement.id==='version-review');
         await visit('Weekend visits');
         await b.getByRole('radio',{name:/Your edits/}).check();
         await button(b,'Apply changes to form').click();
