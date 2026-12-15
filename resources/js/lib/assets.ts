@@ -42,6 +42,15 @@ export function assetsApi(base: string) {
         createFolder: async (dir: string, name: string): Promise<AssetFolder> =>
             (await requestJson<{ folder: AssetFolder }>(url('folders'), { method: 'POST', json: { dir, name } })).folder,
 
+        thumbnail: async (path: string, signal: AbortSignal) =>
+            (await requestJson<{ url: string }>(withQuery(url('thumbnail'), { path }), { signal })).url,
+
+        metadata: async (path: string, alt: string, caption: string) =>
+            (await requestJson<{ asset: Asset }>(url('metadata'), { method: 'POST', json: { path, alt, caption } })).asset,
+
+        move: async (from: string, to: string) =>
+            (await requestJson<{ asset: Asset }>(url('move'), { method: 'POST', json: { from, to } })).asset,
+
         references: async (path: string): Promise<AssetReference[]> =>
             (await requestJson<{ references: AssetReference[] }>(withQuery(url('references'), { path }))).references ?? [],
 

@@ -1,6 +1,9 @@
 package skriveri_test
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,5 +83,32 @@ func TestTheAssetCommands(t *testing.T) {
 	}
 	if e := errorOf(s.Command("skriveri:asset:delete --json .env").AssertExitCode(1)); e["code"] != content.AssetPathInvalid {
 		t.Errorf("a dot-file: %v", e)
+	}
+}
+
+func TestAssetEditingCommands(t *testing.T) {
+	t.Parallel()
+	s := assetSite(t)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 10, 8))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.cms.StoreAsset(s.ctx(), "", "cover.png", &buf); err != nil {
+		t.Fatal(err)
+	}
+	s.Command("skriveri:asset:metadata cover.png --alt=Cover").AssertFailed()
+	s.Command("skriveri:asset:move cover.png").AssertFailed()
+	s.Command("skriveri:asset:variant cover.png --width=4096").AssertFailed()
+	meta := decode[map[string]any](t, s.Command("skriveri:asset:metadata cover.png --alt=Cover --caption=Book --json").AssertSuccessful())
+	if meta["alt"] != "Cover" || meta["caption"] != "Book" {
+		t.Fatalf("metadata = %v", meta)
+	}
+	moved := decode[map[string]any](t, s.Command("skriveri:asset:move cover.png --to=book.png --json").AssertSuccessful())
+	if moved["path"] != "book.png" || moved["alt"] != "Cover" {
+		t.Fatalf("moved = %v", moved)
+	}
+	resized := decode[map[string]string](t, s.Command("skriveri:asset:variant book.png --width=5 --json").AssertSuccessful())
+	if resized["url"] == "" {
+		t.Fatal("missing variant URL")
 	}
 }

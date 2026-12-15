@@ -417,6 +417,8 @@ export type Asset = {
     size: number;
     mime: string;
     kind: AssetKind;
+    alt?: string;
+    caption?: string;
     modified_at: string;
     width?: number;
     height?: number;

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { extensionOf } from '../lib/assets';
+import { useEffect, useRef, useState } from 'react';
+import { extensionOf, type AssetsApi } from '../lib/assets';
 import type { Asset, AssetKind } from '../types';
 import { Icon, type IconName } from './Icon';
 
@@ -15,36 +15,60 @@ export function kindIcon(kind: AssetKind | undefined): IconName {
     return (kind && kindIcons[kind]) || 'file';
 }
 
-/**
- * An asset's preview in a box of fixed shape, so nothing moves while the
- * image loads: the original image scaled down (there are no server-side
- * thumbnails), or an icon and the file's extension.
- */
+/** Resolve thumbnails near the viewport. Detail views use the original. */
 export function AssetThumb({
     asset,
+    api,
     fit = 'cover',
     className = 'aspect-square',
     iconClass = 'size-7',
 }: {
-    asset: Pick<Asset, 'kind' | 'name' | 'url'>;
+    asset: Asset;
+    api?: Pick<AssetsApi, 'thumbnail'>;
     fit?: 'cover' | 'contain';
     className?: string;
     iconClass?: string;
 }) {
-    const [failed, setFailed] = useState(false);
+    const box = useRef<HTMLDivElement>(null);
+    const [preview, setPreview] = useState<{ key: string; url: string }>();
     const ext = extensionOf(asset.name).toUpperCase();
-    const image = asset.kind === 'image' && !failed;
+    const key = JSON.stringify([asset.path, asset.modified_at, asset.size, asset.url]);
+    const [failed, setFailed] = useState('');
+    const image = asset.kind === 'image';
+    const thumbnail = api && image && ['JPEG', 'JPG', 'PNG'].includes(ext) && typeof IntersectionObserver !== 'undefined';
+    const src = thumbnail ? (preview?.key === key ? preview.url : '') : asset.url;
+
+    useEffect(() => {
+        if (!thumbnail || !api || !box.current) return;
+        const controller = new AbortController();
+        const observer = new IntersectionObserver((entries) => {
+            if (!entries.some((entry) => entry.isIntersecting)) return;
+            observer.disconnect();
+            api.thumbnail(asset.path, controller.signal).then(
+                (url) => { if (!controller.signal.aborted) setPreview({ key, url }); },
+                () => { if (!controller.signal.aborted) setPreview({ key, url: asset.url }); },
+            );
+        }, { rootMargin: '100px' });
+        observer.observe(box.current);
+        return () => {
+            observer.disconnect();
+            controller.abort();
+        };
+    }, [api, asset.path, asset.url, key, thumbnail]);
 
     return (
-        <div className={`relative overflow-hidden bg-sunken ${className}`}>
-            {image ? (
+        <div ref={box} className={`relative overflow-hidden bg-sunken ${className}`}>
+            {image && src && failed !== key ? (
                 <img
-                    src={asset.url}
+                    src={src}
                     alt=""
                     loading="lazy"
                     decoding="async"
                     draggable={false}
-                    onError={() => setFailed(true)}
+                    onError={() => {
+                        if (src !== asset.url) setPreview({ key, url: asset.url });
+                        else setFailed(key);
+                    }}
                     className={`absolute inset-0 size-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`}
                 />
             ) : (

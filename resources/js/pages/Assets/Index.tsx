@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AssetDetails, CopyButton } from '../../components/AssetDetails';
+import { AssetEditor } from '../../components/AssetEditor';
 import { AssetThumb } from '../../components/AssetThumb';
 import { Dialog } from '../../components/Dialog';
 import { EmptyState } from '../../components/EmptyState';
@@ -218,7 +219,7 @@ export default function AssetsIndex() {
                                             className="group flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-left transition-colors hover:border-line-strong"
                                             aria-label={`${asset.name}, ${formatBytes(asset.size)}. Show details`}
                                         >
-                                            <AssetThumb asset={asset} className="aspect-square w-full" />
+                                            <AssetThumb asset={asset} api={api} className="aspect-square w-full" />
                                             <span className="block w-full px-2.5 pt-2 pb-0.5">
                                                 <span className="block truncate text-sm font-medium text-ink group-hover:text-accent" title={asset.name}>
                                                     {asset.name}
@@ -289,7 +290,7 @@ export default function AssetsIndex() {
                                                         onClick={() => setDetail(asset)}
                                                         className="flex w-full items-center gap-3 rounded text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
                                                     >
-                                                        <AssetThumb asset={asset} className="size-10 shrink-0 rounded-md ring-1 ring-line" iconClass="size-4" />
+                                                        <AssetThumb asset={asset} api={api} className="size-10 shrink-0 rounded-md ring-1 ring-line" iconClass="size-4" />
                                                         <span className="min-w-0">
                                                             <span className="block truncate font-medium text-ink group-hover:text-accent">{asset.name}</span>
                                                             <span className="block truncate text-xs text-subtle sm:hidden">{formatBytes(asset.size)}</span>
@@ -339,6 +340,11 @@ export default function AssetsIndex() {
 
             <DetailDialog
                 asset={detail}
+                api={api}
+                onChange={(asset) => {
+                    setDetail((current) => current === detail ? asset : current);
+                    reload();
+                }}
                 onClose={() => setDetail(null)}
                 onDelete={
                     can.assets.delete
@@ -368,15 +374,17 @@ export default function AssetsIndex() {
     );
 }
 
-function DetailDialog({ asset, onClose, onDelete }: { asset: Asset | null; onClose: () => void; onDelete?: (asset: Asset) => void }) {
-    // Keep showing the asset while the dialog closes.
-    const [shown, setShown] = useState(asset);
-    useEffect(() => {
-        if (asset) setShown(asset);
-    }, [asset]);
+function DetailDialog({ asset: shown, api, onClose, onDelete, onChange }: {
+    asset: Asset | null;
+    api: AssetsApi;
+    onClose: () => void;
+    onDelete?: (asset: Asset) => void;
+    onChange: (asset: Asset) => void;
+}) {
+    const [saving, setSaving] = useState(false);
 
     return (
-        <Dialog open={asset !== null} onClose={onClose} labelledBy="asset-detail-title" size="lg">
+        <Dialog open={shown !== null} onClose={onClose} labelledBy="asset-detail-title" size="lg">
             {shown && (
                 <>
                     <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3">
@@ -389,10 +397,11 @@ function DetailDialog({ asset, onClose, onDelete }: { asset: Asset | null; onClo
                     </div>
                     <div className="p-5">
                         <AssetDetails asset={shown} />
+                        <AssetEditor key={shown.path} asset={shown} api={api} onChange={onChange} onBusy={setSaving} />
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-line bg-sunken px-5 py-3">
                         {onDelete ? (
-                            <button type="button" className="sk-btn sk-btn-danger" onClick={() => onDelete(shown)}>
+                            <button type="button" className="sk-btn sk-btn-danger" disabled={saving} onClick={() => onDelete(shown)}>
                                 <Icon name="trash" />
                                 Delete
                             </button>
