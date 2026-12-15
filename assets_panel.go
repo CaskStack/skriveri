@@ -33,6 +33,9 @@ func (c *CMS) assetRoutes(panel *routing.Router) {
 	api.Get("/assets/browse", c.assetsBrowse).Name("assets.browse")
 	api.Get("/assets/lookup", c.assetsLookup).Name("assets.lookup")
 	api.Get("/assets/references", c.assetsReferences).Name("assets.references")
+	api.Get("/assets/thumbnail", c.assetsThumbnail).Name("assets.thumbnail")
+	api.Post("/assets/metadata", c.assetsMetadata).Name("assets.metadata")
+	api.Post("/assets/move", c.assetsMove).Name("assets.move")
 	api.Post("/assets", c.assetsStore).Name("assets.store").
 		// Each file may have AssetMaxSize bytes; the form around them
 		// gets a mebibyte.
@@ -170,6 +173,53 @@ func (c *CMS) assetsReferences(r *web.Request) *web.Response {
 	return web.JSON(map[string]any{"references": out})
 }
 
+// assetsThumbnail resolves the current image on demand. The URL of the
+// variant can be cached, but a replacement may change the URL at any time.
+func (c *CMS) assetsThumbnail(r *web.Request) *web.Response {
+	url, err := c.AssetThumbnail(r, r.URL.Query().Get("path"))
+	if err != nil {
+		return assetFailure(err)
+	}
+
+	return web.JSON(map[string]string{"url": url}).WithHeader("Cache-Control", "private, no-store")
+}
+
+// assetsMetadata replaces both fields. An omitted value must not silently
+// clear an editor's existing description.
+func (c *CMS) assetsMetadata(r *web.Request) *web.Response {
+	var body struct {
+		Path    string  `json:"path"`
+		Alt     *string `json:"alt"`
+		Caption *string `json:"caption"`
+	}
+	if err := r.BindInto(&body); err != nil || body.Alt == nil || body.Caption == nil || body.Path == "" {
+		return assetJSONError(http.StatusBadRequest, codeInvalidArgumentsJSON, "Send the asset path, alt text and caption. Use an empty string to clear a field.", nil)
+	}
+	a, err := c.SetAssetMetadata(r, body.Path, *body.Alt, *body.Caption)
+	if err != nil {
+		return assetFailure(err)
+	}
+
+	return web.JSON(map[string]any{"asset": assetJSON(a)})
+}
+
+// assetsMove renames a file or moves it into a different folder.
+func (c *CMS) assetsMove(r *web.Request) *web.Response {
+	var body struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	if err := r.BindInto(&body); err != nil || body.From == "" || body.To == "" {
+		return assetJSONError(http.StatusBadRequest, codeInvalidArgumentsJSON, "Send the current path and the new path, including the file name.", nil)
+	}
+	a, err := c.MoveAsset(r, body.From, body.To)
+	if err != nil {
+		return assetFailure(err)
+	}
+
+	return web.JSON(map[string]any{"asset": assetJSON(a)})
+}
+
 // assetsStore answers POST /assets, a multipart form with dir and files[],
 // by storing every file, or none.
 func (c *CMS) assetsStore(r *web.Request) *web.Response {
@@ -296,6 +346,9 @@ func assetErrorResponse(err error, status int) *web.Response {
 			st = status
 		}
 		msg := assetPanelMessage(aerr)
+		if aerr.Field == "to" {
+			msg = sentence(aerr.Message)
+		}
 		var fields map[string][]string
 		if st == http.StatusUnprocessableEntity && aerr.Field != "" {
 			fields = map[string][]string{aerr.Field: {msg}}

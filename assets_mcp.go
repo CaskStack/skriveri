@@ -42,3 +42,19 @@ func (s mcpService) DeleteAssetJSON(ctx context.Context, path string) (map[strin
 
 	return map[string]any{"deleted": path, "references": list}, nil
 }
+
+func (s mcpService) SetAssetMetadataJSON(ctx context.Context, path, alt, caption string) (map[string]any, error) {
+	a, err := s.CMS.SetAssetMetadata(ctx, path, alt, caption)
+	if err != nil {
+		return nil, err
+	}
+	return assetJSON(a), nil
+}
+
+func (s mcpService) MoveAssetJSON(ctx context.Context, path, to string) (map[string]any, error) {
+	a, err := s.CMS.MoveAsset(ctx, path, to)
+	if err != nil {
+		return nil, err
+	}
+	return assetJSON(a), nil
+}

@@ -199,7 +199,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	a := connect(t, mcp.Options{Version: "test"})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "create_entry", "delete_asset", "delete_entry", "delete_form", "delete_navigation", "delete_submission", "delete_term", "end_preview", "get_collection", "get_entry", "get_form", "get_global", "get_navigation", "get_page_tree", "get_revision", "get_submission", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_navigations", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "move_page", "patch_entry", "patch_global", "preview_entry", "rename_term", "restore_revision", "save_form", "save_navigation", "save_page_tree", "save_term", "update_entry", "update_global", "upload_asset"}
+	want := []string{"asset_variant", "content_problems", "create_entry", "delete_asset", "delete_entry", "delete_form", "delete_navigation", "delete_submission", "delete_term", "end_preview", "get_collection", "get_entry", "get_form", "get_global", "get_navigation", "get_page_tree", "get_revision", "get_submission", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_navigations", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "move_asset", "move_page", "patch_entry", "patch_global", "preview_entry", "rename_term", "restore_revision", "save_form", "save_navigation", "save_page_tree", "save_term", "set_asset_metadata", "update_entry", "update_global", "upload_asset"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -207,7 +207,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	if init.ServerInfo.Name != "skriveri" || init.ServerInfo.Version != "test" {
 		t.Fatalf("server info = %+v", init.ServerInfo)
 	}
-	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "asset_type_not_allowed", "list_globals", "list_navigations", "get_page_tree", "move_page", "save_page_tree", "update_global", "patch_entry", "patch_global", "invalid_patch", "preview_entry"} {
+	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "move_asset", "set_asset_metadata", "asset_variant", "asset_type_not_allowed", "list_globals", "list_navigations", "get_page_tree", "move_page", "save_page_tree", "update_global", "patch_entry", "patch_global", "invalid_patch", "preview_entry"} {
 		if !strings.Contains(init.Instructions, s) {
 			t.Errorf("instructions do not mention %q:\n%s", s, init.Instructions)
 		}

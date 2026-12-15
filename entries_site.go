@@ -474,6 +474,8 @@ func (e *SiteEntry) Shows(other *content.Entry) bool {
 //
 //	{{with .Entry.Asset "cover"}}<img src="{{.URL}}" alt="">{{end}}
 type SiteAsset struct {
+	// Alt and Caption are plain text supplied by an editor.
+	Alt, Caption string
 	// Path is relative to the assets root, such as "images/cover.jpg".
 	Path string
 	// Name is the file's name, such as "cover.jpg".
@@ -490,7 +492,7 @@ type SiteAsset struct {
 }
 
 // Assets returns the assets an assets field names, in the field's order,
-// with their public URLs. It reads no files: a path whose file is gone
+// with their public URLs. It reads metadata but no media bytes. A path whose file is gone
 // still has a URL, and a path that is not a valid asset path (such as one
 // to a hidden file) is left out. It fails when the assets disk can't give
 // public URLs.

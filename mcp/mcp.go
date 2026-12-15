@@ -207,7 +207,7 @@ New entries are drafts unless you pass status "published"; publish only when you
 	b.WriteString(`
 Assets are uploaded files, such as images and PDFs. An entry's assets field holds their paths, relative to the assets root, such as "images/cover.jpg". list_assets lists a folder's files with their public URLs.`)
 	if !readOnly {
-		b.WriteString(` upload_asset stores a file sent as base64 (at most 5 MiB) under a safe name that never overwrites another, and returns the path to use; delete_asset deletes one and lists the entries that still name it.`)
+		b.WriteString(` upload_asset stores a file sent as base64 (at most 5 MiB) under a safe name that never overwrites another, and returns the path to use; delete_asset deletes one and lists the entries that still name it. Use set_asset_metadata to replace both alt and caption, move_asset to change the path, and asset_variant to cache a resized JPEG or PNG and return its URL.`)
 	}
 	b.WriteString("\n")
 	b.WriteString(`

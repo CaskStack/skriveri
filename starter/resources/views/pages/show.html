@@ -6,6 +6,12 @@
         <h1>{{.Entry.Title}}</h1>
         {{with .Entry.Get "description"}}<p class="lead">{{.}}</p>{{end}}
     </header>
+    {{with .Entry.Asset "cover"}}{{if .IsImage}}
+    <figure class="block-image">
+        <img src="{{.URL}}" alt="{{.Alt}}" style="max-width:100%;height:auto">
+        {{with .Caption}}<figcaption>{{.}}</figcaption>{{end}}
+    </figure>
+    {{end}}{{end}}
     <div class="prose">
         {{.Entry.Content}}
     </div>

@@ -286,6 +286,9 @@ func TestTheAssetEndpointsAreBehindTheGate(t *testing.T) {
 	api.Get("/cp/assets/browse").AssertForbidden()
 	api.Get("/cp/assets/lookup?path=a.png").AssertForbidden()
 	api.Get("/cp/assets/references?path=a.png").AssertForbidden()
+	api.Get("/cp/assets/thumbnail?path=a.png").AssertForbidden()
+	api.PostJSON("/cp/assets/metadata", map[string]any{"path": "a.png", "alt": "", "caption": ""}).AssertForbidden()
+	api.PostJSON("/cp/assets/move", map[string]any{"from": "a.png", "to": "b.png"}).AssertForbidden()
 	upload(s, "", file("a.txt", "x")).AssertForbidden()
 	api.PostJSON("/cp/assets/folders", map[string]any{"name": "a"}).AssertForbidden()
 	api.Delete("/cp/assets?path=a.txt").AssertForbidden()
@@ -350,4 +353,21 @@ func TestAnUnknownAssetsDiskIsUnavailable(t *testing.T) {
 	s := newSite(t, laraveltest.Env(map[string]string{"SKRIVERI_ASSETS_DISK": "media"}))
 	s.Command("skriveri:doctor --json").AssertFailed().AssertOutputContains(`there is no storage disk named \"media\"`)
 	asJSON(s.Client).Get("/cp/assets/browse").AssertOK().AssertJSONPath("available", false)
+}
+
+func TestAssetDetailsAndMovesInPanel(t *testing.T) {
+	t.Parallel()
+	s := assetSite(t)
+	upload(s, "", pngFile("lake.png")).AssertCreated()
+	api := asJSON(s.Client)
+	api.Get("/cp/assets/thumbnail?path=lake.png").AssertOK().
+		AssertJSONPathWhere("url", func(u string) bool { return u != "" })
+	api.PostJSON("/cp/assets/metadata", map[string]any{"path": "lake.png", "alt": "Mountain lake", "caption": "June"}).
+		AssertOK().AssertJSONPath("asset.alt", "Mountain lake").AssertJSONPath("asset.caption", "June")
+	api.PostJSON("/cp/assets/metadata", map[string]any{"path": "lake.png", "alt": ""}).AssertStatus(400)
+	api.PostJSON("/cp/assets/move", map[string]any{"from": "lake.png", "to": "shore.png"}).
+		AssertOK().AssertJSONPath("asset.path", "shore.png").AssertJSONPath("asset.caption", "June")
+	api.Get("/cp/assets/browse").AssertOK().AssertJSONPath("assets.0.alt", "Mountain lake")
+	api.PostJSON("/cp/assets/metadata", map[string]any{"path": "shore.png", "alt": "", "caption": ""}).
+		AssertOK().AssertJSONPath("asset.alt", "").AssertJSONPath("asset.caption", "")
 }

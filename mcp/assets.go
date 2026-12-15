@@ -57,7 +57,7 @@ func (t *tools) registerAssets(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolListAssets,
 		Title:       "List assets",
-		Description: "List a folder of assets (uploaded files such as images and PDFs): its folders and its files, each with path, name, dir, url (its public URL), size in bytes, mime, kind (image, video, audio, document, or other), modified_at, and for JPEG, PNG, and GIF images width and height. An entry's assets field holds asset paths, such as \"images/cover.jpg\", relative to the assets root.",
+		Description: "List a folder of assets (uploaded files such as images and PDFs): its folders and its files, each with path, name, dir, url (its public URL), alt text, caption, size in bytes, mime, kind (image, video, audio, document, or other), modified_at, and for JPEG, PNG, and GIF images width and height. An entry's assets field holds asset paths, such as \"images/cover.jpg\", relative to the assets root.",
 		InputSchema: objectSchema(map[string]any{
 			"dir": prop("string", "The folder, relative to the assets root, such as \"images\" or \"images/2024\"; the root when omitted or \"\"."),
 		}),
@@ -66,6 +66,7 @@ func (t *tools) registerAssets(add func(*sdk.Tool, handler), readOnly bool) {
 	if readOnly {
 		return
 	}
+	t.registerAssetEdits(add)
 	add(&sdk.Tool{
 		Name:        ToolUploadAsset,
 		Title:       "Upload an asset",
@@ -206,4 +207,125 @@ func assetFailure(err error) *toolError {
 	}
 
 	return &toolError{Code: aerr.Code, Message: msg, Details: details}
+}
+
+// Additional asset tools for services supporting metadata, moves and image variants.
+const (
+	ToolSetAssetMetadata = "set_asset_metadata"
+	ToolMoveAsset        = "move_asset"
+	ToolAssetVariant     = "asset_variant"
+)
+
+// AssetEditService extends AssetService without requiring custom services
+// providing only the original three asset tools to implement new methods.
+type AssetEditService interface {
+	AssetService
+	SetAssetMetadataJSON(ctx context.Context, path, alt, caption string) (map[string]any, error)
+	MoveAssetJSON(ctx context.Context, path, to string) (map[string]any, error)
+	AssetVariant(ctx context.Context, path string, width, height int) (string, error)
+}
+
+func (t *tools) registerAssetEdits(add func(*sdk.Tool, handler)) {
+	svc, ok := t.svc.(AssetEditService)
+	if !ok {
+		return
+	}
+	no, yes := false, true
+	path := func() map[string]any {
+		return prop("string", "Existing asset path relative to the assets root, such as images/cover.jpg.")
+	}
+	add(&sdk.Tool{
+		Name:        ToolSetAssetMetadata,
+		Title:       "Set asset metadata",
+		Description: "Replace the asset's alt text and caption. Read list_assets first to retain existing values. Empty strings clear fields.",
+		InputSchema: objectSchema(map[string]any{
+			"path":    path(),
+			"alt":     prop("string", "Alternative text for screen readers."),
+			"caption": prop("string", "Caption for display with the asset."),
+		}, "path", "alt", "caption"),
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
+	}, func(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+		var args struct {
+			Path    string  `json:"path"`
+			Alt     *string `json:"alt"`
+			Caption *string `json:"caption"`
+		}
+		if err := decode(raw, &args); err != nil {
+			return nil, err
+		}
+		if err := requireArg("path", args.Path, "images/cover.jpg"); err != nil {
+			return nil, err
+		}
+		if args.Alt == nil {
+			return nil, invalidArgs("alt", "Provide alt text or an empty string to clear it.")
+		}
+		if args.Caption == nil {
+			return nil, invalidArgs("caption", "Provide a caption or an empty string to clear it.")
+		}
+		asset, err := svc.SetAssetMetadataJSON(ctx, args.Path, *args.Alt, *args.Caption)
+		if err != nil {
+			return nil, err
+		}
+		return success("Asset metadata saved.", map[string]any{"asset": asset}), nil
+	})
+	add(&sdk.Tool{
+		Name:        ToolMoveAsset,
+		Title:       "Move an asset",
+		Description: "Rename or move an asset to a free path. Update any hard-coded URLs separately.",
+		InputSchema: objectSchema(map[string]any{
+			"path": path(),
+			"to":   prop("string", "Full destination path with the same file extension."),
+		}, "path", "to"),
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
+	}, func(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+		var args struct {
+			Path string `json:"path"`
+			To   string `json:"to"`
+		}
+		if err := decode(raw, &args); err != nil {
+			return nil, err
+		}
+		if err := requireArg("path", args.Path, "images/cover.jpg"); err != nil {
+			return nil, err
+		}
+		if err := requireArg("to", args.To, "images/hero.jpg"); err != nil {
+			return nil, err
+		}
+		asset, err := svc.MoveAssetJSON(ctx, args.Path, args.To)
+		if err != nil {
+			return nil, err
+		}
+		return success("Asset moved.", map[string]any{"asset": asset}), nil
+	})
+	bound := func() map[string]any {
+		return map[string]any{"type": "integer", "minimum": 0, "maximum": 2048, "description": "Maximum pixels. Zero or omitted leaves this dimension proportional."}
+	}
+	add(&sdk.Tool{
+		Name:        ToolAssetVariant,
+		Title:       "Resize an image",
+		Description: "Return the public URL of a cached JPEG or PNG variant. Give at least one positive dimension. The original stays unchanged.",
+		InputSchema: objectSchema(map[string]any{
+			"path":   path(),
+			"width":  bound(),
+			"height": bound(),
+		}, "path"),
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, IdempotentHint: true, OpenWorldHint: &no},
+	}, func(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+		var args struct {
+			Path   string `json:"path"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+		}
+		if err := decode(raw, &args); err != nil {
+			return nil, err
+		}
+		if err := requireArg("path", args.Path, "images/cover.jpg"); err != nil {
+			return nil, err
+		}
+		url, err := svc.AssetVariant(ctx, args.Path, args.Width, args.Height)
+		if err != nil {
+			return nil, err
+		}
+		return success("Image variant ready.", map[string]any{"url": url}), nil
+	})
 }

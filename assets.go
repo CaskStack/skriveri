@@ -56,6 +56,8 @@ const maxAssetLookups = 100
 
 // Asset is a file below the assets root.
 type Asset struct {
+	// Alt and Caption are plain text supplied by an editor.
+	Alt, Caption string
 	// Path is relative to the assets root, with forward slashes, such as
 	// "images/cover.jpg": what an assets field stores.
 	Path string
@@ -384,7 +386,9 @@ func (c *CMS) assetInfo(ctx context.Context, disk *disks.Disk, p string) (*Asset
 	if dir == "." {
 		dir = ""
 	}
-	a := &Asset{
+	meta,err:=c.assetMetadata(ctx,p)
+ if err!=nil{return nil,err}
+ a := &Asset{Alt:meta.Alt, Caption:meta.Caption,
 		Path:       p,
 		Name:       name,
 		Dir:        dir,
@@ -528,7 +532,9 @@ func (c *CMS) storeAssets(ctx context.Context, dir string, uploads []AssetUpload
 			undo()
 			return nil, err
 		}
-		if err := disk.WriteStream(ctx, c.diskPath(p), f.content); err != nil {
+		// An externally removed file may have left metadata behind.
+        if err:=c.deleteAssetMetadata(ctx,p);err!=nil{undo();return nil,err}
+        if err := disk.WriteStream(ctx, c.diskPath(p), f.content); err != nil {
 			undo()
 			return nil, fmt.Errorf("skriveri: storing asset %q on disk %q: %w", p, c.cfg.AssetsDisk, err)
 		}
@@ -731,7 +737,8 @@ func (c *CMS) DeleteAsset(ctx context.Context, p string) error {
 		return assetNotFound("path", p, "asset")
 	}
 
-	return disk.Delete(ctx, c.diskPath(p))
+	if err:=disk.Delete(ctx,c.diskPath(p));err!=nil{return err}
+ return c.deleteAssetMetadata(ctx,p)
 }
 
 // DeleteAssetFolder deletes an empty folder below the assets root. A
@@ -1026,5 +1033,7 @@ func (c *CMS) siteAsset(ctx context.Context, p string) (SiteAsset, error) {
 	ext := content.AssetExtension(p)
 	kind := content.AssetKind(ext)
 
-	return SiteAsset{Path: p, Name: path.Base(p), URL: url, MIME: content.AssetMIME(ext), Kind: kind, IsImage: kind == content.KindImage}, nil
+	meta,err:=c.assetMetadata(ctx,p)
+ if err!=nil{return SiteAsset{},err}
+ return SiteAsset{Alt:meta.Alt,Caption:meta.Caption,Path: p, Name: path.Base(p), URL: url, MIME: content.AssetMIME(ext), Kind: kind, IsImage: kind == content.KindImage}, nil
 }

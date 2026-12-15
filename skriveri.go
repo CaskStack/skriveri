@@ -274,6 +274,8 @@ type CMS struct {
 	// assetMu serialises the asset changes that choose a free name or
 	// check a folder, so two uploads in one process never pick one name.
 	assetMu sync.Mutex
+	// imageMu limits the memory used by concurrent image transforms.
+	imageMu sync.Mutex
 
 	// navigationMu serialises the create-or-edit decision with menu writes.
 	navigationMu sync.Mutex
