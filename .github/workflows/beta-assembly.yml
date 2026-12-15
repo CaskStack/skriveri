@@ -1,0 +1,62 @@
+name: Check beta candidate
+on:
+  push:
+    branches: [codex/beta-assembly]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build control panel
+        working-directory: resources
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+      - name: Check services and starter
+        run: |
+          gofmt -w $(git ls-files '*.go')
+          go test -run 'Asset|MCP|ReadOnly|ServerLists|Starter' ./... 
+          go vet ./...
+          cd starter
+          go work init . ..
+          go test ./...
+          go build -o app .
+      - name: Test editing and publication
+        if: hashFiles('beta.cjs') != ''
+        run: |
+          cd starter
+          cp .env.example .env
+          ./app key:generate >/dev/null
+          ./app migrate --force
+          export PASS=$(openssl rand -hex 24)
+          ./app user:create editor@example.test --password="$PASS" >/dev/null
+          ./app serve > /tmp/serve.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8000/up
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          mkdir -p "$GITHUB_WORKSPACE/docs/screenshots"
+          node < "$GITHUB_WORKSPACE/beta.cjs"
+      - name: Record generated files on assembly branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u -- '*.go' dist/
+          if test -d docs/screenshots; then git add docs/screenshots; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Format Go and capture built assets for verification"
+            git push origin HEAD:refs/heads/codex/beta-assembly
+          fi
