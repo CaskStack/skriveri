@@ -702,6 +702,7 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 - **No server files.** `upload_asset` takes the file's bytes in the call; no tool reads a path on the server's disk, and asset paths can't climb out of the assets root or reach hidden files.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.
+- **Check automatic commits.** On a flat-file site with [Git integration](git-integration.md) enabled, MCP writes appear under `MCP` and console writes under `console`. A private working copy enters history only on publication. Check the application log if a saved change is missing from Git.
 - **Undo with revisions or Git.** With `revisions: true` on a collection or global set, every change an agent makes is recorded with its message and can be restored from the panel, the console (`skriveri:revision:restore`), or the agent itself, deleted entries included. With flat-file content in Git, every change is also a reviewable diff. With the database driver, back the database up, or snapshot it as files with `skriveri:export --with-revisions`.
 
 - **Limits when you want them.** An extension can hold every tool to rules of its own, such as Skriveri Pro's role for agents (drafts in one collection only, say).

@@ -60,6 +60,9 @@ func (c *CMS) Store() (storage.Store, error) {
 
 		return c.store, nil
 	}
+	if c.cfg.GitEnabled {
+		opts = append(opts, flatfile.WithContentWritten(c.commitContent))
+	}
 	s, err := flatfile.Open(c.cfg.ContentPath, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: cannot open the content store at %s (SKRIVERI_CONTENT_PATH): %w", c.cfg.ContentPath, err)
@@ -203,6 +206,7 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 			out = append(out, c.databaseProblem(err))
 		}
 	}
+	out = append(out, c.gitProblems(ctx)...)
 	out = append(out, c.revisionProblems(ctx, s)...)
 	out = append(out, c.formProblems(ctx, s)...)
 	out = append(out, c.assetProblems(ctx)...)

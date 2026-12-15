@@ -191,7 +191,11 @@ func TestTheDriverSettingIsChecked(t *testing.T) {
 		return err
 	}
 
-	err := start(map[string]string{"SKRIVERI_DRIVER": "mongo"}, nil)
+	err := start(map[string]string{"SKRIVERI_DRIVER": "database", "SKRIVERI_GIT_ENABLED": "true"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "SKRIVERI_GIT_ENABLED") {
+		t.Errorf("database with Git: got %v, want a flat-file configuration error", err)
+	}
+	err = start(map[string]string{"SKRIVERI_DRIVER": "mongo"}, nil)
 	if err == nil || !strings.Contains(err.Error(), `SKRIVERI_DRIVER is "mongo"`) || !strings.Contains(err.Error(), "flatfile") || !strings.Contains(err.Error(), "database") {
 		t.Errorf("an unknown driver: got %v, want an error naming flatfile and database", err)
 	}

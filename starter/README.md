@@ -110,7 +110,7 @@ A form file names its recipients and doesn't read `.env`. Sending also needs a r
 
 ## Storing entries in the database
 
-Entries are files by default, which suits content you keep in Git. To keep them in the SQLite database instead (collections and blueprints stay files):
+Entries are files by default. [Git integration](../docs/git-integration.md) can commit each content change locally with the signed-in editor’s name and email. Use the workspace instructions in the guide when trying a release tag. To keep them in the SQLite database instead (collections and blueprints stay files):
 
 ```bash
 # 1. In .env, uncomment SKRIVERI_DRIVER=database

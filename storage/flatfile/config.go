@@ -57,10 +57,11 @@ func (r collectionRepo) Save(ctx context.Context, c *content.Collection) error {
 	if err != nil {
 		return err
 	}
+	before := s.configSnapshot(path)
 	if err := content.SaveCollection(path, c); err != nil {
 		return err
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 func (r collectionRepo) Delete(ctx context.Context, handle string) error {
@@ -84,10 +85,11 @@ func (r collectionRepo) Delete(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
+	before := s.configSnapshot(path)
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("skriveri: cannot delete collection %q: %w", handle, err)
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 // blueprintRepo implements storage.BlueprintRepository.
@@ -145,10 +147,11 @@ func (r blueprintRepo) Save(ctx context.Context, b *content.Blueprint) error {
 	if err != nil {
 		return err
 	}
+	before := s.configSnapshot(path)
 	if err := content.SaveBlueprint(path, b); err != nil {
 		return err
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 func (r blueprintRepo) Delete(ctx context.Context, handle string) error {
@@ -175,8 +178,9 @@ func (r blueprintRepo) Delete(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
+	before := s.configSnapshot(path)
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("skriveri: cannot delete blueprint %q: %w", handle, err)
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }

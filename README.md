@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 0.8.0 is a public beta.** [Try full-text search](docs/full-text-search.md), [review upgrade notes and limits](docs/full-text-search.md#upgrade-from-v070) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 0.9.0 is a public beta.** [Try Git integration](docs/git-integration.md), [review upgrade notes and limits](docs/git-integration.md#upgrade-from-v080) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -20,6 +20,8 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Taxonomies](#taxonomies)
 - [Global sets](#global-sets)
 - [Storage drivers](#storage-drivers)
+- [Git integration](docs/git-integration.md)
+- [Full-text search](docs/full-text-search.md)
 - [Assets](#assets)
 - [Forms](#forms)
 - [Console commands](#console-commands)
@@ -97,6 +99,7 @@ Run these from your application's directory: Skriveri finds its content in `cont
 | `SKRIVERI_DRIVER` | `flatfile` | Where entries are stored: `flatfile` (Markdown files) or `database` (your application's database). See [Storage drivers](#storage-drivers). |
 | `SKRIVERI_DB_CONNECTION` | (none) | With the database driver, the named database connection (one of `config.Database.Connections`) to store entries in, instead of the default database. |
 | `SKRIVERI_CONTENT_PATH` | `content` | The directory that holds collections and blueprints, and with the flat-file driver the entries too. A relative path is resolved against your application's base path (the directory with `go.mod` while you develop, or `APP_BASE_PATH`). |
+| `SKRIVERI_GIT_ENABLED` | `false` | Record local [Git commits](docs/git-integration.md) with the editor as author. Requires the built-in flat-file store and a writable checkout. |
 | `SKRIVERI_WATCH` | `true` | Watches the content directory, so files changed outside the application (a `git pull`, an editor, an agent) show up without a restart. Turn it off in tests. |
 | `SKRIVERI_MARKDOWN_UNSAFE_HTML` | `false` | Lets raw HTML in Markdown fields through to your public pages. Turn it on only when everyone who writes content is trusted. |
 | `SKRIVERI_REVISIONS_PATH` | `storage/skriveri/revisions` | With the flat-file driver, the directory that keeps revisions (the history of entries and global sets that have them on), outside the content directory. See [Revisions](#revisions). |

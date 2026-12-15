@@ -80,10 +80,11 @@ func (r pageTreeRepo) Save(ctx context.Context, n *content.PageTree) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	path := s.siteConfigPath("trees", n.Collection, n.Site)
+	before := s.configSnapshot(path)
 	if err := s.writeSiteConfig("trees", n.Collection, n.Site, data); err != nil {
 		return &content.ConfigError{Kind: content.KindPageTree, Handle: n.Collection, File: path, Err: err}
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 func (r pageTreeRepo) Delete(ctx context.Context, collection, site string) error {
@@ -96,8 +97,10 @@ func (r pageTreeRepo) Delete(ctx context.Context, collection, site string) error
 	if _, ok := s.idx.pageTrees[siteConfigKey{collection, site}]; !ok {
 		return &storage.NotFoundError{Kind: content.KindPageTree, Key: collection}
 	}
+	path := s.siteConfigPath("trees", collection, site)
+	before := s.configSnapshot(path)
 	if err := s.removeSiteConfig("trees", collection, site); err != nil {
 		return fmt.Errorf("skriveri: cannot delete page tree %q in site %q: %w", collection, site, err)
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }

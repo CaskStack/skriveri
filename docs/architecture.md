@@ -575,12 +575,15 @@ The [search guide](full-text-search.md) describes the optional `EntryQuery.FullT
 
 Saving and reindexing update both search projections. An unavailable word document, incompatible field definition, custom type, oversized query or InnoDB transaction can require the Go evaluator. This preserves count, ordering and paging. The editor service adds top-level text, textarea and Markdown fields in full-text mode.
 
+## Git integration
+
+The built-in flat-file store reports changed paths under its write lock after updating the content index. With [Git integration](git-integration.md) enabled, the CMS takes attribution from the caller and records the files locally. An isolated index starts from HEAD. A second index retains unrelated staged work. The branch update checks the prior commit. A Git failure leaves the content save intact and adds a warning. Each store serializes its own writes, so a checkout needs one writer.
+
 ## What's next
 
-1. Git integration: commit panel and agent changes to the content directory, with the editor as author, for the flat-file driver.
-2. Static caching: serve rendered pages from a cache, invalidated on save (a page cache must skip requests with `skriveri_preview`; see [rendering.md](rendering.md#live-preview)).
-3. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
-4. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
+1. Static caching: serve rendered pages from a cache, invalidated on save (a page cache must skip requests with `skriveri_preview`; see [rendering.md](rendering.md#live-preview)).
+2. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
+3. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
 
 Not yet placed in that order: previews of global sets and terms; hierarchical and per-collection taxonomies; and forms (multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`).
 
