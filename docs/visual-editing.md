@@ -30,4 +30,6 @@ ProseMirror provides structured selections, transactions, keyboard commands, lis
 
 The [control-panel tests](../resources/js/fields/VisualEditor.test.tsx) cover opt-in behavior, validation and discard. The [browser journey](../scripts/editor/journey.cjs) uses an isolated practice blueprint for the candidate. The published module runs the original journey until its version advances.
 
-Still open for this milestone are richer block and asset integration, reference-aware internal links, real Word and Google Docs paste sessions, human keyboard and screen-reader evaluation, and end-to-end search, API and backup checks. Record human results with the [pilot guide](editor-pilot.md).
+[Cross-client tests](../visual_markdown_test.go) exercise the same Markdown through CLI and MCP updates, length limits, full-text search, rendering, API reads and export to a fresh installation from both stores.
+
+Still open for this milestone are richer block and asset integration, reference-aware internal links, real Word and Google Docs paste sessions, and human keyboard and screen-reader evaluation. Record human results with the [pilot guide](editor-pilot.md).

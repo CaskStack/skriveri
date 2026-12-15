@@ -196,7 +196,8 @@ async function run(browser) {
             await button(a,'Visual editor').click();
             await a.locator('dialog .ProseMirror strong').waitFor();
             await a.keyboard.press('Escape');
-            await a.waitForFunction(()=>document.activeElement.textContent==='Visual editor');
+            await a.getByRole('dialog',{name:'Edit Content visually'}).waitFor({state:'hidden'});
+            await a.waitForFunction(()=>document.activeElement.textContent.trim()==='Visual editor');
         }
         await visit(null);
         step('narrow layout and preview without public disclosure');
@@ -208,6 +209,7 @@ async function run(browser) {
         await a.setViewportSize({width:1440,height:900});
         await button(a,'Preview').first().click();
         await a.frameLocator('iframe:not([aria-hidden=true])').getByText(/Accessible parking/).first().waitFor();
+        if (visual) await a.frameLocator('iframe:not([aria-hidden=true])').locator('article .prose strong').filter({hasText:'Cellar hours'}).waitFor();
         await visit(null);
         await a.goto(edit);
         await a.locator('label').filter({has:a.locator('#entry-status-published')}).click();

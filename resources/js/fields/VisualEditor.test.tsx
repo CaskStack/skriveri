@@ -54,3 +54,18 @@ it('blocks excessive length and concurrent replacement', () => {
     expect(screen.getByText(/changed outside/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
 });
+
+it('returns focus on Escape and asks before abandoning a modified draft', () => {
+    render(<FieldHost field={body} initial="Hello" />);
+    const trigger = screen.getByRole('button', { name: 'Visual editor' });
+    click('Visual editor');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    click('Visual editor');
+    click('Bullets');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    click('Keep editing');
+    click('Apply changes');
+    expect(trigger).toHaveFocus();
+    expect(screen.getByLabelText('Body')).toHaveValue('- Hello');
+});

@@ -1,5 +1,5 @@
 import { VisualEditor } from './VisualEditor';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { renderMarkdown } from '../lib/markdown';
 import type { FieldProps } from './types';
 import { asString, configNumber, configString } from './util';
@@ -7,6 +7,12 @@ import { asString, configNumber, configString } from './util';
 export function MarkdownField({ field, id, value, onChange, error, describedBy }: FieldProps) {
     const [mode, setMode] = useState<'write' | 'preview'>('write');
     const [visual, setVisual] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const wasOpen = useRef(false);
+    useLayoutEffect(() => {
+        if (wasOpen.current && !visual) trigger.current?.focus({ preventScroll: true });
+        wasOpen.current = visual;
+    }, [visual]);
     const text = asString(value);
     const tab = (name: 'write' | 'preview', label: string) => (
         <button
@@ -44,7 +50,7 @@ export function MarkdownField({ field, id, value, onChange, error, describedBy }
                     {tab('preview', 'Preview')}
                 </div>
                 {field.config.visual === true ? (
-                    <button type="button" className="rounded-md px-2 py-1 text-xs font-semibold text-accent hover:bg-surface"
+                    <button ref={trigger} aria-haspopup="dialog" type="button" className="rounded-md px-2 py-1 text-xs font-semibold text-accent hover:bg-surface"
                         onClick={() => setVisual(true)}>Visual editor</button>
                 ) : <span className="pr-1.5 text-xs text-subtle">Markdown</span>}
             </div>

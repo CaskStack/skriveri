@@ -125,6 +125,13 @@ export function VisualEditor({ label, value, limit, onApply, onClose }: Props) {
 
     return createPortal(
         <dialog ref={dialog} aria-labelledby={title} onCancel={event => { event.preventDefault(); close(); }}
+            onKeyDownCapture={event => {
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    close();
+                }
+            }}
             onKeyDown={event => {
                 if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') event.preventDefault();
                 event.stopPropagation();
