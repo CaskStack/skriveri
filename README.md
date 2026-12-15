@@ -6,6 +6,7 @@ A content management system for [Laravel Go](https://laravel.com/go) application
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
+- [Documentation by task](docs/README.md)
 - [Install](#install)
 - [Quick start](#quick-start)
 - [Settings](#settings)
@@ -19,6 +20,8 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Page trees](#page-trees)
 - [Taxonomies](#taxonomies)
 - [Global sets](#global-sets)
+- [Revisions](#revisions)
+- [Working copies and scheduling](docs/working-copies.md)
 - [Storage drivers](#storage-drivers)
 - [Assets](#assets)
 - [Forms](#forms)
@@ -49,7 +52,7 @@ func Options() laravel.Options {
 }
 ```
 
-Run `go mod tidy` **after** adding the import so Go keeps the dependency and records the required checksums. For a complete example with sign-in and views, follow the [starter walkthrough](docs/public-beta.md).
+Run `go mod tidy` **after** adding the import so Go keeps the dependency and records the required checksums. For a complete example with sign-in and views, follow the [starter walkthrough](starter/README.md#install-and-run).
 
 ## Quick start
 

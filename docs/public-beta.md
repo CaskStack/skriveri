@@ -1,5 +1,7 @@
 # Skriveri 0.5.0 public beta
 
+> **Historical release guide.** The checkout below installs v0.5.0. For a new site, use the [current starter](../starter/README.md#install-and-run). If you already have the starter running, skip the checkout and follow the numbered asset steps.
+
 This release adds shared alt text and captions, file moves that update content, and cached JPEG and PNG sizes. The starter adds a **Cover image** field to pages. Existing sites can keep their blueprints and templates.
 
 ## Try it on a fresh site
