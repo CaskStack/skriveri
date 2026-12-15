@@ -15,8 +15,8 @@ import (
 	"github.com/caskstack/skriveri/content"
 )
 
-// The asset commands: skriveri:assets, skriveri:asset:add, and
-// skriveri:asset:delete. With --json they print the control panel
+// The asset commands share JSON shapes and errors across transports.
+// With --json they print the control panel
 // contract's shapes, and errors as {"error": {"code", "message", ...}} with
 // the asset error codes the panel and the MCP tools use.
 

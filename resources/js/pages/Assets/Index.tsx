@@ -342,7 +342,7 @@ export default function AssetsIndex() {
                 asset={detail}
                 api={api}
                 onChange={(asset) => {
-                    setDetail(asset);
+                    setDetail((current) => current === detail ? asset : current);
                     reload();
                 }}
                 onClose={() => setDetail(null)}

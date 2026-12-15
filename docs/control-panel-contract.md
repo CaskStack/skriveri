@@ -614,6 +614,8 @@ type Asset = {
   size: number         // bytes
   mime: string         // "image/jpeg"
   kind: AssetKind
+  alt: string          // empty for an unset or decorative description
+  caption: string      // plain text
   modified_at: string  // RFC 3339, UTC
   width?: number       // JPEG, PNG, and GIF images only (Go's standard decoders); absent otherwise
   height?: number
@@ -660,6 +662,9 @@ All under the panel's path, behind the same gate as the rest of the panel. Route
 | `GET /assets/lookup?path=a&path=b` | `skriveri.assets.lookup` | Details for selected paths | `{ assets: Record<string, Asset \| null> }`, `null` when there is no such file (or the path is not a valid asset path); at most 100 paths |
 | `POST /assets` multipart: `dir`, `files[]` | `skriveri.assets.store` | Upload one or more files into `dir` | `201 { assets: Asset[] }`, in the order sent; nothing is stored unless every file passes |
 | `POST /assets/folders` JSON `{ dir, name }` | `skriveri.assets.folders.store` | Create a folder in `dir` | `201 { folder: AssetFolder }` |
+| `GET /assets/thumbnail?path=` | `skriveri.assets.thumbnail` | Resolve a JPEG or PNG preview inside 320 × 240 pixels | `{ url: string }` |
+| `POST /assets/metadata` JSON `{ path, alt, caption }` | `skriveri.assets.metadata` | Replace both text fields, using an empty string to clear either | `{ asset: Asset }` |
+| `POST /assets/move` JSON `{ from, to }` | `skriveri.assets.move` | Rename or move the file and update structured references | `{ asset: Asset }` |
 | `GET /assets/references?path=` | `skriveri.assets.references` | Entries, global sets, and terms whose assets fields use an asset | `{ references: AssetReference[] }`: entries sorted by collection then title, then global sets, then terms; works whether or not the file exists |
 | `DELETE /assets?path=` | `skriveri.assets.destroy` | Delete an asset | `200 { deleted: string }` (the path) |
 | `DELETE /assets/folders?path=` | `skriveri.assets.folders.destroy` | Delete an empty folder | `200 { deleted: string }` (the path) |
@@ -669,6 +674,9 @@ All under the panel's path, behind the same gate as the rest of the panel. Route
 - A file or folder name is one segment: a name with a path separator (`/` or `\`), one that is `.` or `..`, or one that starts with a dot is refused with `422 asset_path_invalid` on `name` (`files.<i>` for uploads), not folded into a safe name. (Browsers send only a file's base name, so this mostly concerns other clients.)
 - Other file names are kept but made safe: lowercased; spaces become hyphens; anything but ASCII letters, digits, `-`, `_`, and `.` is dropped (accents are dropped from their letters: `Café Menu.PDF` becomes `cafe-menu.pdf`); a name with nothing left before the extension becomes `file.<ext>`. A name that is taken gets `-2`, `-3`, … before the extension; nothing is ever overwritten. Folder names follow the same rules (a folder name with nothing left is refused, and a taken folder name gets `-2` too, so the response's `folder.name` may differ from the name sent).
 - Allowed types are `upload.extensions`. Images, PDFs, audio, and video must also look like what their extension says: an HTML file named `photo.png` is refused.
+- Load thumbnail URLs only for visible and nearby images. The thumbnail endpoint requires view permission. A new image at the same path can have a different thumbnail URL. Use the original URL for full previews.
+- Editing metadata requires view and upload permissions. Alt text may contain up to 512 Unicode characters and captions up to 4,096. Both fields are required in a save. Sending two empty strings removes the metadata.
+- Moving requires view, upload and delete permissions plus permission to edit the affected content. Changing folders also requires folder management permission. Supply a lowercase destination with the original extension. Existing files are never overwritten. Check hard-coded links in Markdown and templates after moving.
 - After a change the Assets page reloads its props (an Inertia reload of `/assets?dir=…`).
 
 ### Calling the JSON endpoints: CSRF and headers

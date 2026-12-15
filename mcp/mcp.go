@@ -117,6 +117,7 @@ type Problem struct {
 type Options struct {
 	// ReadOnly leaves out the tools that change content (create_entry,
 	// update_entry, patch_entry, delete_entry, upload_asset, delete_asset,
+	// set_asset_metadata, move_asset, asset_variant,
 	// update_global, patch_global, restore_revision, save_form, delete_form,
 	// mark_submission, delete_submission, and the extensions' tools that
 	// write), and the preview tools, so an agent can read but not write.

@@ -6,8 +6,7 @@ import (
 	"context"
 )
 
-// The assets part of mcp.AssetService, which the MCP server's list_assets,
-// upload_asset, and delete_asset tools call.
+// Asset and asset editing adapters for the MCP server.
 
 func (s mcpService) ListAssetsJSON(ctx context.Context, dir string) (map[string]any, error) {
 	listing, err := s.CMS.Assets(ctx, dir)
