@@ -554,6 +554,9 @@ func (c *CMS) Routes(route *routing.Router, opts ...SiteOption) {
 		panic(fmt.Errorf("skriveri: cannot add the routes of the collections: %w", err))
 	}
 	register := func(route *routing.Router, name string, in func(*content.Collection) bool) {
+		if c.cfg.Redirects {
+			route = route.Middleware(c.RedirectMiddleware())
+		}
 		c.collectionRoutes(route, cols, in, name, opts)
 		c.termSiteRoutes(route, name, opts)
 	}

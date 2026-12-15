@@ -98,6 +98,11 @@ The v0.9.0 upgrade preserved the About page on flat files and SQLite without a m
 
 [Core CI](https://github.com/CaskStack/skriveri/actions/runs/49486051255) passed, including the database contracts on SQLite, PostgreSQL, MySQL and MariaDB. Chromium verified pagination, selected fields, denied reads and invalid queries on flat files and SQLite after upgrading from v0.10.0. The About entry was unchanged on both drivers. Pro checked roles and site isolation by prefix and host.
 
+### v0.12.0 — Redirects and SEO fields
+
+- [x] Manage exact local redirects through a global set with revision history.
+- [x] Share a standard SEO fieldset across blueprints and render it through an optional head callback. See the [setup and upgrade guide](../redirects-seo.md).
+
 ## How the work is run
 
 A lead writes the plan, briefs workers, reviews and merges their branches, and runs the verification. Workers are chosen by what the task needs:
@@ -128,6 +133,6 @@ In order, except that live preview (4) was built straight after structured conte
 | 8 | **Git integration** (done) | Commit panel and agent changes to the content directory, with the editor as author; flat-file driver only. | S | nothing | sonnet |
 | 9 | **Static caching** (done) | Serve rendered pages from a cache, invalidated on save. | M | 2 (to know what a save touches) | sonnet |
 | 10 | **Content API** (done) | A read-only JSON API for headless use, over the same service layer and authorisation. | S | nothing | sonnet |
-| 11 | **Redirects and SEO fields** | A redirects list editors manage; a standard SEO group for blueprints. | S | 1 | sonnet, haiku |
+| 11 | **Redirects and SEO fields** (done) | A redirects list editors manage; a standard SEO group for blueprints. | S | 1 | sonnet, haiku |
 
 Left out on purpose: roles, permissions, and several sites (Skriveri Pro's); a WYSIWYG rich-text editor (Markdown with a replicator covers the need; see "Structured content" in `docs/architecture.md`); Statamic's templating language, addon marketplace, and widget system.

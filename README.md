@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 0.11.0 is a public beta.** [Try the Content API](docs/content-api.md), [review the upgrade steps](docs/content-api.md#upgrade-from-v0100) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 0.12.0 is a public beta.** [Set up redirects and SEO fields](docs/redirects-seo.md), [review the upgrade steps](docs/redirects-seo.md#upgrade-from-v0110) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -104,6 +104,7 @@ Run these from your application's directory: Skriveri finds its content in `cont
 | `SKRIVERI_DRIVER` | `flatfile` | Where entries are stored: `flatfile` (Markdown files) or `database` (your application's database). See [Storage drivers](#storage-drivers). |
 | `SKRIVERI_DB_CONNECTION` | (none) | With the database driver, the named database connection (one of `config.Database.Connections`) to store entries in, instead of the default database. |
 | `SKRIVERI_CONTENT_PATH` | `content` | The directory that holds collections and blueprints, and with the flat-file driver the entries too. A relative path is resolved against your application's base path (the directory with `go.mod` while you develop, or `APP_BASE_PATH`). |
+| `SKRIVERI_REDIRECTS_ENABLED` | `false` | Validate the [redirects global](docs/redirects-seo.md) and apply exact local redirects on CMS.Routes. |
 | `SKRIVERI_STATIC_CACHE_SECONDS` | `0` | [Cache public HTML](docs/static-caching.md) from CMS.Routes for anonymous visitors. Enable only for shared pages. Each process keeps its own cache. |
 | `SKRIVERI_GIT_ENABLED` | `false` | Record local [Git commits](docs/git-integration.md) with the editor as author. Requires the built-in flat-file store and a writable checkout. |
 | `SKRIVERI_WATCH` | `true` | Watches the content directory, so files changed outside the application (a `git pull`, an editor, an agent) show up without a restart. Turn it off in tests. |

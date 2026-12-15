@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the release of Skriveri an application has installed.
-const Version = "0.11.0"
+const Version = "0.12.0"
 
 // The content drivers [Config.Driver] chooses between.
 const (
@@ -54,6 +54,10 @@ var dist embed.FS
 
 // Config is Skriveri's settings.
 type Config struct {
+	// Redirects enables validation of the redirects global and permits
+	// [CMS.RedirectMiddleware] on selected public routes. Off by default,
+	// set by SKRIVERI_REDIRECTS_ENABLED.
+	Redirects bool
 	// ControlPanel turns the control panel's routes on.
 	// SKRIVERI_CP_ENABLED sets it, and it is on unless set.
 	ControlPanel bool
@@ -343,6 +347,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		return fmt.Errorf("skriveri: SKRIVERI_STATIC_CACHE_SECONDS must be a nonnegative number of seconds within the Go duration range")
 	}
 	cfg := Config{
+		Redirects:          env.Bool("SKRIVERI_REDIRECTS_ENABLED", false),
 		StaticCacheTTL:     time.Duration(seconds) * time.Second,
 		ControlPanel:       env.Bool("SKRIVERI_CP_ENABLED", true),
 		ControlPanelPath:   env.String("SKRIVERI_CP_PATH", "/cp"),

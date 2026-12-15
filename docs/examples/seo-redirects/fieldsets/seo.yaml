@@ -1,0 +1,35 @@
+title: Search and sharing
+fields:
+  - handle: seo
+    type: group
+    display: Search and sharing
+    instructions: Leave these fields blank to use the usual page and site defaults.
+    fields:
+      - handle: title
+        type: text
+        display: Search title
+        instructions: Changes the browser title and link previews while keeping the visible heading.
+        config:
+          max_length: 120
+      - handle: description
+        type: textarea
+        display: Meta description
+        instructions: Summarize this page for search results and link previews.
+        config:
+          max_length: 300
+      - handle: canonical
+        type: text
+        display: Canonical URL
+        instructions: If another page is the original, enter its full http or https URL without a fragment.
+        config:
+          max_length: 2048
+      - handle: image
+        type: assets
+        display: Sharing image
+        instructions: Choose a public image and set its alternative text in Assets.
+        config:
+          max_items: 1
+      - handle: noindex
+        type: toggle
+        display: Ask search engines to omit this page
+        instructions: The page remains public. Use draft status to unpublish it.
