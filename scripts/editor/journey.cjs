@@ -49,8 +49,11 @@ async function run(browser) {
             return;
         }
         assert.equal(await guest.locator('h1').innerText(),expected);
+        assert.match(await guest.title(),/Vineyard directions/);
         assert.match(await guest.locator('article').innerText(),/Accessible parking/);
         assert.equal(await guest.locator('article img').getAttribute('alt'),alt);
+        await guest.context().clearCookies();
+        await guest.request.get(path);
         await guest.context().clearCookies();
         const warm = await guest.request.get(path);
         assert.equal(warm.headers()['x-skriveri-cache'],'HIT');
@@ -92,6 +95,7 @@ async function run(browser) {
         step('nested validation and accessible correction');
         await a.goto('/cp/collections/pages/create');
         await field(a,'title').fill(title);
+        await field(a,'seo.title').fill('Vineyard directions');
         await a.locator('#entry-slug').fill(path.slice(1));
         await button(a,'Add block').click();
         await a.getByRole('menuitem',{name:'Text',exact:true}).click();
@@ -102,7 +106,7 @@ async function run(browser) {
         await alert.getByRole('link').first().press('Enter');
         await a.waitForFunction(()=>document.activeElement.id==='field-blocks.0.body');
         await field(a,'blocks.0.body').fill('Accessible parking beside the gate.');
-        await button(a,'Choose a file').click();
+        await button(a.getByLabel('Cover image',{exact:true}),'Choose a file').click();
         await button(a,/square\.png/).first().click();
         await button(a,'Add file').click();
         await save(a);

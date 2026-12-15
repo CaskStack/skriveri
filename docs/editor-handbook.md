@@ -13,6 +13,8 @@ Practice on a training site with the starter's sample pages. You'll create a vis
 - [Sign in and find a page](#sign-in-and-find-a-page)
 - [Create a visitor information page](#create-a-visitor-information-page)
 - [Add a cover and preview changes](#add-a-cover-and-preview-changes)
+- [Resolve a competing edit](#resolve-a-competing-edit)
+- [Redirect an old address](#redirect-an-old-address)
 - [Schedule or cancel an update](#schedule-or-cancel-an-update)
 - [Recover earlier text](#recover-earlier-text)
 - [Arrange links and pages](#arrange-links-and-pages)
@@ -53,6 +55,12 @@ On the starter, **Show in the menu** includes the page in navigation. Lower **Me
 
 *Preview from the v0.5.0 walkthrough. Check the proposed page here and the live version in a separate window.*
 
+## Resolve a competing edit
+
+If **Review newer changes** appears, another editor saved first. Read **Currently saved** and **Your edits** for every disputed field. The editor combines independent changes. When both people changed a list, the choice covers the whole list. Copy any text you need to keep from the other version before choosing.
+
+Choose **Apply changes to form**, check the result and save. Applying your choices alone leaves the public page unchanged. If another conflict appears, compare the newly saved version again.
+
 ## Schedule or cancel an update
 
 Ask the site owner to confirm scheduled publishing is running before promising a publication time. Scheduling a change to a live page uses a different control from setting the date of a new post.
@@ -70,7 +78,7 @@ When history is enabled, describe the reason for a live change in **What changed
 
 1. Open **History** on the page and select two saved revisions to compare their fields.
 2. Check the title, address, publication state and other changes before restoring. If you only need one sentence, copy it into a working copy instead.
-3. To bring back a whole revision, open it and restore it. Treat restoration as a live edit. Check for fields that were skipped because the page structure changed, then verify the public page.
+3. To bring back a whole revision, open it, choose **Restore…** and confirm with **Restore this version**. Treat restoration as a live edit. Check for fields that were skipped because the page structure changed, then verify the public page.
 4. For a deleted page, check **Deleted entries** in the collection. After restoration, check its location in the page tree and test the public address.
 
 If **History** is missing, ask whether the collection keeps revisions. Avoid overwriting the current page while investigating.
@@ -82,6 +90,12 @@ If **History** is missing, ask whether the collection keeps revisions. Avoid ove
 **Change a page address.** On a training collection with **Page tree** enabled, place a page immediately after its new parent and choose **Indent**. Tab to **Move up**, **Move down**, **Indent** or **Outdent** and press Enter to arrange pages without dragging. Moving a parent also moves its children.
 
 **Save tree** publishes the arrangement immediately. A page under an unpublished parent can disappear from public view. Ask the site owner to arrange redirects before changing live addresses. Skriveri does not automatically redirect old links. Check both the parent and child links after saving.
+
+On the optional [practice site](editor-pilot.md), choose **Navigation → Practice links**. Move **Blog** above **About** with **Move up**, save the menu and check the public header. This menu replaces the starter’s automatic list on the practice site.
+
+## Redirect an old address
+
+When the new page is published, open **Globals → Redirects**. Choose **Add row**. Enter the old path, such as `/old-visit`, and the new path `/visit-the-vineyard`. Start with **302 — Temporary** and save. Check the old address in a signed-out window. Verify the final address and heading. Remove or update the rule if you restore a revision that changes the destination.
 
 ## Read a contact message
 

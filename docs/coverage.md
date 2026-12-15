@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This inventory covers the public v0.13.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the v0.15.0 editor workflow candidate. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
@@ -27,13 +27,19 @@ This inventory covers the public v0.13.0 beta. **Guide** means a reader can foll
 | Substring and full-text search, filters and reindexing | [Guide](full-text-search.md) | Build a public search form |
 | Templates, Inertia, pagination and public rendering | [Guide](rendering.md) | Show a complete docs layout |
 | Flat files, database, imports and exports | [Reference](../README.md#storage-drivers) | Validate a full migration round trip |
-| Backup and recovery | [Partial](reliability-0.3.2.md) | Retest restore on current beta |
+| Backup and recovery | [Guide](operations.md#restore-a-backup) | Measure a production-sized recovery |
 | Console commands and diagnostics | [Reference](../README.md#console-commands) | Check against command registration |
 | Go services and storage contracts | [Partial](../README.md#using-content-from-go), [architecture](architecture.md) | Index the exported API |
 | Extensions, hooks, abilities and custom fields | [Guide](extensions.md) | Compile a sample extension |
 | MCP transports, tools, resources and read-only use | [Guide](agents.md) | Add client-specific setup checks |
 | Control panel data and validation | [Reference](control-panel-contract.md) | Separate editor tasks from wire formats |
 | Production operations | [Guide](operations.md) | Rehearse a production restore |
+
+## Editor workflow evidence
+
+The [browser job](../.github/workflows/editor.yml) exercises the published dependency and source checkout on flat files and SQLite. Each run requires an executed journey with two editors and a signed-out visitor. See the [editor handbook](editor-handbook.md) for conflict resolution and recovery.
+
+**Pending human evidence.** Record three first-time editor sessions, fixes and retests, and a screen-reader walkthrough at normal and 200% browser zoom using the [pilot sheet](editor-pilot.md). A reduced viewport alone does not verify browser zoom.
 
 ## Developer paths
 

@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 cd "$(git rev-parse --show-toplevel)"
+# A developer may have an unrelated application's database or disk in the
+# shell. Never pass those settings to a migration or an import.
+for key in ${!SKRIVERI_@} ${!APP_@} ${!DB_@} ${!DATABASE_@} ${!MAIL_@} ${!QUEUE_@} ${!SESSION_@} ${!CACHE_@} ${!FILESYSTEM_@} ${!SERVER_@}; do
+    unset "$key"
+done
 dest=${1:?give a new absolute directory outside the checkout}
 driver=${2:-flatfile}
 mode=${3:-published}
@@ -21,10 +26,7 @@ SKRIVERI_STATIC_CACHE_SECONDS=120
 SKRIVERI_DRIVER=$driver
 SKRIVERI_REDIRECTS_ENABLED=true
 ENV
-echo 'revisions: true' >> content/collections/pages.yaml
-sed -i.bak '1i\
-imports: [seo]
-' content/blueprints/pages.yaml
+printf '\nrevisions: true\n' >> content/collections/pages.yaml
 mkdir content/navigation
 cat > content/navigation/training.yaml <<'MENU'
 title: Practice links
@@ -34,6 +36,8 @@ items:
 MENU
 python3 - <<'PY'
 from pathlib import Path
+p = Path('content/blueprints/pages.yaml')
+p.write_text('imports: [seo]\n' + p.read_text())
 p = Path('site/site.go')
 s = p.read_text().replace('func EntryHead(_ ', 'func EntryHead(r ')
 a = s.index('h := head.Head{Title: e.Title}')
@@ -47,7 +51,6 @@ p.write_text(s[:a]+'''<ul>
                     {{range skriveriNavigation "training"}}<li><a href="{{.URL}}">{{.Label}}</a></li>{{end}}
                 '''+s[b:])
 PY
-rm content/blueprints/pages.yaml.bak
 export GOWORK=off
 if [[ $mode == checkout ]]; then
     go work init . "$repo"

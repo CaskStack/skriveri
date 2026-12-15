@@ -11,7 +11,7 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 
 ## Edit a site
 
-- [Follow the illustrated editor handbook](editor-handbook.md) to practice on a training site.
+- [Follow the illustrated editor handbook](editor-handbook.md) to practice on a training site. Site owners can [prepare an isolated editor session](editor-pilot.md).
 - [Protect edits and review public fields](content-integrity.md).
 - [Redirect old links and set search and sharing metadata](redirects-seo.md).
 - [Arrange pages in a tree](page-trees.md) to change their hierarchy or [edit a navigation menu](navigation.md) to change the links visitors see.
