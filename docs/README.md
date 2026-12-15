@@ -12,6 +12,7 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 ## Edit a site
 
 - [Follow the illustrated editor handbook](editor-handbook.md) to practice on a training site.
+- [Protect edits and review public fields](content-integrity.md).
 - [Redirect old links and set search and sharing metadata](redirects-seo.md).
 - [Arrange pages in a tree](page-trees.md) to change their hierarchy or [edit a navigation menu](navigation.md) to change the links visitors see.
 - [Find an entry by its words](full-text-search.md), [preview unsaved changes](../README.md#live-preview) and [schedule a working copy](working-copies.md).
@@ -47,6 +48,7 @@ Read each applicable step in order. Use the version in your application's `go.mo
 | 0.10.0 | [Static caching, off by default](static-caching.md#upgrade-from-v090) |
 | 0.11.0 | [Read-only Content API, off by default](content-api.md#upgrade-from-v0100) |
 | 0.12.0 | [Optional redirects and SEO fields](redirects-seo.md#upgrade-from-v0110) |
+| 0.13.0 | [Required write versions and explicit nested feed fields](content-integrity.md#upgrade-from-v0120) |
 
 ## Contribute
 

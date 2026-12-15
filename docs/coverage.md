@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This inventory covers the public v0.12.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the public v0.13.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ This inventory covers the public v0.12.0 beta. **Guide** means a reader can foll
 | Collections, entries, routes and status | [Guide](../README.md#quick-start) | Explain draft visibility with two browsers |
 | Blueprint editor, schema and reusable fieldsets | [Guide](structure.md) | Include a rejected schema change |
 | Scalar fields, references, groups, grids and blocks | [Reference](../README.md#structured-content) | Field-by-field validation examples |
+| Concurrent edits | [Guide](content-integrity.md) | Demonstrate custom repository integration |
 | Redirects and SEO fields | [Guide](redirects-seo.md) | Show a custom site router |
 | Content API | [Guide](content-api.md) | Walk through an authenticated client |
 | Static caching and invalidation | [Guide](static-caching.md) | Check the lifetime across multiple instances |

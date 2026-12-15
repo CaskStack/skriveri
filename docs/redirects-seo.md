@@ -41,11 +41,14 @@ The [global set](examples/seo-redirects/globals/redirects.yaml) enables revision
 2. In **Globals → Redirects**, add a row with **Old path** `/old-about`, **New path** `/about` and **Redirect type** **302 — Temporary**. Save.
 3. Run `curl -i 'http://127.0.0.1:8000/old-about?ref=test'`. Expect status 302 and `Location: /about`. Visit the destination and check that it works. Change to **301 — Permanent** when the move is final. Remove the row and save to stop redirecting.
 
-On an empty training site you can replace the entire list with the same example from the console.
+On v0.13.0 or later, follow the [upgrade steps](content-integrity.md) first. On an empty training site you can replace the entire list with the same example from the console.
 
 ```bash
-go run . skriveri:global:set redirects rules '[{"from":"/old-about","to":"/about","status":"302"}]' --json
-go run . skriveri:global:patch redirects --op '{"op":"set","path":"rules.0.status","value":"301"}' --json
+# For v0.13.0 and later, use jq to read the version before each edit.
+version=$(go run . skriveri:global redirects --json | jq -er .version)
+go run . skriveri:global:set redirects rules '[{"from":"/old-about","to":"/about","status":"302"}]' --json --if-version "$version"
+version=$(go run . skriveri:global redirects --json | jq -er .version)
+go run . skriveri:global:patch redirects --op '{"op":"set","path":"rules.0.status","value":"301"}' --json --if-version "$version"
 ```
 
 The same fields work with [agent patches](agents.md#patching-values). A duplicate source, redirect chain or loop fails validation. If a destination moves again, change all old paths to point directly to the new destination.

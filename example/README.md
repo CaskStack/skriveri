@@ -58,7 +58,7 @@ content/
     └── site/values.yaml                 its values: the site's name, tagline, logo, and footer
 ```
 
-The header and footer of every page come from the `site` global set: `resources/views/layout.html` reads it with `skriveriGlobal "site"`. Change them under Globals in the control panel, with `go run . skriveri:global:set site tagline "Hello"`, or by editing `content/globals/site/values.yaml`.
+The header and footer of every page come from the `site` global set: `resources/views/layout.html` reads it with `skriveriGlobal "site"`. Change them under Globals in the control panel, with `go run . skriveri:global:set site tagline "Hello" --if-version "$version"`, or by editing `content/globals/site/values.yaml`.
 
 A page has a `blocks` field, a replicator of sections (text, quote, facts, a sign-up form) shown below its text, in the order they are listed. Each block renders with the view of its kind under `resources/views/blocks/`, such as `blocks/quote.html`, and `pages/show.html` draws them all with `skriveriBlocks`. The about page's front matter shows the shape of a block, and a block switched off there stays in the file without reaching the site.
 

@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 0.12.0 is a public beta.** [Set up redirects and SEO fields](docs/redirects-seo.md), [review the upgrade steps](docs/redirects-seo.md#upgrade-from-v0110) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 0.13.0 is a public beta.** [Protect concurrent edits](docs/content-integrity.md), [review the upgrade steps](docs/content-integrity.md#upgrade-from-v0120) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -373,7 +373,7 @@ logo:
 
 With the database driver they are a row of the `skriveri_globals` table. A set whose values were never saved reads as empty.
 
-Edit them under **Globals** in the control panel, with `skriveri:global:set site site_name "My site"`, or through the MCP server's `update_global` tool; create a set with `skriveri:make:global`. Read them in any view with `skriveriGlobal`:
+Edit them under **Globals** in the control panel, with `skriveri:global:set site site_name "My site" --if-version "$version"`, or through the MCP server's `update_global` tool; create a set with `skriveri:make:global`. Read them in any view with `skriveriGlobal`:
 
 ```html
 <footer>{{(skriveriGlobal "site").HTML "footer"}}</footer>
@@ -482,7 +482,7 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:publish-due` | Publish due updates. The scheduler runs this operation every minute. | `{published}` |
 | `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--full-text` to match all words across fields, `--search=text` (the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
 | `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |
-| `skriveri:entry:patch {id}` or `skriveri:entry:patch {collection} {slug}` | Changes values inside an entry by path, one `--op` JSON object for each operation (`set`, `remove`, `insert`, `move`, `test`) or a JSON list, saved once or not at all. `--if-updated-at`, `--message`. | The entry, as `skriveri:entry` prints it |
+| `skriveri:entry:patch {id}` or `skriveri:entry:patch {collection} {slug}` | Requires `--if-version` from the read or explicit `--force`. Changes values inside an entry by path, one `--op` JSON object for each operation (`set`, `remove`, `insert`, `move`, `test`) or a JSON list, saved once or not at all. `--if-updated-at`, `--message`. | The entry, as `skriveri:entry` prints it |
 | `skriveri:entry:preview {id}`, `{collection} {slug}`, or `{collection}` | Previews a change to an entry's public page without saving it, and prints the link, which a person signed in to the control panel can open. `--data` (JSON values), `--slug`, `--status`, `--date`; `--token` updates a preview and `--token --end` ends it. | `{token, url, expires_at, problems}` |
 | `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
 | `skriveri:doctor` | Lists content problems, a missing content directory among them. Exits with status 1 when there are any, except warnings (such as a block whose type left the blueprint), which are listed and exit 0. | `[{path, message, kind}]` |
@@ -502,7 +502,7 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:asset:delete {path}` | Deletes an asset, and lists the entries that still name it. | `{deleted, references: [{collection, id, slug, title, field}]}` |
 | `skriveri:globals` | Lists the global sets. | `[{handle, title, blueprint, updated_at}]` |
 | `skriveri:global {handle}` | Shows a global set's values. | `{handle, title, blueprint, updated_at, data}` |
-| `skriveri:global:set {handle} {field} {value}` | Sets one value, validated with the set's blueprint. The value is read as YAML or JSON (`true`, `42`, `[a, b]`), except that a text field takes it as text; `null` or `""` clears the field. `--message` is kept in the set's history. | The set, as `skriveri:global` prints it |
+| `skriveri:global:set {handle} {field} {value}` | Requires `--if-version` from the read or explicit `--force`. Sets one value, validated with the set's blueprint. The value is read as YAML or JSON (`true`, `42`, `[a, b]`), except that a text field takes it as text; `null` or `""` clears the field. `--message` is kept in the set's history. | The set, as `skriveri:global` prints it |
 | `skriveri:revisions {collection} {entry}` or `skriveri:revisions --global={handle}` | Lists an entry's revisions (by ID or slug; a deleted entry's ID works), or a global set's, newest first. `--page`, `--limit` (20 unless given, at most 100). | `{revisions: [{id, subject, action, created_at, actor, message, title, slug?, status?}], pagination: {page, per_page, total}}` |
 | `skriveri:revision {id}` | Shows a revision's snapshot; `--diff` shows how it differs from the current version, or `--against=previous` or another revision's ID. | `{revision: {..., snapshot}}`, and `diff: {against, older, newer, changes}` with `--diff` |
 | `skriveri:revision:restore {id}` | Restores a revision, validated with the current blueprint; a deleted entry is created again. `--message`. | `{restored, recorded, dropped, recreated}` |
