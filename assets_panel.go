@@ -1,10 +1,10 @@
 package skriveri
 
 import (
- "encoding/json"
- "io"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"strings"
@@ -195,10 +195,10 @@ func (c *CMS) assetsMetadata(r *web.Request) *web.Response {
 		Caption *string `json:"caption"`
 	}
 	// BindInto normalizes empty strings to nil. Here an explicit empty
- // string clears a value, while an absent or null field is invalid.
- dec:=json.NewDecoder(r.Body)
- dec.DisallowUnknownFields()
- if dec.Decode(&body)!=nil || dec.Decode(new(any))!=io.EOF || body.Alt == nil || body.Caption == nil || body.Path == "" {
+	// string clears a value, while an absent or null field is invalid.
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || body.Alt == nil || body.Caption == nil || body.Path == "" {
 		return assetJSONError(http.StatusBadRequest, codeInvalidArgumentsJSON, "Send the asset path, alt text and caption. Use an empty string to clear a field.", nil)
 	}
 	a, err := c.SetAssetMetadata(r, body.Path, *body.Alt, *body.Caption)
