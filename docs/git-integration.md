@@ -1,3 +1,11 @@
+---
+title: Git integration
+description: Record flat-file edits in a local Git checkout and recover an unsuccessful commit.
+type: how-to
+audience: developer
+since: "0.9.0"
+---
+
 # Git integration
 
 Skriveri v0.9.0 can record each flat-file content change in a local Git commit. An editor can publish a page, inspect the exact Markdown change and share it through the site's usual review process. The setting starts off. Skriveri never pushes, pulls or creates a remote.
