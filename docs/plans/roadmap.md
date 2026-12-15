@@ -68,7 +68,9 @@ The v0.6.0 upgrade applied one migration and preserved the About entry and conte
 - [x] Index field-specific terms and nested text on the four database engines and use the same rules for flat files.
 - [x] Expose the mode in the panel, CLI and MCP and test upgrade, reindexing and working-copy isolation.
 
-See the [search and upgrade guide](../full-text-search.md).
+Released [v0.8.0](https://github.com/CaskStack/skriveri/releases/tag/v0.8.0) at `56a7cb24`. The [candidate](https://github.com/CaskStack/skriveri/actions/runs/49457674982) at `4bf40014` had the same Git tree. All 235 panel tests, starter checks and race tests passed across SQLite, PostgreSQL, MySQL and MariaDB.
+
+The SQLite upgrade from v0.7.0 preserved Building blocks. Reindexing updated ten entries on the first pass and zero on the second. Queries returned the same results before and after indexing. Chromium verified cross-field searches, filters, reload and mobile layout with flat files and SQLite. See the [search and upgrade guide](../full-text-search.md).
 
 ## How the work is run
 
