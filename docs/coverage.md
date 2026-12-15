@@ -28,7 +28,11 @@ This inventory covers the public v0.8.0 beta. **Guide** means a reader can follo
 | Extensions, hooks, abilities and custom fields | [Guide](extensions.md) | Compile a sample extension |
 | MCP transports, tools, resources and read-only use | [Guide](agents.md) | Add client-specific setup checks |
 | Control panel data and validation | [Reference](control-panel-contract.md) | Separate editor tasks from wire formats |
-| Production operations | [Partial](../starter/README.md#deploying) | Add monitoring, incident response and rollback |
+| Production operations | [Guide](operations.md) | Rehearse a production restore |
+
+## Developer paths
+
+Use the [field and API reference](developer-reference.md) to find a specific interface. The [project guides](project-guides.md) cover six builds from a blog to an agent-assisted preview. For a deployment, follow [the recovery guide](operations.md).
 
 ## Inventory boundaries
 
