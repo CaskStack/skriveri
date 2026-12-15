@@ -39,7 +39,6 @@ Read each applicable step in order. Use the version in your application's `go.mo
 | 0.6.0 | [Blueprints and reusable fieldsets](structure.md) |
 | 0.7.0 | [Working copies and scheduling](working-copies.md) |
 | 0.8.0 | [Search migration and reindexing](full-text-search.md#upgrade-from-v070) |
-| 0.9.0 | [Local Git commits and editor attribution](git-integration.md#upgrade-from-v080) |
 
 ## Contribute
 

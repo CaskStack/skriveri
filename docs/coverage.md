@@ -1,10 +1,9 @@
 # Documentation coverage
 
-This inventory covers the public v0.9.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the public v0.8.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
-| Local Git commits for flat files | [Guide](git-integration.md) | Rehearse recovery on a disposable branch |
 | Installation and registration | [Guide](../starter/README.md), [package reference](../README.md#install) | Time a fresh install through publication |
 | Starter layouts, feeds and sitemap | [Guide](starter-kit.md), [minimal example](../example/README.md) | Rebuild a feed from scratch |
 | Configuration, control panel access and actors | [Reference](../README.md#settings), [access](../README.md#who-can-use-the-control-panel) | Show denied and allowed sign-ins |
