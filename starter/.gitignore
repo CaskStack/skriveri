@@ -21,3 +21,6 @@ Thumbs.db
 /.vscode
 /.zed
 /node_modules
+
+# Private working copies (flat-file driver)
+/.*-working-copies/

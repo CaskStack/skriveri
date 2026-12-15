@@ -346,6 +346,13 @@ func (c *CMS) SaveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 // saveEntry saves e as SaveEntry does, and returns the revision it
 // recorded, if any.
 func (c *CMS) saveEntry(ctx context.Context, e *content.Entry) (*content.Entry, *content.Revision, error) {
+	c.entryMu.Lock()
+	defer c.entryMu.Unlock()
+	return c.writeEntry(ctx, e)
+}
+
+// writeEntry requires entryMu, including when publishing a working copy.
+func (c *CMS) writeEntry(ctx context.Context, e *content.Entry) (*content.Entry, *content.Revision, error) {
 	if err := c.allowSave(ctx, e); err != nil {
 		return nil, nil, err
 	}
@@ -501,6 +508,8 @@ func withoutEmpty(data map[string]any) map[string]any {
 // that keeps the entry's last snapshot, so it can be restored (see
 // [CMS.DeletedEntries]).
 func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
+	c.entryMu.Lock()
+	defer c.entryMu.Unlock()
 	s, err := c.Store()
 	if err != nil {
 		return err
@@ -514,6 +523,13 @@ func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 	}
 	if err := c.checkSite(ctx, e.Site); err != nil {
 		return err
+	}
+	if repo, ok := s.Entries().(storage.WorkingCopyRepository); ok {
+		if _, err := repo.FindWorkingCopy(ctx, id); err == nil {
+			return fmt.Errorf("%w: discard the working copy of %s before deleting it", storage.ErrWorkingCopyConflict, id)
+		} else if !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
 	}
 	if err := c.deletePageEntry(ctx, s, e); err != nil {
 		return err

@@ -39,8 +39,13 @@ func (c *CMS) commands() []laravel.Command {
 		&entryCommand{cms: c},
 		&entryPatchCommand{cms: c},
 		&entryPreviewCommand{cms: c},
+		&workingCopyCommand{cms: c, name: readCopy},
+		&workingCopyCommand{cms: c, name: saveCopy},
+		&workingCopyCommand{cms: c, name: publishCopy},
+		&workingCopyCommand{cms: c, name: discardCopy},
 		&schemaCommand{cms: c},
 		&doctorCommand{cms: c},
+		&publishDueCommand{cms: c},
 		&searchReindexCommand{cms: c},
 		&makeCollectionCommand{cms: c},
 		&exportCommand{cms: c},
@@ -168,6 +173,8 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 	switch {
 	case errors.As(err, &ce):
 		return ce
+	case errors.Is(err, storage.ErrWorkingCopyConflict):
+		return &commandError{code: "working_copy_conflict", message: "skriveri: read the working copy and live entry again and reconcile the changes before retrying", exit: 1}
 	case errors.As(err, &structure):
 		return &commandError{code: structure.Code, message: structure.Error(), exit: 1}
 	case errors.As(err, &notFound) && notFound.Kind == "collection":

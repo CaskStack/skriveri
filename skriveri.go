@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the release of Skriveri an application has installed.
-const Version = "0.6.0"
+const Version = "0.7.0"
 
 // The content drivers [Config.Driver] chooses between.
 const (
@@ -260,6 +260,9 @@ type CMS struct {
 	types     *content.FieldTypes
 
 	// storeMu guards the lazily opened store.
+	// entryMu serializes live writes and working-copy version checks.
+	entryMu sync.Mutex
+
 	storeMu sync.Mutex
 	store   storage.Store
 	// ownsStore is true when Skriveri opened the store and must close it.
@@ -394,6 +397,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	c.revs.reset()
 	c.forms.reset(forms)
 	c.registerForms(app)
+	c.registerPublication(app)
 
 	app.Services(c)
 	app.Commands(c.commands()...)

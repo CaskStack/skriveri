@@ -142,6 +142,8 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 		return fe
 	}
 	switch {
+	case errors.Is(err, storage.ErrWorkingCopyConflict):
+		return &toolError{Code: "working_copy_conflict", Message: "Read get_working_copy and get_entry again and reconcile the changes before retrying."}
 	case errors.As(err, &te):
 		return te
 	case errors.As(err, &verr):

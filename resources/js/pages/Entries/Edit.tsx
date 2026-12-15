@@ -12,7 +12,7 @@ import { emptyValue } from '../../fields';
 import { FieldErrorsProvider } from '../../fields/FieldErrors';
 import { FieldError, FieldShell } from '../../fields/FieldShell';
 import { SlugInput } from '../../fields/SlugInput';
-import { fromDateInput, fromLocalInput, isDateOnly, timeZoneLabel, toDateInput, toLocalInput, today } from '../../lib/dates';
+import { fromDateInput, formatDateTime, fromLocalInput, isDateOnly, timeZoneLabel, toDateInput, toLocalInput, today } from '../../lib/dates';
 import { entryPermission, useCan } from '../../lib/can';
 import { compareOrder, errorLabel as errorSummaryLabel, errorOrder, errorTargetId, summaryKeys, topLevelError, valuePathOf } from '../../lib/fieldErrors';
 import { cpUrl } from '../../lib/paths';
@@ -76,6 +76,8 @@ export default function EntriesEdit() {
 const attributeKeys = ['status', 'slug', 'date'];
 
 function errorLabel(key: string, errors: Record<string, string>, blueprint: Blueprint): string {
+    if (key === 'working_copy') return 'Working copy';
+    if (key === 'publish_at') return 'Publication time';
     return errorSummaryLabel(key, errors, blueprint.fields, (k) => (k === 'slug' ? 'Slug' : k === 'status' ? 'Status' : k === 'date' ? 'Date' : k));
 }
 
@@ -85,6 +87,12 @@ function errorTarget(key: string): string {
 
 function EntryForm() {
     const { skriveri, collection, blueprint, entry, options, versions, live_url: ownUrl, switcher, preview } = usePage<EntriesEditProps>().props;
+    // A failed save may return fresh props. Keep the original version with
+    // these form values so retrying never overwrites another editor's work.
+    const [copy] = useState(usePage<EntriesEditProps>().props.working_copy);
+    const [editingCopy, setEditingCopy] = useState(!!copy && (!!copy.entry || !copy.can_publish));
+    const [publishAt, setPublishAt] = useState(copy?.publish_at ?? null);
+    const source = copy?.entry ?? entry;
     const keptSets = usePage<EntriesEditProps>().props.kept_sets;
     // The context the panel works in, such as a site, beside the title.
     const context = switcher?.options.find((o) => o.value === switcher.current);
@@ -98,12 +106,14 @@ function EntryForm() {
     const publishPermission = entryPermission('publish', collection.handle);
     const lockedReason = !(creating ? abilities.create : abilities.edit)
         ? `You can view this entry, but changing it needs the “${entryPermission(creating ? 'create' : 'edit', collection.handle)}” permission.`
-        : !creating && entry.status === 'published' && !abilities.publish
+        : copy?.publish_at && !copy.can_publish
+          ? `This copy is scheduled for ${formatDateTime(copy.publish_at)}. Only a publisher can change or discard it.`
+        : !creating && entry.status === 'published' && !abilities.publish && !copy
           ? `This entry is published, so changing it needs the “${publishPermission}” permission. Ask someone who can publish to make changes or unpublish it.`
           : null;
     const readOnly = lockedReason !== null;
 
-    const form = useForm<FormShape>(initialValues(collection, blueprint, entry));
+    const form = useForm<FormShape>(initialValues(collection, blueprint, source));
     const errors = form.errors as Record<string, string>;
 
     // Live preview: the page as visitors see it, with the form's values.
@@ -115,9 +125,9 @@ function EntryForm() {
             slug: form.data.slug,
             status: form.data.status,
             date: form.data.date,
-            data: saveData(form.data.data, entry?.data ?? {}, blueprint.fields),
+            data: saveData(form.data.data, source?.data ?? {}, blueprint.fields),
         }),
-        [collection.handle, entry, form.data.slug, form.data.status, form.data.date, form.data.data, blueprint.fields],
+        [collection.handle, entry, source, form.data.slug, form.data.status, form.data.date, form.data.data, blueprint.fields],
     );
     // A new entry needs a slug or a title with a letter or digit in it; until then there is nothing to ask the server.
     const previewTitle = previewBody.data.title;
@@ -150,7 +160,10 @@ function EntryForm() {
     );
     const setSlug = useCallback((slug: string) => form.setData((prev) => ({ ...prev, slug })), [form.setData]);
 
-    const submit = (event?: FormEvent) => {
+    const dirty = form.isDirty || publishAt !== (copy?.publish_at ?? null);
+    const saveLabel = editingCopy ? (publishAt ? 'Save and schedule' : 'Save working copy') : copy ? 'Save live' : 'Save';
+
+    const submit = (event?: FormEvent, action: 'save' | 'publish' | 'discard' = 'save') => {
         event?.preventDefault();
         if (form.processing || readOnly) return;
         const options = {
@@ -161,11 +174,27 @@ function EntryForm() {
             onSuccess: () => previewState.refresh(),
             onError: () => window.requestAnimationFrame(() => summaryRef.current?.focus()),
         };
+        if (copy && editingCopy && entry) {
+            if (action !== 'discard' && copy.stale) return;
+            if (action === 'publish' && (dirty || !copy.can_publish)) return;
+            if (action === 'discard' && !window.confirm('Discard this working copy and any unsaved edits? The published entry will stay unchanged.')) return;
+            const url = cpUrl(base, 'collections', collection.handle, entry.id, 'working-copy');
+            const version = copy.version;
+            form.transform((data) => action === 'save' ? {
+                ...data,
+                data: saveData(data.data, source?.data ?? {}, blueprint.fields),
+                status: 'published',
+                version,
+                publish_at: publishAt,
+            } : { version });
+            form.post(action === 'save' ? url : `${url}/${action}`, options);
+            return;
+        }
         // A field the entry has no value for is sent empty unless it was
         // changed, so a form's starting value, such as a toggle's false,
         // isn't saved as if someone had chosen it.
         form.transform((data) => {
-            return { ...data, data: saveData(data.data, entry?.data ?? {}, blueprint.fields) };
+            return { ...data, data: saveData(data.data, source?.data ?? {}, blueprint.fields) };
         });
         if (creating) {
             form.post(indexHref, options);
@@ -196,7 +225,6 @@ function EntryForm() {
     }, [canPreview]);
 
     // Warn before leaving with unsaved changes, by link or by closing the tab.
-    const dirty = form.isDirty;
     useEffect(() => {
         if (!dirty) return;
         const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -269,18 +297,18 @@ function EntryForm() {
                             Preview
                         </button>
                     )}
-                    {!creating && abilities.delete && (
+                    {!creating && abilities.delete && !editingCopy && (
                         <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} recoverable={collection.revisions === true} />
                     )}
                     {!readOnly && (
-                        <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
+                        <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing || copy?.stale}>
                             {form.processing ? (
                                 <>
                                     <Spinner />
                                     Saving…
                                 </>
                             ) : (
-                                'Save'
+                                saveLabel
                             )}
                         </button>
                     )}
@@ -338,6 +366,63 @@ function EntryForm() {
                     </div>
                 )}
 
+                {copy && !readOnly && (
+                    <section id="working_copy" tabIndex={-1} aria-label="Publication" className="sk-card mb-5 space-y-3 p-4 text-sm">
+                        {!copy.entry && copy.can_publish ? (
+                            <label className="flex cursor-pointer items-center gap-2 font-medium">
+                                <input
+                                    type="checkbox"
+                                    className="size-4 accent-accent"
+                                    checked={editingCopy}
+                                    disabled={form.processing || form.data.status !== 'published'}
+                                    onChange={(event) => {
+                                        setEditingCopy(event.target.checked);
+                                        if (!event.target.checked) setPublishAt(null);
+                                    }}
+                                />
+                                Work on a copy
+                            </label>
+                        ) : <h2 className="font-semibold">Working copy</h2>}
+                        {editingCopy ? (
+                            <>
+                                <p className="text-muted">Visitors see the published entry until this copy is published. Other editors can work on the same copy.</p>
+                                {copy.stale ? (
+                                    <p role="alert" className="text-danger">The published entry changed. Keep a separate record of your edits before discarding this outdated copy.</p>
+                                ) : copy.can_publish && (
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <label htmlFor="publish_at" className="font-medium">Publish at ({timeZoneLabel(publishAt ? new Date(publishAt) : undefined)})</label>
+                                        <input
+                                            id="publish_at"
+                                            type="datetime-local"
+                                            className="sk-input min-w-0 max-w-full sm:w-auto"
+                                            value={toLocalInput(publishAt)}
+                                            onChange={(event) => {
+                                                const local = fromLocalInput(event.target.value);
+                                                setPublishAt(local ? new Date(local).toISOString() : null);
+                                            }}
+                                            aria-invalid={!!errors.publish_at}
+                                        />
+                                        {publishAt && (
+                                            <button type="button" className="sk-btn sk-btn-secondary" onClick={() => setPublishAt(null)}>Clear time</button>
+                                        )}
+                                        <p className="w-full text-xs text-muted">
+                                            {publishAt ? 'Save to schedule publication. To cancel, clear the time and save.' : 'Leave blank to publish manually.'}
+                                        </p>
+                                    </div>
+                                )}
+                                {copy.entry && (
+                                    <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                                        {copy.can_publish && !copy.stale && (
+                                            <button type="button" className="sk-btn sk-btn-secondary" disabled={dirty || form.processing} onClick={() => submit(undefined, 'publish')}>Publish now</button>
+                                        )}
+                                        <button type="button" className="sk-btn sk-btn-danger" disabled={form.processing} onClick={() => submit(undefined, 'discard')}>Discard working copy</button>
+                                        {dirty && copy.can_publish && !copy.stale && <p className="text-xs text-muted">Save your changes before publishing.</p>}
+                                    </div>
+                                )}
+                            </>
+                        ) : <p className="text-muted">Save edits separately or schedule them for later. Otherwise, saving changes the published entry immediately.</p>}
+                    </section>
+                )}
                 <div className={layout.open ? 'grid items-start gap-6' : 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]'}>
                     <section aria-label="Content" className="sk-card space-y-6 p-5 sm:p-6">
                         {blueprint.fields.length === 0 ? (
@@ -365,12 +450,12 @@ function EntryForm() {
 
                     <aside aria-label="Entry settings" className={layout.open ? 'space-y-4' : 'space-y-4 lg:sticky lg:top-20'}>
                         <div className="sk-card space-y-5 p-5">
-                            <StatusControl
+                            {!editingCopy && <StatusControl
                                 value={form.data.status}
                                 onChange={(status) => form.setData('status', status)}
                                 error={errors.status}
                                 lockedReason={!abilities.publish && !readOnly ? `Publishing needs the “${publishPermission}” permission, so you can save drafts only.` : undefined}
-                            />
+                            />}
 
                             <div>
                                 <label htmlFor="entry-slug" className="mb-1.5 block text-sm font-medium text-ink">
@@ -404,7 +489,7 @@ function EntryForm() {
 
                         {!creating && versions && <VersionsPanel versions={versions} canCreate={abilities.create} unsaved={dirty} />}
 
-                        {collection.revisions && !readOnly && (
+                        {collection.revisions && !readOnly && !editingCopy && (
                             <ChangeMessage value={form.data.message ?? ''} onChange={(message) => form.setData('message', message)} error={errors.message} />
                         )}
 
@@ -451,13 +536,13 @@ function EntryForm() {
 
                 </fieldset>
 
-                <div className="mt-6 flex items-center justify-between gap-3 lg:hidden">
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 lg:hidden">
                     <Link href={indexHref} className="sk-btn sk-btn-ghost">
                         Back to {collection.title}
                     </Link>
                     {!readOnly && (
-                        <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing}>
-                            {form.processing ? 'Saving…' : 'Save'}
+                        <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing || copy?.stale}>
+                            {form.processing ? 'Saving…' : saveLabel}
                         </button>
                     )}
                 </div>

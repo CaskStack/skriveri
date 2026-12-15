@@ -160,6 +160,10 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `get_structure` | none | `{version, field_types, definitions}` with [unexpanded source definitions](#blueprints-and-fieldsets) |
 | `save_structure` | `version`, `definition`, optional `create` (default false) | The refreshed catalog after saving one complete definition |
 | `list_entries` | `collection`, and optionally `status` (`draft` or `published`), `search` (ignoring case: the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `where: [{field, op, value}]`, `order_by: [{field, dir}]`, `limit` (1 to 100, 25 unless set), `offset` | `{collection, entries: [{id, slug, title, status, scheduled, date, updated_at}], total, limit, offset, has_more}` |
+| `get_working_copy` | `id` | `{entry, exists, version, publish_at, stale}` for a [working copy](#working-copies) |
+| `save_working_copy` | `id`, `version`, proposed `data`, `slug`, `date` or `publish_at` | The saved proposal with its new version, in the same shape as `get_working_copy` |
+| `publish_working_copy` | `id`, `version`, optional `message` | `{published: id}` |
+| `discard_working_copy` | `id`, `version` | `{discarded: id}` |
 | `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, data}}` |
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date`, `message` | `{entry}` as `get_entry` returns it |
 | `update_entry` | `id`, and at least one of `slug`, `status`, `date` (`null` removes it), `data`; optionally `message` | `{entry}` |
@@ -369,6 +373,38 @@ The console has the same: `skriveri:entry:patch {id}` (or a collection and a slu
 ```
 
 Taxonomy terms have no patch tool: a term's `data` is small, and `save_term` changes only the keys it is given.
+
+## Working copies
+
+To propose changes to a published entry, call `get_working_copy` with the entry ID. If `exists` is false, `entry` contains the live starting values. Otherwise, it contains the shared proposal. `get_entry` always reads the stored entry. Copy the latest `version` from the read or save result into each write, including the first save.
+
+For example, to change a title without changing the live page, call `save_working_copy` with these arguments.
+
+```json
+{
+  "id": "<entry ID>",
+  "version": "<version from get_working_copy>",
+  "data": {"title": "Opening hours for summer"}
+}
+```
+
+Each supplied data key replaces that entire field. Use `null` to clear a field. Omitted fields retain their proposed values. Optionally set `slug` or `date` (RFC 3339, YYYY-MM-DD or `none` to clear). Use `publish_at` for a future release time. The entry date cannot be in the future.
+
+Only schedule or publish when asked. To schedule this change, call `save_working_copy` again with the new version and a future RFC 3339 time including an offset, for example `"publish_at": "2030-04-01T05:00:00-07:00"`. The result gives the time in UTC. Editing a scheduled copy requires an explicit time or `"publish_at": "none"` to cancel the schedule. The application scheduler checks due copies every minute. An operator can run `laravel skriveri:publish-due --json` to process them on demand.
+
+Use `publish_working_copy` to publish immediately, or `discard_working_copy` to remove the proposal and its schedule. If `stale` is true, the live entry changed. Compare the proposal with `get_entry`. Save any edits you need to keep separately before discarding a stale proposal and starting again.
+
+Reading or saving requires view and edit access. Scheduling, changing or discarding a scheduled copy, and publishing also require publish access. A read-only server offers only `get_working_copy` among these four tools.
+
+The console uses the same versions and JSON results. Replace the ID and each version with the value returned by the preceding step.
+
+```sh
+laravel skriveri:working-copy "$id" --json
+laravel skriveri:working-copy:save "$id" --version="$version" --data='{"title":"Opening hours for summer"}' --json
+laravel skriveri:working-copy:save "$id" --version="$new_version" --publish-at=2030-04-01T12:00:00Z --json
+```
+
+To finish the proposal early, use `skriveri:working-copy:publish` or `skriveri:working-copy:discard` with the entry ID and latest `--version`. Both accept `--json`. Publishing accepts a revision `--message`.
 
 ## Previewing a change
 
@@ -598,6 +634,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `validation_failed` | The entry is invalid. Every problem is listed at once: the entry's own attributes (`slug`, `status`, `date`) and its data alike. | `collection`, `entry` (its ID or slug, or `null` when it has neither yet), `blueprint`, and `errors: [{field, rule, message, path?, params?}]`, where `message` says what a valid value looks like, `params` holds the rule's limits, such as `{"max": 200}` for `max_length`, and `path` is a nested field's `field` split into its segments (see [Structured content](#structured-content)). |
 | `collection_not_found` | No collection has that handle. | `collection`, and `collections`, the handles that exist. |
 | `entry_not_found` | No entry has that ID, or that slug in the collection. | `key` |
+| `working_copy_conflict` | The proposal or its live base changed. | Read `get_working_copy` and `get_entry` again and reconcile the changes. |
 | `structure_conflict` | Another change made this catalog version stale. | Call `get_structure` again and reconcile both changes before retrying. |
 | `structure_invalid` | The definition or operation is invalid. | Check the message and the current source definitions. |
 | `navigation_not_found` | No menu has that handle on the active site. | `handle`. Use `list_navigations` to check the available menus. |

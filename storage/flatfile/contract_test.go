@@ -76,10 +76,11 @@ func TestContractReopened(t *testing.T) {
 type reopening struct{ *flatfile.Store }
 
 func (r *reopening) Entries() storage.EntryRepository {
-	return reloadingEntries{EntryRepository: r.Store.Entries(), store: r.Store}
+	return reloadingEntries{EntryRepository: r.Store.Entries(), WorkingCopyRepository: r.Store.Entries().(storage.WorkingCopyRepository), store: r.Store}
 }
 
 type reloadingEntries struct {
+	storage.WorkingCopyRepository
 	storage.EntryRepository
 	store *flatfile.Store
 }

@@ -59,6 +59,10 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	panel.Post("/collections/{collection}", c.entriesStore).Name("entries.store").Limits(panelContentLimits)
 	panel.Get("/collections/{collection}/{entry}", c.entriesEdit).Name("entries.edit")
 	panel.Put("/collections/{collection}/{entry}", c.entriesUpdate).Name("entries.update").Limits(panelContentLimits)
+	const working = "/collections/{collection}/{entry}/working-copy"
+	panel.Post(working, c.workingCopyAction("save")).Name("entries.working-copy.save").Limits(panelContentLimits)
+	panel.Post(working+"/publish", c.workingCopyAction("publish")).Name("entries.working-copy.publish").Limits(panelContentLimits)
+	panel.Post(working+"/discard", c.workingCopyAction("discard")).Name("entries.working-copy.discard").Limits(panelContentLimits)
 	panel.Delete("/collections/{collection}/{entry}", c.entriesDestroy).Name("entries.destroy")
 
 	// The relationship field's JSON endpoints. Their paths have one

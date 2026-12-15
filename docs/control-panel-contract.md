@@ -1296,3 +1296,31 @@ With `fallback`, `values` holds the page's own values with `defaults` filling in
 An enabled collection includes `tree: true` in its collection props. The entries index links to `GET /collections/{collection}/tree`, which renders `PageTrees/Edit`. The page receives `collection`, `can_edit` and ordered `items`. Each item contains `entry` (ID), `title`, `slug`, `status`, `scheduled` and `children`. Flat collections return 404.
 
 `PUT /collections/{collection}/tree` accepts a complete `items` array. Send only `entry` and recursive `children` on each row. The site and collection come from the request context and URL. A successful save redirects to the editor. Validation errors appear under `items`. Removing a page's last parent reference places it at the root. Moving a row carries all its descendants.
+
+## Working copies and publication
+
+On a published entry, `Entries/Edit` keeps `entry` as the live snapshot. Editors with access to working copies also receive this prop.
+
+```ts
+type WorkingCopy = {
+  version: string
+  entry: Entry | null
+  publish_at: string | null
+  stale: boolean
+  can_publish: boolean
+}
+```
+
+The optional `working_copy` prop starts with a version for the live snapshot and a null entry. When a copy exists, initialize the form from `working_copy.entry`. Relationship options and kept sets describe that copy. A stale copy was based on a different live snapshot. If the entry was unpublished, its stale copy stays visible for discard. Attempting to delete an entry with a working copy redirects to its edit page with a flash error. Preserve unsaved changes locally before reloading to resolve a conflict.
+
+All three requests use POST under `/collections/{collection}/{entry}/working-copy`. Always send the opaque version received with the form, including on the first save.
+
+| Suffix | Payload | Result |
+| --- | --- | --- |
+| none | Entry fields with status `published`, plus `version` and `publish_at` | Save the private copy. A future RFC 3339 timestamp with offset schedules it. Null clears the schedule. |
+| `/publish` | `{version, message?}` | Publish the saved copy immediately. An optional message describes the revision. |
+| `/discard` | `{version}` | Remove the saved copy and its schedule. |
+
+Successful requests redirect to the edit page. Reload form state from the resulting props. Failed saves use the ordinary entry validation keys plus `working_copy` for version conflicts and `publish_at` for invalid publication times. Scheduling and immediate publication require publish permission. A user who can only view the entry receives no copy or schedule.
+
+To compare two saved revisions, request `GET /revisions/{revision}?against={otherID}` with IDs from the same history. The response orders the snapshots by time regardless of selection order. Restoring applies to the revision in the path.

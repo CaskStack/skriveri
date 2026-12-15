@@ -47,6 +47,7 @@ export function HistoryPanel({ base, url, unsaved = false }: { base: string; url
     const [page, setPage] = useState(1);
     const [data, setData] = useState<RevisionPage | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [pinned, setPinned] = useState<Revision | null>(null);
     const [open, setOpen] = useState<string | null>(null);
     const headingId = useId();
 
@@ -75,6 +76,12 @@ export function HistoryPanel({ base, url, unsaved = false }: { base: string; url
                     </span>
                 )}
             </h2>
+            {pinned && (
+                <div role="status" className="mt-3 space-y-1 rounded-lg bg-sunken p-3 text-xs text-muted">
+                    <p>Choose another version to compare with {formatDateTime(pinned.created_at)}{pinned.message ? ` · ${pinned.message}` : ''}.</p>
+                    <button type="button" className="font-medium text-accent underline" onClick={() => setPinned(null)}>Cancel comparison</button>
+                </div>
+            )}
             {error ? (
                 <p role="alert" className="mt-3 text-sm text-danger">
                     {error}
@@ -88,9 +95,24 @@ export function HistoryPanel({ base, url, unsaved = false }: { base: string; url
             ) : (
                 <ol className="-mx-2 mt-2 space-y-0.5">
                     {data.revisions.map((revision) => (
-                        <li key={revision.id}>
+                        <li key={revision.id} className="flex items-start gap-1">
+                            {data.pagination.total > 1 && (
+                                <label className="flex cursor-pointer p-2" title="Select a version for comparison">
+                                    <input
+                                        type="checkbox"
+                                        className="size-4 accent-accent"
+                                        aria-label={`Select for comparison, ${formatDateTime(revision.created_at)}${revision.message ? ': ' + revision.message : ''}`}
+                                        checked={pinned?.id === revision.id}
+                                        onChange={() => {
+                                            if (pinned && pinned.id !== revision.id) setOpen(revision.id);
+                                            else setPinned(pinned ? null : revision);
+                                        }}
+                                    />
+                                </label>
+                            )}
                             <button
                                 type="button"
+                                disabled={pinned?.id === revision.id}
                                 onClick={() => setOpen(revision.id)}
                                 className="w-full rounded-lg px-2 py-2 text-left transition-colors hover:bg-sunken focus-visible:outline-2 focus-visible:outline-accent"
                                 aria-label={`${actionLabels[revision.action] ?? revision.action}${actorName(revision) ? ` by ${actorName(revision)}` : ''}, ${formatDateTime(revision.created_at)}${revision.message ? `: ${revision.message}` : ''}. Compare and restore.`}
@@ -121,17 +143,17 @@ export function HistoryPanel({ base, url, unsaved = false }: { base: string; url
                     </button>
                 </nav>
             )}
-            <RevisionDialog base={base} id={open} unsaved={unsaved} onClose={() => setOpen(null)} />
+            <RevisionDialog key={open} base={base} id={open} comparison={pinned} unsaved={unsaved} onClose={() => setOpen(null)} />
         </section>
     );
 }
 
 /**
- * One revision compared with the current version or the one before it,
+ * One revision compared with the current version, its predecessor or a selected revision,
  * with Restore and a confirm step.
  */
-export function RevisionDialog({ base, id, unsaved = false, onClose }: { base: string; id: string | null; unsaved?: boolean; onClose: () => void }) {
-    const [against, setAgainst] = useState<'current' | 'previous'>('current');
+export function RevisionDialog({ base, id, comparison, unsaved = false, onClose }: { base: string; id: string | null; comparison?: Revision | null; unsaved?: boolean; onClose: () => void }) {
+    const [against, setAgainst] = useState(comparison?.id ?? 'current');
     const [shown, setShown] = useState<RevisionShow | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [confirming, setConfirming] = useState(false);
@@ -153,6 +175,7 @@ export function RevisionDialog({ base, id, unsaved = false, onClose }: { base: s
         }
         const controller = new AbortController();
         setError(null);
+        setShown(null);
         fetchRevision(base, id, against, controller.signal)
             .then(setShown)
             .catch((err: unknown) => {
@@ -222,11 +245,12 @@ export function RevisionDialog({ base, id, unsaved = false, onClose }: { base: s
                         <>
                             <fieldset className="mb-4">
                                 <legend className="mb-1.5 text-xs font-medium text-muted">Compare</legend>
-                                <div className="inline-grid grid-cols-2 rounded-lg bg-sunken p-0.5 ring-1 ring-line ring-inset">
+                                <div className="flex flex-wrap rounded-lg bg-sunken p-0.5 ring-1 ring-line ring-inset">
                                     {(
                                         [
                                             ['current', 'With the current version'],
                                             ['previous', 'With the version before'],
+                                            ...(comparison ? [[comparison.id, `With ${formatDateTime(comparison.created_at)}${comparison.message ? ' · ' + comparison.message : ''}`]] : []),
                                         ] as const
                                     ).map(([value, label]) => (
                                         <label
@@ -346,6 +370,8 @@ function DiffSummary({ show }: { show: RevisionShow }) {
     let text: string;
     if (diff.against === 'previous') {
         text = diff.older === null ? 'This is the first version recorded, so every value is shown as added.' : n === 0 ? 'This change saved the same values as the version before.' : `What this change did: ${fields}.`;
+    } else if (diff.against !== 'current') {
+        text = n === 0 ? 'The selected versions have the same values.' : `From the earlier version to the later one, ${fields}.`;
     } else if (diff.newer === null) {
         text = 'The entry has been deleted, so its values are compared with nothing.';
     } else {

@@ -118,6 +118,7 @@ type Options struct {
 	// ReadOnly leaves out the tools that change content (create_entry,
 	// update_entry, patch_entry, delete_entry, upload_asset, delete_asset,
 	// set_asset_metadata, move_asset, asset_variant, save_structure,
+	// save_working_copy, publish_working_copy, discard_working_copy,
 	// update_global, patch_global, restore_revision, save_form, delete_form,
 	// mark_submission, delete_submission, and the extensions' tools that
 	// write), and the preview tools, so an agent can read but not write.
@@ -204,6 +205,10 @@ func instructions(readOnly bool) string {
 
 New entries are drafts unless you pass status "published"; publish only when you are asked to.
 `)
+	}
+	b.WriteString("\nUse get_working_copy to check for proposed changes to a published entry.")
+	if !readOnly {
+		b.WriteString(" Use save_working_copy with the returned version to draft changes without changing the live entry. Only schedule with publish_at, publish with publish_working_copy or discard with discard_working_copy when asked.")
 	}
 	b.WriteString("\nFor schema administration, get_structure lists source definitions, reusable fieldsets and the current catalog version.")
 	if !readOnly {
