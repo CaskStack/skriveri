@@ -121,7 +121,7 @@ func TestContentAPIRoutesAndQueries(t *testing.T) {
 	s := contentSite(t, false)
 	s.post(t, "live", "Live", content.StatusPublished)
 	api := s.WithHeader("X-Roles", "reader")
-	for _, q := range []string{"?page=0", "?page=1000001", "?page=-1", "?page=", "?page=1&page=2", "?per_page=0", "?per_page=101", "?per_page=x", "?site=*", "?status=draft", "?fields=summary", "?skriveri_preview=secret", "/live?page=1"} {
+	for _, q := range []string{"?page=0", "?page=1000001", "?page=-1", "?page=%2B1", "?page=18446744073709551616", "?per_page=4294967296", "?page=", "?page=1&page=2", "?per_page=0", "?per_page=101", "?per_page=x", "?site=*", "?status=draft", "?fields=summary", "?skriveri_preview=secret", "/live?page=1"} {
 		api.Get(apiBlog+q).AssertBadRequest().AssertHeader("Cache-Control", "no-store").AssertJSONPath("error.code", "invalid_query").AssertDontSee("secret")
 	}
 	api.PostJSON(apiBlog, map[string]any{}).AssertMethodNotAllowed()

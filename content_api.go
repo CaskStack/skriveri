@@ -114,15 +114,15 @@ func contentPage(raw string, detail bool) (int, int, bool) {
 		if len(values) != 1 {
 			return 0, 0, false
 		}
-		n, err := strconv.ParseUint(values[0], 10, 32)
-		if err != nil || n == 0 {
+		n, err := strconv.Atoi(values[0])
+		if err != nil || n < 1 || values[0][0] == '+' {
 			return 0, 0, false
 		}
 		switch {
 		case key == "page" && n <= 1000000:
-			page = int(n)
+			page = n
 		case key == "per_page" && n <= 100:
-			size = int(n)
+			size = n
 		default:
 			return 0, 0, false
 		}
