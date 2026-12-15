@@ -18,7 +18,7 @@ Skriveri and Laravel Go are both in beta, so expect changes. Skriveri is not aff
 
 ## Install and run
 
-Copy this directory to a new project to use the pinned v0.5.0 public beta. To work against a local Skriveri checkout instead, run `go work init . ..` inside its starter directory. See the [beta walkthrough](../docs/public-beta.md) for the page cover and image tools.
+For the v0.6.0 public beta, run `go work init . ..` inside this checkout’s starter directory. For a standalone copy, run `go get github.com/caskstack/skriveri@v0.6.0` and `go mod tidy` after copying this directory. See the [Structure walkthrough](../docs/structure.md). See the [beta walkthrough](../docs/public-beta.md) for the page cover and image tools.
 
 From this directory, run the following commands.
 

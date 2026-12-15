@@ -76,6 +76,7 @@ export type SharedProps = {
         /** The forms the user may view; absent from a backend that predates forms. */
         forms?: { handle: string; title: string }[];
         navigation?: boolean;
+        structure?: boolean;
     };
     flash?: { success?: string; error?: string };
     errors: Record<string, string>;

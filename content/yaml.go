@@ -206,8 +206,9 @@ type setYAML struct {
 
 // blueprintYAML is a blueprint as its file writes it.
 type blueprintYAML struct {
-	Title  string      `yaml:"title,omitempty"`
-	Fields []fieldYAML `yaml:"fields,omitempty"`
+	Title   string      `yaml:"title,omitempty"`
+	Imports []string    `yaml:"imports,omitempty"`
+	Fields  []fieldYAML `yaml:"fields,omitempty"`
 }
 
 func toFieldsYAML(fields []Field) []fieldYAML {
@@ -249,7 +250,7 @@ func fromFieldsYAML(fields []fieldYAML) []Field {
 // child fields under "fields" and a replicator's sets under "sets", at
 // every depth, in a fixed key order.
 func (b Blueprint) MarshalYAML() (any, error) {
-	return blueprintYAML{Title: b.Title, Fields: toFieldsYAML(b.Fields)}, nil
+	return blueprintYAML{Title: b.Title, Imports: b.Imports, Fields: toFieldsYAML(b.Fields)}, nil
 }
 
 // UnmarshalYAML reads a blueprint written by MarshalYAML. Under
@@ -260,6 +261,7 @@ func (b *Blueprint) UnmarshalYAML(unmarshal func(any) error) error {
 		return err
 	}
 	b.Title = y.Title
+	b.Imports = y.Imports
 	b.Fields = fromFieldsYAML(y.Fields)
 
 	return nil

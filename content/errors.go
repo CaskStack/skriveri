@@ -144,7 +144,7 @@ func (e *ValidationError) Error() string {
 // ConfigError reports a problem with a collection or blueprint definition:
 // a malformed YAML file, an invalid handle, or invalid fields.
 type ConfigError struct {
-	// Kind is "collection", "blueprint", "global set", or "form".
+	// Kind is "collection", "blueprint", "fieldset", "global set", or "form".
 	Kind string
 	// Handle is the collection or blueprint handle.
 	Handle string

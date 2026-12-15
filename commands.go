@@ -26,6 +26,8 @@ import (
 func (c *CMS) commands() []laravel.Command {
 	return c.extendCommands(append([]laravel.Command{
 		&collectionsCommand{cms: c},
+		&structureCommand{cms: c},
+		&structureCommand{cms: c, save: true},
 		&pageTreeCommand{cms: c, name: "skriveri:tree"},
 		&pageTreeCommand{cms: c, name: "skriveri:tree:save"},
 		&pageTreeCommand{cms: c, name: "skriveri:page:move"},
@@ -148,6 +150,7 @@ func usageError(argument, format string, args ...any) *commandError {
 // when err is not one they can fix, such as a failed write.
 func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 	var ce *commandError
+	var structure *StructureError
 	var exported *CommandError
 	var notFound *storage.NotFoundError
 	var verr *content.ValidationError
@@ -165,6 +168,8 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 	switch {
 	case errors.As(err, &ce):
 		return ce
+	case errors.As(err, &structure):
+		return &commandError{code: structure.Code, message: structure.Error(), exit: 1}
 	case errors.As(err, &notFound) && notFound.Kind == "collection":
 		return c.unknownCollection(ctx, notFound.Key)
 	case errors.As(err, &notFound) && notFound.Kind == content.KindGlobalSet:

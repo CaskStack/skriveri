@@ -77,8 +77,8 @@ func (c *CMS) databaseError(err error) error {
 	return &commandError{code: codeDatabase, message: c.databaseProblem(err).Message, exit: 1}
 }
 
-// keepDefinitions is a store whose collections, blueprints, taxonomies,
-// global sets, forms and navigation menus are left as they are. Saving their definitions
+// keepDefinitions leaves configuration files in place, including reusable
+// fieldsets and the blueprints that import them. Saving their definitions
 // does nothing. Export and import copy into it when the
 // other side is the very directory the active configuration lives in, so
 // the copy doesn't rewrite those files and lose their comments and layout.
@@ -89,7 +89,11 @@ func (s keepDefinitions) Collections() storage.CollectionRepository {
 }
 
 func (s keepDefinitions) Blueprints() storage.BlueprintRepository {
-	return keptBlueprints{s.Store.Blueprints()}
+	repo := keptBlueprints{s.Store.Blueprints()}
+	if sources, ok := repo.BlueprintRepository.(storage.BlueprintSources); ok {
+		return keptBlueprintSources{repo, sources}
+	}
+	return repo
 }
 
 func (s keepDefinitions) Taxonomies() storage.TaxonomyRepository {
@@ -107,6 +111,13 @@ func (keptCollections) Save(context.Context, *content.Collection) error { return
 type keptBlueprints struct{ storage.BlueprintRepository }
 
 func (keptBlueprints) Save(context.Context, *content.Blueprint) error { return nil }
+
+type keptBlueprintSources struct {
+	keptBlueprints
+	storage.BlueprintSources
+}
+
+func (keptBlueprintSources) SaveFieldset(context.Context, *content.Blueprint) error { return nil }
 
 func (s keepDefinitions) GlobalSets() storage.GlobalSetRepository {
 	return keptGlobalSets{s.Store.GlobalSets()}
@@ -150,6 +161,7 @@ func (c *CMS) configDir(dir string) bool {
 type transferCounts struct {
 	Collections int `json:"collections"`
 	Blueprints  int `json:"blueprints"`
+	Fieldsets   int `json:"fieldsets,omitempty"`
 	Taxonomies  int `json:"taxonomies"`
 	// Terms counts the stored terms: those with a title or fields.
 	Terms int `json:"terms"`
@@ -168,6 +180,15 @@ func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, err
 	bps, err := s.Blueprints().All(ctx)
 	if err != nil {
 		return transferCounts{}, err
+	}
+
+	fieldsets := 0
+	if sources, ok := s.Blueprints().(storage.BlueprintSources); ok {
+		sets, err := sources.Fieldsets(ctx)
+		if err != nil {
+			return transferCounts{}, err
+		}
+		fieldsets = len(sets)
 	}
 
 	taxes, err := s.Taxonomies().All(ctx)
@@ -200,7 +221,11 @@ func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, err
 	if err != nil {
 		return transferCounts{}, err
 	}
-	return transferCounts{PageTrees: len(trees), Navigations: len(menus), Forms: len(forms), Collections: len(cols), Blueprints: len(bps), Taxonomies: len(taxes), Terms: terms, Globals: len(globals)}, nil
+	return transferCounts{
+		Collections: len(cols), Blueprints: len(bps), Fieldsets: fieldsets,
+		Taxonomies: len(taxes), Terms: terms, Globals: len(globals), Forms: len(forms),
+		Navigations: len(menus), PageTrees: len(trees),
+	}, nil
 }
 
 // exportCommand writes the active store's content to a flat-file content
@@ -213,11 +238,11 @@ type exportCommand struct {
 
 func (*exportCommand) Name() string { return "skriveri:export" }
 func (*exportCommand) Description() string {
-	return "Write every collection, blueprint, taxonomy, term, global set, form definition, and entry to a flat-file content directory, ready to commit to Git (--json for machine-readable output)"
+	return "Write every collection, blueprint, fieldset, taxonomy, term, global set, form definition, and entry to a flat-file content directory, ready to commit to Git (--json for machine-readable output)"
 }
 
 func (cmd *exportCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, taxonomies, terms, globals, forms, navigations, entries} of what was written; empty forms and navigations counts are omitted, terms counts the stored terms, globals the global sets with values, and revisions, with --with-revisions, the revisions written`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, collections, blueprints, fieldsets, taxonomies, terms, globals, forms, navigations, page_trees, entries} of what was written; empty fieldset, form, navigation and page tree counts are omitted, terms counts the stored terms, globals the global sets with values, and revisions, with --with-revisions, the revisions written`)
 	cmd.revs.flags(flags, "Also write the revisions (the history of entries and global sets), to --revisions-path")
 }
 
@@ -281,7 +306,7 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 		return err
 	}
 	if shared {
-		counts.Forms, counts.Navigations, counts.PageTrees = 0, 0, 0
+		counts.Fieldsets, counts.Forms, counts.Navigations, counts.PageTrees = 0, 0, 0, 0
 	}
 	var extra []ExportResult
 	for _, h := range hooks[Exporter](cmd.cms) {
@@ -293,6 +318,9 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 	}
 	if cmd.json {
 		out := map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "taxonomies": counts.Taxonomies, "terms": counts.Terms, "globals": counts.Globals, "entries": n}
+		if counts.Fieldsets > 0 {
+			out["fieldsets"] = counts.Fieldsets
+		}
 		if counts.Forms > 0 {
 			out["forms"] = counts.Forms
 		}
@@ -318,6 +346,9 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 		}
 	}
 	con.Successf("Exported %d entries, %d collections, %d blueprints, and the values of %d global sets to %s.", n, counts.Collections, counts.Blueprints, counts.Globals, dir)
+	if counts.Fieldsets > 0 {
+		con.Infof("Exported %s.", plural(counts.Fieldsets, "fieldset", "fieldsets"))
+	}
 	if counts.PageTrees > 0 {
 		con.Infof("Exported %s.", plural(counts.PageTrees, "page tree", "page trees"))
 	}
@@ -348,11 +379,11 @@ type importCommand struct {
 
 func (*importCommand) Name() string { return "skriveri:import" }
 func (*importCommand) Description() string {
-	return "Copy the collections, blueprints, taxonomies, terms, global sets, form definitions, and entries of a flat-file content directory into the active store (--dry-run to preview, --json for machine-readable output)"
+	return "Copy the collections, blueprints, fieldsets, taxonomies, terms, global sets, form definitions, and entries of a flat-file content directory into the active store (--dry-run to preview, --json for machine-readable output)"
 }
 
 func (cmd *importCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, dry_run, collections, blueprints, taxonomies, terms, globals, forms, navigations, entries: {total, created, updated, unchanged}, conflicts, skipped}; empty forms and navigations counts are omitted, terms counts the stored terms, and globals the global sets with values`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {path, dry_run, collections, blueprints, fieldsets, taxonomies, terms, globals, forms, navigations, page_trees, entries: {total, created, updated, unchanged}, conflicts, skipped}; empty fieldset, form, navigation and page tree counts are omitted, terms counts the stored terms, and globals the global sets with values`)
 	flags.BoolVar(&cmd.dryRun, "dry-run", false, "Report what the import would change without changing anything")
 	cmd.revs.flags(flags, "Also copy the revisions (the history of entries and global sets) from --revisions-path into the active revision store")
 }
@@ -367,6 +398,7 @@ type importPlan struct {
 	DryRun      bool           `json:"dry_run"`
 	Collections int            `json:"collections"`
 	Blueprints  int            `json:"blueprints"`
+	Fieldsets   int            `json:"fieldsets,omitempty"`
 	Taxonomies  int            `json:"taxonomies"`
 	Terms       int            `json:"terms"`
 	Globals     int            `json:"globals"`
@@ -445,7 +477,8 @@ func (cmd *importCommand) run(ctx context.Context, con *console.Console) error {
 		// when moving to the database: the collections and blueprints are
 		// already in place, so they are not rewritten.
 		dst = keepDefinitions{dst}
-		plan.Collections, plan.Blueprints, plan.Taxonomies, plan.Forms, plan.Navigations, plan.PageTrees = 0, 0, 0, 0, 0, 0
+		plan.Collections, plan.Blueprints, plan.Fieldsets, plan.Taxonomies = 0, 0, 0, 0
+		plan.Forms, plan.Navigations, plan.PageTrees = 0, 0, 0
 	}
 	revDir, err := cmd.revs.dir(cmd.cms, dir)
 	if err != nil {
@@ -506,6 +539,9 @@ func (cmd *importCommand) report(con *console.Console, plan *importPlan) {
 		{"unchanged", fmt.Sprint(e.Unchanged)},
 		{"total", fmt.Sprint(e.Total)},
 	})
+	if plan.Fieldsets > 0 {
+		con.Infof("%s %s.", verb, plural(plan.Fieldsets, "fieldset", "fieldsets"))
+	}
 	if plan.PageTrees > 0 {
 		con.Infof("%s %s.", verb, plural(plan.PageTrees, "page tree", "page trees"))
 	}
@@ -541,7 +577,12 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 	if err != nil {
 		return nil, err
 	}
-	plan := &importPlan{PageTrees: counts.PageTrees, Navigations: counts.Navigations, Collections: counts.Collections, Blueprints: counts.Blueprints, Taxonomies: counts.Taxonomies, Terms: counts.Terms, Globals: counts.Globals, Forms: counts.Forms, Conflicts: []slugConflict{}, Skipped: []Problem{}}
+	plan := &importPlan{
+		Collections: counts.Collections, Blueprints: counts.Blueprints, Fieldsets: counts.Fieldsets,
+		Taxonomies: counts.Taxonomies, Terms: counts.Terms, Globals: counts.Globals, Forms: counts.Forms,
+		Navigations: counts.Navigations, PageTrees: counts.PageTrees,
+		Conflicts: []slugConflict{}, Skipped: []Problem{},
+	}
 	if pr, ok := src.(problemReporter); ok {
 		for _, p := range pr.Problems() {
 			// A file with invalid values is read, and imported as it is.

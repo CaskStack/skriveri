@@ -559,15 +559,20 @@ A collection opts in with `tree: true`. The tree orders entry IDs for one collec
 
 `AssetThumbnail` delegates to `AssetVariant`. The service serializes transforms per CMS, limits input bytes and dimensions before full decoding, and keys variants by source digest, output dimensions, format and encoder version. Live previews return the original URL and bypass the shared cache.
 
+## Blueprint sources and reusable fieldsets
+
+Both storage drivers use file-backed definitions. The optional `storage.BlueprintSources` interface exposes local definitions and reusable fieldsets. The configuration index keeps these sources separate from expanded blueprints. Consumers of `Find` and `All` see imported fields followed by local fields. Copy and transfer retain sources. Unresolved imports are reported by the store and excluded from resolved reads.
+
+The [Structure editor](structure.md), CLI and MCP use `CMS.Structure` and `CMS.SaveStructure`. The version hashes the serialized source catalog, including registered field type names. A per-CMS mutex serializes the version check, validation and write. A fieldset change is checked against every importer and affected content across sites before the repository replaces its file.
+
 ## What's next
 
-1. A blueprint editor and fieldsets: edit blueprints, collections, and global sets in the panel, and reusable field groups imported into blueprints.
-2. Working copies and scheduled publishing: draft changes to a published entry, publishing at a time, and comparing two chosen revisions in the panel.
-3. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, over the text the `search` column already gathers from compound values, and indexes on often-queried data fields.
-4. Git integration: commit panel and agent changes to the content directory, with the editor as author, for the flat-file driver.
-5. Static caching: serve rendered pages from a cache, invalidated on save (a page cache must skip requests with `skriveri_preview`; see [rendering.md](rendering.md#live-preview)).
-6. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
-7. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
+1. Working copies and scheduled publishing: draft changes to a published entry, publishing at a time, and comparing two chosen revisions in the panel.
+2. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, over the text the `search` column already gathers from compound values, and indexes on often-queried data fields.
+3. Git integration: commit panel and agent changes to the content directory, with the editor as author, for the flat-file driver.
+4. Static caching: serve rendered pages from a cache, invalidated on save (a page cache must skip requests with `skriveri_preview`; see [rendering.md](rendering.md#live-preview)).
+5. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
+6. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
 
 Not yet placed in that order: previews of global sets and terms; hierarchical and per-collection taxonomies; and forms (multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`).
 

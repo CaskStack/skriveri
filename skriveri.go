@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the release of Skriveri an application has installed.
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 // The content drivers [Config.Driver] chooses between.
 const (
@@ -276,6 +276,9 @@ type CMS struct {
 	assetMu sync.Mutex
 	// imageMu limits the memory used by concurrent image transforms.
 	imageMu sync.Mutex
+
+	// structureMu serializes catalog version checks and configuration writes.
+	structureMu sync.Mutex
 
 	// navigationMu serialises the create-or-edit decision with menu writes.
 	navigationMu sync.Mutex
