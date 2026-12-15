@@ -34,9 +34,13 @@ The [Chrome check](https://github.com/CaskStack/skriveri-website/actions/runs/49
 
 ### v0.5.0 — Public beta promotion
 
-- [ ] Deliver item 3. Verify asset moves preserve references, transformations have resource limits, and replacing an image invalidates cached variants.
-- [ ] Demonstrate the complete workflow on the reference site, from a clean install through editing a page, adding an image, previewing and publishing.
-- [ ] Before outreach, verify public installation instructions, screenshots, release notes, known limitations and a working feedback channel. Keep the beta designation visible.
+- [x] Deliver item 3. Verify asset moves preserve references, transformations have resource limits, and replacing an image invalidates cached variants.
+- [x] Demonstrate the complete workflow on the reference site, from a clean install through editing a page, adding an image, previewing and publishing.
+- [x] Before outreach, verify public installation instructions, screenshots, release notes, known limitations and a working feedback channel. Keep the beta designation visible.
+
+Released [v0.5.0](https://github.com/CaskStack/skriveri/releases/tag/v0.5.0) at `ed30e206`. The [candidate](https://github.com/CaskStack/skriveri/actions/runs/49439839222) at `82701452` had the same Git tree. All 219 panel tests, the bundle comparison, starter checks and Go race tests passed, including SQLite, PostgreSQL, MySQL and MariaDB. A separate upgrade from v0.4.0 preserved the About entry and starter content. Pro `17afaad` and its example app passed local race tests with the candidate.
+
+The [reference site check](https://github.com/CaskStack/skriveri-website/actions/runs/49439878166) at `e3ff7f65` used Core `a7bc8461`. Chrome verified a fresh install, upload, thumbnail, shared text, isolated preview, publication, image move and phone layout. The same workflow passed locally on the starter. See the [public beta guide](../public-beta.md) for screenshots, limits, rollback and feedback.
 
 ## How the work is run
 
@@ -60,7 +64,7 @@ In order, except that live preview (4) was built straight after structured conte
 |---|---|---|---|---|---|
 | 1 | **Structured content fields** (done) | `group`, `grid`, and `replicator` field types: nested and repeatable field values, so editors compose pages from blocks. | L | nothing | opus core, sonnet surfaces |
 | 2 | **Navigation and page trees** (done) | Editor-managed menus (a nav is a tree of links to entries or URLs), and an ordered parent/child structure for a collection, with nested URLs. | M | 1 (a nav item's extra fields are a group) | opus storage, sonnet surfaces |
-| 3 | **Asset metadata and image transforms** | Alt text and captions per asset, rename and move, and resized images on demand with a cache. Already listed in "What's next". | M | nothing | sonnet |
+| 3 | **Asset metadata and image transforms** (done) | Alt text and captions per asset, rename and move, and resized images on demand with a cache. | M | nothing | sonnet |
 | 4 | **Live preview** (done) | The public page for an entry rendered from unsaved values, beside the editor. | M | 1 (so blocks preview) | sonnet |
 | 5 | **Blueprint editor and fieldsets** | Edit blueprints, collections, and global sets in the panel; reusable field groups imported into blueprints. Reuses the form builder. | L | 1 | sonnet, opus review |
 | 6 | **Working copies and scheduled publishing** | Draft changes to a published entry; publish at a time. Already listed in "What's next". | M | nothing | opus storage, sonnet surfaces |

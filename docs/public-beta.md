@@ -7,7 +7,7 @@ This release adds shared alt text and captions, file moves that update content, 
 Use Git and Go 1.27.1 or newer. The starter includes the built panel, sign-in, example pages and SQLite. Run these commands in a new directory. The Go workspace selects the CMS source from the same checkout as the starter.
 
 ```bash
-git clone https://github.com/CaskStack/skriveri.git
+git clone --depth 1 --branch v0.5.0 https://github.com/CaskStack/skriveri.git
 cd skriveri/starter
 go work init . ..
 cp .env.example .env
@@ -33,7 +33,7 @@ Choose a local password when prompted. Open [the panel](http://127.0.0.1:8000/cp
 ## Upgrade from v0.4.0
 
 1. Back up your application, module files, content directory, database, uploads and private storage together. See the [backup guide](reliability-0.3.2.md). Content export alone omits uploads, asset metadata and submissions.
-2. For a staging copy without a Go workspace, clone the source alongside the app as `../skriveri`. Run `go work init . ../skriveri` in the app to test the checkout, then run the tests and doctor below. For a pinned upgrade once the tag is available, start in a clean staging copy outside that workspace and run all four commands.
+2. For a staging copy without a Go workspace, clone the source alongside the app as `../skriveri`. Run `go work init . ../skriveri` in the app to test the checkout, then run the tests and doctor below. For a pinned upgrade to v0.5.0, start in a clean staging copy outside that workspace and run all four commands.
 
    ```bash
    go get github.com/caskstack/skriveri@v0.5.0
