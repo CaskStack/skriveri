@@ -204,9 +204,8 @@ func (c *CMS) Problems(ctx context.Context) []Problem {
 	out = append(out, c.formReferenceProblems(ctx, s, cols)...)
 	out = append(out, c.keptSetProblems(ctx, s, cols)...)
 
-	if c.usesDatabase() && len(cols) > 0 {
-		// One count shows whether the database is reachable and migrated.
-		if _, err := s.Entries().Count(ctx, content.NewQuery(cols[0].Handle)); err != nil {
+	if c.usesDatabase() {
+		if err := s.Entries().(*database.Entries).CheckSchema(ctx); err != nil {
 			out = append(out, c.databaseProblem(err))
 		}
 	}
@@ -392,10 +391,14 @@ func (c *CMS) databasePath() string {
 
 // databaseProblem explains an error reading entries from the database.
 func (c *CMS) databaseProblem(err error) Problem {
+	migrate := "migrate"
+	if c.cfg.DatabaseConnection != "" {
+		migrate += " --database " + c.cfg.DatabaseConnection
+	}
 	return Problem{
 		Path:    c.databasePath(),
 		Kind:    ProblemUnreadable,
-		Message: fmt.Sprintf("skriveri: cannot use the entries in the database (SKRIVERI_DRIVER=database): %v; check the application's database settings (DATABASE_URL, or SKRIVERI_DB_CONNECTION), and run migrate to create the %s table", err, database.Table),
+		Message: fmt.Sprintf("skriveri: cannot use the entries in the database (SKRIVERI_DRIVER=database): %v; check the application's database settings (DATABASE_URL, or SKRIVERI_DB_CONNECTION), run %s for pending migrations, then run skriveri:search:reindex", err, migrate),
 	}
 }
 

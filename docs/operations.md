@@ -8,7 +8,7 @@ since: "0.8.0"
 
 # Deploy and recover a Skriveri site
 
-Use this procedure for the v0.13.0 starter with Go 1.27.1 or later. You need deployment access, a persistent volume and a separate environment for restore tests. Run build commands from the starter directory and server commands from the directory containing the deployed binary.
+Use this procedure for a starter site running Skriveri v0.14.0 with Go 1.27.1 or later. You need deployment access, a persistent volume and a separate environment for restore tests. Run build commands from the starter directory and server commands from the directory containing the deployed binary.
 
 ## Choose where edits live
 
@@ -17,6 +17,21 @@ Use this procedure for the v0.13.0 starter with Go 1.27.1 or later. You need dep
 - **Database-backed content** — Set `SKRIVERI_DRIVER=database`. Configure the application connection or select a named connection with `SKRIVERI_DB_CONNECTION`. Preserve the content directory too. Blueprints, collection definitions, navigation and page trees are still files. Switching the driver alone does not copy entries.
 
 The starter needs its application database for users and sessions even with flat-file content. Review the [driver comparison](../README.md#storage-drivers) before changing a running installation.
+
+## Upgrade to v0.14.0
+
+If you are coming from v0.12.0, first [update write clients and review public feed fields](content-integrity.md#upgrade-from-v0120). Keep the old release available and rehearse the following steps on an isolated copy. Stop writers before taking the final snapshot.
+
+1. In the application module run `go get github.com/caskstack/skriveri@v0.14.0`. Build the new binary and run the application tests. Preserve the complete [recovery point](#back-up-the-site).
+2. Run `./site skriveri:doctor --json` against the staged copy. It inspects the entry, scheduling and full-text schema without saving a probe entry. If an earlier migration is missing, run `./site migrate --force`. For partially applied DDL, restore the pre-migration snapshot before retrying. Never mark a failed migration complete by hand.
+3. Rebuild database search with `./site skriveri:search:reindex --json`. Repeat the doctor check. Verify a known block search result, a redirect, a nested page and a signed-out draft. Confirm a queued notification and scheduled copy are still pending before resuming jobs.
+4. Test any existing import scripts. Invalid data or conflicting identities can now stop the entire import before the first destination write. Follow the [retry procedure](transfer-recovery.md) if a write fails. If an edit succeeds but Git history is missing, [recover just the commit](git-integration.md#operating-safely).
+
+### Rehearse the upgrade from source
+
+In a checkout with both release tags and Go 1.27.1 or later, run `bash scripts/recovery.sh`. It builds the fixture against each tagged release and the working tree. It seeds separate flat-file and SQLite sites, captures their files with processes stopped, upgrades the originals, then restores into empty directories with the original executable and upgrades again. The CI job adds disposable PostgreSQL, MySQL and MariaDB services and uses their native dump and restore programs. The fixture uses local test disks and keeps delivery workers stopped.
+
+The test runs in UTC and America/Los_Angeles across the repeated hour in November. Check each phase in the log for the recovered change and elapsed restore time. These timings cover a synthetic site. Measure your own restore with real data volumes, application secrets and infrastructure before scheduling downtime.
 
 ## Build and release
 

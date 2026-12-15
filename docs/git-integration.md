@@ -63,9 +63,19 @@ For a flat-file site, use a trusted, writable Git checkout on a local branch. In
 
 Use a single writer per checkout. The application serializes writes within a store. Separate processes, including console commands, scheduler processes and manual Git operations, can still race between a save and the commit. Pause editing during deployment, branch changes and maintenance. Use a persistent checkout and back up runtime data separately.
 
-If Git fails, **the saved content remains on disk**. Check the application log and the dashboard's content problems. Each process remembers its ten most recent Git failures until restart. The doctor checks the current checkout, but a separate command cannot see another process's warning history.
+If Git fails, **the saved content remains on disk**. On an Inertia save the panel tells the editor that content was saved and asks them to contact an administrator without repeating the save. Operators can see the affected paths in the application log and the dashboard's content problems. Each process remembers its ten most recent Git failures until restart. The doctor checks the current checkout, but a separate command cannot see another process's warning history.
 
-Run `git status --short`, `git diff` and `git diff --cached`. Resolve any active Git operation, staged change to the same path, ignore rule or permissions problem. Review and commit the affected paths manually, including both sides of a move. Saving unchanged content does not retry a missed commit. Run the doctor again and verify the next edit with `git show`.
+Pause writers. Check `git log -1 --stat`, `git status --short`, `git diff` and `git diff --cached`. If the warning says Git committed but could not refresh the index, verify the commit and reconcile the index before continuing. Do not commit the change twice. Resolve any active Git operation, staged change to the same path, ignore rule or permissions problem. Review and commit the affected paths manually, including both sides of a move. For example, from the checkout root, recover a new page after checking that no other change touches the same file.
+
+```bash
+git add -- content/collections/pages/about.md
+git diff --cached -- content/collections/pages/about.md
+git commit --only -m "Recover saved About page" -- content/collections/pages/about.md
+git show --stat HEAD
+git status --short
+```
+
+Use the paths from the warning relative to your checkout. The `--only` option leaves unrelated staged files out of the commit. Confirm the saved page matches the commit and resume writers. Saving unchanged content does not retry a missed commit. Run the doctor again and verify the next edit with `git show`.
 
 To disable automatic commits, unset `SKRIVERI_GIT_ENABLED` and restart the application. Existing commits and files remain intact. To roll back the package, restore the previous module files and deploy v0.8.0.
 

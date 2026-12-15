@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/caskstack/skriveri/internal/contentgit"
@@ -13,6 +14,9 @@ import (
 
 // gitSource carries the panel or console fallback without granting permissions.
 type gitSource struct{}
+
+// gitFailureKey marks a failed commit only for the panel request that wrote it.
+type gitFailureKey struct{}
 
 type gitState struct {
 	mu       sync.Mutex
@@ -56,7 +60,14 @@ func gitAuthor(ctx context.Context) (string, string) {
 func (c *CMS) commitContent(ctx context.Context, paths ...string) {
 	name, email := gitAuthor(ctx)
 	if err := contentgit.Commit(context.WithoutCancel(ctx), c.cfg.ContentPath, paths, name, email); err != nil {
-		msg := fmt.Sprintf("skriveri: content saved but Git commit failed: %v. Review git status and commit the affected files manually.", err)
+		if failed, ok := ctx.Value(gitFailureKey{}).(*atomic.Bool); ok {
+			failed.Store(true)
+		}
+		files := make([]string, len(paths))
+		for i, path := range paths {
+			files[i] = c.relPath(path)
+		}
+		msg := fmt.Sprintf("skriveri: content saved but Git commit failed for %q: %v. Check HEAD and git status. Commit only missing changes manually without repeating the save.", files, err)
 		c.git.mu.Lock()
 		c.git.failures = append(c.git.failures, Problem{Path: c.relPath(paths[0]), Kind: ProblemWarning, Message: msg})
 		if len(c.git.failures) > 10 {

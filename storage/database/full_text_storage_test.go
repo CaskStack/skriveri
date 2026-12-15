@@ -3,6 +3,7 @@ package database_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,8 +36,15 @@ func TestFullTextStorageUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		probe := newStore(t, ctx).Entries().(*database.Entries)
+		if err := probe.CheckSchema(ctx); err == nil || !strings.Contains(err.Error(), "search_words") {
+			t.Fatalf("schema check before migration = %v, want missing search_words", err)
+		}
 		if _, err := (db.Migrator{DB: conn, Migrations: migrations.All}).Migrate(ctx); err != nil {
 			t.Fatal(err)
+		}
+		if err := probe.CheckSchema(ctx); err != nil {
+			t.Fatalf("schema check after migration: %v", err)
 		}
 		if has, err := schema.HasIndex(ctx, database.Table, "collection", "site", "status", "date", "id"); err != nil || !has {
 			t.Fatalf("missing scope index: %v", err)

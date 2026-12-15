@@ -6,7 +6,7 @@
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**Next up is v0.14.0.** With [content integrity](#protect-edits-and-public-output) shipped, prove upgrades and recovery on populated sites. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
+**Next up is v0.15.0.** Exercise the full editor workflow on a packaged installation. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
 
 | Proposed release | Accountable lead | Completion evidence |
 | --- | --- | --- |
@@ -52,12 +52,14 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Prove upgrades and recovery
 
-**v0.14.0 · Build one reusable fixture.** Include nested pages, blocks, terms, redirect rules, SEO, a revision, a scheduled copy, an image, a private form upload and a queued notification. Record IDs, relationships, expected URLs, content hashes and publication state. Exclude only documented regenerated values.
+**v0.14.0 · [Upgrades and Recovery](../operations.md#upgrade-to-v0140).** [PR #39](https://github.com/CaskStack/skriveri/pull/39) includes the [shared fixture](../../recovery_fixture_test.go) and [restore drill](../../scripts/recovery.sh). See [interrupted imports](../transfer-recovery.md) and [Git recovery](../git-integration.md#operating-safely).
 
-- [ ] Add populated upgrades from v0.12.0 and the preceding beta alongside the existing starter checks. Test flat files, SQLite, PostgreSQL, MySQL and MariaDB. Deliberately omit a required migration. The read-only doctor check must identify the missing capability and name the corrective step. Migrate and reindex, then verify saves, search, rendering and scheduling.
-- [ ] Preflight imports for invalid values and conflicts before writing. Interrupt a transfer after definitions and again during entry writes. Report completed and remaining work. Prove a safe retry or a documented return to the previous snapshot without duplicates. Test flat file → database → flat file with revision transfer enabled.
-- [ ] Follow the [recovery guide](../operations.md#restore-a-backup) on an empty host with outbound delivery disabled. Restore the matching binary, databases, configuration, media and private storage. Compare the fixture manifest. Confirm a draft stays private, the upload remains protected and a resumed scheduler publishes once. Record elapsed time and the newest recovered change.
-- [ ] Simulate a failed revision or Git write after a content save. The editor and operator must be able to tell what was saved, what history is missing and how to retry without replaying the content change. Repeat time-sensitive form and scheduling checks in UTC and America/Los_Angeles, including a daylight-saving transition.
+**Fixture contents.** Include nested pages, blocks, terms, redirect rules, SEO, a revision, a scheduled copy, an image, a private form upload and a queued notification. Record IDs, relationships, expected URLs, content hashes and publication state. Exclude only documented regenerated values.
+
+- [x] Add populated upgrades from v0.12.0 and the preceding beta alongside the existing starter checks. Test flat files, SQLite, PostgreSQL, MySQL and MariaDB. Deliberately omit a required migration. The read-only doctor check must identify the missing capability and name the corrective step. Migrate and reindex, then verify saves, search, rendering and scheduling.
+- [x] Preflight imports for invalid values and conflicts before writing. Interrupt a transfer after definitions and again during entry writes. Report completed and remaining work. Prove a safe retry or a documented return to the previous snapshot without duplicates. Test flat file → database → flat file with revision transfer enabled.
+- [x] Follow the [recovery guide](../operations.md#restore-a-backup) on an empty host with outbound delivery disabled. Restore the matching binary, databases, configuration, media and private storage. Compare the fixture manifest. Confirm a draft stays private, the upload remains protected and a resumed scheduler publishes once. Record elapsed time and the newest recovered change.
+- [x] Simulate a failed revision or Git write after a content save. The editor and operator must be able to tell what was saved, what history is missing and how to retry without replaying the content change. Repeat time-sensitive form and scheduling checks in UTC and America/Los_Angeles, including a daylight-saving transition.
 
 ## Prove the editor workflow
 

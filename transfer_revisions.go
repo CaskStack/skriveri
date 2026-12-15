@@ -2,10 +2,12 @@ package skriveri
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"path/filepath"
 
+	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
 	"github.com/caskstack/skriveri/storage/flatfile"
 )
@@ -54,28 +56,27 @@ func (t *revisionTransfer) dir(c *CMS, contentDir string) (string, error) {
 }
 
 // importFrom copies the revisions in dir into the active revision store,
-// or, when write is false, only counts them, and returns how many there
+// or, when write is false, checks and counts them, and returns how many there
 // are.
 func (t *revisionTransfer) importFrom(ctx context.Context, c *CMS, dir string, write bool) (int, error) {
 	src := flatfile.NewRevisions(dir)
 	if !write {
-		subjects, err := src.Subjects(ctx)
+		problems, err := src.CheckRevisions(ctx)
 		if err != nil {
 			return 0, err
 		}
-		n := 0
-		for _, s := range subjects {
-			count, err := src.Count(ctx, s)
-			if err != nil {
-				return n, err
+		for _, p := range problems {
+			if !p.Unwritable {
+				return 0, fmt.Errorf("%s: %w", p.Path, p.Err)
 			}
-			n += count
 		}
-		return n, nil
 	}
 	dst, err := c.RevisionStore()
 	if err != nil {
 		return 0, err
+	}
+	if !write {
+		return storage.CopyRevisions(ctx, revisionPreflight{dst}, src)
 	}
 	n, err := storage.CopyRevisions(ctx, dst, src)
 	if err != nil {
@@ -83,4 +84,25 @@ func (t *revisionTransfer) importFrom(ctx context.Context, c *CMS, dir string, w
 	}
 
 	return n, nil
+}
+
+// Traverse the same pages as the real copy but never write to the destination.
+// An immutable ID can only be replayed if the existing revision matches.
+type revisionPreflight struct{ storage.RevisionRepository }
+
+func (p revisionPreflight) Add(ctx context.Context, r *content.Revision) error {
+	old, err := p.Find(ctx, r.ID)
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if old.Subject != r.Subject || old.Action != r.Action || old.Message != r.Message ||
+		old.ActorID != r.ActorID || old.ActorName != r.ActorName ||
+		!old.CreatedAt.Equal(r.CreatedAt) || !old.EntryCreatedAt.Equal(r.EntryCreatedAt) ||
+		!content.SameSnapshot(old, r) {
+		return fmt.Errorf("skriveri: revision %s already exists with different history", r.ID)
+	}
+	return nil
 }

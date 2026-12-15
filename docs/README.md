@@ -49,6 +49,7 @@ Read each applicable step in order. Use the version in your application's `go.mo
 | 0.11.0 | [Read-only Content API, off by default](content-api.md#upgrade-from-v0100) |
 | 0.12.0 | [Optional redirects and SEO fields](redirects-seo.md#upgrade-from-v0110) |
 | 0.13.0 | [Required write versions and explicit nested feed fields](content-integrity.md#upgrade-from-v0120) |
+| 0.14.0 | [Upgrade and restore a populated site](operations.md#upgrade-to-v0140) and [recover an interrupted import](transfer-recovery.md) |
 
 ## Contribute
 

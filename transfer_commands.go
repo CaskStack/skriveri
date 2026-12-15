@@ -70,7 +70,8 @@ func (c *CMS) activeEntriesDir(s storage.Store) string {
 // database, whose table migrate may not have created yet.
 func (c *CMS) databaseError(err error) error {
 	var taken *storage.SlugTakenError
-	if !c.usesDatabase() || errors.As(err, &taken) || errors.Is(err, storage.ErrNotFound) {
+	var ce *commandError
+	if errors.As(err, &ce) || !c.usesDatabase() || errors.As(err, &taken) || errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
 
@@ -489,17 +490,32 @@ func (cmd *importCommand) run(ctx context.Context, con *console.Console) error {
 			return usageError("revisions-path", "skriveri: %s is not a directory of revisions: give the directory skriveri:export --with-revisions wrote them to with --revisions-path", revDir)
 		}
 	}
-	if len(plan.Conflicts) == 0 && !cmd.dryRun {
-		if _, err := storage.Copy(ctx, dst, src); err != nil {
-			return cmd.cms.databaseError(fmt.Errorf("skriveri: import from %s stopped: %w", dir, err))
-		}
+	if len(plan.Skipped) > 0 {
+		first := plan.Skipped[0]
+		return invalidImport(fmt.Errorf("%s: %s", first.Path, first.Message))
+	}
+	if err := cmd.cms.checkImport(ctx, src, plan); err != nil {
+		return invalidImport(err)
 	}
 	if revDir != "" {
-		n, err := cmd.revs.importFrom(ctx, cmd.cms, revDir, len(plan.Conflicts) == 0 && !cmd.dryRun)
+		n, err := cmd.revs.importFrom(ctx, cmd.cms, revDir, false)
 		if err != nil {
-			return cmd.cms.databaseError(err)
+			return invalidImport(err)
 		}
 		plan.Revisions = &n
+	}
+	if len(plan.Conflicts) == 0 && !cmd.dryRun {
+		progress, err := storage.CopyWithProgress(ctx, dst, src)
+		if err != nil {
+			return plan.interrupted(err, progress, 0)
+		}
+		if revDir != "" {
+			n, err := cmd.revs.importFrom(ctx, cmd.cms, revDir, true)
+			if err != nil {
+				progress.Phase = "revisions"
+				return plan.interrupted(err, progress, n)
+			}
+		}
 	}
 
 	if cmd.json {
@@ -571,7 +587,7 @@ func (cmd *importCommand) report(con *console.Console, plan *importPlan) {
 }
 
 // planImport works out what copying src into dst changes, and which
-// entries' slugs are taken in dst by entries src does not have.
+// entries' slugs are already taken in dst, including unsafe swaps.
 func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error) {
 	counts, err := countDefinitions(ctx, src)
 	if err != nil {
@@ -585,25 +601,20 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 	}
 	if pr, ok := src.(problemReporter); ok {
 		for _, p := range pr.Problems() {
-			// A file with invalid values is read, and imported as it is.
-			if p.Kind == flatfile.ProblemUnreadable {
-				plan.Skipped = append(plan.Skipped, Problem{Path: p.Path, Message: p.Err.Error(), Kind: ProblemUnreadable})
-			}
+			plan.Skipped = append(plan.Skipped, Problem{Path: p.Path, Message: p.Err.Error(), Kind: string(p.Kind)})
 		}
 	}
 	cols, err := src.Collections().All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ids := map[string]bool{}
+
 	for _, col := range cols {
 		list, err := src.Entries().Query(ctx, content.NewQuery(col.Handle).WithSite(content.AllSites))
 		if err != nil {
 			return nil, err
 		}
-		for _, e := range list {
-			ids[e.ID] = true
-		}
+
 		plan.entries = append(plan.entries, list...)
 	}
 	for _, e := range plan.entries {
@@ -614,6 +625,8 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 			plan.Entries.Created++
 		case err != nil:
 			return nil, err
+		case existing.Collection != e.Collection || existing.Site != e.Site || existing.Origin != e.Origin:
+			return nil, invalidImport(fmt.Errorf("entry %s conflicts with its destination collection, site or origin", e.ID))
 		case sameEntry(existing, e):
 			plan.Entries.Unchanged++
 			continue
@@ -628,7 +641,7 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 		case errors.Is(err, storage.ErrNotFound):
 		case err != nil:
 			return nil, err
-		case holder.ID != e.ID && !ids[holder.ID]:
+		case holder.ID != e.ID:
 			plan.Conflicts = append(plan.Conflicts, slugConflict{
 				ID: e.ID, Collection: e.Collection, Slug: e.Slug, TakenBy: holder.ID,
 				Message: slugConflictMessage(e, holder.ID),
