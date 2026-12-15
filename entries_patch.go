@@ -282,15 +282,19 @@ func ParsePatchOps(raw ...[]byte) ([]PatchOp, error) {
 // An operation that cannot be applied returns a *PatchError, a failed
 // precondition too, and a result that fails validation returns the
 // *content.ValidationError a save does, with the failing values' paths. In
-// every case nothing was saved. The entry is read and then written, so two
-// patches at the same moment can overwrite each other when they change the
-// same value; Patch.IfUpdatedAt and PatchTest guard against that.
+// every case nothing was saved. The write checks the version read at the
+// start of the patch. To guard changes since an earlier read by the caller,
+// supply that version via [WithExpectedVersion].
 func (c *CMS) PatchEntry(ctx context.Context, id string, patch Patch) (*content.Entry, error) {
 	e, err := c.Entry(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if err := c.allowSave(ctx, e); err != nil {
+		return nil, err
+	}
+	ctx, err = protectSnapshot(ctx, EntryVersion(e))
+	if err != nil {
 		return nil, err
 	}
 	if err := checkIfUpdatedAt(patch.IfUpdatedAt, e.UpdatedAt); err != nil {

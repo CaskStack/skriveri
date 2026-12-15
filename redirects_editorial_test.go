@@ -37,7 +37,7 @@ func TestRedirectsAndSEOEditorialWorkflow(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		client.CommandArgs([]string{"skriveri:entry:patch", page.ID, "--json",
+		client.CommandArgs([]string{"skriveri:entry:patch", page.ID, "--if-version", skriveri.EntryVersion(page), "--json",
 			"--op", `{"op":"set","path":"seo","value":{"title":"Plan a visit","noindex":true}}`,
 			"--op", `{"op":"set","path":"seo.description","value":"Hours and directions"}`,
 		}).AssertSuccessful()
@@ -53,13 +53,21 @@ func TestRedirectsAndSEOEditorialWorkflow(t *testing.T) {
 			}
 		}
 
-		client.CommandArgs([]string{"skriveri:global:set", "redirects", "rules",
+		version := func() string {
+			t.Helper()
+			set, err := cms.Global(ctx, "redirects")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return skriveri.GlobalVersion(set)
+		}
+		client.CommandArgs([]string{"skriveri:global:set", "redirects", "rules", "--if-version", version(),
 			`[{"from":"/hours","to":"/visit","status":"302"}]`, "--json",
 		}).AssertSuccessful()
-		client.CommandArgs([]string{"skriveri:global:patch", "redirects", "--json",
+		client.CommandArgs([]string{"skriveri:global:patch", "redirects", "--if-version", version(), "--json",
 			"--op", `{"op":"set","path":"rules.0.status","value":"301"}`,
 		}).AssertSuccessful()
-		client.CommandArgs([]string{"skriveri:global:patch", "redirects", "--json",
+		client.CommandArgs([]string{"skriveri:global:patch", "redirects", "--if-version", version(), "--json",
 			"--op", `{"op":"set","path":"rules.0.to","value":"//other.example"}`,
 		}).AssertExitCode(1)
 		set, err := cms.Global(ctx, "redirects")

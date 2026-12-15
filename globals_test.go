@@ -229,7 +229,7 @@ func TestThePanelEditsAGlobalSet(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		asInertia(s.with("super")).Get("/cp/globals/site").
+		page := asInertia(s.with("super")).Get("/cp/globals/site").
 			AssertOK().
 			AssertInertia("Globals/Edit").
 			AssertProp("global.handle", "site").
@@ -244,7 +244,7 @@ func TestThePanelEditsAGlobalSet(t *testing.T) {
 			AssertProp("can.globals.site", map[string]bool{"view": true, "edit": true})
 
 		// A save replaces the values.
-		asInertia(s.with("editor")).PutJSON("/cp/globals/site", map[string]any{"data": map[string]any{
+		asInertia(s.with("editor")).PutJSON("/cp/globals/site", map[string]any{"version": page.Prop[string]("live_version"), "data": map[string]any{
 			"site_name": "After", "footer": "Made with **care**.", "featured": []any{post.ID}, "launched_on": "2024-05-01", "maintenance": nil,
 		}}).AssertOK()
 		g, err := s.cms.Global(s.ctx(), "site")
@@ -254,7 +254,7 @@ func TestThePanelEditsAGlobalSet(t *testing.T) {
 
 		// Validation errors are worded for people: a JSON client gets a
 		// 422, and an Inertia visit goes back with them.
-		asJSON(s.with("editor")).PutJSON("/cp/globals/site", map[string]any{"data": map[string]any{"site_name": strings.Repeat("x", 81), "theme": "neon"}}).
+		asJSON(s.with("editor")).PutJSON("/cp/globals/site", map[string]any{"version": skriveri.GlobalVersion(g), "data": map[string]any{"site_name": strings.Repeat("x", 81), "theme": "neon"}}).
 			AssertUnprocessable().
 			AssertInvalid("data.site_name", "data.theme").
 			AssertInvalidMessage("data.site_name", "Must be 80 characters or fewer.").
@@ -282,7 +282,8 @@ func TestThePanelEditsAGlobalSet(t *testing.T) {
 func TestThePanelWordsGlobalValidationForPeople(t *testing.T) {
 	t.Parallel()
 	s := globalSite(t)
-	asJSON(s.with("super")).PutJSON("/cp/globals/site", map[string]any{"data": map[string]any{"posts_per_page": "many", "socials": []any{"myspace"}}}).
+	v := asInertia(s.with("super")).Get("/cp/globals/site").AssertOK().Prop[string]("live_version")
+	asJSON(s.with("super")).PutJSON("/cp/globals/site", map[string]any{"version": v, "data": map[string]any{"posts_per_page": "many", "socials": []any{"myspace"}}}).
 		AssertUnprocessable().
 		AssertInvalid("data.site_name", "data.posts_per_page", "data.socials").
 		AssertInvalidMessage("data.site_name", "required")
@@ -376,29 +377,29 @@ func TestTheGlobalsCommands(t *testing.T) {
 
 		// skriveri:global:set reads YAML and JSON, keeps text as text,
 		// and validates.
-		s.Command(`skriveri:global:set site site_name 2024`).AssertSuccessful()
-		s.Command(`skriveri:global:set site posts_per_page 12`).AssertSuccessful()
-		s.Command(`skriveri:global:set site socials ["github","mastodon"]`).AssertSuccessful()
-		s.Command(`skriveri:global:set site maintenance true`).AssertSuccessful()
-		got := decode[map[string]any](t, s.Command(`skriveri:global:set site launched_on 2024-05-01 --json`).AssertSuccessful())
+		s.Command(`skriveri:global:set --force site site_name 2024`).AssertSuccessful()
+		s.Command(`skriveri:global:set --force site posts_per_page 12`).AssertSuccessful()
+		s.Command(`skriveri:global:set --force site socials ["github","mastodon"]`).AssertSuccessful()
+		s.Command(`skriveri:global:set --force site maintenance true`).AssertSuccessful()
+		got := decode[map[string]any](t, s.Command(`skriveri:global:set --force site launched_on 2024-05-01 --json`).AssertSuccessful())
 		data := got["data"].(map[string]any)
 		if data["site_name"] != "2024" || data["posts_per_page"] != float64(12) || data["launched_on"] != "2024-05-01" || data["maintenance"] != true ||
 			!reflect.DeepEqual(data["socials"], []any{"github", "mastodon"}) || got["updated_at"] == nil {
 			t.Errorf("after setting: %v", got)
 		}
-		s.Command(`skriveri:global:set site maintenance null`).AssertSuccessful()
+		s.Command(`skriveri:global:set --force site maintenance null`).AssertSuccessful()
 
-		res := s.Command(`skriveri:global:set site theme neon --json`).AssertExitCode(1)
+		res := s.Command(`skriveri:global:set --force site theme neon --json`).AssertExitCode(1)
 		failure := decode[map[string]map[string]any](t, res)["error"]
 		if failure["code"] != "validation_failed" || len(failure["errors"].([]any)) != 1 {
 			t.Errorf("an invalid value = %v", failure)
 		}
-		failure = decode[map[string]map[string]any](t, s.Command(`skriveri:global:set nope a b --json`).AssertExitCode(1))["error"]
+		failure = decode[map[string]map[string]any](t, s.Command(`skriveri:global:set --force nope a b --json`).AssertExitCode(1))["error"]
 		if failure["code"] != "global_not_found" || !reflect.DeepEqual(failure["globals"], []any{"footer", "site"}) {
 			t.Errorf("an unknown set = %v", failure)
 		}
-		s.Command(`skriveri:global:set site site_name`).AssertExitCode(2).AssertErrorOutputContains("value argument is missing")
-		s.Command(`skriveri:global:set site socials [unclosed --json`).AssertExitCode(2)
+		s.Command(`skriveri:global:set --force site site_name`).AssertExitCode(2).AssertErrorOutputContains("value argument is missing")
+		s.Command(`skriveri:global:set --force site socials [unclosed --json`).AssertExitCode(2)
 
 		shown := decode[map[string]any](t, s.Command("skriveri:global site --json").AssertSuccessful())
 		if shown["handle"] != "site" || shown["data"].(map[string]any)["site_name"] != "2024" {
@@ -462,17 +463,17 @@ func TestTheGlobalsTools(t *testing.T) {
 		}
 
 		// A partial update: only what is passed changes; null clears.
-		if out, isErr = mcpCall(t, s, "update_global", map[string]any{"handle": "site", "data": map[string]any{"site_name": "Agents", "tagline": "Hi"}}); isErr {
+		if out, isErr = mcpCall(t, s, "update_global", map[string]any{"if_version": globalToken(t, s, "site"), "handle": "site", "data": map[string]any{"site_name": "Agents", "tagline": "Hi"}}); isErr {
 			t.Fatalf("update_global = %v", out)
 		}
-		out, isErr = mcpCall(t, s, "update_global", map[string]any{"handle": "site", "data": map[string]any{"tagline": nil, "posts_per_page": 5}})
+		out, isErr = mcpCall(t, s, "update_global", map[string]any{"if_version": globalToken(t, s, "site"), "handle": "site", "data": map[string]any{"tagline": nil, "posts_per_page": 5}})
 		data := out["global"].(map[string]any)["data"].(map[string]any)
 		if isErr || data["site_name"] != "Agents" || data["posts_per_page"] != float64(5) || data["tagline"] != nil {
 			t.Fatalf("after a partial update: %v", out)
 		}
 
 		// Every problem at once, naming the set; nothing changes.
-		out, isErr = mcpCall(t, s, "update_global", map[string]any{"handle": "site", "data": map[string]any{"site_name": nil, "theme": "neon"}})
+		out, isErr = mcpCall(t, s, "update_global", map[string]any{"if_version": globalToken(t, s, "site"), "handle": "site", "data": map[string]any{"site_name": nil, "theme": "neon"}})
 		if !isErr || out["code"] != "validation_failed" || out["global"] != "site" || len(out["errors"].([]any)) != 2 {
 			t.Errorf("an invalid update = %v", out)
 		}
@@ -480,7 +481,7 @@ func TestTheGlobalsTools(t *testing.T) {
 		if !isErr || out["code"] != "global_not_found" || !reflect.DeepEqual(out["globals"], []any{"footer", "site"}) {
 			t.Errorf("an unknown set = %v", out)
 		}
-		if out, isErr = mcpCall(t, s, "update_global", map[string]any{"handle": "site", "data": map[string]any{}}); !isErr || out["code"] != "invalid_arguments" {
+		if out, isErr = mcpCall(t, s, "update_global", map[string]any{"if_version": globalToken(t, s, "site"), "handle": "site", "data": map[string]any{}}); !isErr || out["code"] != "invalid_arguments" {
 			t.Errorf("an empty update = %v", out)
 		}
 		if g, _ := s.cms.Global(s.ctx(), "site"); g.Data["site_name"] != "Agents" {
@@ -496,7 +497,7 @@ func TestTheGlobalsToolsRespectTheRoleAndReadOnly(t *testing.T) {
 	if isErr || len(out["globals"].([]any)) != 1 {
 		t.Errorf("viewer's list_globals = %v", out)
 	}
-	out, isErr = mcpCall(t, viewer, "update_global", map[string]any{"handle": "site", "data": map[string]any{"site_name": "No"}})
+	out, isErr = mcpCall(t, viewer, "update_global", map[string]any{"if_version": "irrelevant", "handle": "site", "data": map[string]any{"site_name": "No"}})
 	if !isErr || out["code"] != "forbidden" || out["permission"] != "edit site globals" {
 		t.Errorf("viewer's update_global = %v", out)
 	}
@@ -511,7 +512,7 @@ func TestTheGlobalsToolsRespectTheRoleAndReadOnly(t *testing.T) {
 	}
 	// A read-only server has no update_global: the call fails as a
 	// protocol error, not a tool result.
-	if out, isErr := mcpCall(t, readOnly, "update_global", map[string]any{"handle": "site", "data": map[string]any{"site_name": "No"}}); !isErr && out != nil {
+	if out, isErr := mcpCall(t, readOnly, "update_global", map[string]any{"if_version": "irrelevant", "handle": "site", "data": map[string]any{"site_name": "No"}}); !isErr && out != nil {
 		t.Errorf("a read-only server has update_global: %v", out)
 	}
 	if g, _ := readOnly.cms.Global(readOnly.ctx(), "site"); len(g.Data) != 0 {

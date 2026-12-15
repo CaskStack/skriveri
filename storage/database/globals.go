@@ -164,7 +164,8 @@ func (g *Globals) Save(ctx context.Context, values *content.GlobalValues) error 
 	if err != nil {
 		return err
 	}
-	if _, _, err := g.set(ctx, v.Handle); err != nil {
+	_, bp, err := g.set(ctx, v.Handle)
+	if err != nil {
 		return err
 	}
 	data, err := encodeData(v.Data)
@@ -175,14 +176,20 @@ func (g *Globals) Save(ctx context.Context, values *content.GlobalValues) error 
 	var updated time.Time
 	write := func(ctx context.Context) error {
 		var err error
-		updated, err = g.write(ctx, d, v.Handle, v.Site, data, now)
+		updated, err = g.write(ctx, d, v.Handle, v.Site, data, now, bp)
 		return err
 	}
+	expected, guarded := storage.ExpectedVersion(ctx)
 	for attempt := 0; ; attempt++ {
-		if db.InTransaction(ctx) {
+		if guarded || db.InTransaction(ctx) {
 			err = db.Transaction(ctx, write)
 		} else {
 			err = write(ctx)
+		}
+		if guarded && db.IsUniqueViolation(err) {
+			// A concurrent first save won. Never retry it as an update.
+			current, _ := g.FindInSite(ctx, v.Handle, v.Site)
+			return &storage.VersionConflictError{Expected: expected, Actual: storage.GlobalVersion(current)}
 		}
 		// Two first saves of a set at once: one inserts, and the other,
 		// refused by the primary key, updates.
@@ -201,18 +208,36 @@ func (g *Globals) Save(ctx context.Context, values *content.GlobalValues) error 
 // write inserts or updates a set's row and returns its updated_at. It
 // writes nothing when the stored values are the same, and stores no row
 // for empty values when there is none.
-func (g *Globals) write(ctx context.Context, d sqlDialect, handle, site, data string, now time.Time) (time.Time, error) {
+func (g *Globals) write(ctx context.Context, d sqlDialect, handle, site, data string, now time.Time, bp *content.Blueprint) (time.Time, error) {
 	table := d.q(GlobalsTable)
-	existing, err := db.Select[globalRow](reading(ctx), "select "+globalColumns(d)+" from "+table+" where "+d.q("handle")+" = ? and "+d.q("site")+" = ?", handle, site)
+	expected, guarded := storage.ExpectedVersion(ctx)
+	empty := &content.GlobalValues{Handle: handle, Site: site}
+	// For the first nonempty save, use the primary key as the compare
+	// and insert. Locking a missing row can deadlock two InnoDB writers.
+	if guarded && data != "{}" && expected == storage.GlobalVersion(empty) {
+		return g.insert(ctx, d, handle, site, data, now)
+	}
+	existing, err := db.Select[globalRow](reading(ctx), "select "+globalColumns(d)+" from "+table+" where "+d.q("handle")+" = ? and "+d.q("site")+" = ?"+d.versionLock(ctx), handle, site)
 	if err != nil {
 		return time.Time{}, err
+	}
+	if guarded {
+		current := empty
+		if len(existing) > 0 {
+			current, err = g.values(existing[0], bp)
+			if err != nil {
+				return time.Time{}, err
+			}
+		}
+		if err := storage.CheckVersion(ctx, storage.GlobalVersion(current)); err != nil {
+			return time.Time{}, err
+		}
 	}
 	if len(existing) == 0 {
 		if data == "{}" {
 			return time.Time{}, nil
 		}
-		_, err := db.Exec(ctx, "insert into "+table+" ("+globalColumns(d)+") values (?, ?, ?, ?)", handle, site, data, now)
-		return now, g.r.changed(ctx, err)
+		return g.insert(ctx, d, handle, site, data, now)
 	}
 	old := existing[0]
 	if sameStored(old.Data, data) {
@@ -220,5 +245,10 @@ func (g *Globals) write(ctx context.Context, d sqlDialect, handle, site, data st
 	}
 	_, err = db.Exec(ctx, "update "+table+" set "+d.q("data")+" = ?, "+d.q("updated_at")+" = ? where "+d.q("handle")+" = ? and "+d.q("site")+" = ?", data, now, handle, site)
 
+	return now, g.r.changed(ctx, err)
+}
+
+func (g *Globals) insert(ctx context.Context, d sqlDialect, handle, site, data string, now time.Time) (time.Time, error) {
+	_, err := db.Exec(ctx, "insert into "+d.q(GlobalsTable)+" ("+globalColumns(d)+") values (?, ?, ?, ?)", handle, site, data, now)
 	return now, g.r.changed(ctx, err)
 }

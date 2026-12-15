@@ -237,7 +237,7 @@ func TestTheDataOfACompoundEntryPostsBackAsNoChange(t *testing.T) {
 		edit := "/cp/collections/docs/" + doc.ID
 		page := asInertia(s.with("all")).Get(edit).AssertOK()
 		asInertia(s.with("all")).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("hello", "published", nil, page.Prop[map[string]any]("entry.data")))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("hello", "published", nil, page.Prop[map[string]any]("entry.data"))))).
 			AssertRedirect(edit)
 		again, err := s.cms.Entry(s.ctx(), doc.ID)
 		if err != nil {
@@ -465,7 +465,7 @@ func TestAGlobalSetKeysNestedErrorsByValuePath(t *testing.T) {
 		}
 
 		asInertia(s.with("all")).WithoutRedirects().From("/cp/globals/settings").
-			PutBody("/cp/globals/settings", "application/json", jsonBody(t, map[string]any{"data": map[string]any{
+			PutBody("/cp/globals/settings", "application/json", jsonBody(t, map[string]any{"version": page.Prop[string]("live_version"), "data": map[string]any{
 				"social": map[string]any{"pinned": []any{a}},
 				"links":  []any{map[string]any{"page": []any{a}}},
 			}})).

@@ -519,7 +519,7 @@ func (f *Freeze) MCPExtension(context.Context) mcp.Extension {
 }
 ```
 
-Installed with `NewFreeze(cms)` after `cms` in the packages, a save in the panel answers the `Forbidden` page naming "a change after the freeze (…)", `skriveri:global:set --json` fails with the code `forbidden`, `create_entry` returns a `forbidden` tool error, and `skriveri:doctor` reports the freeze. No core code knows about it.
+Installed with `NewFreeze(cms)` after `cms` in the packages, a save in the panel answers the `Forbidden` page naming "a change after the freeze (…)", `skriveri:global:set --if-version "$version" --json` fails with the code `forbidden`, `create_entry` returns a `forbidden` tool error, and `skriveri:doctor` reports the freeze. No core code knows about it.
 
 ## Rules
 

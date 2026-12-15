@@ -185,6 +185,14 @@ func toolNames(t *testing.T, a *agent) []string {
 			t.Errorf("tool %s has no description", tool.Name)
 		}
 		schema, _ := tool.InputSchema.(map[string]any)
+		switch tool.Name {
+		case "update_entry", "update_global", "patch_entry", "patch_global":
+			required, _ := schema["required"].([]any)
+			props, _ := schema["properties"].(map[string]any)
+			if !slices.Contains(required, any("if_version")) || props["if_version"] == nil {
+				t.Errorf("%s must require if_version: %v", tool.Name, schema)
+			}
+		}
 		if schema["type"] != "object" {
 			t.Errorf("tool %s's input schema is %v", tool.Name, tool.InputSchema)
 		}
@@ -207,7 +215,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	if init.ServerInfo.Name != "skriveri" || init.ServerInfo.Version != "test" {
 		t.Fatalf("server info = %+v", init.ServerInfo)
 	}
-	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "move_asset", "set_asset_metadata", "asset_variant", "asset_type_not_allowed", "list_globals", "list_navigations", "get_page_tree", "move_page", "save_page_tree", "get_structure", "save_structure", "get_working_copy", "save_working_copy", "publish_working_copy", "discard_working_copy", "update_global", "patch_entry", "patch_global", "invalid_patch", "preview_entry"} {
+	for _, s := range []string{"list_collections", "get_collection", "drafts", "RFC 3339", "validation_failed", "upload_asset", "move_asset", "set_asset_metadata", "asset_variant", "asset_type_not_allowed", "list_globals", "list_navigations", "get_page_tree", "move_page", "save_page_tree", "get_structure", "save_structure", "get_working_copy", "save_working_copy", "publish_working_copy", "discard_working_copy", "update_global", "patch_entry", "patch_global", "invalid_patch", "if_version", "version_conflict", "preview_entry"} {
 		if !strings.Contains(init.Instructions, s) {
 			t.Errorf("instructions do not mention %q:\n%s", s, init.Instructions)
 		}
@@ -352,10 +360,11 @@ func TestAnAgentWritesAndReadsEntries(t *testing.T) {
 
 	// An update changes only what it is given; null removes a field.
 	out = a.ok("update_entry", map[string]any{
-		"id":     id,
-		"status": "published",
-		"date":   "2024-06-01T10:30:00Z",
-		"data":   map[string]any{"views": 8, "category": nil, "summary": "Short"},
+		"if_version": entry["version"],
+		"id":         id,
+		"status":     "published",
+		"date":       "2024-06-01T10:30:00Z",
+		"data":       map[string]any{"views": 8, "category": nil, "summary": "Short"},
 	})
 	entry = out["entry"].(map[string]any)
 	data = entry["data"].(map[string]any)
@@ -368,17 +377,17 @@ func TestAnAgentWritesAndReadsEntries(t *testing.T) {
 	if _, ok := data["category"]; ok {
 		t.Fatalf("category was not removed: %v", data)
 	}
-	out = a.ok("update_entry", map[string]any{"id": id, "date": nil})
+	out = a.ok("update_entry", map[string]any{"if_version": entry["version"], "id": id, "date": nil})
 	if out["entry"].(map[string]any)["date"] != nil {
 		t.Fatalf("the date was not removed: %v", out["entry"])
 	}
 	// Removing a required field fails, and leaves the entry as it was.
-	out = a.fail("update_entry", map[string]any{"id": id, "data": map[string]any{"title": nil}}, mcp.CodeValidationFailed)
+	out = a.fail("update_entry", map[string]any{"if_version": a.ok("get_entry", map[string]any{"id": id})["entry"].(map[string]any)["version"], "id": id, "data": map[string]any{"title": nil}}, mcp.CodeValidationFailed)
 	if fe := fieldErr(t, out, "title"); fe["rule"] != "required" {
 		t.Fatalf("title error = %v", fe)
 	}
-	a.fail("update_entry", map[string]any{"id": id}, mcp.CodeInvalidArguments)
-	a.fail("update_entry", map[string]any{"id": "01HZY3N7Q8V9W0X1Y2Z3A4B5C6", "status": "draft"}, mcp.CodeEntryNotFound)
+	a.fail("update_entry", map[string]any{"if_version": a.ok("get_entry", map[string]any{"id": id})["entry"].(map[string]any)["version"], "id": id}, mcp.CodeInvalidArguments)
+	a.fail("update_entry", map[string]any{"if_version": "irrelevant", "id": "01HZY3N7Q8V9W0X1Y2Z3A4B5C6", "status": "draft"}, mcp.CodeEntryNotFound)
 
 	// It reads back by ID, and by collection and slug.
 	out = a.ok("get_entry", map[string]any{"id": id})
@@ -535,7 +544,7 @@ func TestABadDateIsListedWithEveryOtherProblem(t *testing.T) {
 	fieldErr(t, out, "date")
 
 	id := a.ok("create_entry", map[string]any{"collection": "blog", "data": map[string]any{"title": "Fine"}})["entry"].(map[string]any)["id"]
-	out = a.fail("update_entry", map[string]any{"id": id, "date": "tomorrow", "status": "live", "data": map[string]any{"title": nil}}, mcp.CodeValidationFailed)
+	out = a.fail("update_entry", map[string]any{"if_version": a.ok("get_entry", map[string]any{"id": id})["entry"].(map[string]any)["version"], "id": id, "date": "tomorrow", "status": "live", "data": map[string]any{"title": nil}}, mcp.CodeValidationFailed)
 	if out["collection"] != "blog" || out["entry"] != id || out["blueprint"] != "blog" {
 		t.Fatalf("got %v", out)
 	}
@@ -649,7 +658,7 @@ func TestEntriesAreDatedAndScheduled(t *testing.T) {
 		t.Fatalf("a page was dated: %v", page)
 	}
 	// An update never adds a date.
-	removed := a.ok("update_entry", map[string]any{"id": entry["id"], "date": nil})["entry"].(map[string]any)
+	removed := a.ok("update_entry", map[string]any{"if_version": entry["version"], "id": entry["id"], "date": nil})["entry"].(map[string]any)
 	if removed["date"] != nil {
 		t.Fatalf("an update dated the entry: %v", removed)
 	}
@@ -662,7 +671,7 @@ func TestEntriesAreDatedAndScheduled(t *testing.T) {
 	if len(list) != 1 || list[0].(map[string]any)["scheduled"] != true {
 		t.Fatalf("list = %v", list)
 	}
-	draft := a.ok("update_entry", map[string]any{"id": later["id"], "status": "draft"})["entry"].(map[string]any)
+	draft := a.ok("update_entry", map[string]any{"if_version": later["version"], "id": later["id"], "status": "draft"})["entry"].(map[string]any)
 	if draft["scheduled"] != false {
 		t.Fatalf("a draft is scheduled: %v", draft)
 	}

@@ -307,7 +307,7 @@ func TestTheEntryEditPageSendsTermOptions(t *testing.T) {
 			AssertProp("blueprint.fields.12.config.taxonomy", "tags").
 			AssertProp("entry.data.topics", []string{"go", "laravel-go"})
 		// A user who may not view the terms sees the slugs made readable.
-		asInertia(s.with("writer")).Get("/cp/collections/blog/"+post.ID).AssertOK().
+		page := asInertia(s.with("writer")).Get("/cp/collections/blog/"+post.ID).AssertOK().
 			AssertProp("options.terms.topics.taxonomy.access", "forbidden").
 			AssertProp("options.terms.topics.selected.go.title", "Go")
 		asInertia(s.with("writer")).Get("/cp/collections/blog/create").AssertOK().
@@ -315,14 +315,15 @@ func TestTheEntryEditPageSendsTermOptions(t *testing.T) {
 
 		// Typing a new term into an entry needs no term permission.
 		asInertia(s.with("writer")).WithoutRedirects().From("/cp/collections/blog/"+post.ID).
-			PutBody("/cp/collections/blog/"+post.ID, "application/json", jsonBody(t, payload("first", "published", "2024-05-01", map[string]any{"title": "First", "topics": []any{"go", "Brand New"}}))).
+			PutBody("/cp/collections/blog/"+post.ID, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("first", "published", "2024-05-01", map[string]any{"title": "First", "topics": []any{"go", "Brand New"}})))).
 			AssertRedirect("/cp/collections/blog/" + post.ID)
 		if e, _ := s.cms.Entry(s.ctx(), post.ID); !reflect.DeepEqual(e.Data["topics"], []string{"go", "brand-new"}) {
 			t.Errorf("topics = %#v", e.Data["topics"])
 		}
 		// An invalid terms value is worded for people.
+		page = asInertia(s.with("writer")).Get("/cp/collections/blog/" + post.ID).AssertOK()
 		asInertia(s.with("writer")).WithoutRedirects().From("/cp/collections/blog/"+post.ID).
-			PutBody("/cp/collections/blog/"+post.ID, "application/json", jsonBody(t, payload("first", "published", "2024-05-01", map[string]any{"title": "First", "topics": []any{"!!"}}))).
+			PutBody("/cp/collections/blog/"+post.ID, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("first", "published", "2024-05-01", map[string]any{"title": "First", "topics": []any{"!!"}})))).
 			AssertRedirectBackWithErrors("data.topics").
 			AssertInvalidMessage("data.topics", "Each term needs a letter or digit")
 	})

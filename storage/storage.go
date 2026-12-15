@@ -14,7 +14,9 @@ import (
 	"github.com/caskstack/skriveri/content"
 )
 
-// EntryRepository reads and writes entries.
+// EntryRepository reads and writes entries. Save and Delete must check
+// [WithExpectedVersion] against [EntryVersion] atomically with the write
+// and return [ErrVersionConflict] on a mismatch, including a lost entry.
 //
 // Methods return copies: changing a returned entry does not change the
 // store until it is passed to Save. All methods are safe for concurrent use.

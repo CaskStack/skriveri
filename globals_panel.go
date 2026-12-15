@@ -73,11 +73,12 @@ func (c *CMS) globalsEdit(r *web.Request) *web.Response {
 	}
 
 	props := inertia.Props{
-		"global":    c.presentGlobal(r, SurfacePanel, g, globalJSON(g)),
-		"blueprint": blueprintJSON(c.FieldTypes(), g.Blueprint, nil),
-		"values":    dataJSON(g.Data, g.Blueprint),
-		"options":   options,
-		"kept_sets": c.keptSetsJSON(g.Blueprint.Fields, g.Data),
+		"live_version": GlobalVersion(g),
+		"global":       c.presentGlobal(r, SurfacePanel, g, globalJSON(g)),
+		"blueprint":    blueprintJSON(c.FieldTypes(), g.Blueprint, nil),
+		"values":       dataJSON(g.Data, g.Blueprint),
+		"options":      options,
+		"kept_sets":    c.keptSetsJSON(g.Blueprint.Fields, g.Data),
 	}
 
 	return c.render(r, &PanelPage{Component: "Globals/Edit", Props: props, Global: g})
@@ -95,7 +96,8 @@ func globalEntryTargets(f content.Field) []string {
 
 // globalPayload is the JSON body of PUT /globals/{global}.
 type globalPayload struct {
-	Data map[string]any `json:"data"`
+	Version string         `json:"version"`
+	Data    map[string]any `json:"data"`
 	// Message says what changed and why, for the set's history.
 	Message string `json:"message"`
 }
@@ -121,7 +123,7 @@ func (c *CMS) globalsUpdate(r *web.Request) *web.Response {
 	if err := dec.Decode(p); err != nil {
 		return web.Abortf(http.StatusBadRequest, `The request body must be a JSON object such as {"data": {"site_name": "My site"}}: %v`, err)
 	}
-	if _, err := c.SaveGlobal(c.panelChange(r, p.Message), g.Set.Handle, p.Data); err != nil {
+	if _, err := c.SaveGlobal(WithExpectedVersion(c.panelChange(r, p.Message), p.Version), g.Set.Handle, p.Data); err != nil {
 		return c.globalSaveFailure(r, g, p.Data, err)
 	}
 	inertia.Flash(r, "success", fmt.Sprintf("%s saved.", g.Title()))
@@ -140,6 +142,8 @@ func (c *CMS) globalSaveFailure(r *web.Request, g *Global, data map[string]any, 
 		return forbidden(r, ferr)
 	}
 	switch {
+	case errors.Is(err, ErrVersionConflict):
+		return panelConflict(r)
 	case errors.As(err, &verr):
 		scope := errorScope{types: c.FieldTypes(), bp: g.Blueprint, data: data}
 		var invalid validation.Errors

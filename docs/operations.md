@@ -8,7 +8,7 @@ since: "0.8.0"
 
 # Deploy and recover a Skriveri site
 
-Use this procedure for the v0.12.0 starter with Go 1.27.1 or later. You need deployment access, a persistent volume and a separate environment for restore tests. Run build commands from the starter directory and server commands from the directory containing the deployed binary.
+Use this procedure for the v0.13.0 starter with Go 1.27.1 or later. You need deployment access, a persistent volume and a separate environment for restore tests. Run build commands from the starter directory and server commands from the directory containing the deployed binary.
 
 ## Choose where edits live
 

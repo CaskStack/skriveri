@@ -511,7 +511,7 @@ func TestAnAgentWritesEntriesToTheDatabase(t *testing.T) {
 	}
 	s.AssertDatabaseHas(database.Table, db.Values{"id": e.ID, "slug": "from-an-agent", "status": "draft"})
 
-	res = rpc(agent, mcpToken, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"update_entry","arguments":{"id":"`+e.ID+`","status":"published"}}}`).AssertOK()
+	res = rpc(agent, mcpToken, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"update_entry","arguments":{"if_version":"`+skriveri.EntryVersion(e)+`","id":"`+e.ID+`","status":"published"}}}`).AssertOK()
 	if strings.Contains(res.Body, `"isError":true`) {
 		t.Fatalf("update_entry failed: %s", res.Body)
 	}

@@ -102,11 +102,11 @@ func TestGitPanelAgentAndConsole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, failed := mcpCall(t, s, "update_entry", map[string]any{"id": entry.ID, "data": map[string]any{"title": "Agent"}}); failed {
+	if out, failed := mcpCall(t, s, "update_entry", map[string]any{"if_version": skriveri.EntryVersion(entry), "id": entry.ID, "data": map[string]any{"title": "Agent"}}); failed {
 		t.Fatalf("update_entry: %v", out)
 	}
 	check("MCP", story)
-	s.CommandArgs([]string{"skriveri:entry:patch", entry.ID, "--op", `{"op":"set","path":"title","value":"Console"}`}).AssertSuccessful()
+	s.CommandArgs([]string{"skriveri:entry:patch", "--force", entry.ID, "--op", `{"op":"set","path":"title","value":"Console"}`}).AssertSuccessful()
 	check("console", story)
 
 	edit := "/cp/collections/blog/" + entry.ID

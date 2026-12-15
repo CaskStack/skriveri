@@ -154,14 +154,14 @@ func TestPanelPagesAnswerForbidden(t *testing.T) {
 		}
 
 		// What the editor may do works: drafts.
-		asInertia(editor).PutJSON("/cp/collections/blog/"+draft.ID, payload("draft", "draft", nil, map[string]any{"title": "Better draft"})).
+		asInertia(editor).PutJSON("/cp/collections/blog/"+draft.ID, versioned(skriveri.EntryVersion(draft), payload("draft", "draft", nil, map[string]any{"title": "Better draft"}))).
 			AssertOK()
 		asInertia(editor).PostJSON("/cp/collections/blog", payload("another", "draft", nil, map[string]any{"title": "Another"})).
 			AssertOK()
 		if e, _ := s.cms.Entry(s.ctx(), draft.ID); e.Data["title"] != "Better draft" {
 			t.Errorf("the draft didn't change: %v", e.Data)
 		}
-		s.with("publisher").PutJSON("/cp/collections/blog/"+post.ID, payload("hello", "draft", nil, map[string]any{"title": "Hello"})).AssertOK()
+		s.with("publisher").PutJSON("/cp/collections/blog/"+post.ID, versioned(skriveri.EntryVersion(post), payload("hello", "draft", nil, map[string]any{"title": "Hello"}))).AssertOK()
 		s.with("cleaner").Delete("/cp/collections/blog/" + draft.ID).AssertOK()
 	})
 }

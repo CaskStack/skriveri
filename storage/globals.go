@@ -20,7 +20,9 @@ type GlobalSetRepository interface {
 }
 
 // GlobalRepository reads and writes the values of global sets, which are
-// content, as entries are.
+// content, as entries are. Save must check [WithExpectedVersion] against
+// [GlobalVersion] atomically with the write, returning [ErrVersionConflict]
+// on a mismatch, including a concurrent first save.
 //
 // Methods return copies: changing returned values does not change the
 // store until they are passed to Save. All methods are safe for

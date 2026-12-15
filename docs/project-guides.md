@@ -41,7 +41,8 @@ Open the new global's blueprint and append this item under `fields`.
 Set the value, then inspect it.
 
 ```bash
-go run . skriveri:global:set contact_info inbox visit@example.test
+version=$(go run . skriveri:global contact_info --json | jq -er .version)
+go run . skriveri:global:set contact_info inbox visit@example.test --if-version "$version"
 go run . skriveri:global contact_info --json
 ```
 

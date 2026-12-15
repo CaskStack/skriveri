@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"github.com/caskstack/skriveri"
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/mcp"
 	"github.com/caskstack/skriveri/storage/flatfile"
@@ -34,6 +35,11 @@ func asInertia(c *laraveltest.Client) *laraveltest.Client {
 	return c.WithHeader("X-Inertia", "true").
 		WithHeader("X-Requested-With", "XMLHttpRequest").
 		WithHeader("Accept", "text/html, application/xhtml+xml")
+}
+
+func versioned(version string, body map[string]any) map[string]any {
+	body["version"] = version
+	return body
 }
 
 // payload is the JSON body the edit page sends.
@@ -260,7 +266,7 @@ func TestCreatingEditingAndDeletingAnEntry(t *testing.T) {
 		before := e.UpdatedAt
 		s.Travel(time.Hour)
 		asInertia(s.Client).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("hello", "draft", page.Prop[string]("entry.date"), data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("hello", "draft", page.Prop[string]("entry.date"), data)))).
 			AssertRedirect(edit)
 		again, _ := s.cms.Entry(s.ctx(), e.ID)
 		if !reflect.DeepEqual(again.Data, e.Data) || !again.Date.Equal(e.Date) || !again.UpdatedAt.Equal(before) {
@@ -271,9 +277,9 @@ func TestCreatingEditingAndDeletingAnEntry(t *testing.T) {
 		data["title"] = "Hello again"
 		data["views"] = 3
 		asInertia(s.Client).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("hello-again", "published", nil, data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("hello-again", "published", nil, data)))).
 			AssertRedirect(edit)
-		asInertia(s.Client).Get(edit).
+		page = asInertia(s.Client).Get(edit).
 			AssertFlash("success", "Entry saved.").
 			AssertProp("entry.slug", "hello-again").
 			AssertProp("entry.status", "published").
@@ -284,7 +290,7 @@ func TestCreatingEditingAndDeletingAnEntry(t *testing.T) {
 		// A taken slug.
 		other := s.post(t, "taken", "Taken", "")
 		asInertia(s.Client).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("taken", "published", nil, data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("taken", "published", nil, data)))).
 			AssertRedirectBackWithErrors("slug").
 			AssertInvalidMessage("slug", `already uses the slug "taken"`)
 		_ = other
@@ -443,10 +449,10 @@ func TestAnUnchangedSaveChangesNothing(t *testing.T) {
 		// The panel sends back what the edit page holds.
 		page := asInertia(s.Client).Get(edit).AssertOK()
 		asInertia(s.Client).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload(e.Slug, page.Prop[string]("entry.status"), page.Prop[string]("entry.date"), page.Prop[map[string]any]("entry.data")))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload(e.Slug, page.Prop[string]("entry.status"), page.Prop[string]("entry.date"), page.Prop[map[string]any]("entry.data"))))).
 			AssertRedirect(edit)
 		// An agent sets the title it already has.
-		callTool(t, s, "update_entry", map[string]any{"id": e.ID, "data": map[string]any{"title": "By hand"}})
+		callTool(t, s, "update_entry", map[string]any{"if_version": skriveri.EntryVersion(e), "id": e.ID, "data": map[string]any{"title": "By hand"}})
 
 		after, err := s.cms.Entry(s.ctx(), e.ID)
 		if err != nil {
@@ -532,4 +538,35 @@ func TestThePanelWordsValidationErrorsForPeople(t *testing.T) {
 		AssertInvalidMessage("data.day", "Enter a valid date, without a time of day.")
 	client.PostJSON("/cp/collections/posts", payload("x", "draft", "someday", map[string]any{"title": "Ok"})).
 		AssertInvalidMessage("date", "Enter a valid date.")
+}
+
+func TestLiveEditsRequireTheOriginalVersion(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := globalSite(t, driver...)
+		e := s.post(t, "entry", "Original", content.StatusDraft)
+		for _, tc := range []struct {
+			path string
+			body func(string) map[string]any
+			prop string
+		}{
+			{"/cp/collections/blog/" + e.ID, func(title string) map[string]any {
+				return payload("entry", "draft", nil, map[string]any{"title": title})
+			}, "entry.data.title"},
+			{"/cp/globals/site", func(title string) map[string]any { return map[string]any{"data": map[string]any{"site_name": title}} }, "values.site_name"},
+		} {
+			read := func() string { return asInertia(s.with("super")).Get(tc.path).AssertOK().Prop[string]("live_version") }
+			original := read()
+			asJSON(s.with("super")).PutJSON(tc.path, tc.body("Missing")).AssertStatus(409).AssertJSONPath("code", "version_conflict")
+			asInertia(s.with("super")).WithoutRedirects().From(tc.path).PutBody(tc.path, "application/json", jsonBody(t, versioned(original, tc.body("First")))).AssertRedirect(tc.path)
+			current := read()
+			if original == current || original == "" || current == "" {
+				t.Fatal("expected a new live version")
+			}
+			asInertia(s.with("super")).WithoutRedirects().From(tc.path).PutBody(tc.path, "application/json", jsonBody(t, versioned(original, tc.body("Second")))).AssertRedirectBackWithErrors("version_conflict")
+			asInertia(s.with("super")).Get(tc.path).AssertProp(tc.prop, "First").AssertProp("live_version", current)
+			asInertia(s.with("super")).WithoutRedirects().From(tc.path).PutBody(tc.path, "application/json", jsonBody(t, versioned(current, tc.body("Combined")))).AssertRedirect(tc.path)
+			asInertia(s.with("super")).Get(tc.path).AssertProp(tc.prop, "Combined")
+		}
+	})
 }

@@ -121,6 +121,7 @@ func (c *CMS) editPage(r *web.Request, col *content.Collection, e *content.Entry
 		"kept_sets":  c.keptSetsJSON(bp.Fields, data),
 	}
 	if e != nil {
+		props["live_version"] = EntryVersion(e)
 		entry = c.presentEntry(r, SurfacePanel, e, entryJSON(e, bp, clockNow(r)))
 	}
 	if working != nil {
@@ -390,10 +391,11 @@ func (c *CMS) entriesDestroy(r *web.Request) *web.Response {
 
 // entryPayload is the JSON body of POST and PUT.
 type entryPayload struct {
-	Slug   string         `json:"slug"`
-	Status string         `json:"status"`
-	Date   *string        `json:"date"`
-	Data   map[string]any `json:"data"`
+	Version string         `json:"version"`
+	Slug    string         `json:"slug"`
+	Status  string         `json:"status"`
+	Date    *string        `json:"date"`
+	Data    map[string]any `json:"data"`
 	// Message says what changed and why, for the entry's history.
 	Message string `json:"message"`
 }
@@ -410,7 +412,11 @@ func (c *CMS) save(r *web.Request, e *content.Entry) *web.Response {
 		// Report the date with everything else that is wrong.
 		return c.saveFailure(r, e, c.ValidateEntry(r, e, *dateErr))
 	}
-	saved, err := c.SaveEntry(c.panelChange(r, p.Message), e)
+	ctx := c.panelChange(r, p.Message)
+	if e.ID != "" {
+		ctx = WithExpectedVersion(ctx, p.Version)
+	}
+	saved, err := c.SaveEntry(ctx, e)
 	if err != nil {
 		return c.saveFailure(r, e, err)
 	}
@@ -481,6 +487,8 @@ func (c *CMS) saveFailure(r *web.Request, e *content.Entry, err error) *web.Resp
 		return forbidden(r, ferr)
 	}
 	switch {
+	case errors.Is(err, ErrVersionConflict):
+		return panelConflict(r)
 	case errors.As(err, &verr):
 		return invalidResponse(r, c.panelErrors(r, e.Collection, e.Data, verr.Errors))
 	case errors.As(err, &taken):
@@ -596,4 +604,16 @@ func (c *CMS) routeEntry(r *web.Request) (*content.Collection, *content.Entry, *
 	}
 
 	return col, e, nil
+}
+
+// panelConflict lets Inertia preserve unsaved input while a fresh GET
+// provides the current version. Never flash the submitted content.
+func panelConflict(r *web.Request) *web.Response {
+	const msg = "The saved version changed or is missing. Review the latest values before submitting again."
+	if r.ExpectsJSON() || !r.HasSession() {
+		return web.JSON(map[string]string{"code": "version_conflict", "message": msg}).WithStatus(http.StatusConflict)
+	}
+	var invalid validation.Errors
+	invalid.Add("version_conflict", msg)
+	return invalidResponse(r, invalid)
 }

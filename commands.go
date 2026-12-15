@@ -18,6 +18,29 @@ import (
 	"github.com/caskstack/skriveri/storage"
 )
 
+// editVersionFlags protects console updates based on an earlier read.
+// --force opts into editing the current value. The service still checks
+// for changes between its read and write.
+type editVersionFlags struct {
+	version string
+	force   bool
+}
+
+func (v *editVersionFlags) register(flags *flag.FlagSet) {
+	flags.StringVar(&v.version, "if-version", "", "Require the version returned by skriveri:entry or skriveri:global")
+	flags.BoolVar(&v.force, "force", false, "Apply to the latest value without checking an earlier version")
+}
+
+func (v editVersionFlags) guard(ctx context.Context) (context.Context, error) {
+	if v.force && v.version == "" {
+		return ctx, nil
+	}
+	if v.force || strings.TrimSpace(v.version) == "" {
+		return ctx, usageError("if-version", "skriveri: pass --if-version with the version from skriveri:entry or skriveri:global, or --force alone to edit the latest value")
+	}
+	return WithExpectedVersion(ctx, v.version), nil
+}
+
 // The console commands. Each prints a tidy table for people and, with
 // --json, stable JSON on standard output for scripts and agents, in the
 // shapes of docs/control-panel-contract.md. Messages go to standard error.

@@ -182,6 +182,9 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 			kept = existing.kept
 		}
 	}
+	if err := checkEntryVersion(ctx, existing); err != nil {
+		return err
+	}
 	if id, taken := idx.slugOwner(ent.Collection, ent.Site, ent.Slug); taken && id != ent.ID {
 		return &storage.SlugTakenError{Collection: ent.Collection, Site: ent.Site, Slug: ent.Slug, ID: id}
 	}
@@ -278,6 +281,9 @@ func (r entryRepo) Delete(ctx context.Context, id string) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	rec, ok := s.idx.entries[id]
+	if err := checkEntryVersion(ctx, rec); err != nil {
+		return err
+	}
 	if !ok {
 		return &storage.NotFoundError{Kind: "entry", Key: id}
 	}
@@ -292,3 +298,18 @@ func (r entryRepo) Delete(ctx context.Context, id string) error {
 	s.written(ctx, rec.path)
 	return nil
 }
+
+// The index and its records are stable while the writer holds writeMu.
+func checkEntryVersion(ctx context.Context, rec *record) error {
+	if _, guarded := storage.ExpectedVersion(ctx); !guarded {
+		return nil
+	}
+	var current *content.Entry
+	if rec != nil {
+		current = rec.entry
+	}
+	return storage.CheckVersion(ctx, storage.EntryVersion(current))
+}
+
+// SupportsVersionedWrites reports atomic version checks within one store.
+func (entryRepo) SupportsVersionedWrites() bool { return true }

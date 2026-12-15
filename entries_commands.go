@@ -159,7 +159,7 @@ func (*entryCommand) Description() string {
 }
 
 func (cmd *entryCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {id, collection, slug, status, scheduled, date, created_at, updated_at, data}; date fields in data are YYYY-MM-DD or RFC 3339`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {id, collection, slug, status, scheduled, date, created_at, updated_at, version, data}; date fields in data are YYYY-MM-DD or RFC 3339`)
 }
 
 func (*entryCommand) Arguments() []laravel.Argument {
@@ -212,6 +212,7 @@ func (cmd *entryCommand) run(ctx context.Context, con *console.Console) error {
 		{"date", date},
 		{"created_at", out["created_at"].(string)},
 		{"updated_at", out["updated_at"].(string)},
+		{"version", EntryVersion(e)},
 	}, extraRows(cmd.cms.presentEntry(ctx, SurfaceConsole, e, map[string]any{}))...))
 
 	// Fields in blueprint order, then any others; long text after the table.
@@ -280,6 +281,7 @@ func patchOps(ops opFlags) ([]PatchOp, error) {
 
 // entryPatchCommand changes single values inside an entry's data.
 type entryPatchCommand struct {
+	editVersionFlags
 	cms         *CMS
 	json        bool
 	ops         opFlags
@@ -293,6 +295,7 @@ func (*entryPatchCommand) Description() string {
 }
 
 func (cmd *entryPatchCommand) Flags(flags *flag.FlagSet) {
+	cmd.editVersionFlags.register(flags)
 	flags.Var(&cmd.ops, "op", `An operation as JSON, repeatable, or a JSON list of them: {"op": "set", "path": "blocks.2.caption", "value": "New"}; {"op": "remove", "path": "blocks.2"}; {"op": "insert", "path": "blocks", "index": 3, "value": {"type": "text", "body": "..."}}; {"op": "move", "path": "blocks", "from": 3, "to": 0}; {"op": "test", "path": "blocks.2.type", "value": "image"}; any operation may carry "test": {"path": ..., "value": ...} as a precondition`)
 	flags.StringVar(&cmd.ifUpdatedAt, "if-updated-at", "", "Refuse the patch unless the entry's updated_at is still this RFC 3339 time, as you read it")
 	flags.BoolVar(&cmd.json, "json", false, `Print the entry as skriveri:entry --json does, after the change`)
@@ -311,7 +314,7 @@ func (cmd *entryPatchCommand) Run(ctx context.Context, con *console.Console) err
 }
 
 func (cmd *entryPatchCommand) run(ctx context.Context, con *console.Console) error {
-	const example = `skriveri:entry:patch <id> --op '{"op": "set", "path": "blocks.2.caption", "value": "New caption"}'`
+	const example = `skriveri:entry:patch <id> --if-version <version> --op '{"op": "set", "path": "blocks.2.caption", "value": "New caption"}'`
 	if err := required(con, "id", example); err != nil {
 		return err
 	}
@@ -329,8 +332,12 @@ func (cmd *entryPatchCommand) run(ctx context.Context, con *console.Console) err
 		}
 		e, err = cmd.cms.EntryBySlug(ctx, con.Args[0], con.Args[1])
 	default:
-		return usageError("id", "skriveri: give an entry's ID, or a collection's handle and an entry's slug, such as skriveri:entry:patch blog hello-world --op '...'")
+		return usageError("id", "skriveri: give an entry's ID, or a collection's handle and an entry's slug, such as skriveri:entry:patch blog hello-world --if-version <version> --op '...'")
 	}
+	if err != nil {
+		return err
+	}
+	ctx, err = cmd.editVersionFlags.guard(ctx)
 	if err != nil {
 		return err
 	}

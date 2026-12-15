@@ -631,7 +631,7 @@ func (r *Entries) Save(ctx context.Context, e *content.Entry) error {
 		ent.ID = content.NewID()
 	}
 	write := func(ctx context.Context) error { return r.write(ctx, d, ent, data, search, now) }
-	if db.InTransaction(ctx) {
+	if _, guarded := storage.ExpectedVersion(ctx); guarded || db.InTransaction(ctx) {
 		err = db.Transaction(ctx, write)
 	} else {
 		err = write(ctx)
@@ -666,7 +666,7 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 		originArg = &ent.Origin
 	}
 	table := d.q(Table)
-	existing, err := db.Select[row](reading(ctx), "select "+d.columns()+" from "+table+" where "+d.q("id")+" = ?", ent.ID)
+	existing, err := r.readForWrite(ctx, d, ent.ID)
 	if err != nil {
 		return err
 	}
@@ -738,6 +738,18 @@ func (r *Entries) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if _, guarded := storage.ExpectedVersion(ctx); guarded {
+		return db.Transaction(ctx, func(tx context.Context) error {
+			if _, err := r.readForWrite(tx, d, id); err != nil {
+				return err
+			}
+			return r.deleteEntry(tx, d, id)
+		})
+	}
+	return r.deleteEntry(ctx, d, id)
+}
+
+func (r *Entries) deleteEntry(ctx context.Context, d sqlDialect, id string) error {
 	res, err := db.Exec(ctx, "delete from "+d.q(Table)+" where "+d.q("id")+" = ?", id)
 	if err != nil {
 		return fmt.Errorf("skriveri: cannot delete entry %s: %w", id, err)

@@ -398,6 +398,11 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	if existing != nil {
 		was = existing.values
 	}
+	if _, guarded := storage.ExpectedVersion(ctx); guarded {
+		if err := storage.CheckVersion(ctx, storage.GlobalVersion(was)); err != nil {
+			return err
+		}
+	}
 	before, err := renderGlobals(was, bp, s.types, kept)
 	if err != nil {
 		return err
@@ -442,3 +447,6 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 
 	return nil
 }
+
+// SupportsVersionedWrites reports atomic version checks within one store.
+func (globalRepo) SupportsVersionedWrites() bool { return true }

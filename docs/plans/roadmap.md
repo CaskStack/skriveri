@@ -40,6 +40,8 @@ Reviewed [main at d78a116](https://github.com/CaskStack/skriveri/tree/d78a1165b4
 - [ ] **Panel, CLI and MCP.** Route writes through the same service. Return a typed conflict, keep the losing editor's input, show the current version and offer comparison and deliberate reapplication. Scripts must distinguish conflict from validation errors without parsing prose. Specify how old clients without a token upgrade.
 - [ ] **Acceptance.** Run the race cases on both drivers. One protected write wins and the other reports a conflict without changing live content or discarding the draft. Reapplication preserves both intended changes. Verify that a stale publish and a denied actor cannot bypass the checks. Test anonymous, authenticated, preview and cross-site reads against the same public fixtures.
 
+See the [v0.12 performance and interface baseline](baseline-012.md).
+
 **First pull requests, in dependency order**
 
 1. Capture the current write and feed fixtures, including stale writes within a second and a new child field. Add baseline performance measurements and the public interface inventory.

@@ -123,6 +123,8 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 	t.Run("ConcurrentCreates", h(testConcurrentCreates))
 	t.Run("ConcurrentSameSlug", h(testConcurrentSameSlug))
 	t.Run("ConcurrentUpdates", h(testConcurrentUpdates))
+	t.Run("EntryVersions", h(testEntryVersions))
+	t.Run("GlobalVersions", h(testGlobalVersions))
 	t.Run("Taxonomies", plain(testTaxonomies))
 	t.Run("Terms", h(testTerms))
 	t.Run("CountItems", h(testCountItems))

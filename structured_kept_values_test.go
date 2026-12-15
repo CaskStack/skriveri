@@ -195,7 +195,7 @@ func TestAKeptSetKeepsItsValuesThroughThePanel(t *testing.T) {
 		data["blocks"].([]any)[0].(map[string]any)["body"] = "Before, changed"
 		s.Travel(time.Hour)
 		asInertia(s.with("all")).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("priced", "published", nil, data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("priced", "published", nil, data)))).
 			AssertRedirect(edit)
 
 		after, err := st.Entries().Find(s.ctx(), e.ID)

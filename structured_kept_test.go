@@ -221,7 +221,7 @@ func TestThePanelSaysWhichSetsAreKeptAndSavesThemBackUnchanged(t *testing.T) {
 		data := page.Prop[map[string]any]("entry.data")
 		data["title"] = "Retitled"
 		asInertia(s.with("all")).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("kept", "published", nil, data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("kept", "published", nil, data)))).
 			AssertRedirect(edit)
 		again, err := s.cms.Entry(s.ctx(), doc.ID)
 		if err != nil {
@@ -230,12 +230,13 @@ func TestThePanelSaysWhichSetsAreKeptAndSavesThemBackUnchanged(t *testing.T) {
 		if again.Data["title"] != "Retitled" || !reflect.DeepEqual(again.Data["blocks"], doc.Data["blocks"]) {
 			t.Errorf("after the panel's save:\n%#v", again.Data)
 		}
+		page = asInertia(s.with("all")).Get(edit).AssertOK()
 		// Changing the set in the browser is refused, with the error on its
 		// type.
 		data = page.Prop[map[string]any]("entry.data")
 		data["blocks"].([]any)[1].(map[string]any)["url"] = "https://example.com/hacked"
 		asInertia(s.with("all")).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("kept", "published", nil, data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("kept", "published", nil, data)))).
 			AssertRedirectBackWithErrors("data.blocks.1.type")
 	})
 }
@@ -326,7 +327,7 @@ func TestAKeptSetWithDatesSurvivesAPanelRoundTrip(t *testing.T) {
 		data := page.Prop[map[string]any]("entry.data")
 		data["title"] = "Retitled"
 		asInertia(s.with("all")).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("dated", "published", nil, data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("dated", "published", nil, data)))).
 			AssertRedirect(edit)
 		after, err := s.cms.Entry(s.ctx(), e.ID)
 		if err != nil {
@@ -482,7 +483,7 @@ func TestASaveCannotCopyAKeptSet(t *testing.T) {
 		}
 		var data map[string]any
 		_ = json.Unmarshal(raw, &data)
-		out, isErr := mcpCall(t, s, "update_entry", map[string]any{"id": doc.ID, "data": data})
+		out, isErr := mcpCall(t, s, "update_entry", map[string]any{"if_version": skriveri.EntryVersion(doc), "id": doc.ID, "data": data})
 		if !isErr || !strings.Contains(fmt.Sprint(out), "set_copy") || !strings.Contains(fmt.Sprint(out), "this save has 3") {
 			t.Errorf("update_entry tripling a kept set = %v, %v", isErr, out)
 		}
@@ -490,7 +491,7 @@ func TestASaveCannotCopyAKeptSet(t *testing.T) {
 		// The control panel.
 		edit := "/cp/collections/docs/" + doc.ID
 		asInertia(s.with("all")).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("kept", "published", nil, data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(skriveri.EntryVersion(doc), payload("kept", "published", nil, data)))).
 			AssertRedirectBackWithErrors("data.blocks.2.type", "data.blocks.3.type")
 
 		after, err := s.cms.Entry(s.ctx(), doc.ID)

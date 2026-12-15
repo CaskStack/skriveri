@@ -17,9 +17,10 @@ import (
 
 // ContentRoutes adds a read-only JSON index and detail route under
 // /api/v1/entries/{collection}, once per public site. Only collections
-// named in expose are public here. Each value lists the top-level fields
-// to send alongside the slug and publication date. Selecting a compound
-// includes its declared children, including children added later.
+// named in expose are public here. Each value lists explicit leaf definition
+// paths such as "title", "seo.title", "cast.name" and "blocks.text.body".
+// Selecting a compound by itself grants no access to its children. Use
+// [CMS.ContentExposure] to review a selection before upgrading from v0.12.
 //
 // Register these routes before a catch-all page route. For private clients
 // pass a router with the application's authentication middleware attached.

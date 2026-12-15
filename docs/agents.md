@@ -166,8 +166,8 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `discard_working_copy` | `id`, `version` | `{discarded: id}` |
 | `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, data}}` |
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date`, `message` | `{entry}` as `get_entry` returns it |
-| `update_entry` | `id`, and at least one of `slug`, `status`, `date` (`null` removes it), `data`; optionally `message` | `{entry}` |
-| `patch_entry` | `id`, `operations` (a list of `{op, path, value?, index?, from?, to?, test?}`), and optionally `if_updated_at`, `message` | `{entry}` as `get_entry` returns it. See [Patching values](#patching-values). |
+| `update_entry` | `id`, `if_version`, and at least one of `slug`, `status`, `date` (`null` removes it), `data`; optionally `message` | `{entry}` |
+| `patch_entry` | `id`, `if_version`, `operations` (a list of `{op, path, value?, index?, from?, to?, test?}`), and optionally `if_updated_at`, `message` | `{entry}` as `get_entry` returns it. See [Patching values](#patching-values). |
 | `delete_entry` | `id`, and optionally `message` | `{deleted: {id, collection, slug, title}}` |
 | `preview_entry` | `collection`, and optionally `id`, `data`, `slug`, `status`, `date`, `token` | `{token, url, expires_at, problems}`. Saves nothing: shows a proposed change on the entry's public page, to a person signed in to the control panel. `token` updates an earlier preview. See [Previewing a change](#previewing-a-change). |
 | `end_preview` | `token` | `{ended: true}` |
@@ -191,8 +191,8 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `delete_navigation` | `handle` | `{deleted}` containing the handle. Linked entries are kept. |
 | `list_globals` | none | `{globals: [{handle, title, blueprint, updated_at}]}`; `updated_at` is `null` before a set's values are first saved |
 | `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
-| `update_global` | `handle`, `data` (at least one field), and optionally `message` | `{global}` as `get_global` returns it |
-| `patch_global` | `handle`, `operations`, and optionally `if_updated_at`, `message` | `{global}` as `get_global` returns it. The operations of `patch_entry`, on a global set's values. |
+| `update_global` | `handle`, `if_version`, `data` (at least one field), and optionally `message` | `{global}` as `get_global` returns it |
+| `patch_global` | `handle`, `if_version`, `operations`, and optionally `if_updated_at`, `message` | `{global}` as `get_global` returns it. The operations of `patch_entry`, on a global set's values. |
 | `list_revisions` | `collection` and `entry` (its ID or slug; a deleted entry's ID works), or `global`; optionally `limit` (1 to 100, 20 unless set) and `offset` | `{revisions: [{id, subject, action, created_at, actor, message, title, slug?, status?}], total, limit, offset, has_more}`, newest first |
 | `get_revision` | `id`, and optionally `against` (`current`, the default; `previous`; or another revision's ID) | `{revision: {..., snapshot: {data, slug?, status?, date?}}, diff: {revision, against, older, newer, changes: [{field, change, old, new, label, type, lines?, items?}]}}`; `items: {added, removed}` lists what changed in a list of strings, such as a `terms` field's slugs. A grid's rows and a replicator's sets are compared by content, not position: a change of kind `moved` is a row or block that only changed place, and a list item's change carries `old_position` and `new_position` (`null` where that version of the list does not have the item) |
 | `restore_revision` | `id`, and optionally `message` | `{restored, recorded, dropped, recreated, entry \| global}`: the revision restored, the `restored` revision recorded (`null` when nothing changed), the value paths left out because the blueprint no longer has them (a field, a child field such as `cast.1.since`, or a set such as `blocks.0`), whether a deleted entry was created again, and the entry or set as stored |
@@ -316,13 +316,14 @@ A **path** is a value path: field handles joined by dots, with a list item's pos
 | `move` | `path` (the list), `from`, `to` | Moves the item at `from` to position `to`, as the list is after the move. |
 | `test` | `path`, `value` | Changes nothing; fails the patch unless the value at `path` equals `value` (`null`: unless it has none). |
 
-Operations see the result of the ones before them, so positions shift: after `remove` of `blocks.0`, the block that was at 1 is at 0. **Guard an edit with a precondition** so a position that moved cannot make you change the wrong block. Any operation may carry `test: {path, value}`, checked just before it (without a `path`, its own path is tested), and `test` is an operation too. Numbers are equal however they are written, a date is the text `get_entry` shows (`2024-05-01`), and a list or an object is compared whole. `if_updated_at` (the `updated_at` you read, RFC 3339) guards the whole call: the patch fails with `stale_update` if the entry or set was saved since. It has the resolution of `updated_at`, a second, so on a busy entry put `test` on the values you depend on as well. A patch reads the entry and then writes it, as `update_entry` does; the preconditions are what make two agents safe.
+Operations see the result of the ones before them, so positions shift: after `remove` of `blocks.0`, the block that was at 1 is at 0. **Guard an edit with a precondition** so a position that moved cannot make you change the wrong block. Any operation may carry `test: {path, value}`, checked just before it (without a `path`, its own path is tested), and `test` is an operation too. Numbers are equal however they are written, a date is the text `get_entry` shows (`2024-05-01`), and a list or an object is compared whole. Always pass `if_version` from the original read. The store checks it atomically. Optional `if_updated_at` has one-second resolution. See [conflict recovery](content-integrity.md).
 
 An example. A page whose blocks are `[text, image, quote, image]` has the caption of its first image changed, and a closing line added after it, if position 1 is still that image:
 
 ```json
 {
   "id": "01HZY3N7Q8V9W0X1Y2Z3A4B5C6",
+  "if_version": "<version from get_entry>",
   "operations": [
     {"op": "set", "path": "blocks.1.caption", "value": "The night manager", "test": {"path": "blocks.1.type", "value": "image"}},
     {"op": "insert", "path": "blocks", "index": 2, "value": {"type": "text", "body": "Photo: the studio."}, "test": {"path": "blocks.1.caption", "value": "The night manager"}}
@@ -369,7 +370,8 @@ When every operation applies and the result is invalid, the error is the usual `
 The console has the same: `skriveri:entry:patch {id}` (or a collection and a slug) with one `--op` JSON object per operation, or a JSON list, and `skriveri:global:patch {handle}`; `--if-updated-at`, `--message`, and `--json`, which prints the entry or set as `skriveri:entry --json` does and, on failure, `{"error": {...}}` with the keys above. For example:
 
 ```bash
-./app skriveri:entry:patch blog hello-world --json \
+version=$(./app skriveri:entry blog hello-world --json | jq -er .version)
+./app skriveri:entry:patch blog hello-world --if-version "$version" --json \
   --op '{"op": "set", "path": "blocks.1.caption", "value": "The night manager", "test": {"path": "blocks.1.type", "value": "image"}}' \
   --op '{"op": "insert", "path": "blocks", "index": 2, "value": {"type": "text", "body": "Photo: the studio."}}'
 ```
@@ -643,6 +645,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `global_not_found` | No global set has that handle. | `global`, and `globals`, the handles that exist. |
 | `revision_not_found` | No revision has that ID; it may have been pruned. | `revision` |
 | `slug_taken` | Another entry in the collection has the slug. | `collection`, `slug`, and `id`, the entry that has it. |
+| `version_conflict` | Read again, compare and reconcile before retrying. | `expected_version`, `current_version` |
 | `invalid_arguments` | The arguments don't fit the tool: one is missing, unknown, or of the wrong type, or an operator is unknown. | `argument`, and `valid_ops` for an unknown operator. |
 | `invalid_patch` | A `patch_entry` or `patch_global` operation or precondition cannot be applied; nothing was saved. | `operation`, `op`, `field`, `path`, `rule`, `params`, and `collection` and `entry`, or `global` (see [Patching values](#patching-values)). |
 | `preview_not_found` | A `preview_entry` update or `end_preview` names a token that never existed, ended, or expired. Start a new preview. | |

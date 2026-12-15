@@ -320,6 +320,9 @@ func (c *CMS) EntryBySlug(ctx context.Context, collection, slug string) (*conten
 // *storage.SlugTakenError or a *storage.NotFoundError for an unknown
 // collection, are returned as they are.
 //
+// Direct replacements are unconditional unless ctx carries a version
+// from [WithExpectedVersion]. Capture [EntryVersion] before editing.
+//
 // An entry cannot move to another collection: saving an existing ID with a
 // different collection is a validation error on "collection".
 //
@@ -357,6 +360,10 @@ func (c *CMS) saveEntry(ctx context.Context, e *content.Entry) (*content.Entry, 
 
 // writeEntry requires entryMu, including when publishing a working copy.
 func (c *CMS) writeEntry(ctx context.Context, e *content.Entry) (*content.Entry, *content.Revision, error) {
+	// Only the repository mutation consumes this precondition. Hooks and
+	// revision recording may perform unrelated writes.
+	writeCtx := ctx
+	ctx = storage.WithoutExpectedVersion(ctx)
 	if err := c.allowSave(ctx, e); err != nil {
 		return nil, nil, err
 	}
@@ -365,7 +372,11 @@ func (c *CMS) writeEntry(ctx context.Context, e *content.Entry) (*content.Entry,
 		return nil, nil, err
 	}
 	history := c.entryHistory(ctx, s, ent)
-	if err := s.Entries().Save(ctx, ent); err != nil {
+	repo := s.Entries()
+	if err := requireVersioning(writeCtx, repo); err != nil {
+		return nil, nil, err
+	}
+	if err := repo.Save(writeCtx, ent); err != nil {
 		return nil, nil, err
 	}
 	saved, err := s.Entries().Find(ctx, ent.ID)
@@ -528,6 +539,10 @@ func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 	if err := c.checkSite(ctx, e.Site); err != nil {
 		return err
 	}
+	writeCtx, err := protectSnapshot(ctx, EntryVersion(e))
+	if err != nil {
+		return err
+	}
 	if repo, ok := s.Entries().(storage.WorkingCopyRepository); ok {
 		if _, err := repo.FindWorkingCopy(ctx, id); err == nil {
 			return fmt.Errorf("%w: discard the working copy of %s before deleting it", storage.ErrWorkingCopyConflict, id)
@@ -535,10 +550,13 @@ func (c *CMS) DeleteEntry(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	if err := c.deletePageEntry(ctx, s, e); err != nil {
+	if err := requireVersioning(writeCtx, s.Entries()); err != nil {
 		return err
 	}
-	c.recordDeletion(ctx, s, e)
+	if err := c.deletePageEntry(writeCtx, s, e); err != nil {
+		return err
+	}
+	c.recordDeletion(storage.WithoutExpectedVersion(ctx), s, e)
 
 	return nil
 }

@@ -59,7 +59,9 @@ func (c *CMS) unknownGlobal(ctx context.Context, handle string) *commandError {
 // globalAPIJSON returns fullGlobalJSON of g, with what the
 // GlobalPresenters add, as skriveri:global and get_global show it.
 func (c *CMS) globalAPIJSON(ctx context.Context, g *Global) map[string]any {
-	return c.presentGlobal(ctx, SurfaceAPI, g, fullGlobalJSON(g))
+	out := fullGlobalJSON(g)
+	out["version"] = GlobalVersion(g)
+	return c.presentGlobal(ctx, SurfaceAPI, g, out)
 }
 
 // fullGlobalJSON returns a global set with its values, as the commands
@@ -133,7 +135,7 @@ func (*globalCommand) Description() string {
 }
 
 func (cmd *globalCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {handle, title, blueprint, updated_at, data}; date fields in data are YYYY-MM-DD or RFC 3339`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {handle, title, blueprint, updated_at, version, data}; date fields in data are YYYY-MM-DD or RFC 3339`)
 }
 
 func (*globalCommand) Arguments() []laravel.Argument {
@@ -173,6 +175,7 @@ func printGlobal(con *console.Console, types *content.FieldTypes, g *Global, dat
 		{"title", g.Title()},
 		{"blueprint", g.Blueprint.Handle},
 		{"updated_at", saved},
+		{"version", GlobalVersion(g)},
 	})
 	var keys []string
 	for _, f := range g.Blueprint.Fields {
@@ -201,7 +204,7 @@ func printGlobal(con *console.Console, types *content.FieldTypes, g *Global, dat
 	}
 	if len(rows) == 0 && len(long) == 0 {
 		con.NewLine()
-		con.Infof("The set has no values yet. Set one with skriveri:global:set %s <field> <value>.", g.Set.Handle)
+		con.Infof("The set has no values yet. Set one with skriveri:global:set %s <field> <value> --if-version <version>.", g.Set.Handle)
 		return
 	}
 	if len(rows) > 0 {
@@ -222,6 +225,7 @@ func printGlobal(con *console.Console, types *content.FieldTypes, g *Global, dat
 
 // globalSetCommand sets one field of a global set.
 type globalSetCommand struct {
+	editVersionFlags
 	cms     *CMS
 	json    bool
 	message string
@@ -233,6 +237,7 @@ func (*globalSetCommand) Description() string {
 }
 
 func (cmd *globalSetCommand) Flags(flags *flag.FlagSet) {
+	cmd.editVersionFlags.register(flags)
 	flags.BoolVar(&cmd.json, "json", false, `Print the set as skriveri:global --json does, after the change`)
 	flags.StringVar(&cmd.message, "message", "", `Say what changed and why, for the set's history when its revisions are on`)
 }
@@ -250,7 +255,7 @@ func (cmd *globalSetCommand) Run(ctx context.Context, con *console.Console) erro
 }
 
 func (cmd *globalSetCommand) run(ctx context.Context, con *console.Console) error {
-	const example = `skriveri:global:set site site_name "My site"`
+	const example = `skriveri:global:set site site_name "My site" --if-version <version>`
 	if err := required(con, "handle", example); err != nil {
 		return err
 	}
@@ -272,6 +277,10 @@ func (cmd *globalSetCommand) run(ctx context.Context, con *console.Console) erro
 	if err != nil {
 		return usageError("value", "skriveri: %v", err)
 	}
+	ctx, err = cmd.editVersionFlags.guard(ctx)
+	if err != nil {
+		return err
+	}
 	g, err = cmd.cms.UpdateGlobal(consoleChange(ctx, cmd.message), handle, map[string]any{field: value})
 	if err != nil {
 		return err
@@ -291,6 +300,7 @@ func (cmd *globalSetCommand) run(ctx context.Context, con *console.Console) erro
 
 // globalPatchCommand changes single values inside a global set.
 type globalPatchCommand struct {
+	editVersionFlags
 	cms         *CMS
 	json        bool
 	ops         opFlags
@@ -304,6 +314,7 @@ func (*globalPatchCommand) Description() string {
 }
 
 func (cmd *globalPatchCommand) Flags(flags *flag.FlagSet) {
+	cmd.editVersionFlags.register(flags)
 	flags.Var(&cmd.ops, "op", `An operation as JSON, repeatable, or a JSON list of them, as skriveri:entry:patch takes: {"op": "set", "path": "links.1.label", "value": "Contact us"}`)
 	flags.StringVar(&cmd.ifUpdatedAt, "if-updated-at", "", "Refuse the patch unless the set's updated_at is still this RFC 3339 time, as you read it")
 	flags.BoolVar(&cmd.json, "json", false, `Print the set as skriveri:global --json does, after the change`)
@@ -319,10 +330,14 @@ func (cmd *globalPatchCommand) Run(ctx context.Context, con *console.Console) er
 }
 
 func (cmd *globalPatchCommand) run(ctx context.Context, con *console.Console) error {
-	if err := required(con, "handle", `skriveri:global:patch site --op '{"op": "set", "path": "links.1.label", "value": "Contact us"}'`); err != nil {
+	if err := required(con, "handle", `skriveri:global:patch site --if-version <version> --op '{"op": "set", "path": "links.1.label", "value": "Contact us"}'`); err != nil {
 		return err
 	}
 	ops, err := patchOps(cmd.ops)
+	if err != nil {
+		return err
+	}
+	ctx, err = cmd.editVersionFlags.guard(ctx)
 	if err != nil {
 		return err
 	}
@@ -429,7 +444,7 @@ func (cmd *makeGlobalCommand) run(ctx context.Context, con *console.Console) err
 		return writeJSON(con, map[string]any{"global": globalJSON(g), "blueprint": blueprintJSON(cmd.cms.FieldTypes(), bp, nil)})
 	}
 	con.Successf("Created global set %q with blueprint %q.", handle, handle)
-	con.Infof("Edit its fields in the blueprint, then set values with skriveri:global:set %s <field> <value>, or in the control panel.", handle)
+	con.Infof("Edit its fields in the blueprint, then set values with skriveri:global:set %s <field> <value> --if-version <version>, or in the control panel.", handle)
 
 	return nil
 }
