@@ -230,6 +230,7 @@ func entryJSON(e *content.Entry, bp *content.Blueprint, now time.Time) map[strin
 func (c *CMS) fullEntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any {
 	out := entryJSON(e, bp, clockNow(ctx))
 	out["collection"] = e.Collection
+	out["version"] = EntryVersion(e)
 	out["created_at"] = e.CreatedAt.UTC().Format(time.RFC3339)
 	out["updated_at"] = e.UpdatedAt.UTC().Format(time.RFC3339)
 
@@ -238,7 +239,7 @@ func (c *CMS) fullEntryJSON(ctx context.Context, e *content.Entry, bp *content.B
 
 // EntryJSON returns an entry as skriveri:entry --json and the get_entry
 // tool show it: id, collection, slug, status, scheduled, date,
-// created_at, updated_at, and data, with what the [EntryPresenter]
+// created_at, updated_at, version, and data, with what the [EntryPresenter]
 // extensions add. An extension's commands and tools use it to show an
 // entry as Skriveri's do.
 func (c *CMS) EntryJSON(ctx context.Context, e *content.Entry) (map[string]any, error) {

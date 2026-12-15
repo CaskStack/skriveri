@@ -47,7 +47,8 @@ func TestContentFields(t *testing.T) {
 		{nil, "{}"},
 		{[]string{"old", "bad", "custom", "section.rows"}, "{}"},
 		{[]string{"featured", "photos"}, `{"featured":false,"photos":["a.jpg","b.jpg"]}`},
-		{[]string{"section"}, `{"section":{"rows":[{"blocks":[{"body":"**Hello**","day":"2026-01-02","type":"note"},{"body":"Bye","type":"note"}]}]}}`},
+		{[]string{"section", "section.*", "section.rows.0.blocks.0.body", "section.rows.blocks.note"}, "{}"},
+		{[]string{"section.rows.blocks.note.body", "section.rows.blocks.note.day"}, `{"section":{"rows":[{"blocks":[{"body":"**Hello**","day":"2026-01-02","type":"note"},{"body":"Bye","type":"note"}]}]}}`},
 	} {
 		got, err := json.Marshal(cms.contentFields(bp, tc.fields)(e))
 		if err != nil || string(got) != tc.want {
@@ -68,8 +69,8 @@ func TestContentAPIReplacedFieldType(t *testing.T) {
 	title := content.Field{Handle: "title", Type: "text"}
 	bp := &content.Blueprint{Fields: []content.Field{title, {Handle: "more", Type: "group", Fields: []content.Field{title}}}}
 	e := &content.Entry{Data: map[string]any{"title": "private", "more": map[string]any{"title": "also private"}}}
-	got, err := json.Marshal(cms.contentFields(bp, []string{"title", "more"})(e))
-	if err != nil || string(got) != `{"more":{}}` {
+	got, err := json.Marshal(cms.contentFields(bp, []string{"title", "more.title"})(e))
+	if err != nil || string(got) != `{}` {
 		t.Fatalf("got %s, %v", got, err)
 	}
 }

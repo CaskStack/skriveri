@@ -14,6 +14,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // The tools' names.
@@ -175,9 +176,10 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 			Title:       "Update an entry",
 			Description: "Change an entry and return it as stored. Only the arguments you pass change: slug, status, and date replace the entry's (date null removes it, and an update never adds a date by itself); data keys you pass replace those fields' values, a data key set to null removes that field, and data keys you leave out keep their values. A group, grid, or replicator field is replaced whole: to change one row, send the field's full value. The whole entry is validated again, and a failed validation lists every problem at once, and names a nested field by its path, such as blocks.2.caption. An entry cannot move to another collection.",
 			InputSchema: objectSchema(map[string]any{
-				"id":     prop("string", "The entry's ID, a 26-character ULID."),
-				"slug":   prop("string", "A new slug: lowercase letters and digits separated by single hyphens, unique in the collection."),
-				"status": enumProp("A new status.", "draft", "published"),
+				"if_version": versionProp(),
+				"id":         prop("string", "The entry's ID, a 26-character ULID."),
+				"slug":       prop("string", "A new slug: lowercase letters and digits separated by single hyphens, unique in the collection."),
+				"status":     enumProp("A new status.", "draft", "published"),
 				"date": map[string]any{
 					"type":        []string{"string", "null"},
 					"description": "A new publication date, RFC 3339 or YYYY-MM-DD, or null to remove it.",
@@ -187,7 +189,7 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 					"description": "Field values to change by handle, merged over the entry's data; null removes a field.",
 				},
 				"message": messageProp("entry"),
-			}, "id"),
+			}, "id", "if_version"),
 			Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
 		}, t.updateEntry)
 
@@ -230,6 +232,10 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 		InputSchema: objectSchema(nil),
 		Annotations: readOnlyHints,
 	}, t.contentProblems)
+}
+
+func versionProp() map[string]any {
+	return prop("string", "Pass the exact version from get_entry or get_global. On version_conflict read again and review intervening changes before retrying.")
 }
 
 // objectSchema returns the JSON Schema of an object with the given
@@ -713,16 +719,21 @@ func parseDate(s string) (time.Time, *content.FieldError) {
 
 func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		ID      string          `json:"id"`
-		Slug    *string         `json:"slug"`
-		Status  *string         `json:"status"`
-		Date    json.RawMessage `json:"date"`
-		Data    map[string]any  `json:"data"`
-		Message string          `json:"message"`
+		IfVersion string          `json:"if_version"`
+		ID        string          `json:"id"`
+		Slug      *string         `json:"slug"`
+		Status    *string         `json:"status"`
+		Date      json.RawMessage `json:"date"`
+		Data      map[string]any  `json:"data"`
+		Message   string          `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
 	}
+	if err := requireArg("if_version", args.IfVersion, "the version from get_entry or get_global"); err != nil {
+		return nil, err
+	}
+	ctx = storage.WithExpectedVersion(ctx, args.IfVersion)
 	if err := requireArg("id", args.ID, `"01HZY3N7Q8V9W0X1Y2Z3A4B5C6"`); err != nil {
 		return nil, err
 	}

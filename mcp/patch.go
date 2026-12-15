@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/caskstack/skriveri/storage"
 )
 
 // The patch tools' names.
@@ -83,31 +85,34 @@ func (t *tools) registerPatch(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolPatchEntry,
 		Title:       "Patch an entry's values",
-		Description: "Change single values inside an entry's data, such as one block's caption in a long page, without reading and sending back the whole field (update_entry replaces a group, grid, or replicator whole). Pass operations: set, remove, insert, move, and test, each on a value path such as \"blocks.2.caption\"; they are applied in order, then the entry is validated as update_entry validates it and saved once (one revision), and if anything fails nothing is saved. Positions shift as items are inserted, removed, and moved, so guard an edit with a test precondition, or pass if_updated_at, when someone else may be editing. Attributes (slug, status, date) are not data: use update_entry. Example: {\"id\": \"01HZY3N7Q8V9W0X1Y2Z3A4B5C6\", \"operations\": [{\"op\": \"set\", \"path\": \"blocks.2.caption\", \"value\": \"New caption\", \"test\": {\"path\": \"blocks.2.type\", \"value\": \"image\"}}, {\"op\": \"insert\", \"path\": \"blocks\", \"index\": 3, \"value\": {\"type\": \"text\", \"body\": \"Thanks for reading.\"}}], \"message\": \"Fixed the caption and added a closing line\"}. A failed operation names its position in operations (from 0), its path, and what is valid, such as the list's length or the sets that exist.",
+		Description: "Change single values inside an entry's data, such as one block's caption in a long page, without reading and sending back the whole field (update_entry replaces a group, grid, or replicator whole). Pass operations: set, remove, insert, move, and test, each on a value path such as \"blocks.2.caption\"; they are applied in order, then the entry is validated as update_entry validates it and saved once (one revision), and if anything fails nothing is saved. Positions shift as items are inserted, removed, and moved, so guard an edit with a test precondition, or pass if_updated_at, when someone else may be editing. Attributes (slug, status, date) are not data: use update_entry. Example: {\"if_version\": \"<version>\", \"id\": \"01HZY3N7Q8V9W0X1Y2Z3A4B5C6\", \"operations\": [{\"op\": \"set\", \"path\": \"blocks.2.caption\", \"value\": \"New caption\", \"test\": {\"path\": \"blocks.2.type\", \"value\": \"image\"}}, {\"op\": \"insert\", \"path\": \"blocks\", \"index\": 3, \"value\": {\"type\": \"text\", \"body\": \"Thanks for reading.\"}}], \"message\": \"Fixed the caption and added a closing line\"}. A failed operation names its position in operations (from 0), its path, and what is valid, such as the list's length or the sets that exist.",
 		InputSchema: objectSchema(map[string]any{
+			"if_version":    versionProp(),
 			"id":            prop("string", "The entry's ID, a 26-character ULID."),
 			"operations":    operationsSchema(),
 			"if_updated_at": ifUpdatedAtProp("entry"),
 			"message":       messageProp("entry"),
-		}, "id", "operations"),
+		}, "id", "operations", "if_version"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 	}, t.patchEntry)
 	add(&sdk.Tool{
 		Name:        ToolPatchGlobal,
 		Title:       "Patch a global set's values",
-		Description: "Change single values inside a global set's values, such as one link's label in a footer's grid, without sending the whole field. It takes the operations patch_entry takes, on the set's own fields: set, remove, insert, move, and test, applied in order, validated with the set's blueprint, and saved once; if anything fails nothing is saved. These values are used across the whole site, so change only what you are asked to. Example: {\"handle\": \"site\", \"operations\": [{\"op\": \"set\", \"path\": \"links.1.label\", \"value\": \"Contact us\"}]}.",
+		Description: "Change single values inside a global set's values, such as one link's label in a footer's grid, without sending the whole field. It takes the operations patch_entry takes, on the set's own fields: set, remove, insert, move, and test, applied in order, validated with the set's blueprint, and saved once; if anything fails nothing is saved. These values are used across the whole site, so change only what you are asked to. Example: {\"if_version\": \"<version>\", \"handle\": \"site\", \"operations\": [{\"op\": \"set\", \"path\": \"links.1.label\", \"value\": \"Contact us\"}]}.",
 		InputSchema: objectSchema(map[string]any{
+			"if_version":    versionProp(),
 			"handle":        prop("string", "The global set's handle, such as \"site\"."),
 			"operations":    operationsSchema(),
 			"if_updated_at": ifUpdatedAtProp("global"),
 			"message":       messageProp("global set"),
-		}, "handle", "operations"),
+		}, "handle", "operations", "if_version"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 	}, t.patchGlobal)
 }
 
 func (t *tools) patchEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
+		IfVersion   string          `json:"if_version"`
 		ID          string          `json:"id"`
 		Operations  json.RawMessage `json:"operations"`
 		IfUpdatedAt string          `json:"if_updated_at"`
@@ -116,6 +121,10 @@ func (t *tools) patchEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 	if err := decode(raw, &args); err != nil {
 		return nil, err
 	}
+	if err := requireArg("if_version", args.IfVersion, "the version from get_entry or get_global"); err != nil {
+		return nil, err
+	}
+	ctx = storage.WithExpectedVersion(ctx, args.IfVersion)
 	if err := requireArg("id", args.ID, `"01HZY3N7Q8V9W0X1Y2Z3A4B5C6"`); err != nil {
 		return nil, err
 	}
@@ -132,6 +141,7 @@ func (t *tools) patchEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 
 func (t *tools) patchGlobal(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
+		IfVersion   string          `json:"if_version"`
 		Handle      string          `json:"handle"`
 		Operations  json.RawMessage `json:"operations"`
 		IfUpdatedAt string          `json:"if_updated_at"`
@@ -140,6 +150,10 @@ func (t *tools) patchGlobal(ctx context.Context, raw json.RawMessage) (*sdk.Call
 	if err := decode(raw, &args); err != nil {
 		return nil, err
 	}
+	if err := requireArg("if_version", args.IfVersion, "the version from get_entry or get_global"); err != nil {
+		return nil, err
+	}
+	ctx = storage.WithExpectedVersion(ctx, args.IfVersion)
 	if err := requireArg("handle", args.Handle, `"site"`); err != nil {
 		return nil, err
 	}

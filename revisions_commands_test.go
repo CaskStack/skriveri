@@ -77,7 +77,7 @@ func TestTheRevisionsCommands(t *testing.T) {
 		s.Command("skriveri:revision:restore " + deletion + " --json").AssertFailed().AssertOutputContains("slug_taken")
 
 		// Globals, and global:set's message.
-		s.Command("skriveri:global:set site site_name Mine --message=Named --json").AssertSuccessful()
+		s.Command("skriveri:global:set --force site site_name Mine --message=Named --json").AssertSuccessful()
 		globals := decode[map[string]any](t, s.Command("skriveri:revisions --global=site --json").AssertSuccessful())
 		g := globals["revisions"].([]any)[0].(map[string]any)
 		if g["message"] != "Named" || g["actor"].(map[string]any)["name"] != "console" || g["title"] != "Site settings" {

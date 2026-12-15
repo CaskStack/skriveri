@@ -7,33 +7,44 @@ import (
 )
 
 type contentProjection struct {
-	types  *content.FieldTypes
-	custom map[string]bool
+	types *content.FieldTypes
 }
 
-// contentFields builds a fresh object from the selection and the current
-// blueprint. A stored entry can still contain old keys and disabled sets.
-// Selecting a compound field includes its declared children at every depth.
+// A branch exists only for a field or set with an approved leaf below it.
+// Resolve against the current blueprint once per request, before reading
+// any rows. A grid has no index segment and a replicator includes its set.
+type contentSelection map[string]contentSelection
+
 func (c *CMS) contentFields(bp *content.Blueprint, fields []string) func(*content.Entry) map[string]any {
-	selected := make([]content.Field, 0, len(fields))
-	for _, handle := range fields {
-		if f, ok := bp.Field(handle); ok {
-			selected = append(selected, f)
-		}
+	selected := contentSelection{}
+	if len(fields) != 0 {
+		paths := contentPathSet(fields)
+		c.contentLeaves(bp, func(path string) {
+			if !paths[path] {
+				return
+			}
+			branch := selected
+			for _, handle := range content.SplitPath(path) {
+				if branch[handle] == nil {
+					branch[handle] = contentSelection{}
+				}
+				branch = branch[handle]
+			}
+		})
 	}
-	p := contentProjection{types: c.types, custom: make(map[string]bool)}
-	// Applications may replace a built-in under the same name.
-	for _, t := range c.cfg.FieldTypes {
-		p.custom[t.Name()] = true
-	}
-	return func(e *content.Entry) map[string]any { return p.object(selected, e.Data) }
+	p := contentProjection{types: c.types}
+	return func(e *content.Entry) map[string]any { return p.object(selected, bp.Fields, e.Data) }
 }
 
-func (p contentProjection) object(fields []content.Field, data map[string]any) map[string]any {
+func (p contentProjection) object(selected contentSelection, fields []content.Field, data map[string]any) map[string]any {
 	out := make(map[string]any)
 	for _, f := range fields {
+		children, ok := selected[f.Handle]
+		if !ok {
+			continue
+		}
 		if v := data[f.Handle]; v != nil {
-			if value := p.value(f, v); value != nil {
+			if value := p.value(children, f, v); value != nil {
 				out[f.Handle] = value
 			}
 		}
@@ -41,17 +52,18 @@ func (p contentProjection) object(fields []content.Field, data map[string]any) m
 	return out
 }
 
-func (p contentProjection) value(f content.Field, v any) any {
-	if p.custom[f.Type] {
-		return nil
-	}
+func (p contentProjection) value(selected contentSelection, f content.Field, v any) any {
 	switch f.Type {
 	case content.GroupFieldType:
 		obj, ok := objectOf(v)
 		if !ok {
 			return nil
 		}
-		return p.object(f.Fields, obj)
+		group := p.object(selected, f.Fields, obj)
+		if len(group) == 0 {
+			return nil
+		}
+		return group
 	case content.GridFieldType, content.ReplicatorFieldType:
 		items, ok := listOf(v)
 		if !ok {
@@ -64,7 +76,9 @@ func (p contentProjection) value(f content.Field, v any) any {
 				continue
 			}
 			if f.Type == content.GridFieldType {
-				rows = append(rows, p.object(f.Fields, obj))
+				if row := p.object(selected, f.Fields, obj); len(row) > 0 {
+					rows = append(rows, row)
+				}
 				continue
 			}
 			if enabled, exists := obj[content.SetEnabledKey]; exists && enabled != true {
@@ -74,9 +88,19 @@ func (p contentProjection) value(f content.Field, v any) any {
 			if !ok {
 				continue
 			}
-			row := p.object(set.Fields, obj)
+			children, ok := selected[set.Handle]
+			if !ok {
+				continue
+			}
+			row := p.object(children, set.Fields, obj)
+			if len(row) == 0 {
+				continue
+			}
 			row[content.SetTypeKey] = set.Handle
 			rows = append(rows, row)
+		}
+		if len(rows) == 0 {
+			return nil
 		}
 		return rows
 	default:

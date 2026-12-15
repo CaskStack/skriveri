@@ -31,7 +31,7 @@ func TestTheRevisionsTools(t *testing.T) {
 			t.Fatalf("create_entry = %v", out)
 		}
 		id := out["entry"].(map[string]any)["id"].(string)
-		if out, isErr = mcpCall(t, s, "update_entry", map[string]any{"id": id, "data": map[string]any{"title": "Second"}, "message": "Sharper title"}); isErr {
+		if out, isErr = mcpCall(t, s, "update_entry", map[string]any{"if_version": out["entry"].(map[string]any)["version"], "id": id, "data": map[string]any{"title": "Second"}, "message": "Sharper title"}); isErr {
 			t.Fatalf("update_entry = %v", out)
 		}
 
@@ -75,7 +75,7 @@ func TestTheRevisionsTools(t *testing.T) {
 		}
 
 		// update_global's message.
-		if out, isErr = mcpCall(t, s, "update_global", map[string]any{"handle": "site", "data": map[string]any{"site_name": "Agents"}, "message": "Renamed"}); isErr {
+		if out, isErr = mcpCall(t, s, "update_global", map[string]any{"if_version": globalToken(t, s, "site"), "handle": "site", "data": map[string]any{"site_name": "Agents"}, "message": "Renamed"}); isErr {
 			t.Fatalf("update_global = %v", out)
 		}
 		out, _ = mcpCall(t, s, "list_revisions", map[string]any{"global": "site"})

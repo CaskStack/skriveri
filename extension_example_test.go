@@ -140,7 +140,7 @@ func TestTheWorkedExampleFreezesContent(t *testing.T) {
 	if _, err := cms.Entries(s.ctx(), content.NewQuery("blog")); err != nil {
 		t.Errorf("reading while frozen: %v", err)
 	}
-	res := s.CommandArgs([]string{"skriveri:global:set", "--json", "site", "site_name", "Acme"}).AssertExitCode(1)
+	res := s.CommandArgs([]string{"skriveri:global:set", "--force", "--json", "site", "site_name", "Acme"}).AssertExitCode(1)
 	if !strings.Contains(res.Stdout, `"forbidden"`) {
 		t.Errorf("the console's refusal: %s", res.Stdout)
 	}

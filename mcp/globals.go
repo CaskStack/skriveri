@@ -81,13 +81,14 @@ func (t *tools) registerGlobals(add func(*sdk.Tool, handler), readOnly bool) {
 		Title:       "Update a global set",
 		Description: "Change some of a global set's values: only the fields you pass in data change, and a field set to null is cleared. A group, grid, or replicator field is replaced whole: to change one row, send the field's full value. The values are validated with the set's blueprint, as get_global's schema describes; if any is invalid, nothing changes and validation_failed lists every problem, and names a nested field by its path, such as blocks.2.caption. These values are used across the whole site, so change only what you are asked to.",
 		InputSchema: objectSchema(map[string]any{
-			"handle": prop("string", "The global set's handle, such as \"site\"."),
+			"if_version": versionProp(),
+			"handle":     prop("string", "The global set's handle, such as \"site\"."),
 			"data": map[string]any{
 				"type":        "object",
 				"description": "The values to change, by field handle, such as {\"site_name\": \"My site\"}; null clears a field.",
 			},
 			"message": messageProp("global set"),
-		}, "handle", "data"),
+		}, "handle", "data", "if_version"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, IdempotentHint: true, OpenWorldHint: &no},
 	}, t.updateGlobal)
 }
@@ -139,13 +140,18 @@ func (t *tools) getGlobal(ctx context.Context, raw json.RawMessage) (*sdk.CallTo
 
 func (t *tools) updateGlobal(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		Handle  string         `json:"handle"`
-		Data    map[string]any `json:"data"`
-		Message string         `json:"message"`
+		IfVersion string         `json:"if_version"`
+		Handle    string         `json:"handle"`
+		Data      map[string]any `json:"data"`
+		Message   string         `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
 	}
+	if err := requireArg("if_version", args.IfVersion, "the version from get_entry or get_global"); err != nil {
+		return nil, err
+	}
+	ctx = storage.WithExpectedVersion(ctx, args.IfVersion)
 	if err := requireArg("handle", args.Handle, `"site"`); err != nil {
 		return nil, err
 	}

@@ -42,7 +42,6 @@ func (c *CMS) panelWorkingCopy(r *web.Request, e *content.Entry, bp *content.Blu
 
 type workingCopyPayload struct {
 	entryPayload
-	Version   string  `json:"version"`
 	PublishAt *string `json:"publish_at"`
 }
 
@@ -91,7 +90,7 @@ func (c *CMS) workingCopyAction(action string) func(*web.Request) *web.Response 
 			err = c.DiscardWorkingCopy(ctx, e.ID, p.Version)
 			success = "Working copy discarded."
 		}
-		if errors.Is(err, storage.ErrWorkingCopyConflict) {
+		if errors.Is(err, storage.ErrWorkingCopyConflict) || errors.Is(err, ErrVersionConflict) {
 			return invalid("working_copy", "The entry or working copy changed. Reload before continuing.")
 		}
 		if verr, ok := errors.AsType[*content.ValidationError](err); ok {

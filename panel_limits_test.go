@@ -45,10 +45,11 @@ func TestThePanelSavesAFullListOfSetsAndRows(t *testing.T) {
 
 		// Updating it, with the data the edit page itself sends.
 		edit := "/cp/collections/docs/" + id
-		data := asInertia(s.with("all")).Get(edit).AssertOK().Prop[map[string]any]("entry.data")
+		page := asInertia(s.with("all")).Get(edit).AssertOK()
+		data := page.Prop[map[string]any]("entry.data")
 		data["title"] = "Bigger"
 		asInertia(s.with("all")).WithoutRedirects().From(edit).
-			PutBody(edit, "application/json", jsonBody(t, payload("big", "published", nil, data))).
+			PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload("big", "published", nil, data)))).
 			AssertRedirect(edit)
 		got := s.entryData(t, id)
 		if got["title"] != "Bigger" || len(got["blocks"].([]any)) != content.MaxListItems {
@@ -60,8 +61,9 @@ func TestThePanelSavesAFullListOfSetsAndRows(t *testing.T) {
 		for i := range rows {
 			rows[i] = map[string]any{"label": fmt.Sprintf("l%d", i), "page": []any{id}}
 		}
+		token := asInertia(s.with("all")).Get("/cp/globals/settings").AssertOK().Prop[string]("live_version")
 		asInertia(s.with("all")).WithoutRedirects().From("/cp/globals/settings").
-			PutBody("/cp/globals/settings", "application/json", jsonBody(t, map[string]any{"data": map[string]any{"links": rows}})).
+			PutBody("/cp/globals/settings", "application/json", jsonBody(t, map[string]any{"version": token, "data": map[string]any{"links": rows}})).
 			AssertRedirect("/cp/globals/settings")
 	})
 }

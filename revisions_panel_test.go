@@ -36,6 +36,7 @@ func TestThePanelSavesWithAMessage(t *testing.T) {
 		s := revisionPanelSite(t, driver...)
 		post := s.post(t, "hello", "Hello", content.StatusDraft)
 		body := payload("hello", "draft", nil, map[string]any{"title": "Hello again"})
+		body["version"] = skriveri.EntryVersion(post)
 		body["message"] = "Friendlier title"
 		asInertia(s.with("super")).PutJSON("/cp/collections/blog/"+post.ID, body).AssertRedirect("/cp/collections/blog/" + post.ID)
 
@@ -44,7 +45,8 @@ func TestThePanelSavesWithAMessage(t *testing.T) {
 			t.Fatalf("revisions = %+v", list[0])
 		}
 
-		asInertia(s.with("super")).PutJSON("/cp/globals/site", map[string]any{"data": map[string]any{"site_name": "Mine"}, "message": "Named it"}).AssertRedirect("/cp/globals/site")
+		v := asInertia(s.with("super")).Get("/cp/globals/site").AssertOK().Prop[string]("live_version")
+		asInertia(s.with("super")).PutJSON("/cp/globals/site", map[string]any{"version": v, "data": map[string]any{"site_name": "Mine"}, "message": "Named it"}).AssertRedirect("/cp/globals/site")
 		globals := s.revisions(t, content.GlobalSubject("site"))
 		if len(globals) != 1 || globals[0].Message != "Named it" || globals[0].ActorName != "Ada Lovelace" {
 			t.Fatalf("global revisions = %+v", globals)

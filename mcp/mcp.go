@@ -26,7 +26,9 @@ import (
 // Service is the part of Skriveri's service layer the tools use, with the
 // functions that present content in the JSON shapes of the control panel
 // contract, so agents, people, and scripts see content alike.
-// (*skriveri.CMS).MCPService returns one.
+// (*skriveri.CMS).MCPService returns one. Custom services must expose
+// version on individual entry and global reads and honor the storage
+// version precondition in ctx when updating or patching those records.
 type Service interface {
 	// Collections returns every collection, sorted by handle.
 	Collections(ctx context.Context) ([]*content.Collection, error)
@@ -78,7 +80,7 @@ type Service interface {
 	// application in ctx.
 	EntrySummaryJSON(ctx context.Context, e *content.Entry) map[string]any
 	// EntryJSON presents a whole entry: id, collection, slug, status,
-	// scheduled, date, created_at, updated_at, and data. bp is the
+	// scheduled, date, created_at, updated_at, version, and data. bp is the
 	// blueprint of the entry's collection.
 	EntryJSON(ctx context.Context, e *content.Entry, bp *content.Blueprint) map[string]any
 }
@@ -201,7 +203,7 @@ func instructions(readOnly bool) string {
 	if readOnly {
 		b.WriteString("\nThis server is read-only: it has no tools that change content.\n")
 	} else {
-		b.WriteString(`4. Create entries with create_entry, change them with update_entry (only the attributes and data keys you pass change; a data key set to null is removed; a group, grid, or replicator field is replaced whole, so send its full value), change single values inside a structured field, such as one block's caption, with patch_entry (ordered set, remove, insert, move, and test operations on value paths such as blocks.2.caption; guard them with test or if_updated_at when positions may have shifted), and remove entries with delete_entry. A validation error names a nested value by its path, such as blocks.2.caption. To show a person a proposed change before saving it, call preview_entry: it saves nothing and returns a link to the entry's page with those values, which expires 30 minutes after the last update, and end_preview ends it.
+		b.WriteString(`4. Read get_entry or get_global first and pass its version as if_version on updates and patches. On version_conflict read again and reconcile the changes. Create entries with create_entry, change them with update_entry (only the attributes and data keys you pass change; a data key set to null is removed; a group, grid, or replicator field is replaced whole, so send its full value), change single values inside a structured field, such as one block's caption, with patch_entry (ordered set, remove, insert, move, and test operations on value paths such as blocks.2.caption; guard them with test or if_updated_at when positions may have shifted), and remove entries with delete_entry. A validation error names a nested value by its path, such as blocks.2.caption. To show a person a proposed change before saving it, call preview_entry: it saves nothing and returns a link to the entry's page with those values, which expires 30 minutes after the last update, and end_preview ends it.
 
 New entries are drafts unless you pass status "published"; publish only when you are asked to.
 `)
