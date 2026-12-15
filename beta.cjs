@@ -7,7 +7,7 @@ const base='http://127.0.0.1:8000'
  const shot=async name=>{await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:process.env.GITHUB_WORKSPACE+'/docs/screenshots/'+name+'.png',animations:'disabled'})}
  page.setDefaultTimeout(10000)
  const btn=name=>page.getByRole('button',{name,exact:true})
- const asset=name=>page.getByRole('button',{name:new RegExp(name)}).first()
+ const asset=name=>page.getByRole('button',{name:new RegExp(name+'.*Show details','i')}).first()
  const url=(suffix,verb='POST')=>page.waitForResponse(r=>r.url().includes(suffix)&&r.request().method()===verb)
  page.on('pageerror',e=>console.log('page error',e.message))
  page.on('response',r=>{if(r.status()>=400) console.log('HTTP',r.status(),new URL(r.url()).pathname)})
