@@ -11,7 +11,7 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 
 ## Edit a site
 
-- [Follow the illustrated editor handbook](editor-handbook.md) to practice on a training site.
+- [Follow the illustrated editor handbook](editor-handbook.md) to practice on a training site. Site owners can [prepare an isolated editor session](editor-pilot.md).
 - [Protect edits and review public fields](content-integrity.md).
 - [Redirect old links and set search and sharing metadata](redirects-seo.md).
 - [Arrange pages in a tree](page-trees.md) to change their hierarchy or [edit a navigation menu](navigation.md) to change the links visitors see.
@@ -33,6 +33,8 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 - [Deploy the starter](../starter/README.md#deploying). Check [known limits](architecture.md#known-limits) before accepting writes.
 
 ## Upgrade an existing installation
+
+For v0.15.0, run `go get github.com/caskstack/skriveri@v0.15.0` in your application, run its tests and rebuild the binary to include the updated panel. This release adds no migrations. Existing sites retain their settings. Use the [optional practice site](editor-pilot.md) to try the [editor workflow](editor-handbook.md) in isolation. The [screen-reader walkthrough and pilot observations](coverage.md#editor-workflow-evidence) remain pending.
 
 Read each applicable step in order. Use the version in your application's `go.mod` as the starting point. Test on a copy, including uploads and private storage.
 

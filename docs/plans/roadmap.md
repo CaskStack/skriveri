@@ -6,7 +6,7 @@
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**Next up is v0.15.0.** Exercise the full editor workflow on a packaged installation. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
+**Next up is v0.16.0.** Complete the outstanding editor observations and screen-reader walkthrough alongside the contract review. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
 
 | Proposed release | Accountable lead | Completion evidence |
 | --- | --- | --- |
@@ -63,9 +63,11 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Prove the editor workflow
 
-**v0.15.0 · Test what an adopter receives.** Use the published module without a workspace override and a separate checkout using the release source. Supply an optional training configuration with history, redirects and SEO enabled. Keep existing installations opt-in.
+**v0.15.0 · Public beta with human validation pending.** [PR #41](https://github.com/CaskStack/skriveri/pull/41) adds a [training site and pilot sheet](../editor-pilot.md). Record human evidence separately from [automated browser results](https://github.com/CaskStack/skriveri/actions/workflows/editor.yml). The screen-reader walkthrough and three editor observations remain open.
 
-- [ ] Require a browser job with installed tooling and a nonzero executed test count. Use two editor sessions and an anonymous visitor on flat files and SQLite. Create a page, correct nested errors, add an image and alt text, reorder navigation, preview, schedule, resolve a conflict, publish, redirect the old URL and restore a revision. Verify the visitor's response after each transition, including a warm cache.
+**Test what an adopter receives.** Use the published module without a workspace override and a separate checkout using the release source. Supply an optional training configuration with history, redirects and SEO enabled. Keep existing installations opt-in.
+
+- [x] Require a browser job with installed tooling and a nonzero executed test count. Use two editor sessions and an anonymous visitor on flat files and SQLite. Create a page, correct nested errors, add an image and alt text, reorder navigation, preview, schedule, resolve a conflict, publish, redirect the old URL and restore a revision. Verify the visitor's response after each transition, including a warm cache.
 - [ ] Check keyboard operation, visible focus, error announcements, dialog focus return, reordering without dragging, narrow screens and 200% zoom. Pair automated checks with a screen reader walkthrough. Record browser and assistive technology versions, applicable WCAG 2.2 AA findings and fixes. Any critical task without an accessible completion path blocks release.
 - [ ] Observe at least three first-time editors across the pilots. The proposed target is for each editor to publish and recover a page without maintainer intervention. Record time to first publish, failed steps and help requests. Repair the highest-friction steps and retest. Update the [handbook](../editor-handbook.md) and [coverage inventory](../coverage.md).
 

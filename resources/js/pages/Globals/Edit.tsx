@@ -90,6 +90,12 @@ function GlobalForm() {
         [errors, blueprint.fields, form.data.data, reviewing],
     );
     const summaryRef = useRef<HTMLDivElement>(null);
+    // Inertia can report errors before React mounts the summary. Only move
+    // focus on appearance, never when a correction clears one of many errors.
+    const showSummary = errorKeys.length > 0;
+    useEffect(() => {
+        if (showSummary && !reviewing) summaryRef.current?.focus();
+    }, [showSummary, reviewing]);
 
     const setField = useCallback(
         (handle: string, value: unknown) => form.setData((prev) => ({ ...prev, data: { ...prev.data, [handle]: value } })),
@@ -124,9 +130,9 @@ function GlobalForm() {
         form.put(href, {
             preserveScroll: true,
             preserveState: 'errors' as const,
-            onError: (issues: Record<string, string>) => window.requestAnimationFrame(() => {
+            onError: (issues: Record<string, string>) => {
                 if (!issues.version_conflict) summaryRef.current?.focus();
-            }),
+            },
         });
     };
 
@@ -203,7 +209,7 @@ function GlobalForm() {
                 )}
                 {/* A disabled fieldset disables every control in it, so read-only values can't be edited. */}
                 <fieldset disabled={readOnly} className="contents">
-                    {errorKeys.length > 0 && (
+                    {showSummary && (
                         <div
                             ref={summaryRef}
                             tabIndex={-1}
