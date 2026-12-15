@@ -88,7 +88,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 // extensions' PanelMiddleware. The public site runs them too, to decide
 // whether a request may see a live preview.
 func (c *CMS) panelGate() []web.Middleware {
-	mw := []web.Middleware{gate{authorize: c.cfg.Authorize, user: c.cfg.User, home: c.cfg.ControlPanelPath}}
+	mw := []web.Middleware{gate{git: c.cfg.GitEnabled, authorize: c.cfg.Authorize, user: c.cfg.User, home: c.cfg.ControlPanelPath}}
 	for _, h := range hooks[PanelMiddleware](c) {
 		mw = append(mw, h.PanelMiddleware()...)
 	}
@@ -103,6 +103,7 @@ func (c *CMS) panelGate() []web.Middleware {
 // auth.Authenticate fails them (a redirect to the route named login, or a
 // 401), and a signed-in user gets the panel only when authorize allows.
 type gate struct {
+	git       bool
 	authorize func(r *web.Request) (bool, error)
 	// user describes the panel's user, or is nil.
 	user func(r *web.Request) (User, error)
@@ -128,6 +129,9 @@ func (g gate) Handle(r *web.Request, next web.Next) *web.Response {
 		}
 
 		r = r.WithContext(WithActor(r, Actor(u)))
+	} else if g.git {
+		// Credit signed-in editors without changing the authorization actor.
+		r = r.WithContext(context.WithValue(r, gitSource{}, auth.ID(r)))
 	}
 
 	return next(r)

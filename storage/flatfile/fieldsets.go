@@ -64,10 +64,12 @@ func (r blueprintRepo) SaveFieldset(ctx context.Context, b *content.Blueprint) e
 			return err
 		}
 	}
-	if err := content.SaveBlueprint(filepath.Join(s.root, "fieldsets", h+".yaml"), b); err != nil {
+	path := filepath.Join(s.root, "fieldsets", h+".yaml")
+	before := s.configSnapshot(path)
+	if err := content.SaveBlueprint(path, b); err != nil {
 		return err
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 func (s *Store) loadFieldsets(idx *index) error {

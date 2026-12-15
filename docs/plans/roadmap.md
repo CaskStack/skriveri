@@ -72,6 +72,12 @@ Released [v0.8.0](https://github.com/CaskStack/skriveri/releases/tag/v0.8.0) at 
 
 The SQLite upgrade from v0.7.0 preserved Building blocks. Reindexing updated ten entries on the first pass and zero on the second. Queries returned the same results before and after indexing. Chromium verified cross-field searches, filters, reload and mobile layout with flat files and SQLite. See the [search and upgrade guide](../full-text-search.md).
 
+### v0.9.0 — Git integration
+
+- [x] Record local commits for flat-file edits with panel, MCP and console attribution. Preserve unrelated staged work, keep private working copies outside Git and diagnose unsuccessful commits.
+- [x] Verify author details, publication and discard in Chromium and upgrade an existing SQLite installation without changing its content.
+- [ ] Record release and downstream verification. See the [Git guide](../git-integration.md).
+
 ## How the work is run
 
 A lead writes the plan, briefs workers, reviews and merges their branches, and runs the verification. Workers are chosen by what the task needs:

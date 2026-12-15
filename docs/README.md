@@ -1,0 +1,44 @@
+# Skriveri documentation
+
+Skriveri runs inside a Laravel Go application. The starter includes sign-in, sample content and views. Use the package directly if you already have an application.
+
+## Start here
+
+- [Run the starter](../starter/README.md#install-and-run) and explore [what it includes](starter-kit.md).
+- [Install in an existing app](../README.md#install), then [publish a blog post](../README.md#quick-start).
+- Compare the starter with the [small example site](../example/README.md) to see a minimal setup.
+
+## Edit a site
+
+- [Follow the illustrated editor handbook](https://getskriveri.com/docs/editor-handbook) to practice on a training site.
+- [Arrange pages in a tree](page-trees.md) to change their hierarchy or [edit a navigation menu](navigation.md) to change the links visitors see.
+- [Find an entry by its words](full-text-search.md), [preview unsaved changes](../README.md#live-preview) and [schedule a working copy](working-copies.md).
+- [Manage uploads](../README.md#assets), [compare revisions](working-copies.md#compare-revisions) and [manage forms and submissions](forms.md).
+
+## Build a site
+
+- [Choose a starter project](project-guides.md), [look up fields and commands](developer-reference.md) or [deploy and recover a site](operations.md).
+
+- [Define content files](../README.md#content-files), [edit blueprints and fieldsets](structure.md) and [model nested content](../README.md#structured-content).
+- [Group entries with taxonomies](../README.md#taxonomies) and [share values across pages](../README.md#global-sets).
+- [Render public pages](rendering.md), [query published content](full-text-search.md#query-a-public-site) and [connect an extension](extensions.md).
+- [Configure the package](../README.md#settings), [control panel access](../README.md#who-can-use-the-control-panel) and [storage](../README.md#storage-drivers).
+- [Use Go](../README.md#using-content-from-go), [run console commands](../README.md#console-commands) or [connect an MCP client](agents.md).
+- [Deploy the starter](../starter/README.md#deploying). Check [known limits](architecture.md#known-limits) before accepting writes.
+
+## Upgrade an existing installation
+
+Read each applicable step in order. Use the version in your application's `go.mod` as the starting point. Test on a copy, including uploads and private storage.
+
+| Target | Changes and migration notes |
+| --- | --- |
+| 0.3.2 | [Reliability and recovery](reliability-0.3.2.md) |
+| 0.4.0 | [Navigation](navigation.md) and [page trees](page-trees.md) |
+| 0.5.0 | [Asset metadata, moves and image sizes](public-beta.md) |
+| 0.6.0 | [Blueprints and reusable fieldsets](structure.md) |
+| 0.7.0 | [Working copies and scheduling](working-copies.md) |
+| 0.8.0 | [Search migration and reindexing](full-text-search.md#upgrade-from-v070) |
+
+## Contribute
+
+Read the [architecture](architecture.md) and [control panel contract](control-panel-contract.md) for implementation details. The [roadmap](plans/roadmap.md) describes plans. Use the [coverage inventory](coverage.md) to find gaps and the [writing guide](writing.md) to submit a change.

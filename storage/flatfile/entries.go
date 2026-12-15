@@ -249,6 +249,11 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	idx.warn(path, p.warnings...)
 	s.mu.Unlock()
 	writeBack(e, ent)
+	if existing != nil && existing.path != path {
+		s.written(ctx, existing.path, path)
+	} else {
+		s.written(ctx, path)
+	}
 	return nil
 }
 
@@ -282,5 +287,6 @@ func (r entryRepo) Delete(ctx context.Context, id string) error {
 	s.idx.remove(rec)
 	delete(s.idx.problems, rec.path)
 	s.mu.Unlock()
+	s.written(ctx, rec.path)
 	return nil
 }

@@ -308,11 +308,13 @@ func (r globalSetRepo) Save(ctx context.Context, g *content.GlobalSet) error {
 	if err != nil {
 		return err
 	}
-	if err := content.SaveGlobalSet(s.globalSetPath(handle), g); err != nil {
+	path := s.globalSetPath(handle)
+	before := s.configSnapshot(path)
+	if err := content.SaveGlobalSet(path, g); err != nil {
 		return err
 	}
 
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 // globalRepo implements storage.GlobalRepository.
@@ -435,6 +437,7 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	delete(idx.problems, path)
 	s.mu.Unlock()
 	g.UpdatedAt = now
+	s.written(ctx, path)
 
 	return nil
 }

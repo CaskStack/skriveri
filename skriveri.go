@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the release of Skriveri an application has installed.
-const Version = "0.8.0"
+const Version = "0.9.0"
 
 // The content drivers [Config.Driver] chooses between.
 const (
@@ -115,6 +115,9 @@ type Config struct {
 	// develop, or APP_BASE_PATH); after Register, [CMS.Config] reports the
 	// absolute path.
 	ContentPath string
+	// GitEnabled records local Git commits for writes to the built-in
+	// flat-file store. SKRIVERI_GIT_ENABLED sets it, off by default.
+	GitEnabled bool
 	// Watch keeps the flat-file store's index fresh by watching
 	// ContentPath for changes made outside the application, such as a git
 	// pull. SKRIVERI_WATCH sets it, and it is on unless set.
@@ -299,6 +302,8 @@ type CMS struct {
 	// revs is the revision repository; see revisions.go.
 	revs revisionState
 
+	git gitState
+
 	// forms is the forms' state: field types, connectors, exporters, and
 	// the submission repository; see forms.go.
 	forms formState
@@ -330,6 +335,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	cfg := Config{
 		ControlPanel:       env.Bool("SKRIVERI_CP_ENABLED", true),
 		ControlPanelPath:   env.String("SKRIVERI_CP_PATH", "/cp"),
+		GitEnabled:         env.Bool("SKRIVERI_GIT_ENABLED", false),
 		Driver:             env.String("SKRIVERI_DRIVER", DriverFlatFile),
 		DatabaseConnection: env.String("SKRIVERI_DB_CONNECTION", ""),
 		ContentPath:        env.String("SKRIVERI_CONTENT_PATH", "content"),
@@ -395,6 +401,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	c.types = types
 	c.basePath = app.Config().App.BasePath
 	c.revs.reset()
+	c.git.reset()
 	c.forms.reset(forms)
 	c.registerForms(app)
 	c.registerPublication(app)
@@ -475,6 +482,9 @@ func checkDriver(cfg *Config, appCfg *config.Config) error {
 	}
 	if cfg.Driver != DriverFlatFile && cfg.Driver != DriverDatabase {
 		return fmt.Errorf("skriveri: SKRIVERI_DRIVER is %q, which is not a content driver: use %s (the default, entries as Markdown files) or %s (entries in the application's database)", cfg.Driver, DriverFlatFile, DriverDatabase)
+	}
+	if cfg.GitEnabled && (cfg.Driver != DriverFlatFile || cfg.Store != nil) {
+		return fmt.Errorf("skriveri: SKRIVERI_GIT_ENABLED requires the built-in flatfile driver: unset it when using a database or Config.Store")
 	}
 	cfg.DatabaseConnection = strings.TrimSpace(cfg.DatabaseConnection)
 	if cfg.Driver != DriverDatabase || cfg.DatabaseConnection == "" || cfg.Store != nil {
