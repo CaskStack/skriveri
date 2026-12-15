@@ -102,6 +102,9 @@ The v0.9.0 upgrade preserved the About page on flat files and SQLite without a m
 
 - [x] Manage exact local redirects through a global set with revision history.
 - [x] Share a standard SEO fieldset across blueprints and render it through an optional head callback. See the [setup and upgrade guide](../redirects-seo.md).
+- [x] Verify the [public beta](https://github.com/CaskStack/skriveri/releases/tag/v0.12.0) at `4db8a21` and pin the standalone starter to the published module.
+
+[Core CI](https://github.com/CaskStack/skriveri/actions/runs/49497056123) passed on `b3a175d` with the same tree as the release. The v0.11.0 About entry survived the upgrade unchanged on flat files and SQLite. Chromium checked 301 and 302 redirects, a rejected external destination, precedence over cached HTML and SEO edits on both drivers. Pro verified site isolation by prefix and host.
 
 ## How the work is run
 
