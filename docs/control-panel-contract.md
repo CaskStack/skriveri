@@ -110,7 +110,7 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 | `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; full_text: boolean; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
 | `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options`, `preview`, `kept_sets: []` |
 | `POST /collections/{collection}` | redirect to the edit page | |
-| `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `options`, `preview` (see [Live preview](#live-preview)), `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
+| `GET /collections/{collection}/{entry}` | `Entries/Edit` | `collection`, `blueprint`, `entry: Entry`, `live_version: string`, `options`, `preview` (see [Live preview](#live-preview)), `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
 | `PUT /collections/{collection}/{entry}` | redirect back | |
 | `DELETE /collections/{collection}/{entry}` | redirect to the index | |
 
@@ -231,12 +231,18 @@ A `form` field inside a grid or a replicator (see [Options of nested fields](#op
 
 The select lists each choice as its title with the handle in parentheses, and an empty choice ("No form", or "Choose a form…" when the field is required). A selected form that is not among the choices (`forbidden` or `missing`) is listed as the stored handle and marked, so saving keeps it until the user chooses another; a short note says why. When `selected.configure` is true the field links to the form's builder, `{cp}/forms/{handle}/build`, in a new tab, so unsaved changes to the page are not lost. Saving never checks that the form exists: a form deleted later leaves the handle in place, the public site draws nothing for it, and the dashboard's problems list reports it.
 
+## Protecting live edits
+
+Starting in v0.13.0, **PUT requires a version** for existing entries and global sets, including a global set with no saved values yet. Read the opaque `live_version` prop when opening the editor and send that value as `version` with the changes. Keep it with the form after validation errors. Entry creation, preview and working-copy actions have separate contracts.
+
+A missing or stale version returns HTTP 409 with `code: "version_conflict"` and a `message` to JSON clients. For Inertia, the server redirects back with a `version_conflict` error. The form keeps the editor's input and compares it with the refreshed props. **Review newer changes** combines independent fields and requires an explicit choice for overlapping edits. Each top-level compound field, including a redirect list, is compared as a unit. **Apply changes to form** stages the selection against the reviewed version. Saving is a separate action and checks that version again. Custom clients should present the latest values and obtain confirmation before retrying.
+
 ## Saving an entry
 
 `POST` and `PUT` send JSON:
 
 ```ts
-{ slug: string; status: 'draft' | 'published'; date: string | null; data: Record<string, unknown>; message?: string }
+{ version?: string; slug: string; status: 'draft' | 'published'; date: string | null; data: Record<string, unknown>; message?: string }
 ```
 
 `date` is an RFC 3339 string or `null`. `message` (optional) says what changed and why; when the collection has revisions on, it is kept with the change's revision (see [Revisions](#revisions)). A `DELETE` may send `{message}` too.
@@ -550,8 +556,8 @@ type GlobalSet = {
 
 | Method | Path | Page or response | Props or body |
 |---|---|---|---|
-| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}`, each keyed by definition path, `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
-| PUT | `/globals/{global}` | redirect back, with a `success` flash | `{data: Record<string, unknown>, message?: string}`: every value; a value left out or empty has no value afterwards. `message` is kept with the revision when the set has revisions on |
+| GET | `/globals/{global}` | `Globals/Edit` | `global: GlobalSet`, `live_version: string`, `blueprint: Blueprint`, `values: Record<string, unknown>` (empty before the first save; date fields as on entries), `options: {entries: Record<string, EntriesFieldOptions>, terms: Record<string, TermsFieldOptions>, forms: Record<string, FormFieldOptions>}`, each keyed by definition path, `kept_sets: KeptSet[]` (see [Sets whose type left the blueprint](#sets-whose-type-left-the-blueprint)) |
+| PUT | `/globals/{global}` | redirect back, with a `success` flash | `{version: string, data: Record<string, unknown>, message?: string}`: every value; a value left out or empty has no value afterwards. `message` is kept with the revision when the set has revisions on |
 
 Route names are `skriveri.globals.edit` and `skriveri.globals.update`. An unknown set answers `404`; a set the user may not view answers the `Forbidden` page (`view <set> globals`), and a save they may not make answers it with `edit <set> globals`. A failed save goes back with errors keyed `data.<value path>` (see [Errors of nested fields](#errors-of-nested-fields)), worded for people as an entry's are, and a JSON client gets a `422`. Empty values mean "no value", as on entries. An `entries` field of a global set must name its `collection` in its config: a set has no collection of its own to fall back on, so one without links to a collection that doesn't exist (`access: "missing"`).
 

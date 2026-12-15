@@ -1,5 +1,6 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { Fragment, useCallback, useEffect, useMemo, useRef, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { VersionReview } from '../../components/VersionReview';
 import { ChangeMessage } from '../../components/ChangeMessage';
 import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
@@ -65,7 +66,11 @@ function GlobalForm() {
           ? `You can view these values, but changing them needs the “${globalPermission('edit', global.handle)}” permission.`
           : null;
 
-    const form = useForm<FormShape>(initialValues(blueprint, values, inherited));
+    const latest = usePage<GlobalsEditProps>().props.live_version;
+    const initial = initialValues(blueprint, values, inherited);
+    const [baseSnapshot, setBaseSnapshot] = useState({ version: latest, values: initial });
+    const form = useForm<FormShape>(initial);
+    const reviewing = baseSnapshot.version !== latest;
     const overridden = (handle: string) => !fallback || form.data.overrides.includes(handle);
     const setOverride = (handle: string, on: boolean) =>
         form.setData((prev) => ({
@@ -78,11 +83,11 @@ function GlobalForm() {
     // List problems in the order the form shows them; a nested one sits with its field.
     const errorKeys = useMemo(
         () =>
-            summaryKeys(errors)
+            summaryKeys(errors).filter((key) => !reviewing || key !== 'version_conflict')
                 .map((key) => ({ key, order: errorOrder(key, blueprint.fields, form.data.data, () => blueprint.fields.length) }))
                 .sort((a, b) => compareOrder(a.order, b.order))
                 .map((e) => e.key),
-        [errors, blueprint.fields, form.data.data],
+        [errors, blueprint.fields, form.data.data, reviewing],
     );
     const summaryRef = useRef<HTMLDivElement>(null);
 
@@ -93,7 +98,7 @@ function GlobalForm() {
 
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
-        if (form.processing || readOnly) return;
+        if (form.processing || readOnly || reviewing) return;
         // A field with no stored value is sent empty unless it was changed,
         // so a form's starting value, such as a toggle's false, isn't saved
         // as if someone had chosen it.
@@ -105,7 +110,7 @@ function GlobalForm() {
                     own[handle] = data.data[handle];
                 }
 
-                return { data: own, message: data.message };
+                return { data: own, message: data.message, version: baseSnapshot.version };
             }
             const sent = { ...data.data };
             for (const field of blueprint.fields) {
@@ -114,12 +119,14 @@ function GlobalForm() {
                 }
             }
 
-            return { data: sent, message: data.message };
+            return { data: sent, message: data.message, version: baseSnapshot.version };
         });
         form.put(href, {
             preserveScroll: true,
             preserveState: 'errors' as const,
-            onError: () => window.requestAnimationFrame(() => summaryRef.current?.focus()),
+            onError: (issues: Record<string, string>) => window.requestAnimationFrame(() => {
+                if (!issues.version_conflict) summaryRef.current?.focus();
+            }),
         });
     };
 
@@ -173,13 +180,21 @@ function GlobalForm() {
             }
             actions={
                 !readOnly && (
-                    <button type="submit" form="global-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
+                    <button type="submit" form="global-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing || reviewing}>
                         {form.processing ? 'Saving…' : 'Save'}
                     </button>
                 )
             }
         >
             <form id="global-form" onSubmit={submit} noValidate>
+                {reviewing && !readOnly && (
+                    <VersionReview key={latest} original={baseSnapshot.values} current={initial} mine={form.data}
+                        onApply={(merged) => {
+                            form.setData({ ...merged, message: form.data.message });
+                            setBaseSnapshot({ version: latest, values: initial });
+                            form.clearErrors();
+                        }} />
+                )}
                 {lockedReason && (
                     <div role="status" className="mb-6 flex items-start gap-3 rounded-xl border border-line bg-sunken p-4 text-sm text-muted">
                         <Icon name="lock" className="mt-0.5 size-4 text-subtle" />

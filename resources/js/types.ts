@@ -263,6 +263,7 @@ export type KeptSet = {
 };
 
 export type EntriesEditProps = SharedProps & {
+    live_version?: string;
     /** Present when the editor can save a private copy of the published entry. */
     working_copy?: { version: string; entry: Entry | null; publish_at: string | null; stale: boolean; can_publish: boolean };
     collection: Collection;
@@ -509,6 +510,7 @@ export type Fallback = {
 };
 
 export type GlobalsEditProps = SharedProps & {
+    live_version: string;
     global: GlobalSet;
     blueprint: Blueprint;
     /** The values by field handle; empty before they are first saved. */

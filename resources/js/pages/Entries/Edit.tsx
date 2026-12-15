@@ -1,5 +1,6 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { VersionReview } from '../../components/VersionReview';
 import { ChangeMessage } from '../../components/ChangeMessage';
 import { HistoryPanel } from '../../components/History';
 import { Icon } from '../../components/Icon';
@@ -113,7 +114,11 @@ function EntryForm() {
           : null;
     const readOnly = lockedReason !== null;
 
-    const form = useForm<FormShape>(initialValues(collection, blueprint, source));
+    const latest = usePage<EntriesEditProps>().props.live_version;
+    const initial = initialValues(collection, blueprint, source);
+    const [baseSnapshot, setBaseSnapshot] = useState({ version: latest, values: initial });
+    const form = useForm<FormShape>(initial);
+    const reviewing = !creating && !editingCopy && baseSnapshot.version !== latest;
     const errors = form.errors as Record<string, string>;
 
     // Live preview: the page as visitors see it, with the form's values.
@@ -146,11 +151,11 @@ function EntryForm() {
     // List problems in the order the form shows them; a nested one sits with its field.
     const errorKeys = useMemo(
         () =>
-            summaryKeys(errors)
+            summaryKeys(errors).filter((key) => !reviewing || key !== 'version_conflict')
                 .map((key) => ({ key, order: errorOrder(key, blueprint.fields, form.data.data, (k) => blueprint.fields.length + attributeKeys.indexOf(k) + 1) }))
                 .sort((a, b) => compareOrder(a.order, b.order))
                 .map((e) => e.key),
-        [errors, blueprint.fields, form.data.data],
+        [errors, blueprint.fields, form.data.data, reviewing],
     );
     const summaryRef = useRef<HTMLDivElement>(null);
 
@@ -165,14 +170,16 @@ function EntryForm() {
 
     const submit = (event?: FormEvent, action: 'save' | 'publish' | 'discard' = 'save') => {
         event?.preventDefault();
-        if (form.processing || readOnly) return;
+        if (form.processing || readOnly || reviewing) return;
         const options = {
             preserveScroll: true,
             // Keep the form on errors; take fresh props after a save.
             preserveState: 'errors' as const,
             // The preview shows what was saved, as the stored entry now is.
             onSuccess: () => previewState.refresh(),
-            onError: () => window.requestAnimationFrame(() => summaryRef.current?.focus()),
+            onError: (issues: Record<string, string>) => window.requestAnimationFrame(() => {
+                if (!issues.version_conflict) summaryRef.current?.focus();
+            }),
         };
         if (copy && editingCopy && entry) {
             if (action !== 'discard' && copy.stale) return;
@@ -194,7 +201,7 @@ function EntryForm() {
         // changed, so a form's starting value, such as a toggle's false,
         // isn't saved as if someone had chosen it.
         form.transform((data) => {
-            return { ...data, data: saveData(data.data, source?.data ?? {}, blueprint.fields) };
+            return { ...data, version: baseSnapshot.version, data: saveData(data.data, source?.data ?? {}, blueprint.fields) };
         });
         if (creating) {
             form.post(indexHref, options);
@@ -301,7 +308,7 @@ function EntryForm() {
                         <DeleteButton href={cpUrl(base, 'collections', collection.handle, entry.id)} name={title ?? entry.slug} recoverable={collection.revisions === true} />
                     )}
                     {!readOnly && (
-                        <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing || copy?.stale}>
+                        <button type="submit" form="entry-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing || reviewing || copy?.stale}>
                             {form.processing ? (
                                 <>
                                     <Spinner />
@@ -316,6 +323,14 @@ function EntryForm() {
             }
         >
             <form id="entry-form" onSubmit={submit} noValidate>
+                {reviewing && !readOnly && (
+                    <VersionReview key={latest} original={baseSnapshot.values} current={initial} mine={form.data}
+                        onApply={(merged) => {
+                            form.setData({ ...merged, message: form.data.message });
+                            setBaseSnapshot({ version: latest, values: initial });
+                            form.clearErrors();
+                        }} />
+                )}
                 {lockedReason && (
                     <div role="status" className="mb-6 flex items-start gap-3 rounded-xl border border-line bg-sunken p-4 text-sm text-muted">
                         <Icon name="lock" className="mt-0.5 size-4 text-subtle" />
@@ -374,7 +389,7 @@ function EntryForm() {
                                     type="checkbox"
                                     className="size-4 accent-accent"
                                     checked={editingCopy}
-                                    disabled={form.processing || form.data.status !== 'published'}
+                                    disabled={form.processing || reviewing || form.data.status !== 'published'}
                                     onChange={(event) => {
                                         setEditingCopy(event.target.checked);
                                         if (!event.target.checked) setPublishAt(null);
@@ -541,7 +556,7 @@ function EntryForm() {
                         Back to {collection.title}
                     </Link>
                     {!readOnly && (
-                        <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing || copy?.stale}>
+                        <button type="submit" className="sk-btn sk-btn-primary min-w-24" disabled={form.processing || reviewing || copy?.stale}>
                             {form.processing ? 'Saving…' : saveLabel}
                         </button>
                     )}
