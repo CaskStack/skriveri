@@ -1,0 +1,37 @@
+# Documentation coverage
+
+This inventory covers the public v0.8.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+
+| Capability | Status and source | Next evidence to add |
+| --- | --- | --- |
+| Installation and registration | [Guide](../starter/README.md), [package reference](../README.md#install) | Time a fresh install through publication |
+| Starter layouts, feeds and sitemap | [Guide](starter-kit.md), [minimal example](../example/README.md) | Rebuild a feed from scratch |
+| Configuration, control panel access and actors | [Reference](../README.md#settings), [access](../README.md#who-can-use-the-control-panel) | Show denied and allowed sign-ins |
+| Collections, entries, routes and status | [Guide](../README.md#quick-start) | Explain draft visibility with two browsers |
+| Blueprint editor, schema and reusable fieldsets | [Guide](structure.md) | Include a rejected schema change |
+| Scalar fields, references, groups, grids and blocks | [Reference](../README.md#structured-content) | Field-by-field validation examples |
+| Live preview | [Guide](public-beta.md) | Refresh screenshots on current release |
+| Drafts, working copies, scheduling and revision comparison | [Guide](working-copies.md) | Show editor conflict recovery |
+| Revision restore and retention | [Reference](../README.md#revisions) | Walk through a restore |
+| Navigation menus | [Guide](navigation.md) | Demonstrate an external link |
+| Page trees, breadcrumbs and nested URLs | [Guide](page-trees.md) | Demonstrate redirects after a move |
+| Taxonomies and terms | [Reference](../README.md#taxonomies) | Build a tag archive |
+| Global sets | [Reference](../README.md#global-sets) | Edit a site footer |
+| Uploads, metadata, moves, references and image variants | [Guide](public-beta.md), [reference](../README.md#assets) | Explain interrupted moves to editors |
+| Forms, uploads, spam, delivery, exports and retention | [Guide](forms.md) | Show the submission inbox |
+| Substring and full-text search, filters and reindexing | [Guide](full-text-search.md) | Build a public search form |
+| Templates, Inertia, pagination and public rendering | [Guide](rendering.md) | Show a complete docs layout |
+| Flat files, database, imports and exports | [Reference](../README.md#storage-drivers) | Validate a full migration round trip |
+| Backup and recovery | [Partial](reliability-0.3.2.md) | Retest restore on current beta |
+| Console commands and diagnostics | [Reference](../README.md#console-commands) | Check against command registration |
+| Go services and storage contracts | [Partial](../README.md#using-content-from-go), [architecture](architecture.md) | Index the exported API |
+| Extensions, hooks, abilities and custom fields | [Guide](extensions.md) | Compile a sample extension |
+| MCP transports, tools, resources and read-only use | [Guide](agents.md) | Add client-specific setup checks |
+| Control panel data and validation | [Reference](control-panel-contract.md) | Separate editor tasks from wire formats |
+| Production operations | [Partial](../starter/README.md#deploying) | Add monitoring, incident response and rollback |
+
+## Inventory boundaries
+
+The [documentation index](README.md) links the release guides, task guides, engineering references, starter and example READMEs. [Writing conventions](writing.md) and this inventory are contributor material. The [roadmap](plans/roadmap.md) is planning material. Agent instruction files, framework skills, license files and sample entries under the example and starter content trees belong to their respective projects. Keep them out of the public manual.
+
+For each release, compare this table with the package settings, field registry, control panel, public handlers, console commands and MCP tools. Add new rows, check the links and record remaining gaps in the same pull request.

@@ -13,12 +13,12 @@ Skriveri and Laravel Go are both in beta, so expect changes. Skriveri is not aff
 
 ## Requirements
 
-- Go 1.27 or later.
+- Go 1.27.1 or later.
 - Optionally, the [Laravel CLI](https://laravel.com/go/docs/installation#installing-the-laravel-cli) (`laravel`). Every command below also works as `go run . <command>`.
 
 ## Install and run
 
-The standalone starter uses the published Skriveri v0.8.0 public beta. To work on Skriveri itself, run `go work init . ..` here in a full checkout to use the local package. Try [full-text search](../docs/full-text-search.md). See [working copies and scheduling](../docs/working-copies.md). Try the [Structure walkthrough](../docs/structure.md) to build a reusable fieldset or the [beta walkthrough](../docs/public-beta.md) to edit a page cover.
+The standalone starter uses the published Skriveri v0.8.0 public beta. To work on Skriveri itself, run `go work init . ..` here in a full checkout to use the local package. Try [full-text search](../docs/full-text-search.md). See [working copies and scheduling](../docs/working-copies.md). Try the [Structure walkthrough](../docs/structure.md) to build a reusable fieldset or the [asset steps from v0.5.0](../docs/public-beta.md#try-it-on-a-fresh-site) to edit a page cover using your current installation.
 
 From this directory, run the following commands.
 
