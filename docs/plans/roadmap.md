@@ -84,7 +84,11 @@ Released [v0.9.0](https://github.com/CaskStack/skriveri/releases/tag/v0.9.0) at 
 
 - [x] Opt public HTML routes into bounded caching. Bypass previews, authenticated requests, forms and private content.
 - [x] Verify publication and invalidation on both storage drivers and check site isolation in Pro.
-- [ ] Record release evidence and verify the pinned starter. See the [cache guide](../static-caching.md).
+- [x] Verify the release and pinned starter. See the [cache guide](../static-caching.md).
+
+Released [v0.10.0](https://github.com/CaskStack/skriveri/releases/tag/v0.10.0) at `f5bb6797`. The [candidate](https://github.com/CaskStack/skriveri/actions/runs/49473449986) at `dc8355ce` had the same Git tree. The panel, starter and Go race tests passed, including the database driver suite on SQLite, PostgreSQL, MySQL and MariaDB. The Go proxy served the release commit and the module checksums matched.
+
+The v0.9.0 upgrade preserved the About page on flat files and SQLite without a migration. Chromium checked working copies, publication, refresh and cache reuse on both drivers. Pro used the same path on separate hosts to verify site isolation and alternate-language links.
 
 ## How the work is run
 
@@ -114,7 +118,7 @@ In order, except that live preview (4) was built straight after structured conte
 | 6 | **Working copies and scheduled publishing** (done) | Draft changes to a published entry; publish at a time. Already listed in "What's next". | M | nothing | opus storage, sonnet surfaces |
 | 7 | **Full-text search** (done) | Database full-text indexes behind the same `Search` field, covering nested text. Already listed. | M | 1 | opus |
 | 8 | **Git integration** (done) | Commit panel and agent changes to the content directory, with the editor as author; flat-file driver only. | S | nothing | sonnet |
-| 9 | **Static caching** | Serve rendered pages from a cache, invalidated on save. | M | 2 (to know what a save touches) | sonnet |
+| 9 | **Static caching** (done) | Serve rendered pages from a cache, invalidated on save. | M | 2 (to know what a save touches) | sonnet |
 | 10 | **Content API** | A read-only JSON API for headless use, over the same service layer and authorisation. | S | nothing | sonnet |
 | 11 | **Redirects and SEO fields** | A redirects list editors manage; a standard SEO group for blueprints. | S | 1 | sonnet, haiku |
 
