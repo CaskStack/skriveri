@@ -10,7 +10,7 @@ done
 (cd "$tmp/site" && exec ./site-app serve) >"$tmp/server.log" 2>&1 &
 pid=$!
 curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/up >/dev/null
-node scripts/editor/journey.cjs | tee "$tmp/result"
+node scripts/editor/journey.cjs "$2" | tee "$tmp/result"
 grep -qx 'editor journeys passed: 1' "$tmp/result"
 (cd "$tmp/site" && go build -o theme-tool ./cmd/theme)
 node scripts/editor/themes.cjs "$tmp/site"

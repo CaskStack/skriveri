@@ -37,7 +37,8 @@ MENU
 python3 - <<'PY'
 from pathlib import Path
 p = Path('content/blueprints/pages.yaml')
-p.write_text('imports: [seo]\n' + p.read_text())
+p.write_text('imports: [seo]\n' + p.read_text().replace('    display: Content\n',
+    '    display: Content\n    config: {visual: true}\n', 1))
 p = Path('site/site.go')
 s = p.read_text().replace('func EntryHead(_ ', 'func EntryHead(r ')
 a = s.index('h := head.Head{Title: e.Title}')

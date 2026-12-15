@@ -1,6 +1,8 @@
 // Run only against the throwaway site created by run.sh.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
+// The published starter remains on its previous module until the beta is tagged.
+const visual = process.argv[2] === 'checkout';
 const baseURL = 'http://127.0.0.1:8000';
 const button = (p, name) => p.getByRole('button', {name, exact: typeof name === 'string'});
 const field = (p, path) => p.locator('[id="field-' + path + '"]');
@@ -92,6 +94,7 @@ async function run(browser) {
             return;
         }
         assert.equal(await guest.locator('h1').innerText(),expected);
+        if (visual) assert.equal(await guest.locator('article .prose strong').innerText(), 'Cellar hours');
         assert.match(await guest.title(),/Vineyard directions/);
         assert.match(await guest.locator('article').innerText(),/Accessible parking/);
         assert.equal(await guest.locator('article img').getAttribute('alt'),alt);
@@ -144,6 +147,33 @@ async function run(browser) {
         step('nested validation and accessible correction');
         await a.goto('/cp/collections/pages/create');
         await field(a,'title').fill(title);
+        if (visual) {
+            step('visual Markdown, undo, plain-text paste and explicit apply');
+            await button(a,'Visual editor').click();
+            const modal = a.getByRole('dialog',{name:'Edit Content visually'});
+            const box = modal.getByRole('textbox',{name:'Content'});
+            await box.focus();
+            await box.evaluate(el => {
+                const data = new DataTransfer();
+                data.setData('text/html','<b>Untrusted</b>');
+                data.setData('text/plain','Cellar hours');
+                el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+            });
+            assert.equal(await box.innerText(),'Cellar hours');
+            assert.equal(await box.locator('b,strong').count(),0);
+            await box.press('Control+a');
+            await button(modal,'Bold').click();
+            await box.locator('strong').waitFor();
+            await button(modal,'Undo').click();
+            assert.equal(await box.locator('strong').count(),0);
+            await button(modal,'Redo').click();
+            await box.locator('strong').waitFor();
+            await a.setViewportSize({width:320,height:800});
+            assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth));
+            await button(modal,'Apply changes').click();
+            await a.setViewportSize({width:1440,height:900});
+            assert.equal(await field(a,'content').inputValue(),'**Cellar hours**');
+        }
         await field(a,'seo.title').fill('Vineyard directions');
         await a.locator('#entry-slug').fill(path.slice(1));
         await button(a,'Add block').click();
@@ -161,6 +191,14 @@ async function run(browser) {
         await save(a);
         await a.waitForURL(/\/pages\/[A-Za-z0-9]{26}$/);
         const edit = a.url();
+        if (visual) {
+            assert.equal(await field(a,'content').inputValue(),'**Cellar hours**');
+            await button(a,'Visual editor').click();
+            await a.locator('dialog .ProseMirror strong').waitFor();
+            await a.keyboard.press('Escape');
+            await a.getByRole('dialog',{name:'Edit Content visually'}).waitFor({state:'hidden'});
+            await a.waitForFunction(()=>document.activeElement.textContent.trim()==='Visual editor');
+        }
         await visit(null);
         step('narrow layout and preview without public disclosure');
         for (const width of [320,390,720]) {
@@ -171,6 +209,7 @@ async function run(browser) {
         await a.setViewportSize({width:1440,height:900});
         await button(a,'Preview').first().click();
         await a.frameLocator('iframe:not([aria-hidden=true])').getByText(/Accessible parking/).first().waitFor();
+        if (visual) await a.frameLocator('iframe:not([aria-hidden=true])').locator('article .prose strong').filter({hasText:'Cellar hours'}).waitFor();
         await visit(null);
         await a.goto(edit);
         await a.locator('label').filter({has:a.locator('#entry-status-published')}).click();

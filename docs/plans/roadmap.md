@@ -89,7 +89,9 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Rich-text editing
 
-**v0.17.0 · Planned.** Give authors a visual option while keeping Markdown and replicators first-class.
+**v0.17.0 · In progress alongside v0.16.0.** Give authors a visual option while keeping Markdown and replicators first-class.
+
+- [x] Add an [opt-in visual draft](../visual-editing.md) for Markdown fields. [Round-trip fixtures](../../resources/js/lib/visualMarkdown.test.ts) and [panel tests](../../resources/js/fields/VisualEditor.test.tsx) cover source preservation, explicit application, discard and refusal of stale edits. The storage contract remains Markdown.
 
 - [ ] Prototype headings, emphasis, lists, quotes, internal links, images with alt text, captions and blocks. Test paste from Word and Google Docs and keyboard-only use. Document the editor dependency decision and accessible fallback.
 - [ ] Define a portable representation and round-trip fixtures before committing to storage. Preserve old Markdown, unknown blocks and references. Surface lossy conversions before saving. Sanitize pasted and rendered content and test equivalent validation across panel, CLI and MCP.

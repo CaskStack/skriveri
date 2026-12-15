@@ -16,6 +16,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Content files](#content-files)
 - [Blueprint editor and fieldsets](docs/structure.md)
 - [Structured content](#structured-content)
+- [Visual Markdown editing on the development branch](docs/visual-editing.md)
 - [Live preview](#live-preview)
 - [Navigation](#navigation)
 - [Page trees](#page-trees)
