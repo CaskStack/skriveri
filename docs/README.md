@@ -11,11 +11,14 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 
 ## Edit a site
 
+- [Follow the illustrated editor handbook](editor-handbook.md) to practice on a training site.
 - [Arrange pages in a tree](page-trees.md) to change their hierarchy or [edit a navigation menu](navigation.md) to change the links visitors see.
 - [Find an entry by its words](full-text-search.md), [preview unsaved changes](../README.md#live-preview) and [schedule a working copy](working-copies.md).
 - [Manage uploads](../README.md#assets), [compare revisions](working-copies.md#compare-revisions) and [manage forms and submissions](forms.md).
 
 ## Build a site
+
+- [Choose a starter project](project-guides.md), [look up fields and commands](developer-reference.md) or [deploy and recover a site](operations.md).
 
 - [Define content files](../README.md#content-files), [edit blueprints and fieldsets](structure.md) and [model nested content](../README.md#structured-content).
 - [Group entries with taxonomies](../README.md#taxonomies) and [share values across pages](../README.md#global-sets).
@@ -36,6 +39,7 @@ Read each applicable step in order. Use the version in your application's `go.mo
 | 0.6.0 | [Blueprints and reusable fieldsets](structure.md) |
 | 0.7.0 | [Working copies and scheduling](working-copies.md) |
 | 0.8.0 | [Search migration and reindexing](full-text-search.md#upgrade-from-v070) |
+| 0.9.0 | [Local Git commits and editor attribution](git-integration.md#upgrade-from-v080) |
 
 ## Contribute
 

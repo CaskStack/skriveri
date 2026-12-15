@@ -1,9 +1,10 @@
 # Documentation coverage
 
-This inventory covers the public v0.8.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the public v0.9.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
+| Local Git commits for flat files | [Guide](git-integration.md) | Rehearse recovery on a disposable branch |
 | Installation and registration | [Guide](../starter/README.md), [package reference](../README.md#install) | Time a fresh install through publication |
 | Starter layouts, feeds and sitemap | [Guide](starter-kit.md), [minimal example](../example/README.md) | Rebuild a feed from scratch |
 | Configuration, control panel access and actors | [Reference](../README.md#settings), [access](../README.md#who-can-use-the-control-panel) | Show denied and allowed sign-ins |
@@ -28,7 +29,11 @@ This inventory covers the public v0.8.0 beta. **Guide** means a reader can follo
 | Extensions, hooks, abilities and custom fields | [Guide](extensions.md) | Compile a sample extension |
 | MCP transports, tools, resources and read-only use | [Guide](agents.md) | Add client-specific setup checks |
 | Control panel data and validation | [Reference](control-panel-contract.md) | Separate editor tasks from wire formats |
-| Production operations | [Partial](../starter/README.md#deploying) | Add monitoring, incident response and rollback |
+| Production operations | [Guide](operations.md) | Rehearse a production restore |
+
+## Developer paths
+
+Use the [field and API reference](developer-reference.md) to find a specific interface. The [project guides](project-guides.md) cover six builds from a blog to an agent-assisted preview. For a deployment, follow [the recovery guide](operations.md).
 
 ## Inventory boundaries
 
