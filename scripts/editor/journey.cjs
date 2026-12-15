@@ -20,11 +20,17 @@ async function editor(browser, user) {
 
 async function save(p, name) {
     const submit = name ? button(p,name).first() : p.locator('button[form="entry-form"]');
-    const done = p.waitForResponse(r => r.request().method()==='GET' &&
-        r.request().headers()['x-inertia']==='true' && r.url().includes('/cp/'));
-    await Promise.all([done, submit.click()]);
-    await p.waitForFunction(() => !document.querySelector('button[form="entry-form"]:disabled') ||
-        document.querySelector('#version-review'));
+    await p.evaluate(() => {
+        window.editorSaved = false;
+        document.addEventListener('inertia:finish', event => {
+            if (event.detail.visit.method.toLowerCase() !== 'get') {
+                window.editorSaved = true;
+            }
+        }, {once:true});
+    });
+    await submit.click();
+    await p.waitForFunction(() => window.editorSaved);
+    await p.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 }
 
 async function run(browser) {
@@ -46,9 +52,9 @@ async function run(browser) {
         assert.match(await guest.locator('article').innerText(),/Accessible parking/);
         assert.equal(await guest.locator('article img').getAttribute('alt'),alt);
         await guest.context().clearCookies();
-        const warm = await guest.goto(url);
+        const warm = await guest.request.get(path);
         assert.equal(warm.headers()['x-skriveri-cache'],'HIT');
-        assert.equal(await guest.locator('h1').innerText(),expected);
+        assert.ok((await warm.text()).includes('<h1>'+expected+'</h1>'));
     }
     try {
         step('asset upload, alt text and keyboard focus return');
