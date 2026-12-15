@@ -50,4 +50,4 @@ Read each applicable step in order. Use the version in your application's `go.mo
 
 ## Contribute
 
-Read the [architecture](architecture.md) and [control panel contract](control-panel-contract.md) for implementation details. The [roadmap](plans/roadmap.md) describes plans. Use the [coverage inventory](coverage.md) to find gaps and the [writing guide](writing.md) to submit a change.
+Read the [architecture](architecture.md) and [control panel contract](control-panel-contract.md) for implementation details. The [v1.0.0 roadmap](plans/roadmap.md) proposes release criteria and preserves the [beta release history](plans/roadmap.md#beta-release-milestones). Use the [coverage inventory](coverage.md) to find gaps and the [writing guide](writing.md) to submit a change.
