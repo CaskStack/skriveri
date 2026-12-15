@@ -100,7 +100,13 @@ func TestSitesMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { conn.Close() })
-		run(t, conn)
+		// Exercise the same reset as the server drivers so new tables
+		// missing from openEmpty are caught in local runs too.
+		ctx := conn.Context(t.Context())
+		if _, err := (db.Migrator{DB: conn, Migrations: migrations.All}).Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		run(t, openEmpty(t, func(testing.TB) (context.Context, *db.DB) { return ctx, conn }))
 	})
 	t.Run("postgres", func(t *testing.T) {
 		run(t, openEmpty(t, func(t testing.TB) (context.Context, *db.DB) { return openPostgres(t, db.Config{}) }))
@@ -119,7 +125,7 @@ func TestSitesMigration(t *testing.T) {
 func openEmpty(t *testing.T, open func(t testing.TB) (context.Context, *db.DB)) *db.DB {
 	t.Helper()
 	ctx, conn := open(t)
-	for _, table := range []string{database.Table, "skriveri_terms", database.GlobalsTable, database.RevisionsTable, database.SubmissionsTable, "migrations"} {
+	for _, table := range []string{database.Table, "skriveri_terms", database.GlobalsTable, database.RevisionsTable, database.SubmissionsTable, "skriveri_working_copies", "migrations"} {
 		if err := schema.DropIfExists(ctx, table); err != nil {
 			t.Fatal(err)
 		}
