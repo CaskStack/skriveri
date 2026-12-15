@@ -12,6 +12,12 @@ fields:
     instructions: A sentence for search results and link previews.
     config:
       max_length: 200
+  - handle: cover
+    type: assets
+    display: Cover image
+    instructions: Pick an image and add its alternative text in Assets.
+    config:
+      max_items: 1
   - handle: content
     type: markdown
     display: Content
@@ -54,7 +60,7 @@ fields:
           - handle: caption
             type: text
             display: Caption
-            instructions: Also the image's alternative text.
+            instructions: Overrides the caption saved in Assets.
       - handle: quote
         display: Quote
         fields:

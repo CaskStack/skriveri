@@ -1,11 +1,13 @@
 package skriveri_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"go.laravel.com/laraveltest"
 
+	"github.com/caskstack/skriveri"
 	"github.com/caskstack/skriveri/content"
 )
 
@@ -79,4 +81,56 @@ func TestMoveAssetPreflight(t *testing.T) {
 	_, err = s.cms.MoveAsset(s.as("admin"), "a.txt", "c.txt")
 	wantAllowed(t, "rename", err)
 	s.Disk("public").AssertContents("assets/c.txt", "a.txt")
+}
+
+// Insert another reference at the second edit check, after preflight and
+// immediately before the first rewrite, without depending on goroutine timing.
+type editDuringMove struct {
+	checks int
+	edit   func()
+}
+
+func (*editDuringMove) ExtensionName() string { return "edit-during-move" }
+
+func (m *editDuringMove) Authorize(_ context.Context, a skriveri.Ability) error {
+	if m.edit != nil && a.String() == "edit blog entries" {
+		m.checks++
+		if m.checks == 2 {
+			m.edit()
+		}
+	}
+	return nil
+}
+
+func TestMoveAssetRollsBackWhenAnotherEntryStartsUsingTheFile(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		hook := &editDuringMove{}
+		s := assetSiteWith(t, []skriveri.Extension{hook}, driver...)
+		ctx := s.ctx()
+		upload(s, "", file("a.txt", "hello")).AssertCreated()
+		if _, err := s.cms.SetAssetMetadata(ctx, "a.txt", "Original", "Notes"); err != nil {
+			t.Fatal(err)
+		}
+		add := func(slug string) {
+			s.save(t, &content.Entry{Collection: "blog", Slug: slug, Data: obj{"title": slug, "images": []any{"a.txt"}}})
+		}
+		add("first")
+		hook.edit = func() { add("second") }
+		if _, err := s.cms.MoveAsset(ctx, "a.txt", "b.txt"); err == nil || !strings.Contains(err.Error(), "changed during the move") {
+			t.Fatalf("expected a reference conflict, got %v", err)
+		}
+		s.Disk("public").AssertContents("assets/a.txt", "hello")
+		s.Disk("public").AssertMissing("assets/b.txt")
+		a, err := s.cms.Asset(ctx, "a.txt")
+		if err != nil || a.Alt != "Original" || a.Caption != "Notes" {
+			t.Fatalf("restored asset = %+v, %v", a, err)
+		}
+		if refs, err := s.cms.AssetReferences(ctx, "a.txt"); err != nil || len(refs) != 2 {
+			t.Fatalf("references after rollback = %+v, %v", refs, err)
+		}
+		if _, err := s.cms.MoveAsset(ctx, "a.txt", "b.txt"); err != nil {
+			t.Fatalf("retry failed: %v", err)
+		}
+	})
 }

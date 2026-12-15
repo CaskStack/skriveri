@@ -14,6 +14,7 @@ import (
 	"io/fs"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/internal/sharedcache"
 )
 
 const (
@@ -31,6 +32,8 @@ func (c *CMS) AssetThumbnail(ctx context.Context, p string) (string, error) {
 // AssetVariant returns the public URL of a cached JPEG or PNG, preserving
 // aspect ratio without enlarging the source. Pass zero for one unconstrained
 // dimension. Sizes come from trusted application code or authorized editors.
+// Live previews use the original asset URL so unpublished edits never
+// read or populate the shared variant cache.
 func (c *CMS) AssetVariant(ctx context.Context, p string, width, height int) (string, error) {
 	if err := c.allowAssets(ctx, "view"); err != nil {
 		return "", err
@@ -81,12 +84,21 @@ func (c *CMS) AssetVariant(ctx context.Context, p string, width, height int) (st
 	if len(data) > sourceMaxBytes {
 		return "", &content.AssetError{Code: content.AssetTooLarge, Field: "path", Path: p, Index: -1, MaxBytes: sourceMaxBytes, Message: fmt.Sprintf("cannot resize %q: choose a file of at most 16 MiB", p)}
 	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || format != ext {
+	// Use only these two decoders, even if the host application registers
+	// other formats with image.RegisterFormat.
+	config, decode := jpeg.DecodeConfig, jpeg.Decode
+	if ext == "png" {
+		config, decode = png.DecodeConfig, png.Decode
+	}
+	cfg, err := config(bytes.NewReader(data))
+	if err != nil {
 		return "", invalid("choose a readable JPEG or PNG with a matching extension")
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > sourceMaxSide || cfg.Height > sourceMaxSide || cfg.Width*cfg.Height > sourceMaxPixels {
 		return "", invalid("choose an image up to 16 megapixels with each side at most 16384 pixels")
+	}
+	if sharedcache.Bypassed(ctx) {
+		return disk.URL(ctx, c.diskPath(p))
 	}
 	w, h := variantSize(cfg.Width, cfg.Height, width, height)
 	// Hash the exact bytes we decode. A replacement can have the same name,
@@ -98,7 +110,7 @@ func (c *CMS) AssetVariant(ctx context.Context, p string, width, height int) (st
 		return disk.URL(ctx, key)
 	}
 
-	src, _, err := image.Decode(bytes.NewReader(data))
+	src, err := decode(bytes.NewReader(data))
 	if err != nil {
 		return "", invalid("the image data could not be decoded")
 	}

@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Status: 0.3.2, beta.** [Upgrade, backup and rollback guide](docs/reliability-0.3.2.md). The first complete version works end to end: collections, blueprints, and entries in the control panel, from the console, and through the MCP server; flat-file and database storage with export and import between them; and handlers and view functions for your public site. Expect breaking changes before 1.0. Laravel Go itself is in beta too, so Skriveri pins a specific framework version and follows its upgrades. See [docs/architecture.md](docs/architecture.md) for what is built, its known limits, and what comes next.
+> **Skriveri 0.5.0 is a public beta.** [Try it on the starter site](docs/public-beta.md), [review the upgrade notes and limits](docs/public-beta.md#upgrade-from-v040) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -33,10 +33,7 @@ Skriveri needs Go 1.27 or later and a Laravel Go application. Use Go 1.27.1 or l
 
 ```bash
 go get github.com/caskstack/skriveri
-go mod tidy
 ```
-
-`go mod tidy` records the modules Skriveri needs in your `go.sum`; without it, the first build stops with "missing go.sum entry".
 
 List the package in `bootstrap/app.go`:
 
@@ -50,6 +47,8 @@ func Options() laravel.Options {
     }
 }
 ```
+
+Run `go mod tidy` **after** adding the import so Go keeps the dependency and records the required checksums. For a complete example with sign-in and views, follow the [starter walkthrough](docs/public-beta.md).
 
 ## Quick start
 
@@ -294,11 +293,11 @@ A preview is shown only to someone signed in to the control panel who may save t
 
 ## Navigation
 
-On the development branch, editors can arrange nested menus of entry references and URLs in the panel, with the console or through MCP. Use `{{range skriveriNavigation "main"}}<a href="{{.URL}}">{{.Label}}</a>{{end}}` for the top level. See [navigation menus](docs/navigation.md) for nested rendering, item metadata and permissions. This feature is scheduled for v0.4.0.
+Editors can arrange nested menus of entry references and URLs in the panel, with the console or through MCP. Use `{{range skriveriNavigation "main"}}<a href="{{.URL}}">{{.Label}}</a>{{end}}` for the top level. See [navigation menus](docs/navigation.md) for nested rendering, item metadata and permissions.
 
 ## Page trees
 
-On the development branch, add `tree: true` to a collection with a route such as `/docs/{slug}`. Choose **Page tree** in the collection to arrange pages. A child named `install` under `guide` now lives at `/docs/guide/install`. Existing collections remain flat by default.
+Add `tree: true` to a collection with a route such as `/docs/{slug}`. Choose **Page tree** in the collection to arrange pages. A child named `install` under `guide` now lives at `/docs/guide/install`. Existing collections remain flat by default.
 
 Use `{{range .Entry.Breadcrumbs}}` for the path to a page and `{{range skriveriPageTree "docs"}}` for an ordered sidebar. See [page trees](docs/page-trees.md) before enabling nested routes on a live site.
 
@@ -428,9 +427,11 @@ To keep assets in S3 or Laravel Cloud Object Storage, set `SKRIVERI_ASSETS_DISK`
 
 **What may be uploaded.** By default: jpg, jpeg, png, gif, webp, avif, pdf, txt, csv, md, mp3, wav, ogg, m4a, mp4, webm, mov, zip, doc, docx, xls, xlsx, ppt, and pptx, up to 16 MiB each. SVG, HTML, JavaScript, and other active content are left out on purpose: uploads are served from your site's own origin, where a script inside such a file would run with your visitors' cookies. Add an extension with `cfg.AssetExtensions = append(cfg.AssetExtensions, "svg")` only if everyone who uploads is trusted. Images, PDFs, audio, and video must also really be what their extension says, so an HTML file renamed `photo.png` is refused.
 
-**Names.** File names are kept but made safe (`Café Menu.PDF` becomes `cafe-menu.pdf`), and a name that is taken gets `-2`, `-3`, and so on: nothing is ever overwritten. Assets can't be renamed or moved yet, because entries refer to them by path; deleting one leaves the entries that name it pointing at nothing, and the panel lists those entries before you delete.
+**Names.** File names are kept but made safe (`Café Menu.PDF` becomes `cafe-menu.pdf`), and a name that is taken gets `-2`, `-3`, and so on: a new upload gets a separate path. Open a file in **Assets** to edit shared alt text and a caption. To rename or move the file, enter an unused **New path** with the same extension and select **Move file**. Skriveri updates live `assets` fields in entries, global sets and terms, including nested fields. Check hard-coded links and historical revisions separately. Deleting a file still leaves broken references.
 
-**In your views:** `{{skriveriAssetURL "images/logo.png"}}` gives a URL, and `{{with .Entry.Asset "cover"}}<img src="{{.URL}}" alt="">{{end}}` or `{{range .Entry.Assets "gallery"}}…{{end}}` read an entry's assets field. See [docs/rendering.md](docs/rendering.md#assets).
+**Resizing.** For a JPEG or PNG, `{{skriveriAssetVariant "images/cover.jpg" 960 540}}` returns a cached URL for a copy that fits inside 960 × 540. See [image limits and cache behaviour](docs/public-beta.md#image-limits-and-cache-behaviour).
+
+**In your views:** `{{skriveriAssetURL "images/logo.png"}}` gives a URL, and `{{with .Entry.Asset "cover"}}<img src="{{.URL}}" alt="{{.Alt}}">{{end}}` or `{{range .Entry.Assets "gallery"}}…{{end}}` read an entry's assets field. See [docs/rendering.md](docs/rendering.md#assets).
 
 In tests, `laraveltest.FakeDisk("public")` gives each test an empty disk of its own, still served at `/storage`.
 
@@ -478,8 +479,11 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:terms {taxonomy}` | Lists a taxonomy's terms with how many entries use each. `--search=`, `--sort=title\|slug\|count`, `--desc`, `--limit=N`. | `[{slug, title, count, stored, updated_at}]` |
 | `skriveri:make:taxonomy {handle}` | Creates a taxonomy. `--title`, `--route` (with `{slug}`), `--blueprint` (an existing blueprint for its terms' fields). Never overwrites. | `{handle, title, route, blueprint}` |
 | `skriveri:term:rename {taxonomy} {from} {to}` | Renames a term in every entry that uses it, moving its title and fields. `--merge` to rename onto a term that exists. | `{taxonomy, from, to, merged, entries}` |
-| `skriveri:assets [dir]` | Lists a folder of assets, the assets root unless given. | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?}]}` |
+| `skriveri:assets [dir]` | Lists a folder of assets, the assets root unless given. | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, size, mime, kind, modified_at, width?, height?, alt, caption}]}` |
 | `skriveri:asset:add {file}` | Adds a local file to the assets under a safe name that never overwrites. `--to=dir` (created when missing), `--name=` (the file's own name unless given). | The stored asset: `{path, name, dir, url, ...}` |
+| `skriveri:asset:metadata {path}` | Replace both `--alt=` and `--caption=`. An empty value clears that field. | Updated asset |
+| `skriveri:asset:move {path}` | Move the file and its metadata to `--to=dir/name.ext` and update managed references. | Updated asset |
+| `skriveri:asset:variant {path}` | Resize a JPEG or PNG with `--width=`, `--height=` or both. | `{url}` |
 | `skriveri:asset:delete {path}` | Deletes an asset, and lists the entries that still name it. | `{deleted, references: [{collection, id, slug, title, field}]}` |
 | `skriveri:globals` | Lists the global sets. | `[{handle, title, blueprint, updated_at}]` |
 | `skriveri:global {handle}` | Shows a global set's values. | `{handle, title, blueprint, updated_at, data}` |
@@ -510,7 +514,7 @@ Skriveri doesn't take over your routes. You declare the pages that show content 
 
 ## Agents
 
-Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, patch, and delete entries, show a person a proposed change before it is saved, list, upload, and delete assets, read and update global sets, read and restore revisions, and build forms and read what visitors sent through them, held to the same validation as people. Each change an agent makes can carry a message for the history. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
+Skriveri has an MCP server, so AI agents can list collections, read each collection's JSON Schema, and read, search, create, update, patch, and delete entries, show a person a proposed change before it is saved, list, upload, describe, move, resize and delete assets, read and update global sets, read and restore revisions, and build forms and read what visitors sent through them, held to the same validation as people. Each change an agent makes can carry a message for the history. Local agents start `skriveri:mcp`; remote ones connect over HTTP when you turn the route on with a token. New entries are drafts unless the agent is asked to publish, and a read-only mode leaves out every write. See [docs/agents.md](docs/agents.md).
 
 ## Using content from Go
 

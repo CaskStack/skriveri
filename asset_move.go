@@ -99,6 +99,9 @@ func (c *CMS) MoveAsset(ctx context.Context, from, to string) (*Asset, error) {
 			undo = errors.Join(undo, err)
 		}
 		undo = errors.Join(undo, c.moveAssetMetadata(cleanup, to, from))
+		// A store can report an error after committing a write. Keep the
+		// copy if any reference survived or the scan itself fails.
+		undo = errors.Join(undo, c.checkAssetMoveRemoval(cleanup, s, to))
 		if undo != nil {
 			return nil, errors.Join(cause, fmt.Errorf("skriveri: rollback incomplete, both asset copies retained: %w", undo))
 		}
@@ -117,6 +120,11 @@ func (c *CMS) MoveAsset(ctx context.Context, from, to string) (*Asset, error) {
 			changed = append(changed, h)
 		}
 	}
+	// Content saves do not take assetMu. Check for references added after
+	// preflight, including on owners that did not need a rewrite.
+	if err := c.checkAssetMoveRemoval(ctx, s, from); err != nil {
+		return rollback(err)
+	}
 	if err := disk.Delete(ctx, src); err != nil {
 		// A remote delete may have succeeded despite the reported error.
 		if exists, check := disk.Exists(cleanup, src); check != nil || !exists {
@@ -125,6 +133,18 @@ func (c *CMS) MoveAsset(ctx context.Context, from, to string) (*Asset, error) {
 		return rollback(err)
 	}
 	return asset, nil
+}
+
+func (c *CMS) checkAssetMoveRemoval(ctx context.Context, s storage.Store, p string) error {
+	owners, err := c.assetMoveOwners(ctx, s, p, "")
+	if err != nil {
+		return err
+	}
+	if len(owners) != 0 {
+		return &content.AssetError{Code: "asset_move_conflict", Field: "path", Index: -1, Path: p,
+			Message: fmt.Sprintf("references to %q changed during the move, retry the move", p)}
+	}
+	return nil
 }
 
 func moveConflict(to, reason string) error {
@@ -137,7 +157,8 @@ func assetField(f content.Field) bool { return f.Type == "assets" }
 // Unlike AssetReferences, a move must search across all sites and owners,
 // including those the caller cannot see. Reject any inaccessible reference
 // before writing anything. A dangling target reference would silently adopt
-// unrelated bytes and make the inverse rewrite ambiguous.
+// unrelated bytes and make the inverse rewrite ambiguous. An empty to
+// skips that check when verifying the path about to be removed.
 func (c *CMS) assetMoveOwners(ctx context.Context, s storage.Store, from, to string) ([]holder, error) {
 	src := refSpec{match: assetField, op: content.Contains, value: from}
 	dst := refSpec{match: assetField, op: content.Contains, value: to}
@@ -157,7 +178,7 @@ func (c *CMS) assetMoveOwners(ctx context.Context, s storage.Store, from, to str
 		}
 		q := content.NewQuery(col.Handle).WithSite(content.AllSites)
 		err = scanEntries(ctx, q, s.Entries().Query, func(e *content.Entry) error {
-			if len(dst.nodes(c.types, bp.Fields, e.Data)) > 0 {
+			if to != "" && len(dst.nodes(c.types, bp.Fields, e.Data)) > 0 {
 				return conflict
 			}
 			if len(src.nodes(c.types, bp.Fields, e.Data)) == 0 {
@@ -178,7 +199,7 @@ func (c *CMS) assetMoveOwners(ctx context.Context, s storage.Store, from, to str
 		return nil, err
 	}
 	for _, h := range others {
-		if len(dst.nodes(c.types, h.bp.Fields, h.data)) > 0 {
+		if to != "" && len(dst.nodes(c.types, h.bp.Fields, h.data)) > 0 {
 			return nil, conflict
 		}
 		if len(src.nodes(c.types, h.bp.Fields, h.data)) == 0 {

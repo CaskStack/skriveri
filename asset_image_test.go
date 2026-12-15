@@ -16,6 +16,7 @@ import (
 	disks "go.laravel.com/storage"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/internal/sharedcache"
 )
 
 func TestAssetVariantResizingAndReplacement(t *testing.T) {
@@ -86,6 +87,41 @@ func TestAssetVariantResizingAndReplacement(t *testing.T) {
 	if l, err := s.cms.Assets(ctx, ""); err != nil || len(l.Assets) != 2 || len(l.Folders) != 0 {
 		t.Fatalf("cache leaked into the asset listing: %+v, %v", l, err)
 	}
+}
+
+func TestAssetVariantPreviewBypassesSharedCache(t *testing.T) {
+	t.Parallel()
+	s := assetSite(t)
+	ctx := s.ctx()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.cms.StoreAsset(ctx, "", "preview.png", &b); err != nil {
+		t.Fatal(err)
+	}
+	original, err := s.cms.AssetURL(ctx, "preview.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := sharedcache.Bypass(ctx)
+	checkPreview := func() {
+		t.Helper()
+		got, err := s.cms.AssetVariant(private, "preview.png", 4, 4)
+		if err != nil || got != original {
+			t.Fatalf("preview URL = %q, want %q: %v", got, original, err)
+		}
+	}
+	checkPreview()
+	disk := disks.From(ctx).Disk("public")
+	if ok, err := disk.Exists(ctx, "assets/.skriveri-variants"); err != nil || ok {
+		t.Fatalf("preview created cache directory: %v, %v", ok, err)
+	}
+	got, err := s.cms.AssetVariant(ctx, "preview.png", 4, 4)
+	if err != nil || got == original {
+		t.Fatalf("public variant URL = %q: %v", got, err)
+	}
+	checkPreview()
 }
 
 func TestAssetVariantLimitsAndPermissions(t *testing.T) {
