@@ -1,7 +1,7 @@
 {{with .Asset "photo"}}
 <section class="block block-image">
     <figure>
-        <img src="{{.URL}}" alt="{{.Alt}}">
+        <img src="{{.URL}}" alt="{{or .Alt ($.Get "caption")}}">
         {{with or ($.Get "caption") .Caption}}<figcaption>{{.}}</figcaption>{{end}}
     </figure>
 </section>
