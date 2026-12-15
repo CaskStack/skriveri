@@ -23,7 +23,7 @@ vi.mock('@inertiajs/react', () => ({
         let transform = (value: typeof data): object => value;
         return {
             data,
-            errors: {},
+            errors: state.props.errors,
             processing: false,
             isDirty: JSON.stringify(data) !== JSON.stringify(initial),
             setData: (a: unknown, b?: unknown) => setDataState((prev) => (typeof a === 'string' ? { ...prev, [a]: b } : typeof a === 'function' ? (a as (p: typeof prev) => typeof prev)(prev) : (a as typeof prev))),
@@ -89,6 +89,22 @@ afterEach(() => {
     forgetHandoff();
     vi.unstubAllGlobals();
     window.localStorage.clear();
+});
+
+it('focuses the mounted error summary without taking focus back during correction', async () => {
+    setProps(previewProp({ available: false }));
+    const view = render(<EntriesEdit />);
+    state.props.errors = { 'data.title': 'Enter a title.', slug: 'Enter a slug.' };
+    view.rerender(<EntriesEdit />);
+    const summary = screen.getByRole('alert', { name: /problems with this entry/ });
+    expect(summary).toHaveFocus();
+    const input = document.getElementById('field-title')!;
+    input.focus();
+    await userEvent.keyboard('s');
+    expect(input).toHaveFocus();
+    state.props.errors = { 'data.title': 'Enter a shorter title.' };
+    view.rerender(<EntriesEdit />);
+    expect(input).toHaveFocus();
 });
 
 describe('the Preview button', () => {

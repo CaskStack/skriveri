@@ -158,6 +158,12 @@ function EntryForm() {
         [errors, blueprint.fields, form.data.data, reviewing],
     );
     const summaryRef = useRef<HTMLDivElement>(null);
+    // Inertia can report errors before React mounts the summary. Only move
+    // focus on appearance, never when a correction clears one of many errors.
+    const showSummary = errorKeys.length > 0;
+    useEffect(() => {
+        if (showSummary && !reviewing) summaryRef.current?.focus();
+    }, [showSummary, reviewing]);
 
     const setField = useCallback(
         (handle: string, value: unknown) => form.setData((prev) => ({ ...prev, data: { ...prev.data, [handle]: value } })),
@@ -177,9 +183,9 @@ function EntryForm() {
             preserveState: 'errors' as const,
             // The preview shows what was saved, as the stored entry now is.
             onSuccess: () => previewState.refresh(),
-            onError: (issues: Record<string, string>) => window.requestAnimationFrame(() => {
+            onError: (issues: Record<string, string>) => {
                 if (!issues.version_conflict) summaryRef.current?.focus();
-            }),
+            },
         };
         if (copy && editingCopy && entry) {
             if (action !== 'discard' && copy.stale) return;
@@ -339,7 +345,7 @@ function EntryForm() {
                 )}
                 {/* A disabled fieldset disables every control in it, so a read-only entry can't be edited. */}
                 <fieldset disabled={readOnly} className="contents">
-                {errorKeys.length > 0 && (
+                {showSummary && (
                     <div
                         ref={summaryRef}
                         tabIndex={-1}
