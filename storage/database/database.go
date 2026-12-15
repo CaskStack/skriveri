@@ -432,7 +432,7 @@ func (r *Entries) prepareQuery(ctx context.Context, q content.EntryQuery, read .
 	}
 	p := newPlan(d, q, bp, r.types, r.builtins, read...)
 	// InnoDB's full-text index cannot see uncommitted writes.
-	if d.mysql() && q.FullText && q.SearchText() != "" && db.InTransaction(ctx) {
+	if d.mysql() && q.FullText && q.SearchText() != "" && db.From(ctx).InTransaction() {
 		p.exact = false
 	}
 	if p.exact && len(p.canonical) > 0 {
