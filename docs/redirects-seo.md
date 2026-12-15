@@ -59,7 +59,7 @@ The same fields work with [agent patches](agents.md#patching-values). A duplicat
 
 1. Add `imports: [seo]` at the top level of `content/blueprints/pages.yaml`. For an existing imports list, append `seo` once. Repeat for other collections as needed.
 2. For routes with default metadata, use `cms.Routes(route, skriveri.WithHead(skriveri.SEOHead))`. If you already have a head callback, keep it. In the starter's `site/site.go`, name the first parameter of `EntryHead` `r` and replace the initial title assignment and description loop with `h := skriveri.SEOHead(r, e)`. Keep the blog article type, dates and `return h`. Rebuild and restart.
-3. Edit **About** under **Pages**. Under **Search and sharing**, set **Search title** to “Visit the studio” and add a **Meta description**. Save and inspect the page source at `/about`. The browser title and sharing metadata should change while the visible heading remains “About”.
+3. Edit **About** under **Pages**. Under **Search and sharing**, set **Search title** to “Visit the studio” and add a **Meta description**. Choose **Save live** or **Save** and inspect the page source at `/about`. The browser title and sharing metadata should change while the visible heading remains “About”.
 
 Blank fields use the entry title and the first nonblank description, excerpt or summary. **Canonical URL** accepts a full HTTP or HTTPS URL without credentials or a fragment. An invalid value leaves the default canonical setting in place. **Sharing image** uses an image asset and its alternative text and requests a large Twitter card. Set the public application URL correctly and check that a signed-out visitor can load the image.
 

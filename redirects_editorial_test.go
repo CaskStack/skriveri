@@ -27,6 +27,7 @@ func TestRedirectsAndSEOEditorialWorkflow(t *testing.T) {
 		writeFile(t, dir, "blueprints/pages.yaml", "imports: [seo]\nfields: [{handle: title, type: text}]\n")
 		client, cms := newCMS(t, dir, func(cfg *skriveri.Config) {
 			cfg.Redirects = true
+			cfg.RevisionsPath = t.TempDir()
 		}, driver...)
 		ctx := client.Context()
 		page, err := cms.SaveEntry(ctx, &content.Entry{
