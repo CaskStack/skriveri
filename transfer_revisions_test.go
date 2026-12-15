@@ -65,6 +65,20 @@ func TestExportAndImportCarryRevisionsWhenAsked(t *testing.T) {
 		t.Fatalf("imported revisions = %+v, want %+v", got, want)
 	}
 
+	// Complete the return trip into a fresh file store, including history.
+	back := t.TempDir()
+	db.Command("skriveri:export " + back + " --with-revisions").AssertSuccessful()
+	restored := revisionSite(t, nil)
+	restored.Command("skriveri:import " + back + " --with-revisions").AssertSuccessful()
+	restored.Command("skriveri:import " + back + " --with-revisions").AssertSuccessful()
+	entry, err := restored.cms.Entry(restored.ctx(), e.ID)
+	if err != nil || entry.Status != content.StatusDraft || entry.Data["title"] != "Second" {
+		t.Fatalf("restored draft: %+v, %v", entry, err)
+	}
+	revisions := restored.revisions(t, content.EntrySubject("blog", e.ID))
+	if len(revisions) != 2 || revisions[0].ID != want[0].ID || revisions[1].ID != want[1].ID || revisions[1].Data["title"] != "First" {
+		t.Fatalf("restored history: %+v", revisions)
+	}
 	db.Command("skriveri:import " + export + " --with-revisions --revisions-path=" + filepath.Join(t.TempDir(), "none")).AssertExitCode(2)
 }
 

@@ -39,81 +39,102 @@ const copyPage = 500
 // entries, a term whose data is unchanged in dst is left as it is, and
 // terms dst has that src does not are left alone.
 func Copy(ctx context.Context, dst, src Store) (int, error) {
+	progress, err := CopyWithProgress(ctx, dst, src)
+	return progress.Entries, err
+}
+
+// CopyProgress counts acknowledged records, including unchanged ones.
+// Phase names the current stage when an operation fails.
+type CopyProgress struct {
+	Phase          string
+	Entries, Terms int
+}
+
+// CopyWithProgress is Copy with stage and record counts on interruption.
+func CopyWithProgress(ctx context.Context, dst, src Store) (CopyProgress, error) {
+	progress := CopyProgress{Phase: "definitions and globals"}
+	err := progress.copy(ctx, dst, src)
+	return progress, err
+}
+
+func (p *CopyProgress) copy(ctx context.Context, dst, src Store) error {
 	if err := copyBlueprints(ctx, dst.Blueprints(), src.Blueprints()); err != nil {
-		return 0, err
+		return err
 	}
 	collections, err := src.Collections().All(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("skriveri: copy: cannot list collections: %w", err)
+		return fmt.Errorf("skriveri: copy: cannot list collections: %w", err)
 	}
 	for _, c := range collections {
 		if err := dst.Collections().Save(ctx, c); err != nil {
-			return 0, fmt.Errorf("skriveri: copy: cannot save collection %q: %w", c.Handle, err)
+			return fmt.Errorf("skriveri: copy: cannot save collection %q: %w", c.Handle, err)
 		}
 	}
 	taxonomies, err := src.Taxonomies().All(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("skriveri: copy: cannot list taxonomies: %w", err)
+		return fmt.Errorf("skriveri: copy: cannot list taxonomies: %w", err)
 	}
 	for _, t := range taxonomies {
 		if err := dst.Taxonomies().Save(ctx, t); err != nil {
-			return 0, fmt.Errorf("skriveri: copy: cannot save taxonomy %q: %w", t.Handle, err)
+			return fmt.Errorf("skriveri: copy: cannot save taxonomy %q: %w", t.Handle, err)
 		}
 	}
 	if err := copyGlobals(ctx, dst, src); err != nil {
-		return 0, err
+		return err
 	}
 	if err := copyForms(ctx, dst, src); err != nil {
-		return 0, err
+		return err
 	}
 	menus, err := src.Navigations().All(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("skriveri: copy: cannot list navigation menus: %w", err)
+		return fmt.Errorf("skriveri: copy: cannot list navigation menus: %w", err)
 	}
 	for _, menu := range menus {
 		if err := dst.Navigations().Save(ctx, menu); err != nil {
-			return 0, fmt.Errorf("skriveri: copy: cannot save navigation %q in site %q: %w", menu.Handle, menu.Site, err)
+			return fmt.Errorf("skriveri: copy: cannot save navigation %q in site %q: %w", menu.Handle, menu.Site, err)
 		}
 	}
 	trees, err := src.PageTrees().All(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("skriveri: copy: cannot list page trees: %w", err)
+		return fmt.Errorf("skriveri: copy: cannot list page trees: %w", err)
 	}
 	for _, tree := range trees {
 		if err := dst.PageTrees().Save(ctx, tree); err != nil {
-			return 0, fmt.Errorf("skriveri: copy: cannot save page tree %q in site %q: %w", tree.Collection, tree.Site, err)
+			return fmt.Errorf("skriveri: copy: cannot save page tree %q in site %q: %w", tree.Collection, tree.Site, err)
 		}
 	}
-	n := 0
+	p.Phase = "entries"
 	for _, c := range collections {
 		for offset := 0; ; offset += copyPage {
 			page, err := src.Entries().Query(ctx, content.NewQuery(c.Handle).WithSite(content.AllSites).WithLimit(copyPage).WithOffset(offset))
 			if err != nil {
-				return n, fmt.Errorf("skriveri: copy: cannot read the entries of collection %q: %w", c.Handle, err)
+				return fmt.Errorf("skriveri: copy: cannot read the entries of collection %q: %w", c.Handle, err)
 			}
 			for _, e := range page {
 				if err := dst.Entries().Save(ctx, e); err != nil {
-					return n, fmt.Errorf("skriveri: copy: cannot save entry %s (%s/%s): %w", e.ID, e.Collection, e.Slug, err)
+					return fmt.Errorf("skriveri: copy: cannot save entry %s (%s/%s): %w", e.ID, e.Collection, e.Slug, err)
 				}
-				n++
+				p.Entries++
 			}
 			if len(page) < copyPage {
 				break
 			}
 		}
 	}
+	p.Phase = "terms"
 	for _, t := range taxonomies {
 		terms, err := src.Terms().All(ctx, t.Handle)
 		if err != nil {
-			return n, fmt.Errorf("skriveri: copy: cannot read the terms of taxonomy %q: %w", t.Handle, err)
+			return fmt.Errorf("skriveri: copy: cannot read the terms of taxonomy %q: %w", t.Handle, err)
 		}
 		for _, term := range terms {
 			if err := dst.Terms().Save(ctx, term); err != nil {
-				return n, fmt.Errorf("skriveri: copy: cannot save term %q of taxonomy %q: %w", term.Slug, t.Handle, err)
+				return fmt.Errorf("skriveri: copy: cannot save term %q of taxonomy %q: %w", term.Slug, t.Handle, err)
 			}
+			p.Terms++
 		}
 	}
-	return n, nil
+	return nil
 }
 
 // copyGlobals copies the global set definitions, then their stored values.

@@ -139,7 +139,10 @@ func TestGitCommitFailurePreservesContent(t *testing.T) {
 	head := git("rev-parse", "HEAD")
 	root := filepath.Dir(s.dir)
 	writeFile(t, root, ".git/index.lock", "busy")
-	s.with("super").PostJSON("/cp/collections/blog", payload("story", "published", nil, map[string]any{"title": "Original"})).AssertOK()
+	panel := asInertia(s.with("super"))
+	panel.PostJSON("/cp/collections/blog", payload("story", "published", nil, map[string]any{"title": "Original"})).AssertOK().
+		AssertFlash("success", "Entry created.").
+		AssertFlash("error", "Content saved, but Git reported an error. Ask an administrator to check the commit. Do not repeat the save.")
 	if err := os.Remove(filepath.Join(root, ".git", "index.lock")); err != nil {
 		t.Fatal(err)
 	}
@@ -151,9 +154,22 @@ func TestGitCommitFailurePreservesContent(t *testing.T) {
 	if err != nil || entry.Data["title"] != "Original" {
 		t.Fatalf("saved entry = %v, %v", entry, err)
 	}
+	// Recover the missing commit without submitting the form a second time.
+	const story = "content/collections/blog/story.md"
+	git("add", "--", story)
+	git("-c", "user.name=Operator", "-c", "user.email=ops@example.test", "commit", "--only", "-qm", "Recover story", "--", story)
+	if git("rev-list", "--count", head+"..HEAD") != "1" || git("diff", "--name-only", head, "HEAD") != story || git("diff", "--cached", "--name-only") != "notes.txt" {
+		t.Fatal("recovery did not isolate the missing commit")
+	}
+	reloadStore(t, s)
+	recovered, err := s.cms.EntryBySlug(s.ctx(), "blog", "story")
+	if err != nil || skriveri.EntryVersion(entry) != skriveri.EntryVersion(recovered) {
+		t.Fatalf("recovery changed the saved entry: %v, %v", recovered, err)
+	}
+	panel.Get("/cp/collections/blog/" + entry.ID).AssertOK().AssertFlashMissing("error")
 	problems := s.cms.Problems(s.ctx())
 	for _, p := range problems {
-		if p.Kind == skriveri.ProblemWarning && strings.Contains(p.Message, "content saved but Git commit failed") && filepath.Base(p.Path) == "story.md" {
+		if p.Kind == skriveri.ProblemWarning && strings.Contains(p.Message, "content saved but Git commit failed") && filepath.Base(p.Path) == "story.md" && strings.Contains(p.Message, "story.md") && strings.Contains(p.Message, "without repeating the save") {
 			return
 		}
 	}

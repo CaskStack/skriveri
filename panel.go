@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync/atomic"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -134,6 +135,14 @@ func (g gate) Handle(r *web.Request, next web.Next) *web.Response {
 		r = r.WithContext(context.WithValue(r, gitSource{}, auth.ID(r)))
 	}
 
+	if g.git && r.Method != http.MethodGet && r.Header.Get("X-Inertia") == "true" {
+		var failed atomic.Bool
+		res := next(r.WithContext(context.WithValue(r, gitFailureKey{}, &failed)))
+		if failed.Load() {
+			inertia.Flash(r, "error", "Content saved, but Git reported an error. Ask an administrator to check the commit. Do not repeat the save.")
+		}
+		return res
+	}
 	return next(r)
 }
 
