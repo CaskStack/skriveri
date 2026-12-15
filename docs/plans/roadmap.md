@@ -1,10 +1,106 @@
 # Roadmap and execution plan
 
-This file is a working plan, not documentation. Part A orders the features worth taking from Statamic. The feature being built gets a Part B, its execution contract, when its turn comes, because it depends on what the one before it built. A feature's lasting decisions move into `docs/architecture.md` and the other docs when it is done, and its Part B is then removed from this file.
+## Skriveri v1.0.0
+
+**Proposal for maintainers · 15 December 2026 · Baseline [v0.12.0](https://github.com/CaskStack/skriveri/releases/tag/v0.12.0)**
+
+All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
+
+**Start with v0.13.0.** Address concurrent edits and public field selection together, while changing these contracts is still practical. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
+
+| Proposed release | Accountable lead | Completion evidence |
+| --- | --- | --- |
+| [v0.13.0](#protect-edits-and-public-output) | Core maintainer | Two writers cannot silently overwrite a protected edit. A blueprint change cannot silently widen a protected feed. |
+| [v0.14.0](#prove-upgrades-and-recovery) | Storage maintainer | A populated v0.12 site survives upgrade, interruption and restoration on each supported storage path. |
+| [v0.15.0](#prove-the-editor-workflow) | Panel and documentation lead | Required browser journeys and observed editor tasks pass on a packaged installation. |
+| [v0.16.0](#freeze-the-supported-contracts) | Package and integration lead | Published support matrix, compatibility checks, performance results and downstream builds. Last planned breaking changes. |
+| [v1.0.0-rc.1](#run-the-release-candidate) | Release lead | Two pilot reports, rehearsed rollback and no open release blockers. |
+| [v1.0.0](#publish-and-support-the-stable-release) | Maintainer | Verified release artifact, upgrade guide, support policy and compatible consumers. |
+
+These are proposed checkpoints. A maintainer can cover several roles. Split a checkpoint if the evidence is incomplete. Start compatibility snapshots, pilot recruitment and performance measurements during v0.13.0 so the final review has a baseline. Dates depend on pilot availability and the results of the recovery drills.
+
+## What the review found
+
+Reviewed [main at d78a116](https://github.com/CaskStack/skriveri/tree/d78a1165b4290d29f66e126a6e841a86d9b8b53e) and its [passing CI run](https://github.com/CaskStack/skriveri/actions/runs/49503164944). The [beta record](#beta-release-milestones) includes browser checks, starter upgrades and Pro integration. Keep the shared storage contracts, Go race tests, panel tests and bundle comparison. The findings below come from source and documentation review. They identify cases to reproduce and test, with no claim of an observed production incident.
+
+| Evidence today | Why it affects 1.0 |
+| --- | --- |
+| [Entry patches](../../entries_patch.go) read, check and save separately. The optional timestamp compares whole seconds. [Global patches](../../globals_patch.go) use a similar sequence. [Live edits](../../resources/js/pages/Entries/Edit.tsx) lack the working copy's version check. | A successful response alone cannot tell an editor whether a concurrent change survived. |
+| [Content API selection](../content-api.md#decide-what-to-share) intentionally includes future children of selected compound fields. | Adding a field to an editorial group can change public JSON without a route change. This is a documented beta behavior that needs a deliberate migration. |
+| [Storage copy](../../storage/copy.go) keeps earlier writes on error. The [database check](../../store.go) counts entries and can overlook absent search columns. [Exports](../operations.md#back-up-the-site) omit working copies, submissions and uploads. | A clean preflight or export alone cannot establish recoverability. |
+| [CI](../../.github/workflows/tests.yml) exercises fresh installs and upgrades from v0.3.1. The [form browser test](../../forms_site_browser_test.go) can skip when tooling is absent. | A green run does not establish that two signed-in editors can safely complete a release on an upgraded site. |
+| [Core](../../go.mod) pins Laravel Go v0.2.0. At review, the Pro and reference website module files still required Skriveri v0.11.0. | Candidate tests and actual dependency adoption need separate evidence. A module declaration alone does not identify a deployed binary. |
+
+## Protect edits and public output
+
+**v0.13.0 · First sprint.** Run the first two workstreams in parallel. Agree on the error shape and migration examples before connecting the panel and clients.
+
+- [ ] **Storage and service layer.** First write a failing test with two clients reading the same entry or global. Submit within one second, changing both the same field and different fields. Add an opaque revision token checked atomically with the write. Use the supported single writer for flat files and separate connections for databases. Include redirects, publish versus live save, and a delayed scheduled copy. Require an explicit policy for unconditional Go writes. Document the limits of direct filesystem edits.
+- [ ] **Public API.** Introduce explicit nested field selection or a reviewed schema snapshot. Add a child to an exposed group, grid and replicator in list and detail fixtures. Require unchanged output until approved. Give v0.12 users a way to list existing exposure, preserve intended fields and see a diff before switching. Document any compatibility mode and its removal date.
+- [ ] **Panel, CLI and MCP.** Route writes through the same service. Return a typed conflict, keep the losing editor's input, show the current version and offer comparison and deliberate reapplication. Scripts must distinguish conflict from validation errors without parsing prose. Specify how old clients without a token upgrade.
+- [ ] **Acceptance.** Run the race cases on both drivers. One protected write wins and the other reports a conflict without changing live content or discarding the draft. Reapplication preserves both intended changes. Verify that a stale publish and a denied actor cannot bypass the checks. Test anonymous, authenticated, preview and cross-site reads against the same public fixtures.
+
+**First pull requests, in dependency order**
+
+1. Capture the current write and feed fixtures, including stale writes within a second and a new child field. Add baseline performance measurements and the public interface inventory.
+2. In parallel, implement atomic version checks and nested output selection behind explicit opt-ins. Include migration fixtures and shared storage tests with each change.
+3. Connect panel, CLI and MCP clients, document the default transition and run the two-editor scenario. Publish the beta only when its supported editing paths use the checks by default.
+
+## Prove upgrades and recovery
+
+**v0.14.0 · Build one reusable fixture.** Include nested pages, blocks, terms, redirect rules, SEO, a revision, a scheduled copy, an image, a private form upload and a queued notification. Record IDs, relationships, expected URLs, content hashes and publication state. Exclude only documented regenerated values.
+
+- [ ] Add populated upgrades from v0.12.0 and the preceding beta alongside the existing starter checks. Test flat files, SQLite, PostgreSQL, MySQL and MariaDB. Deliberately omit a required migration. The read-only doctor check must identify the missing capability and name the corrective step. Migrate and reindex, then verify saves, search, rendering and scheduling.
+- [ ] Preflight imports for invalid values and conflicts before writing. Interrupt a transfer after definitions and again during entry writes. Report completed and remaining work. Prove a safe retry or a documented return to the previous snapshot without duplicates. Test flat file → database → flat file with revision transfer enabled.
+- [ ] Follow the [recovery guide](../operations.md#restore-a-backup) on an empty host with outbound delivery disabled. Restore the matching binary, databases, configuration, media and private storage. Compare the fixture manifest. Confirm a draft stays private, the upload remains protected and a resumed scheduler publishes once. Record elapsed time and the newest recovered change.
+- [ ] Simulate a failed revision or Git write after a content save. The editor and operator must be able to tell what was saved, what history is missing and how to retry without replaying the content change. Repeat time-sensitive form and scheduling checks in UTC and America/Los_Angeles, including a daylight-saving transition.
+
+## Prove the editor workflow
+
+**v0.15.0 · Test what an adopter receives.** Use the published module without a workspace override and a separate checkout using the release source. Supply an optional training configuration with history, redirects and SEO enabled. Keep existing installations opt-in.
+
+- [ ] Require a browser job with installed tooling and a nonzero executed test count. Use two editor sessions and an anonymous visitor on flat files and SQLite. Create a page, correct nested errors, add an image and alt text, reorder navigation, preview, schedule, resolve a conflict, publish, redirect the old URL and restore a revision. Verify the visitor's response after each transition, including a warm cache.
+- [ ] Check keyboard operation, visible focus, error announcements, dialog focus return, reordering without dragging, narrow screens and 200% zoom. Pair automated checks with a screen reader walkthrough. Record browser and assistive technology versions, applicable WCAG 2.2 AA findings and fixes. Any critical task without an accessible completion path blocks release.
+- [ ] Observe at least three first-time editors across the pilots. The proposed target is for each editor to publish and recover a page without maintainer intervention. Record time to first publish, failed steps and help requests. Repair the highest-friction steps and retest. Update the [handbook](../editor-handbook.md) and [coverage inventory](../coverage.md).
+
+## Freeze the supported contracts
+
+**v0.16.0 · Make the support promise explicit.** Keep the lowercase Go module path. Start with Go 1.27.1 or later in the tested 1.27 line and the pinned Laravel Go version. Reconfirm the precise matrix at RC. A beta dependency is acceptable only if the maintainer can support a named combination and isolate incompatible upstream changes. Otherwise hold at RC.
+
+- [ ] Publish a stability table for exported Go packages, storage interfaces, extension hooks, content files, configuration, migrations, template helpers, HTTP JSON, CLI JSON and MCP tools. Identify internal panel payloads and experimental APIs explicitly. Capture v0.12 fixtures now, record intentional changes and freeze the candidate fixtures here.
+- [ ] Run Go API diffs, compile a small external host and extension, compare JSON and error fixtures, and check MCP discovery in writable and read-only modes over both transports. Require new storage capabilities to use optional interfaces where feasible. For 1.x, document deprecations and replacements before removal in a future major release.
+- [ ] Test the starter, Pro and reference website against both a candidate checkout and a published module. Record resolved versions. Verify permissions, host and prefix isolation, preview privacy, cache behavior, agent access and denied operations. Keep private downstream tests outside public fork jobs.
+- [ ] Establish reproducible measurements at 1,000 and 10,000 entries with nested fields and a realistic redirect list. Record hardware, driver, dataset, concurrency, cold and warm p95 latency, query counts and peak memory for rendering, listing, search, saving and publishing. Repeat three times. As a proposed threshold, investigate any regression above 20% in median p95 latency or peak memory versus v0.12 on the same runner. Publish measured limits and resolve unexplained regressions before RC.
+- [ ] Publish a private security reporting route, affected-version policy and patch owner. Review dependencies and defaults. Verify production panel denial without authorization, HTTP MCP disabled by default, read-only operation, private uploads, form delivery boundaries, and preview exclusion from shared caches. Record findings privately where appropriate.
+
+## Run the release candidate
+
+**v1.0.0-rc.1 · Freeze features.** Invite one independent editorial team and use a maintained reference site such as GetSkriveri.com for the other pilot. Arrange access and consent separately. Cover one flat-file site and one database site. Start editor observation with the beta and repeat the critical tasks on the exact candidate.
+
+- [ ] Run at least one full publishing cycle on each site over a proposed 14-day observation window. Include a scheduled change, concurrent edit, rollback, backup restore and operator handoff. Collect only redacted results and record the candidate commit and resolved module.
+- [ ] Review every failure. Block on confirmed data loss, unintended disclosure, unauthorized writes, broken supported upgrades, failed recovery, inaccessible critical tasks or an incompatible frozen contract. Assign all other issues an owner, impact, workaround and target release.
+- [ ] For a blocker, ship another RC, add a regression test and repeat affected journeys. Restart the observation window for a change to persistence, authorization or publication semantics. If pilot evidence is missing, stay at RC.
+- [ ] Attach a release record with the exact commit, CI links, driver and dependency matrix, API diff, recovery manifest, browser and accessibility results, pilot reports, performance comparison, remaining risks and maintainer sign-off.
+
+## Publish and support the stable release
+
+**v1.0.0 · Release only after the candidate passes.** The maintainer reviews the release record and confirms a named support owner. A calendar date alone cannot clear an open blocker.
+
+1. Prepare a migration guide from v0.12 and the last beta, including deprecated behavior, rollback steps, known limits and the supported version matrix. Rehearse on a clean consumer. Limit changes since the accepted RC to reviewed release metadata and documentation. Rerun CI on the final commit.
+2. Tag that commit and publish the stable release. Verify its module archive and checksums, then build a clean consumer without local replacements. Update the standalone starter, Pro and reference site dependency pins through their own reviewed changes. Confirm the site, documentation and agent index describe the version users receive.
+3. Monitor reported regressions, publication failures and upgrade problems during the first 30 days. Prioritize fixes in 1.0.x. If a critical problem appears, pause promotion, publish mitigation and recovery instructions, and issue a new patch without moving the tag.
+
+### Scope after 1.0
+
+Keep roles and multisite policy in Pro. Revisit richer forms, taxonomy hierarchies, term and global previews, collaborative editing, distributed cache invalidation and a broad Fjord redesign after pilot feedback. Fix accessibility and workflow defects as they surface. Document the single-writer flat-file model and per-process cache expiry throughout 1.x.
+
+---
 
 ## Beta release milestones
 
-These are release targets. Mark each complete only after recording the tested commits, CI results and upgrade checks.
+The remaining sections preserve the original beta plan and release evidence.
+
+The beta milestones below record tested commits, CI results and upgrade checks.
 
 ### v0.3.2 — Reliability
 

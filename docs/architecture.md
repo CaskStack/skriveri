@@ -595,7 +595,9 @@ The [Content API](content-api.md) exposes published entries through explicit app
 
 ## What's next
 
-Not yet placed in that order: previews of global sets and terms; hierarchical and per-collection taxonomies; and forms (multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`).
+The [v1.0.0 roadmap](plans/roadmap.md) prioritizes safe editing, explicit public output, recovery and compatibility.
+
+Ideas for later releases include previews of global sets and terms, hierarchical and per-collection taxonomies, and richer forms. Form ideas include multi-page forms, partial submissions, charts, hosted URLs, submission search, localised labels and submission transfer through `skriveri:export`.
 
 ## Tracking Laravel Go
 
