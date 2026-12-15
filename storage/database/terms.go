@@ -214,7 +214,7 @@ func (t *Terms) write(ctx context.Context, d sqlDialect, tm *content.Term, data 
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil || n > 0 {
-			return err
+			return t.r.changed(ctx, err)
 		}
 		// Deleted since it was read: create it again.
 	}
@@ -226,7 +226,7 @@ func (t *Terms) write(ctx context.Context, d sqlDialect, tm *content.Term, data 
 	tm.UpdatedAt = now
 	_, err = db.Exec(ctx, "insert into "+table+" ("+d.termColumns()+") values (?, ?, ?, ?, ?, ?)",
 		tm.Taxonomy, tm.Slug, tm.Title, data, tm.CreatedAt, tm.UpdatedAt)
-	return err
+	return t.r.changed(ctx, err)
 }
 
 // sameData reports whether stored JSON holds the data that encodes as
@@ -253,5 +253,5 @@ func (t *Terms) Delete(ctx context.Context, taxonomy, slug string) error {
 	if n == 0 {
 		return &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + slug}
 	}
-	return nil
+	return t.r.changed(ctx, nil)
 }

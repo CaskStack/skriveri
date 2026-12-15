@@ -212,7 +212,7 @@ func (g *Globals) write(ctx context.Context, d sqlDialect, handle, site, data st
 			return time.Time{}, nil
 		}
 		_, err := db.Exec(ctx, "insert into "+table+" ("+globalColumns(d)+") values (?, ?, ?, ?)", handle, site, data, now)
-		return now, err
+		return now, g.r.changed(ctx, err)
 	}
 	old := existing[0]
 	if sameStored(old.Data, data) {
@@ -220,5 +220,5 @@ func (g *Globals) write(ctx context.Context, d sqlDialect, handle, site, data st
 	}
 	_, err = db.Exec(ctx, "update "+table+" set "+d.q("data")+" = ?, "+d.q("updated_at")+" = ? where "+d.q("handle")+" = ? and "+d.q("site")+" = ?", data, now, handle, site)
 
-	return now, err
+	return now, g.r.changed(ctx, err)
 }

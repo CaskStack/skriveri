@@ -80,6 +80,12 @@ The SQLite upgrade from v0.7.0 preserved Building blocks. Reindexing updated ten
 
 Released [v0.9.0](https://github.com/CaskStack/skriveri/releases/tag/v0.9.0) at `afb4c833`. The [candidate](https://github.com/CaskStack/skriveri/actions/runs/49464982144) at `583d0beb` had the same Git tree. The panel, starter and Go race tests passed across SQLite, PostgreSQL, MySQL and MariaDB. The published module passed checksum verification. A v0.8.0 flat-file installation kept its content through upgrade and read a new edit after rollback. Chromium published two edits under the signed-in author and preserved an unrelated staged file.
 
+### v0.10.0 — Static caching
+
+- [x] Opt public HTML routes into bounded caching. Bypass previews, authenticated requests, forms and private content.
+- [x] Verify publication and invalidation on both storage drivers and check site isolation in Pro.
+- [ ] Record release evidence and verify the pinned starter. See the [cache guide](../static-caching.md).
+
 ## How the work is run
 
 A lead writes the plan, briefs workers, reviews and merges their branches, and runs the verification. Workers are chosen by what the task needs:

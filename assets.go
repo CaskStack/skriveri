@@ -545,6 +545,7 @@ func (c *CMS) storeAssets(ctx context.Context, dir string, uploads []AssetUpload
 		}
 		written = append(written, p)
 	}
+	c.ClearStaticCache()
 	out := make([]*Asset, len(written))
 	for i, p := range written {
 		a, err := c.assetInfo(ctx, disk, p)
@@ -715,6 +716,7 @@ func (c *CMS) CreateAssetFolder(ctx context.Context, dir, name string) (*AssetFo
 		return nil, fmt.Errorf("skriveri: creating asset folder %q on disk %q: %w", p, c.cfg.AssetsDisk, err)
 	}
 
+	c.ClearStaticCache()
 	return &AssetFolder{Name: path.Base(p), Path: p}, nil
 }
 
@@ -745,6 +747,7 @@ func (c *CMS) DeleteAsset(ctx context.Context, p string) error {
 	if err := disk.Delete(ctx, c.diskPath(p)); err != nil {
 		return err
 	}
+	defer c.ClearStaticCache()
 	return c.deleteAssetMetadata(ctx, p)
 }
 
@@ -800,7 +803,11 @@ func (c *CMS) DeleteAssetFolder(ctx context.Context, p string) error {
 		}
 	}
 
-	return disk.DeleteDirectory(ctx, full)
+	if err := disk.DeleteDirectory(ctx, full); err != nil {
+		return err
+	}
+	c.ClearStaticCache()
+	return nil
 }
 
 // AssetReferences returns the entries, global sets' values, and terms whose

@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This inventory covers the public v0.9.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the public v0.10.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ This inventory covers the public v0.9.0 beta. **Guide** means a reader can follo
 | Collections, entries, routes and status | [Guide](../README.md#quick-start) | Explain draft visibility with two browsers |
 | Blueprint editor, schema and reusable fieldsets | [Guide](structure.md) | Include a rejected schema change |
 | Scalar fields, references, groups, grids and blocks | [Reference](../README.md#structured-content) | Field-by-field validation examples |
+| Static caching and invalidation | [Guide](static-caching.md) | Check the lifetime across multiple instances |
 | Live preview | [Guide](public-beta.md) | Refresh screenshots on current release |
 | Drafts, working copies, scheduling and revision comparison | [Guide](working-copies.md) | Show editor conflict recovery |
 | Revision restore and retention | [Reference](../README.md#revisions) | Walk through a restore |

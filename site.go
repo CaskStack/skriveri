@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -47,6 +48,7 @@ type SiteOption func(o *siteOptions)
 
 type siteOptions struct {
 	perPage       int
+	staticTTL     time.Duration
 	queries       []func(q content.EntryQuery) content.EntryQuery
 	data          func(r *web.Request) (map[string]any, error)
 	includeFuture bool
@@ -171,13 +173,13 @@ type IndexData struct {
 func Show(collection, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
-	return withPreview(func(r *web.Request) *web.Response {
+	return publicHTML(o, func(r *web.Request) *web.Response {
 		e, col, extra, res := showEntry(r, collection, o)
 		if res != nil {
 			return res
 		}
 
-		return web.View(name, ShowData{Entry: e, Collection: siteCollection(col), Extra: extra})
+		return publicView(r, name, ShowData{Entry: e, Collection: siteCollection(col), Extra: extra})
 	})
 }
 
@@ -356,7 +358,7 @@ func entryHead(e *SiteEntry) head.Head {
 func Index(collection, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
-	return withPreview(func(r *web.Request) *web.Response {
+	return publicHTML(o, func(r *web.Request) *web.Response {
 		if o.optionalView && !view.Exists(r, name) {
 			return web.Abort(http.StatusNotFound)
 		}
@@ -365,7 +367,7 @@ func Index(collection, name string, opts ...SiteOption) web.Handler {
 			return res
 		}
 
-		return web.View(name, IndexData{
+		return publicView(r, name, IndexData{
 			Entries:    entries,
 			Collection: siteCollection(col),
 			Paginator:  pagination.New(entries, total, page),
@@ -544,6 +546,9 @@ func viewName(name string) string {
 // For other view names, an Inertia frontend, or per-collection options,
 // mount [Show] and [Index] (or [ShowPage] and [IndexPage]) explicitly.
 func (c *CMS) Routes(route *routing.Router, opts ...SiteOption) {
+	if c.cfg.StaticCacheTTL > 0 {
+		opts = append([]SiteOption{StaticCache(c.cfg.StaticCacheTTL)}, opts...)
+	}
 	cols, err := c.Collections(context.Background())
 	if err != nil {
 		panic(fmt.Errorf("skriveri: cannot add the routes of the collections: %w", err))

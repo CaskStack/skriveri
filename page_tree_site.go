@@ -81,7 +81,7 @@ func (idx *pageIndex) trail(ctx context.Context, c *CMS, e *content.Entry, inclu
 			}
 			idx.loaded[id] = ancestor
 		}
-		if ancestor == nil || ancestor.Site != e.Site || ancestor.Collection != e.Collection || !public(ancestor, clockNow(ctx), includeFuture) {
+		if ancestor == nil || ancestor.Site != e.Site || ancestor.Collection != e.Collection || !public(ctx, ancestor, clockNow(ctx), includeFuture) {
 			return nil, nil
 		}
 		pages = append(pages, ancestor)
@@ -159,7 +159,7 @@ func (c *CMS) PublishedByPath(ctx context.Context, collection, slugPath string) 
 	if err != nil {
 		return nil, err
 	}
-	if !public(e, clockNow(ctx), false) {
+	if !public(ctx, e, clockNow(ctx), false) {
 		return nil, missing
 	}
 	if col.Tree {
@@ -211,7 +211,7 @@ func (c *CMS) PublicPageTree(ctx context.Context, collection string) ([]Navigati
 		return nil, err
 	}
 	byID := make(map[string]*content.Entry, len(entries))
-	for _, e := range visibleOnly(entries, clockNow(ctx)) {
+	for _, e := range visibleOnly(ctx, entries, clockNow(ctx)) {
 		byID[e.ID] = e
 	}
 	var walk func([]content.PageTreeItem, string) []NavigationLink

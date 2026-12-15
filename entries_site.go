@@ -455,7 +455,7 @@ func (e *SiteEntry) props() (map[string]any, error) {
 // dated in the future ([IncludeFuture]), not dated in the future. A
 // [PublicPager] uses it to link only to pages a visitor can see.
 func (e *SiteEntry) Shows(other *content.Entry) bool {
-	if !public(other, e.p.now, e.p.includeFuture) {
+	if !public(e.p.ctx, other, e.p.now, e.p.includeFuture) {
 		return false
 	}
 	col, err := e.p.cms.Collection(e.p.ctx, other.Collection)

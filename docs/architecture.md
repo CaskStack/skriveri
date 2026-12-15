@@ -581,11 +581,14 @@ Saving and reindexing update both search projections. An unavailable word docume
 
 The built-in flat-file store reports changed paths under its write lock after updating the content index. With [Git integration](git-integration.md) enabled, the CMS takes attribution from the caller and records the files locally. An isolated index starts from HEAD. A second index retains unrelated staged work. The branch update checks the prior commit. A Git failure leaves the content save intact and adds a warning. Each store serializes its own writes, so a checkout needs one writer.
 
+## Static caching
+
+[Static caching](static-caching.md) stores immutable public HTML per CMS instance. A route opts in by setting a lifetime. A request checks eligibility before lookup and again after rendering. Only successful public views enter the bounded cache. Preview requests bypass both reads and writes. Public visibility checks shorten the lifetime at future publication dates. A local save or successful reload advances the cache generation, preventing an earlier render from replacing newer content. Database invalidation waits for commit. Separate processes rely on their own expiry or explicit clearing.
+
 ## What's next
 
-1. Static caching: serve rendered pages from a cache, invalidated on save (a page cache must skip requests with `skriveri_preview`; see [rendering.md](rendering.md#live-preview)).
-2. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
-3. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
+1. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
+2. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
 
 Not yet placed in that order: previews of global sets and terms; hierarchical and per-collection taxonomies; and forms (multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`).
 
