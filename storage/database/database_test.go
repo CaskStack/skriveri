@@ -597,3 +597,29 @@ func TestFlatFileRoundTrip(t *testing.T) {
 		}
 	})
 }
+
+// RefreshDatabase makes the transaction the application's default connection
+// without binding it to the context. InnoDB cannot index the new row yet.
+func TestFullTextInDefaultTransaction(t *testing.T) {
+	dialects(t, func(t *testing.T, ctx context.Context, conn *db.DB) {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		client := laraveltest.New(t, laravel.Options{DB: tx.AsCommitted()})
+		app := client.Context()
+		if db.InTransaction(app) || !db.From(app).InTransaction() {
+			t.Fatal("expected the transaction only on the default connection")
+		}
+		entries := newStore(t, app).Entries()
+		e := &content.Entry{Collection: "pages", Slug: "ridge", Data: map[string]any{"title": "Harvest"}}
+		if err := entries.Save(app, e); err != nil {
+			t.Fatal(err)
+		}
+		q := content.NewQuery("pages").WithFullText(true).WithSearch("ridge harvest", "slug", "title")
+		if n, err := entries.Count(app, q); err != nil || n != 1 {
+			t.Fatalf("full-text count before commit = %d, %v, want 1", n, err)
+		}
+	})
+}
