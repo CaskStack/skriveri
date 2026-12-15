@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This inventory covers the public v0.8.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the public v0.9.0 beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ This inventory covers the public v0.8.0 beta. **Guide** means a reader can follo
 | Global sets | [Reference](../README.md#global-sets) | Edit a site footer |
 | Uploads, metadata, moves, references and image variants | [Guide](public-beta.md), [reference](../README.md#assets) | Explain interrupted moves to editors |
 | Forms, uploads, spam, delivery, exports and retention | [Guide](forms.md) | Show the submission inbox |
+| Flat-file Git history and commit recovery | [Guide](git-integration.md) | Review attribution before sharing history |
 | Substring and full-text search, filters and reindexing | [Guide](full-text-search.md) | Build a public search form |
 | Templates, Inertia, pagination and public rendering | [Guide](rendering.md) | Show a complete docs layout |
 | Flat files, database, imports and exports | [Reference](../README.md#storage-drivers) | Validate a full migration round trip |

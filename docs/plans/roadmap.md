@@ -76,7 +76,9 @@ The SQLite upgrade from v0.7.0 preserved Building blocks. Reindexing updated ten
 
 - [x] Record local commits for flat-file edits with panel, MCP and console attribution. Preserve unrelated staged work, keep private working copies outside Git and diagnose unsuccessful commits.
 - [x] Verify author details, publication and discard in Chromium and upgrade an existing SQLite installation without changing its content.
-- [ ] Record release and downstream verification. See the [Git guide](../git-integration.md).
+- [x] Verify the standalone starter, Pro permissions and reference site with signed-in edits. See the [Git guide](../git-integration.md).
+
+Released [v0.9.0](https://github.com/CaskStack/skriveri/releases/tag/v0.9.0) at `afb4c833`. The [candidate](https://github.com/CaskStack/skriveri/actions/runs/49464982144) at `583d0beb` had the same Git tree. The panel, starter and Go race tests passed across SQLite, PostgreSQL, MySQL and MariaDB. The published module passed checksum verification. A v0.8.0 flat-file installation kept its content through upgrade and read a new edit after rollback. Chromium published two edits under the signed-in author and preserved an unrelated staged file.
 
 ## How the work is run
 
@@ -105,7 +107,7 @@ In order, except that live preview (4) was built straight after structured conte
 | 5 | **Blueprint editor and fieldsets** (done) | Edit blueprints, collections, and global sets in the panel; reusable field groups imported into blueprints. Reuses the form builder. | L | 1 | sonnet, opus review |
 | 6 | **Working copies and scheduled publishing** (done) | Draft changes to a published entry; publish at a time. Already listed in "What's next". | M | nothing | opus storage, sonnet surfaces |
 | 7 | **Full-text search** (done) | Database full-text indexes behind the same `Search` field, covering nested text. Already listed. | M | 1 | opus |
-| 8 | **Git integration** | Commit panel and agent changes to the content directory, with the editor as author; flat-file driver only. | S | nothing | sonnet |
+| 8 | **Git integration** (done) | Commit panel and agent changes to the content directory, with the editor as author; flat-file driver only. | S | nothing | sonnet |
 | 9 | **Static caching** | Serve rendered pages from a cache, invalidated on save. | M | 2 (to know what a save touches) | sonnet |
 | 10 | **Content API** | A read-only JSON API for headless use, over the same service layer and authorisation. | S | nothing | sonnet |
 | 11 | **Redirects and SEO fields** | A redirects list editors manage; a standard SEO group for blueprints. | S | 1 | sonnet, haiku |
