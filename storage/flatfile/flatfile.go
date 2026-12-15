@@ -94,6 +94,15 @@ func WithFieldTypes(types *content.FieldTypes) Option {
 	return func(s *Store) { s.types = types }
 }
 
+// WithContentChanged calls fn when the store updates its index after a
+// content write or a successful reload, including external changes picked
+// up by the watcher. A reload can also follow a local write or a no-op.
+// The initial load does not call fn. As with [WithContentWritten], the
+// callback runs under the write lock and must not write, reload or close.
+func WithContentChanged(fn func()) Option {
+	return func(s *Store) { s.contentChanged = fn }
+}
+
 // WithoutWatching turns off watching the directory for external changes.
 // Changes made by other processes then appear only after [Store.Reload].
 func WithoutWatching() Option {
@@ -177,6 +186,7 @@ type Store struct {
 	// change together.
 	writeMu        sync.Mutex
 	contentWritten func(context.Context, ...string)
+	contentChanged func()
 	// mu guards idx. Writers hold writeMu and take mu only to change idx.
 	mu  sync.RWMutex
 	idx *index
@@ -418,9 +428,19 @@ func (s *Store) reloadLocked() error {
 		return err
 	}
 	s.mu.Lock()
+	reloading := s.idx != nil
 	s.idx = idx
 	s.mu.Unlock()
+	if reloading {
+		s.changed()
+	}
 	return nil
+}
+
+func (s *Store) changed() {
+	if s.contentChanged != nil {
+		s.contentChanged()
+	}
 }
 
 func (s *Store) blueprintsDir() string  { return filepath.Join(s.root, "blueprints") }

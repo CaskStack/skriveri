@@ -259,6 +259,7 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 			match := isTermsOf(taxonomy)
 			err := scanEntries(ctx, q, s.Entries().Query, func(e *content.Entry) error {
 				if scope == publicEntries && e.Date.After(now) {
+					expireStaticAt(ctx, e.Date)
 					return nil
 				}
 				perField := map[string]map[string]bool{}
@@ -296,6 +297,10 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 				future, err := s.Entries().CountItems(ctx, q.Where(content.AttrDate, content.Gt, now), field)
 				if err != nil {
 					return nil, err
+				}
+				// The grouped count gives no publication dates to expire at.
+				if len(future) > 0 {
+					markStaticDynamic(ctx)
 				}
 				for slug, n := range future {
 					counts[slug] -= n

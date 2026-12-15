@@ -355,7 +355,7 @@ type TermIndexData struct {
 func ShowTerm(taxonomy, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
-	return withPreview(func(r *web.Request) *web.Response {
+	return publicHTML(o, func(r *web.Request) *web.Response {
 		if o.optionalView && !view.Exists(r, name) {
 			return web.Abort(http.StatusNotFound)
 		}
@@ -365,7 +365,7 @@ func ShowTerm(taxonomy, name string, opts ...SiteOption) web.Handler {
 		}
 		d.Paginator = pagination.New(d.Entries, total, page)
 
-		return web.View(name, d)
+		return publicView(r, name, d)
 	})
 }
 
@@ -466,7 +466,7 @@ func termPage(r *web.Request, taxonomy string, o siteOptions) (TermData, paginat
 func TermIndex(taxonomy, name string, opts ...SiteOption) web.Handler {
 	o, name := siteOpts(opts), viewName(name)
 
-	return withPreview(func(r *web.Request) *web.Response {
+	return publicHTML(o, func(r *web.Request) *web.Response {
 		if o.optionalView && !view.Exists(r, name) {
 			return web.Abort(http.StatusNotFound)
 		}
@@ -475,7 +475,7 @@ func TermIndex(taxonomy, name string, opts ...SiteOption) web.Handler {
 			return res
 		}
 
-		return web.View(name, d)
+		return publicView(r, name, d)
 	})
 }
 

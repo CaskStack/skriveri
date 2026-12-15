@@ -110,6 +110,8 @@ A form file names its recipients and doesn't read `.env`. Sending also needs a r
 
 ## Storing entries in the database
 
+The starter can [cache public HTML](../docs/static-caching.md) for anonymous visits. Follow the tagged workspace instructions in the guide to try the optional cache.
+
 Entries are files by default. [Git integration](../docs/git-integration.md) can commit each content change locally with the signed-in editor’s name and email. Use the workspace instructions in the guide when trying a release tag. To keep them in the SQLite database instead (collections and blueprints stay files):
 
 ```bash

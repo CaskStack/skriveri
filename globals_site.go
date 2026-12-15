@@ -135,7 +135,7 @@ func (p *presenter) related(ids []string) ([]*SiteEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !public(found, p.now, p.includeFuture) {
+		if !public(p.ctx, found, p.now, p.includeFuture) {
 			continue
 		}
 		se, err := p.entryIn(found, indexes)

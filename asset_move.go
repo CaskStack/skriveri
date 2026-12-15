@@ -88,6 +88,8 @@ func (c *CMS) MoveAsset(ctx context.Context, from, to string) (*Asset, error) {
 	if err != nil {
 		return nil, errors.Join(err, disk.Delete(cleanup, dst))
 	}
+	// A failed move can leave the destination or updated references behind.
+	defer c.ClearStaticCache()
 	if err := c.moveAssetMetadata(ctx, from, to); err != nil {
 		return nil, errors.Join(err, disk.Delete(cleanup, dst))
 	}

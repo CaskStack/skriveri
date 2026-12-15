@@ -43,7 +43,11 @@ func (c *CMS) Store() (storage.Store, error) {
 		c.reporter, _ = c.store.(problemReporter)
 		return c.store, nil
 	}
-	opts := []flatfile.Option{flatfile.WithFieldTypes(c.types), flatfile.WithFormFieldTypes(c.forms.types)}
+	opts := []flatfile.Option{
+		flatfile.WithFieldTypes(c.types),
+		flatfile.WithFormFieldTypes(c.forms.types),
+		flatfile.WithContentChanged(c.ClearStaticCache),
+	}
 	if !c.cfg.Watch {
 		opts = append(opts, flatfile.WithoutWatching())
 	}
@@ -52,7 +56,7 @@ func (c *CMS) Store() (storage.Store, error) {
 		if err != nil {
 			return nil, fmt.Errorf("skriveri: cannot open the collections and blueprints at %s (SKRIVERI_CONTENT_PATH): %w", c.cfg.ContentPath, err)
 		}
-		dbOpts := []database.Option{database.WithFieldTypes(c.types)}
+		dbOpts := []database.Option{database.WithFieldTypes(c.types), database.WithContentChanged(c.ClearStaticCache)}
 		if c.cfg.DatabaseConnection != "" {
 			dbOpts = append(dbOpts, database.WithConnection(c.cfg.DatabaseConnection))
 		}

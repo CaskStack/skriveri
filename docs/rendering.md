@@ -2,6 +2,8 @@
 
 Skriveri doesn't take over your application's routes. You declare the pages that show content in `routes/web.go`, with handlers Skriveri provides, and render them with your own views (or your own Inertia pages).
 
+See [Static caching](static-caching.md) to reuse public HTML on anonymous requests and check when a page refreshes.
+
 ## What the public site shows
 
 Every helper on this page shows only **public** entries:

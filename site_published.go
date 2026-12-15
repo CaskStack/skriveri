@@ -90,7 +90,7 @@ func (c *CMS) published(ctx context.Context, q content.EntryQuery, includeFuture
 		}
 		if !includeFuture {
 			// An entry saved since the count must not slip through.
-			entries = visibleOnly(entries, now)
+			entries = visibleOnly(ctx, entries, now)
 		}
 
 		return entries, total, nil
@@ -99,7 +99,7 @@ func (c *CMS) published(ctx context.Context, q content.EntryQuery, includeFuture
 	if err != nil {
 		return nil, 0, err
 	}
-	entries = visibleOnly(entries, now)
+	entries = visibleOnly(ctx, entries, now)
 
 	return q.Paginate(entries), len(entries), nil
 }
@@ -120,7 +120,7 @@ func (c *CMS) publishedAll(ctx context.Context, q content.EntryQuery, includeFut
 		return nil, err
 	}
 	if !includeFuture {
-		entries = visibleOnly(entries, now)
+		entries = visibleOnly(ctx, entries, now)
 	}
 	col, err := c.Collection(ctx, q.Collection)
 	if err != nil {
@@ -134,10 +134,10 @@ func (c *CMS) publishedAll(ctx context.Context, q content.EntryQuery, includeFut
 
 // visibleOnly returns the entries that are published and not dated after
 // now, keeping their order.
-func visibleOnly(entries []*content.Entry, now time.Time) []*content.Entry {
+func visibleOnly(ctx context.Context, entries []*content.Entry, now time.Time) []*content.Entry {
 	out := entries[:0:0]
 	for _, e := range entries {
-		if public(e, now, false) {
+		if public(ctx, e, now, false) {
 			out = append(out, e)
 		}
 	}
@@ -146,12 +146,16 @@ func visibleOnly(entries []*content.Entry, now time.Time) []*content.Entry {
 }
 
 // public reports whether the public site shows e at now.
-func public(e *content.Entry, now time.Time, includeFuture bool) bool {
+func public(ctx context.Context, e *content.Entry, now time.Time, includeFuture bool) bool {
 	if e == nil || e.Status != "" && e.Status != content.StatusPublished {
 		return false
 	}
 
-	return includeFuture || e.Date.IsZero() || !e.Date.After(now)
+	if !includeFuture && !e.Date.IsZero() && e.Date.After(now) {
+		expireStaticAt(ctx, e.Date)
+		return false
+	}
+	return true
 }
 
 // clockNow returns the time on the application's clock in ctx, or the

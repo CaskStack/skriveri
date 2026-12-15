@@ -46,7 +46,7 @@ func (c *CMS) PublicNavigation(ctx context.Context, handle string) ([]Navigation
 				if err != nil {
 					return nil, err
 				}
-				if e.Site != n.Site || !public(e, now, false) {
+				if e.Site != n.Site || !public(ctx, e, now, false) {
 					continue
 				}
 				url, err := c.entryURL(ctx, e, indexes)

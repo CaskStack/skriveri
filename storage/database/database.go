@@ -156,6 +156,13 @@ func WithConnection(name string) Option {
 	return func(r *Entries) { r.connection = name }
 }
 
+// WithContentChanged calls fn after a change to an entry, term or global
+// value commits. Changes inside rolled-back transactions and private
+// working copies do not call it. fn must be safe for concurrent use.
+func WithContentChanged(fn func()) Option {
+	return func(r *Entries) { r.contentChanged = fn }
+}
+
 // WithClock sets the function that supplies the current time for
 // timestamps. By default it is the application's clock (date.Now), so
 // tests that travel in time move Skriveri's timestamps too, or time.Now
@@ -167,12 +174,13 @@ func WithClock(now func() time.Time) Option {
 // Entries is the database entry repository. It implements
 // [storage.EntryRepository]; its methods are safe for concurrent use.
 type Entries struct {
-	collections storage.CollectionRepository
-	blueprints  storage.BlueprintRepository
-	types       *content.FieldTypes
-	builtins    *content.FieldTypes
-	connection  string
-	now         func() time.Time
+	collections    storage.CollectionRepository
+	blueprints     storage.BlueprintRepository
+	types          *content.FieldTypes
+	builtins       *content.FieldTypes
+	connection     string
+	now            func() time.Time
+	contentChanged func()
 	// planned, when set, is told whether each query and count ran in SQL.
 	// Tests set it.
 	planned func(inSQL bool)
@@ -236,6 +244,19 @@ func (r *Entries) conn(ctx context.Context) (qctx context.Context, d sqlDialect,
 		ctx = db.Connection(ctx, r.connection)
 	}
 	return ctx, sqlDialect{db.From(ctx).Dialect()}, nil
+}
+
+// changed waits for the outermost commit. Resolve the connection first:
+// the application may have supplied a transaction as its default database
+// without binding that connection to the request's context.
+func (r *Entries) changed(ctx context.Context, err error) error {
+	if err != nil || r.contentChanged == nil {
+		return err
+	}
+	return db.AfterCommit(db.From(ctx).Context(ctx), func(context.Context) error {
+		r.contentChanged()
+		return nil
+	})
 }
 
 // clock returns the current time in UTC, truncated to the second.
@@ -670,7 +691,7 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil || n > 0 {
-			return err
+			return r.changed(ctx, err)
 		}
 		// Deleted since it was read: create it again.
 	}
@@ -682,7 +703,7 @@ func (r *Entries) write(ctx context.Context, d sqlDialect, ent *content.Entry, d
 	ent.UpdatedAt = now
 	_, err = db.Exec(ctx, "insert into "+table+" ("+d.columns()+", "+d.q("search")+", "+d.q("search_words")+") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		ent.ID, ent.Collection, ent.Site, originArg, ent.Slug, string(ent.Status), dateArg, data, ent.CreatedAt, ent.UpdatedAt, search, words)
-	return err
+	return r.changed(ctx, err)
 }
 
 // unchanged reports whether saving ent over the stored row old would
@@ -728,5 +749,5 @@ func (r *Entries) Delete(ctx context.Context, id string) error {
 	if n == 0 {
 		return &storage.NotFoundError{Kind: "entry", Key: id}
 	}
-	return nil
+	return r.changed(ctx, nil)
 }

@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the release of Skriveri an application has installed.
-const Version = "0.9.0"
+const Version = "0.10.0"
 
 // The content drivers [Config.Driver] chooses between.
 const (
@@ -118,6 +118,11 @@ type Config struct {
 	// GitEnabled records local Git commits for writes to the built-in
 	// flat-file store. SKRIVERI_GIT_ENABLED sets it, off by default.
 	GitEnabled bool
+	// StaticCacheTTL opts the HTML routes registered by CMS.Routes into
+	// in-process caching for anonymous visitors. Set it only when pages
+	// are public and identical for every guest. SKRIVERI_STATIC_CACHE_SECONDS
+	// sets the lifetime in seconds, zero by default.
+	StaticCacheTTL time.Duration
 	// Watch keeps the flat-file store's index fresh by watching
 	// ContentPath for changes made outside the application, such as a git
 	// pull. SKRIVERI_WATCH sets it, and it is on unless set.
@@ -302,7 +307,8 @@ type CMS struct {
 	// revs is the revision repository; see revisions.go.
 	revs revisionState
 
-	git gitState
+	git    gitState
+	static pageCache
 
 	// forms is the forms' state: field types, connectors, exporters, and
 	// the submission repository; see forms.go.
@@ -332,7 +338,12 @@ func (c *CMS) Config() Config {
 // Register installs Skriveri in an application.
 func (c *CMS) Register(app *laravel.Registrar) error {
 	env := app.Env()
+	seconds := env.Int("SKRIVERI_STATIC_CACHE_SECONDS", 0)
+	if seconds < 0 || int64(seconds) > (1<<63-1)/int64(time.Second) {
+		return fmt.Errorf("skriveri: SKRIVERI_STATIC_CACHE_SECONDS must be a nonnegative number of seconds within the Go duration range")
+	}
 	cfg := Config{
+		StaticCacheTTL:     time.Duration(seconds) * time.Second,
 		ControlPanel:       env.Bool("SKRIVERI_CP_ENABLED", true),
 		ControlPanelPath:   env.String("SKRIVERI_CP_PATH", "/cp"),
 		GitEnabled:         env.Bool("SKRIVERI_GIT_ENABLED", false),
@@ -402,6 +413,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	c.basePath = app.Config().App.BasePath
 	c.revs.reset()
 	c.git.reset()
+	c.ClearStaticCache()
 	c.forms.reset(forms)
 	c.registerForms(app)
 	c.registerPublication(app)

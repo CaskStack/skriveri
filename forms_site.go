@@ -345,6 +345,7 @@ func (fr *formRequest) flash(handle string) formFlash {
 
 // siteForm builds the form handle for the page ctx belongs to.
 func (c *CMS) siteForm(ctx context.Context, handle string) (*SiteForm, error) {
+	markStaticDynamic(ctx)
 	if c.types == nil {
 		return nil, errNotRegistered
 	}
@@ -905,6 +906,7 @@ const defaultSiteSubmissions = 10
 // lists submissions publishes them, which the form's author chose by
 // putting it there.
 func (c *CMS) siteSubmissions(ctx context.Context, handle string, limit int) ([]*SiteSubmission, error) {
+	markStaticDynamic(ctx)
 	form, err := c.findForm(ctx, handle)
 	if errors.Is(err, storage.ErrNotFound) {
 		return nil, c.unknownFormError(ctx, handle)

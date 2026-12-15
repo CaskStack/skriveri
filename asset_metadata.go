@@ -60,6 +60,7 @@ func (c *CMS) SetAssetMetadata(ctx context.Context, p, alt, caption string) (*As
 	if err := c.writeAssetMetadata(ctx, p, m); err != nil {
 		return nil, fmt.Errorf("skriveri: saving metadata for %q: %w", p, err)
 	}
+	c.ClearStaticCache()
 	a.Alt, a.Caption = m.Alt, m.Caption
 	return a, nil
 }
