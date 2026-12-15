@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
+bash scripts/editor/training.sh "$tmp/site" "$1" "$2"
+export EDITOR_PASSWORD=$(openssl rand -hex 20)
+for name in alice bob; do
+    (cd "$tmp/site" && ./site-app user:create "$name@example.test" --password="$EDITOR_PASSWORD")
+done
+(cd "$tmp/site" && exec ./site-app serve) >"$tmp/server.log" 2>&1 &
+pid=$!
+curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/up >/dev/null
+node scripts/editor/journey.cjs | tee "$tmp/result"
+grep -qx 'editor journeys passed: 1' "$tmp/result"

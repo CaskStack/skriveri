@@ -1,0 +1,176 @@
+// Run only against the throwaway site created by run.sh.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const baseURL = 'http://127.0.0.1:8000';
+const button = (p, name) => p.getByRole('button', {name, exact: typeof name === 'string'});
+const field = (p, path) => p.locator('[id="field-' + path + '"]');
+const step = name => console.log('Checking', name);
+
+async function editor(browser, user) {
+    const p = await browser.newPage({baseURL, timezoneId:'UTC', viewport:{width:1440,height:900}});
+    p.setDefaultTimeout(9000);
+    p.on('pageerror', e => console.error(e.message));
+    await p.goto('/cp');
+    await p.locator('#email').fill(user+'@example.test');
+    await p.locator('#password').fill(process.env.EDITOR_PASSWORD);
+    await button(p,'Sign in').click();
+    await p.waitForURL(/\/cp\/?$/);
+    return p;
+}
+
+async function save(p, name) {
+    const submit = name ? button(p,name).first() : p.locator('button[form="entry-form"]');
+    const done = p.waitForResponse(r => r.request().method()==='GET' &&
+        r.request().headers()['x-inertia']==='true' && r.url().includes('/cp/'));
+    await Promise.all([done, submit.click()]);
+    await p.waitForFunction(() => !document.querySelector('button[form="entry-form"]:disabled') ||
+        document.querySelector('#version-review'));
+}
+
+async function run(browser) {
+    step('two signed-in editors and a separate visitor');
+    const a = await editor(browser,'alice'), b = await editor(browser,'bob');
+    const guest = await browser.newPage({baseURL});
+    const path = '/visit-the-vineyard';
+    const title = 'Visit the vineyard';
+    const alt = 'Blue square';
+    async function visit(expected, url=path) {
+        await guest.context().clearCookies();
+        const response = await guest.goto(url);
+        assert.equal(response.status(),expected ? 200 : 404);
+        if (!expected) {
+            assert.ok(!(await guest.locator('body').innerText()).includes('Accessible parking'));
+            return;
+        }
+        assert.equal(await guest.locator('h1').innerText(),expected);
+        assert.match(await guest.locator('article').innerText(),/Accessible parking/);
+        assert.equal(await guest.locator('article img').getAttribute('alt'),alt);
+        await guest.context().clearCookies();
+        const warm = await guest.goto(url);
+        assert.equal(warm.headers()['x-skriveri-cache'],'HIT');
+        assert.equal(await guest.locator('h1').innerText(),expected);
+    }
+    try {
+        step('asset upload, alt text and keyboard focus return');
+        await a.goto('/cp/assets');
+        const png = await a.evaluate(() => {
+            const c = document.createElement('canvas');
+            c.width=c.height=32;
+            const ctx=c.getContext('2d');
+            ctx.fillStyle='blue'; ctx.fillRect(0,0,32,32);
+            return c.toDataURL().split(',')[1];
+        });
+        await a.locator('input[type=file]').setInputFiles({name:'square.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+        const opener=button(a,/^square\.png/).first();
+        await opener.press('Enter');
+        await a.getByLabel('Alt text',{exact:true}).fill(alt);
+        await button(a,'Save details').click();
+        await a.getByText('Asset details saved.').first().waitFor();
+        await a.keyboard.press('Escape');
+        await a.waitForFunction(() => document.activeElement.textContent.includes('square.png') && document.activeElement.tagName==='BUTTON');
+        await visit(null);
+
+        step('keyboard menu reorder and public navigation');
+        await a.goto('/cp/navigation/training/edit');
+        const up = button(a,'Move up').last();
+        await up.focus();
+        await a.keyboard.press('Shift+Tab');
+        await a.keyboard.press('Tab');
+        assert.ok(await up.evaluate(el=>el.matches(':focus-visible') &&
+            (getComputedStyle(el).outlineStyle!=='none'||getComputedStyle(el).boxShadow!=='none')));
+        await up.press('Enter');
+        await save(a,'Save menu');
+        await guest.goto('/about');
+        assert.deepEqual(await guest.locator('nav[aria-label=Main] a').allTextContents(),['Blog','About']);
+
+        step('nested validation and accessible correction');
+        await a.goto('/cp/collections/pages/create');
+        await field(a,'title').fill(title);
+        await a.locator('#entry-slug').fill(path.slice(1));
+        await button(a,'Add block').click();
+        await a.getByRole('menuitem',{name:'Text',exact:true}).click();
+        await save(a);
+        const alert=a.locator('[role=alert][aria-labelledby=error-summary-title]');
+        await alert.waitFor();
+        await a.waitForFunction(()=>document.activeElement.getAttribute('role')==='alert');
+        await alert.getByRole('link').first().press('Enter');
+        await a.waitForFunction(()=>document.activeElement.id==='field-blocks.0.body');
+        await field(a,'blocks.0.body').fill('Accessible parking beside the gate.');
+        await button(a,'Choose a file').click();
+        await button(a,/square\.png/).first().click();
+        await button(a,'Add file').click();
+        await save(a);
+        await a.waitForURL(/\/pages\/[A-Za-z0-9]{26}$/);
+        const edit = a.url();
+        await visit(null);
+        step('narrow layout and preview without public disclosure');
+        for (const width of [390,720]) {
+            await a.setViewportSize({width,height:800});
+            await a.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);
+            await field(a,'title').waitFor();
+        }
+        await a.setViewportSize({width:1440,height:900});
+        await button(a,'Preview').first().click();
+        await a.frameLocator('iframe:not([aria-hidden=true])').getByText(/Accessible parking/).first().waitFor();
+        await visit(null);
+        await a.goto(edit);
+        await a.locator('label[for=entry-status-published]').click();
+        await a.locator('#change-message').fill('Opening edition');
+        await save(a);
+        await visit(title);
+
+        step('concurrent edit and explicit choice');
+        await b.goto(edit);
+        await field(b,'title').fill('Saturday visits');
+        await field(a,'title').fill('Weekend visits');
+        await save(a);
+        await visit('Weekend visits');
+        await save(b);
+        await b.locator('#version-review').waitFor();
+        await visit('Weekend visits');
+        await b.getByRole('radio',{name:/Your edits/}).check();
+        await button(b,'Apply changes to form').click();
+        await save(b);
+        await visit('Saturday visits');
+
+        step('schedule and publish a working copy');
+        await b.getByLabel('Work on a copy').check();
+        await field(b,'title').fill('Open for visits');
+        await b.locator('#publish_at').fill(new Date(Date.now()+86400000).toISOString().slice(0,16));
+        await save(b,'Save and schedule');
+        await button(b,'Publish now').waitFor();
+        await visit('Saturday visits');
+        await save(b,'Publish now');
+        await visit('Open for visits');
+
+        step('redirect and revision restore');
+        await a.goto('/cp/globals/redirects');
+        await button(a,'Add row').click();
+        await field(a,'rules.0.from').fill('/old-visit');
+        await field(a,'rules.0.to').fill(path);
+        await field(a,'rules.0.status').selectOption('302');
+        await save(a,'Save');
+        const redirect=await guest.request.get('/old-visit',{maxRedirects:0});
+        assert.equal(redirect.status(),302);
+        assert.equal(new URL(redirect.headers().location,baseURL).pathname,path);
+        await visit('Open for visits','/old-visit');
+        await b.goto(edit);
+        await button(b,/Opening edition.*Compare and restore/).click();
+        await button(b,'Restore…').click();
+        await button(b,'Restore this version').click();
+        await b.waitForFunction(t=>document.getElementById('field-title')?.value===t,title);
+        await visit(title);
+        await visit(title,'/old-visit');
+    } catch (error) {
+        for(const p of [a,b]) console.log(new URL(p.url()).pathname,
+            (await p.locator('body').innerText()).slice(0,1300),await p.evaluate(()=>document.activeElement.id));
+        throw error;
+    }
+}
+
+(async()=>{
+    const browser=await chromium.launch();
+    console.log('Chromium',browser.version());
+    try { await run(browser); console.log('editor journeys passed: 1'); }
+    finally { await browser.close(); }
+})().catch(error=>{console.error(error);process.exitCode=1;});
