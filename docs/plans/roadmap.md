@@ -58,7 +58,9 @@ The upgrade from v0.5.0 preserved the About entry and starter content. In Chromi
 - [x] Detect stale saves and preserve conflicting drafts across both drivers.
 - [x] Compare two selected revisions in the control panel.
 
-See the [walkthrough and upgrade guide](../working-copies.md).
+Released [v0.7.0](https://github.com/CaskStack/skriveri/releases/tag/v0.7.0) at `44613ab4`. The [candidate](https://github.com/CaskStack/skriveri/actions/runs/49453295294) at `59723588` had the same Git tree. All 233 panel tests, starter checks and race tests passed, including migration replay on SQLite, PostgreSQL, MySQL and MariaDB.
+
+The v0.6.0 upgrade applied one migration and preserved the About entry and content files. A scheduled update ran exactly once. Chromium verified draft isolation, scheduling, mobile publication, revision comparison and discard with flat files and SQLite. See the [walkthrough and upgrade guide](../working-copies.md).
 
 ## How the work is run
 
