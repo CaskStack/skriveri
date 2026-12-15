@@ -24,9 +24,13 @@ The ten-minute timeout was cumulative across a package. In the merged build the 
 ### v0.4.0 — Structural content
 
 - [x] Sprint 3 delivers ordered menus of entry references and URLs, custom item data, keyboard and drag ordering, permission checks, CLI, MCP and public rendering.
-- [ ] Sprint 4 adds opt-in page trees, nested routing and breadcrumbs.
-- [ ] Test moves, cycles, slug collisions, unpublished entries and missing references on both drivers. Keep existing flat routes unchanged by default.
-- [ ] Exercise the same operations through the panel, CLI and MCP. Verify keyboard reordering, enforcement of permissions and the reference site's navigation.
+- [x] Sprint 4 adds opt-in page trees, nested routing and breadcrumbs.
+- [x] Test moves, cycles, slug collisions, unpublished entries and missing references on both drivers. Keep existing flat routes unchanged by default.
+- [x] Exercise the same operations through the panel, CLI and MCP. Verify keyboard reordering, enforcement of permissions and the reference site's navigation.
+
+[Sprint 4](https://github.com/CaskStack/skriveri/pull/13) tested Core `f8dd9a93` with Pro `7beeeb10` and the reference website `5de734a5`. The local race suite and all 214 panel tests passed. The [candidate CI run](https://github.com/CaskStack/skriveri/actions/runs/49428355379) covers the starter, panel bundle and database drivers. A separate upgrade from v0.3.2 preserved the About entry and the complete starter content directory.
+
+The [Chrome check](https://github.com/CaskStack/skriveri-website/actions/runs/49428483411) moved Agents beneath Rendering, changed sibling order by keyboard and restored the flat address. It checked the menu, sidebar, breadcrumbs and Markdown copy in a disposable installation. See [page trees](../page-trees.md) for setup and rollback.
 
 ### v0.5.0 — Public beta promotion
 
@@ -55,7 +59,7 @@ In order, except that live preview (4) was built straight after structured conte
 | # | Feature | What it is | Size | Needs | Lead tier |
 |---|---|---|---|---|---|
 | 1 | **Structured content fields** (done) | `group`, `grid`, and `replicator` field types: nested and repeatable field values, so editors compose pages from blocks. | L | nothing | opus core, sonnet surfaces |
-| 2 | **Navigation and page trees** | Editor-managed menus (a nav is a tree of links to entries or URLs), and an ordered parent/child structure for a collection, with nested URLs. | M | 1 (a nav item's extra fields are a group) | opus storage, sonnet surfaces |
+| 2 | **Navigation and page trees** (done) | Editor-managed menus (a nav is a tree of links to entries or URLs), and an ordered parent/child structure for a collection, with nested URLs. | M | 1 (a nav item's extra fields are a group) | opus storage, sonnet surfaces |
 | 3 | **Asset metadata and image transforms** | Alt text and captions per asset, rename and move, and resized images on demand with a cache. Already listed in "What's next". | M | nothing | sonnet |
 | 4 | **Live preview** (done) | The public page for an entry rendered from unsaved values, beside the editor. | M | 1 (so blocks preview) | sonnet |
 | 5 | **Blueprint editor and fieldsets** | Edit blueprints, collections, and global sets in the panel; reusable field groups imported into blueprints. Reuses the form builder. | L | 1 | sonnet, opus review |
