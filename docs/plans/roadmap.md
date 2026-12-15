@@ -6,7 +6,7 @@
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**Start with v0.13.0.** Address concurrent edits and public field selection together, while changing these contracts is still practical. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
+**Next up is v0.14.0.** With [content integrity](#protect-edits-and-public-output) shipped, prove upgrades and recovery on populated sites. Freeze the public interfaces after the recovery and editor work has exercised them. Test the release candidate on real sites.
 
 | Proposed release | Accountable lead | Completion evidence |
 | --- | --- | --- |
@@ -33,12 +33,14 @@ Reviewed [main at d78a116](https://github.com/CaskStack/skriveri/tree/d78a1165b4
 
 ## Protect edits and public output
 
-**v0.13.0 · First sprint.** Run the first two workstreams in parallel. Agree on the error shape and migration examples before connecting the panel and clients.
+**v0.13.0 · Released as a [public beta](https://github.com/CaskStack/skriveri/releases/tag/v0.13.0).** See the [client and feed upgrade guide](../content-integrity.md).
 
-- [ ] **Storage and service layer.** First write a failing test with two clients reading the same entry or global. Submit within one second, changing both the same field and different fields. Add an opaque revision token checked atomically with the write. Use the supported single writer for flat files and separate connections for databases. Include redirects, publish versus live save, and a delayed scheduled copy. Require an explicit policy for unconditional Go writes. Document the limits of direct filesystem edits.
-- [ ] **Public API.** Introduce explicit nested field selection or a reviewed schema snapshot. Add a child to an exposed group, grid and replicator in list and detail fixtures. Require unchanged output until approved. Give v0.12 users a way to list existing exposure, preserve intended fields and see a diff before switching. Document any compatibility mode and its removal date.
-- [ ] **Panel, CLI and MCP.** Route writes through the same service. Return a typed conflict, keep the losing editor's input, show the current version and offer comparison and deliberate reapplication. Scripts must distinguish conflict from validation errors without parsing prose. Specify how old clients without a token upgrade.
-- [ ] **Acceptance.** Run the race cases on both drivers. One protected write wins and the other reports a conflict without changing live content or discarding the draft. Reapplication preserves both intended changes. Verify that a stale publish and a denied actor cannot bypass the checks. Test anonymous, authenticated, preview and cross-site reads against the same public fixtures.
+[CI](https://github.com/CaskStack/skriveri/actions/runs/49620083210) passed on `eb7677a` with the same tree as `b056d6f`. The published module matched the tagged files. The v0.12 About page and redirect data survived upgrades on flat files and SQLite. Two Chromium sessions verified reapplication of independent edits and explicit choices for competing redirect rules on both drivers. Local Pro tests passed after updating test clients to send versions.
+
+- [x] **Storage and service layer.** First write a failing test with two clients reading the same entry or global. Submit within one second, changing both the same field and different fields. Add an opaque revision token checked atomically with the write. Use the supported single writer for flat files and separate connections for databases. Include redirects, publish versus live save, and a delayed scheduled copy. Require an explicit policy for unconditional Go writes. Document the limits of direct filesystem edits.
+- [x] **Public API.** Introduce explicit nested field selection or a reviewed schema snapshot. Add a child to an exposed group, grid and replicator in list and detail fixtures. Require unchanged output until approved. Give v0.12 users a way to list existing exposure, preserve intended fields and see a diff before switching. Document any compatibility mode and its removal date.
+- [x] **Panel, CLI and MCP.** Route writes through the same service. Return a typed conflict, keep the losing editor's input, show the current version and offer comparison and deliberate reapplication. Scripts must distinguish conflict from validation errors without parsing prose. Specify how old clients without a token upgrade.
+- [x] **Acceptance.** Run the race cases on both drivers. One protected write wins and the other reports a conflict without changing live content or discarding the draft. Reapplication preserves both intended changes. Verify that a stale publish and a denied actor cannot bypass the checks. Test anonymous, authenticated, preview and cross-site reads against the same public fixtures.
 
 See the [v0.12 performance and interface baseline](baseline-012.md).
 
