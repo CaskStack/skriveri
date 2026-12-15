@@ -208,7 +208,7 @@ func TestAFormTakesAsManySubmissionsAsItsLimitPerPeriod(t *testing.T) {
 		s.saveForm(t, "free", "fields:\n  - {handle: name, type: text}\nconnections:\n  fake:\n    - {id: conn1}\n")
 
 		// Wednesday, March 10, 2027.
-		s.TravelTo(time.Date(2027, 3, 10, 12, 0, 0, 0, time.UTC))
+		s.TravelTo(time.Date(2027, 3, 10, 12, 0, 0, 0, time.Local))
 		submit := func(form string) error {
 			_, err := s.cms.SubmitForm(s.ctx(), form, named("x"))
 			return err
@@ -237,19 +237,19 @@ func TestAFormTakesAsManySubmissionsAsItsLimitPerPeriod(t *testing.T) {
 		}
 
 		// The next day, only the daily limit has passed.
-		s.TravelTo(time.Date(2027, 3, 11, 0, 5, 0, 0, time.UTC))
+		s.TravelTo(time.Date(2027, 3, 11, 0, 5, 0, 0, time.Local))
 		if err := submit("daily"); err != nil {
 			t.Errorf("daily, next day: %v", err)
 		}
 		refused("weekly")
 		refused("monthly")
 		// The next Monday starts a new week.
-		s.TravelTo(time.Date(2027, 3, 15, 0, 5, 0, 0, time.UTC))
+		s.TravelTo(time.Date(2027, 3, 15, 0, 5, 0, 0, time.Local))
 		if err := submit("weekly"); err != nil {
 			t.Errorf("weekly, next week: %v", err)
 		}
 		refused("monthly")
-		s.TravelTo(time.Date(2027, 4, 1, 0, 5, 0, 0, time.UTC))
+		s.TravelTo(time.Date(2027, 4, 1, 0, 5, 0, 0, time.Local))
 		if err := submit("monthly"); err != nil {
 			t.Errorf("monthly, next month: %v", err)
 		}
@@ -512,7 +512,7 @@ func TestADateBoundedByTodayUsesTheApplicationsClock(t *testing.T) {
   - {handle: arrival, type: date, required: true, config: {min: today}}
   - {handle: birthday, type: date, config: {max: today}}
 `)
-		s.TravelTo(time.Date(2027, 3, 10, 22, 0, 0, 0, time.UTC))
+		s.TravelTo(time.Date(2027, 3, 10, 22, 0, 0, 0, time.Local))
 		in := func(arrival, birthday string) skriveri.FormInput {
 			d := map[string]any{"arrival": arrival}
 			if birthday != "" {
@@ -534,7 +534,7 @@ func TestADateBoundedByTodayUsesTheApplicationsClock(t *testing.T) {
 			t.Errorf("tomorrow: %v", err)
 		}
 		// A day later, the same dates mean something else.
-		s.TravelTo(time.Date(2027, 3, 11, 1, 0, 0, 0, time.UTC))
+		s.TravelTo(time.Date(2027, 3, 11, 1, 0, 0, 0, time.Local))
 		if err := submit("2027-03-10", ""); !slices.Equal(fieldRules(err), []string{"arrival:min"}) {
 			t.Errorf("a day later: %v", err)
 		}

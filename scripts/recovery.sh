@@ -25,6 +25,9 @@ phase() {
 }
 
 go test -c -o "$tmp/candidate" .
+for zone in UTC America/Los_Angeles; do
+    TZ=$zone "$tmp/candidate" -test.run '^Test(AFormTakesAsManySubmissionsAsItsLimitPerPeriod|ADateBoundedByTodayUsesTheApplicationsClock|WorkingCopySchedule|AFormClosesAtItsCloseDate)$'
+done
 for version in v0.12.0 v0.13.0; do
     src="$tmp/$version"
     mkdir "$src"

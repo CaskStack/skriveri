@@ -106,3 +106,52 @@ func TestImportInvalidValuesLeaveDestinationEmpty(t *testing.T) {
 		}
 	})
 }
+
+func TestImportConflictingRevisionPrecedesContentWrites(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		source := revisionSite(t, nil)
+		e := source.post(t, "example", "Original", content.StatusDraft)
+		snapshot := t.TempDir()
+		source.Command("skriveri:export " + snapshot + " --with-revisions").AssertSuccessful()
+		destination := revisionSite(t, nil, driver...)
+		history, err := destination.cms.RevisionStore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		revision := source.revisions(t, content.EntrySubject("blog", e.ID))[0].Clone()
+		revision.Message = "Different history"
+		if err := history.Add(destination.ctx(), revision); err != nil {
+			t.Fatal(err)
+		}
+		destination.Command("skriveri:import " + snapshot + " --with-revisions").AssertExitCode(1).AssertErrorOutputContains(revision.ID)
+		if n, err := destination.cms.CountEntries(destination.ctx(), content.NewQuery("blog")); err != nil || n != 0 {
+			t.Fatalf("entries %d: %v", n, err)
+		}
+	})
+}
+
+func TestImportRefusesSlugSwapBeforeWriting(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		dst := newSite(t, driver...)
+		a := dst.post(t, "first", "One", content.StatusDraft)
+		b := dst.post(t, "second", "Two", content.StatusDraft)
+		src := newSite(t)
+		st, err := src.cms.Store()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Slug, b.Slug = b.Slug, a.Slug
+		for _, e := range []*content.Entry{a, b} {
+			if err := st.Entries().Save(src.ctx(), e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan := decode[importReport](t, dst.Command("skriveri:import "+src.dir+" --json").AssertExitCode(1))
+		if len(plan.Conflicts) != 2 {
+			t.Fatalf("conflicts: %v", plan.Conflicts)
+		}
+		if got, err := dst.cms.Entry(dst.ctx(), a.ID); err != nil || got.Slug != "first" {
+			t.Fatalf("changed destination: %v, %v", got, err)
+		}
+	})
+}

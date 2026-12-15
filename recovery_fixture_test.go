@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -88,6 +89,9 @@ func TestRecoveryFixture(t *testing.T) {
 		recoveryCheck(t, err)
 	}
 	recoveryManifest(t, s, root, phase, due)
+	if r, err := cms.FormRestriction(ctx, "apply", false); err != nil || r != nil {
+		t.Fatalf("application should be open at %v: %v %v", now, r, err)
+	}
 	s.Get("/pages/guide/start").AssertOK().AssertSee("Welcome").AssertSee("/pages/guide/start").AssertDontSee("Scheduled")
 	s.Get("/pages/private").AssertNotFound()
 	s.WithoutRedirects().Get("/pages/old").AssertStatus(301).AssertHeader("Location", "/pages/guide/start")
@@ -113,6 +117,14 @@ func TestRecoveryFixture(t *testing.T) {
 		recoveryCheck(t, err)
 		draft.Data["title"] = "Still private"
 		s.save(t, draft)
+		if r, err := cms.FormRestriction(ctx, "apply", false); err != nil || r == nil || r.Code() != skriveri.CodeFormClosed {
+			t.Fatalf("application should be closed at %v: %v %v", due, r, err)
+		}
+		_, err = cms.SubmitForm(ctx, "apply", skriveri.FormInput{Data: map[string]any{"name": "Grace"}})
+		var refusal *skriveri.FormRestrictedError
+		if !errors.As(err, &refusal) || refusal.Code() != skriveri.CodeFormClosed {
+			t.Fatalf("late submission: %v", err)
+		}
 		s.Get("/pages/private").AssertNotFound()
 	}
 	t.Logf("recovery phase %s passed", phase)
@@ -144,7 +156,9 @@ fields:
         fields:
           - {handle: body, type: markdown}
 `)
-	writeFile(t, dir, "forms/apply.yaml", uploadYAML+`connections:
+	writeFile(t, dir, "forms/apply.yaml", uploadYAML+`access:
+  close_at: 2026-11-01T01:30:00-08:00
+connections:
   email:
     - id: ops
       to: [ops@example.invalid]
@@ -241,5 +255,8 @@ func recoveryManifest(t *testing.T, s *site, root, phase string, due time.Time) 
 			t.Fatalf("manifest mismatch, got %s, expected %s", manifest, expected)
 		}
 	}
-	t.Logf("recovered submission %s, manifest SHA256 %x", subs[0].ID, sha256.Sum256(manifest))
+	if !subs[0].CreatedAt.Equal(due.Add(-time.Hour)) {
+		t.Fatalf("wrong submission timestamp %v", subs[0].CreatedAt)
+	}
+	t.Logf("recovered submission %s at %s, manifest SHA256 %x", subs[0].ID, subs[0].CreatedAt.Format(time.RFC3339), sha256.Sum256(manifest))
 }
