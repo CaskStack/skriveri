@@ -37,6 +37,13 @@ func Options() laravel.Options {
 		cfg.Authorize = func(r *web.Request) (bool, error) {
 			return models.CurrentUser(r) != nil, nil
 		}
+		cfg.User = func(r *web.Request) (skriveri.User, error) {
+			user := models.CurrentUser(r)
+			if user == nil {
+				return skriveri.User{}, nil
+			}
+			return skriveri.User{ID: auth.ID(r), Name: user.Name, Email: user.Email}, nil
+		}
 	})
 
 	return laravel.Options{

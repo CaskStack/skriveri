@@ -68,6 +68,7 @@ package flatfile
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -174,7 +175,8 @@ type Store struct {
 
 	// writeMu serialises writes and reloads, so the files and the index
 	// change together.
-	writeMu sync.Mutex
+	writeMu        sync.Mutex
+	contentWritten func(context.Context, ...string)
 	// mu guards idx. Writers hold writeMu and take mu only to change idx.
 	mu  sync.RWMutex
 	idx *index

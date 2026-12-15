@@ -114,11 +114,12 @@ func (r formRepo) Save(ctx context.Context, f *content.Form) error {
 		return err
 	}
 	path := s.formPath(handle)
+	before := s.configSnapshot(path)
 	if err := content.WriteFileAtomic(path, data); err != nil {
 		return &content.ConfigError{Kind: content.KindForm, Handle: f.Handle, File: path, Err: err}
 	}
 
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 func (r formRepo) Delete(ctx context.Context, handle string) error {
@@ -135,9 +136,11 @@ func (r formRepo) Delete(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(s.formPath(handle)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	path := s.formPath(handle)
+	before := s.configSnapshot(path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("skriveri: cannot delete form %q: %w", handle, err)
 	}
 
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }

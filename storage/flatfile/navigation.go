@@ -77,10 +77,11 @@ func (r navigationRepo) Save(ctx context.Context, n *content.Navigation) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	path := s.siteConfigPath("navigation", n.Handle, n.Site)
+	before := s.configSnapshot(path)
 	if err := s.writeSiteConfig("navigation", n.Handle, n.Site, data); err != nil {
 		return &content.ConfigError{Kind: content.KindNavigation, Handle: n.Handle, File: path, Err: err}
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 func plainNavigationData(items []content.NavigationItem) {
@@ -100,8 +101,10 @@ func (r navigationRepo) Delete(ctx context.Context, handle, site string) error {
 	if _, ok := s.idx.navigations[siteConfigKey{handle, site}]; !ok {
 		return &storage.NotFoundError{Kind: content.KindNavigation, Key: handle}
 	}
+	path := s.siteConfigPath("navigation", handle, site)
+	before := s.configSnapshot(path)
 	if err := s.removeSiteConfig("navigation", handle, site); err != nil {
 		return fmt.Errorf("skriveri: cannot delete navigation %q in site %q: %w", handle, site, err)
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }

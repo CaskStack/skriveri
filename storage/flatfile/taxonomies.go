@@ -398,10 +398,11 @@ func (r taxonomyRepo) Save(ctx context.Context, t *content.Taxonomy) error {
 	if err != nil {
 		return err
 	}
+	before := s.configSnapshot(path)
 	if err := content.SaveTaxonomy(path, t); err != nil {
 		return err
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 func (r taxonomyRepo) Delete(ctx context.Context, handle string) error {
@@ -421,10 +422,11 @@ func (r taxonomyRepo) Delete(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
+	before := s.configSnapshot(path)
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("skriveri: cannot delete taxonomy %q: %w", handle, err)
 	}
-	return s.reloadLocked()
+	return s.reloadAfterWrite(ctx, path, before)
 }
 
 // termRepo implements storage.TermRepository.
@@ -535,6 +537,7 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 	idx.warn(path, p.warnings...)
 	s.mu.Unlock()
 	t.CreatedAt, t.UpdatedAt = term.CreatedAt, term.UpdatedAt
+	s.written(ctx, path)
 	return nil
 }
 
@@ -559,5 +562,6 @@ func (r termRepo) Delete(ctx context.Context, taxonomy, slug string) error {
 	delete(s.idx.terms[taxonomy], slug)
 	delete(s.idx.problems, rec.path)
 	s.mu.Unlock()
+	s.written(ctx, rec.path)
 	return nil
 }

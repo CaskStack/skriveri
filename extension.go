@@ -599,9 +599,9 @@ func (f commandFlags) apply(ctx context.Context) (context.Context, error) {
 }
 
 // extendCommands returns the commands with the CommandFlaggers' flags, or
-// as they are when there are none.
+// as they are when neither flags nor Git attribution are needed.
 func (c *CMS) extendCommands(cmds []laravel.Command) []laravel.Command {
-	if len(hooks[CommandFlagger](c)) == 0 {
+	if !c.cfg.GitEnabled && len(hooks[CommandFlagger](c)) == 0 {
 		return cmds
 	}
 	out := make([]laravel.Command, len(cmds))
@@ -654,6 +654,9 @@ func (x *extendedCommand) Run(ctx context.Context, con *console.Console) error {
 		return x.cms.FinishCommand(ctx, con, asJSON, err)
 	}
 
+	if x.cms.cfg.GitEnabled {
+		ctx = context.WithValue(ctx, gitSource{}, "console")
+	}
 	return x.Command.Run(ctx, con)
 }
 
