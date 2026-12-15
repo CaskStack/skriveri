@@ -10,13 +10,13 @@ import (
 // copyPage is how many entries Copy reads from the source at a time.
 const copyPage = 500
 
-// Copy copies every blueprint, collection, taxonomy, global set, form
+// Copy copies every fieldset, blueprint, collection, taxonomy, global set, form
 // definition, navigation, page tree, entry, and term from src to dst, in every site,
 // through the repository interfaces only, so it moves content between any
 // two drivers (for example, flat files to a database and back). It returns
 // the number of entries copied.
 //
-// Blueprints, collections, taxonomies, global set definitions, menus, page trees, and form
+// Fieldsets, blueprints, collections, taxonomies, global set definitions, menus, page trees, and form
 // definitions are saved first, replacing definitions with the same handles
 // in dst; then the stored
 // values of each global set, which an unchanged value in dst leaves as it
@@ -39,14 +39,8 @@ const copyPage = 500
 // entries, a term whose data is unchanged in dst is left as it is, and
 // terms dst has that src does not are left alone.
 func Copy(ctx context.Context, dst, src Store) (int, error) {
-	blueprints, err := src.Blueprints().All(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("skriveri: copy: cannot list blueprints: %w", err)
-	}
-	for _, b := range blueprints {
-		if err := dst.Blueprints().Save(ctx, b); err != nil {
-			return 0, fmt.Errorf("skriveri: copy: cannot save blueprint %q: %w", b.Handle, err)
-		}
+	if err := copyBlueprints(ctx, dst.Blueprints(), src.Blueprints()); err != nil {
+		return 0, err
 	}
 	collections, err := src.Collections().All(ctx)
 	if err != nil {
@@ -162,5 +156,48 @@ func copyForms(ctx context.Context, dst, src Store) error {
 		}
 	}
 
+	return nil
+}
+
+// Copy editable definitions, not the expanded read model. Copy even unused
+// fieldsets so a transfer does not drop part of the site's configuration.
+func copyBlueprints(ctx context.Context, dst, src BlueprintRepository) error {
+	list := src.All
+	var fieldsets map[string]*content.Blueprint
+	if source, ok := src.(BlueprintSources); ok {
+		list = source.Sources
+		sets, err := source.Fieldsets(ctx)
+		if err != nil {
+			return fmt.Errorf("skriveri: copy: cannot list fieldsets: %w", err)
+		}
+		target, ok := dst.(BlueprintSources)
+		if !ok && len(sets) > 0 {
+			return fmt.Errorf("skriveri: copy: destination does not support fieldsets")
+		}
+		fieldsets = make(map[string]*content.Blueprint, len(sets))
+		for _, b := range sets {
+			fieldsets[b.Handle] = b
+			if err := target.SaveFieldset(ctx, b); err != nil {
+				return fmt.Errorf("skriveri: copy: cannot save fieldset %q: %w", b.Handle, err)
+			}
+		}
+	}
+	blueprints, err := list(ctx)
+	if err != nil {
+		return fmt.Errorf("skriveri: copy: cannot list blueprints: %w", err)
+	}
+	for _, b := range blueprints {
+		// Sources also exposes unresolved definitions for repair. Skip
+		// these just as All and the import plan do. A fieldset present
+		// only in the destination must never satisfy a missing import.
+		if len(b.Imports) > 0 {
+			if _, err := content.ResolveBlueprint(b, fieldsets); err != nil {
+				continue
+			}
+		}
+		if err := dst.Save(ctx, b); err != nil {
+			return fmt.Errorf("skriveri: copy: cannot save blueprint %q: %w", b.Handle, err)
+		}
+	}
 	return nil
 }

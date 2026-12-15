@@ -51,6 +51,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	panel := route.Prefix(c.cfg.ControlPanelPath).Name("skriveri.").Middleware(mw...)
 
 	panel.Get("/", c.dashboard).Name("dashboard")
+	panel.Get("/structure", c.structureIndex).Name("structure.index")
 	panel.Get("/collections/{collection}", c.entriesIndex).Name("entries.index")
 	panel.Get("/collections/{collection}/tree", c.pageTreeEdit).Name("page-tree.edit")
 	panel.Put("/collections/{collection}/tree", c.pageTreeSave).Name("page-tree.update").Limits(panelContentLimits)
@@ -63,6 +64,7 @@ func (c *CMS) controlPanelRoutes(route *routing.Router, _ *config.Config) {
 	// The relationship field's JSON endpoints. Their paths have one
 	// segment more than an entry's, so no entry ID can shadow them.
 	api := panel.JSON()
+	api.Post("/structure", c.structureSave).Name("structure.save").Limits(panelContentLimits)
 	api.Get("/collections/{collection}/entries/search", c.entriesSearch).Name("entries.search")
 	api.Get("/collections/{collection}/entries/lookup", c.entriesLookup).Name("entries.lookup")
 	c.assetRoutes(panel)
@@ -201,6 +203,7 @@ func (c *CMS) share(r *web.Request) (inertia.Props, error) {
 			"collections": nav,
 			"globals":     c.globalsNav(r),
 			"navigation":  c.navigationVisible(r),
+			"structure":   c.Can(r, StructureAbility()),
 			"assets":      map[string]any{"url": c.cfg.ControlPanelPath + "/assets"},
 			"taxonomies":  c.taxonomyNav(r),
 			"forms":       c.formsNav(r),

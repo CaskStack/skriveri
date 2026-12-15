@@ -42,6 +42,14 @@ Released [v0.5.0](https://github.com/CaskStack/skriveri/releases/tag/v0.5.0) at 
 
 The [reference site check](https://github.com/CaskStack/skriveri-website/actions/runs/49439878166) at `e3ff7f65` used Core `a7bc8461`. Chrome verified a fresh install, upload, thumbnail, shared text, isolated preview, publication, image move and phone layout. The same workflow passed locally on the starter. See the [public beta guide](../public-beta.md) for screenshots, limits, rollback and feedback.
 
+### v0.6.0 — Blueprint editor and fieldsets
+
+- [x] Create and edit blueprints, collections and global sets from Structure, including nested fields and collection sorting.
+- [x] Resolve reusable fieldsets before local fields and preserve source imports during transfers.
+- [x] Use one authorized service for panel, CLI and MCP with stale-save and stored-value checks.
+
+See the [walkthrough and upgrade guide](../structure.md).
+
 ## How the work is run
 
 A lead writes the plan, briefs workers, reviews and merges their branches, and runs the verification. Workers are chosen by what the task needs:
@@ -66,7 +74,7 @@ In order, except that live preview (4) was built straight after structured conte
 | 2 | **Navigation and page trees** (done) | Editor-managed menus (a nav is a tree of links to entries or URLs), and an ordered parent/child structure for a collection, with nested URLs. | M | 1 (a nav item's extra fields are a group) | opus storage, sonnet surfaces |
 | 3 | **Asset metadata and image transforms** (done) | Alt text and captions per asset, rename and move, and resized images on demand with a cache. | M | nothing | sonnet |
 | 4 | **Live preview** (done) | The public page for an entry rendered from unsaved values, beside the editor. | M | 1 (so blocks preview) | sonnet |
-| 5 | **Blueprint editor and fieldsets** | Edit blueprints, collections, and global sets in the panel; reusable field groups imported into blueprints. Reuses the form builder. | L | 1 | sonnet, opus review |
+| 5 | **Blueprint editor and fieldsets** (done) | Edit blueprints, collections, and global sets in the panel; reusable field groups imported into blueprints. Reuses the form builder. | L | 1 | sonnet, opus review |
 | 6 | **Working copies and scheduled publishing** | Draft changes to a published entry; publish at a time. Already listed in "What's next". | M | nothing | opus storage, sonnet surfaces |
 | 7 | **Full-text search** | Database full-text indexes behind the same `Search` field, covering nested text. Already listed. | M | 1 | opus |
 | 8 | **Git integration** | Commit panel and agent changes to the content directory, with the editor as author; flat-file driver only. | S | nothing | sonnet |

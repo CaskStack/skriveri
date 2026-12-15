@@ -545,6 +545,8 @@ func (c *CMS) CreateCollection(ctx context.Context, col *content.Collection, bp 
 	if err := bp.Check(c.types); err != nil {
 		return err
 	}
+	c.structureMu.Lock()
+	defer c.structureMu.Unlock()
 	s, err := c.Store()
 	if err != nil {
 		return err
@@ -554,9 +556,9 @@ func (c *CMS) CreateCollection(ctx context.Context, col *content.Collection, bp 
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
-	if _, err := s.Blueprints().Find(ctx, bp.Handle); err == nil {
+	if err := blueprintAvailable(ctx, s.Blueprints(), bp.Handle); errors.Is(err, errBlueprintTaken) {
 		return &existsError{fmt.Sprintf("skriveri: blueprint %q already exists: choose another handle, or create the collection by hand with blueprint: %s", bp.Handle, bp.Handle)}
-	} else if !errors.Is(err, storage.ErrNotFound) {
+	} else if err != nil {
 		return err
 	}
 	if err := s.Blueprints().Save(ctx, bp); err != nil {

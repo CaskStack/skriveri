@@ -74,6 +74,7 @@ func RunWith(t *testing.T, newStore func(t *testing.T) (storage.Store, context.C
 		}
 	}
 	t.Run("Blueprints", plain(testBlueprints))
+	t.Run("Fieldsets", plain(testFieldsets))
 	t.Run("Navigations", plain(testNavigations))
 	t.Run("PageTrees", plain(testPageTrees))
 	t.Run("Collections", plain(testCollections))

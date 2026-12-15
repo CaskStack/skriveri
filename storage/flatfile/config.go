@@ -99,12 +99,16 @@ func (r blueprintRepo) All(ctx context.Context) ([]*content.Blueprint, error) {
 	}
 	r.s.mu.RLock()
 	defer r.s.mu.RUnlock()
-	out := make([]*content.Blueprint, 0, len(r.s.idx.blueprints))
-	for _, b := range r.s.idx.blueprints {
+	return blueprintCopies(r.s.idx.blueprints), nil
+}
+
+func blueprintCopies(defs map[string]*content.Blueprint) []*content.Blueprint {
+	out := make([]*content.Blueprint, 0, len(defs))
+	for _, b := range defs {
 		out = append(out, b.Clone())
 	}
 	slices.SortFunc(out, func(a, b *content.Blueprint) int { return cmp.Compare(a.Handle, b.Handle) })
-	return out, nil
+	return out
 }
 
 func (r blueprintRepo) Find(ctx context.Context, handle string) (*content.Blueprint, error) {
@@ -128,11 +132,15 @@ func (r blueprintRepo) Save(ctx context.Context, b *content.Blueprint) error {
 		return errors.New("skriveri: cannot save a nil blueprint")
 	}
 	s := r.s
-	if err := b.Check(s.types); err != nil {
-		return err
-	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	resolved, err := content.ResolveBlueprint(b, s.idx.fieldsets)
+	if err != nil {
+		return err
+	}
+	if err := resolved.Check(s.types); err != nil {
+		return err
+	}
 	path, err := s.writableBlueprintPath(b.Handle)
 	if err != nil {
 		return err
@@ -150,7 +158,7 @@ func (r blueprintRepo) Delete(ctx context.Context, handle string) error {
 	s := r.s
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	if _, ok := s.idx.blueprints[handle]; !ok {
+	if _, ok := s.idx.sources[handle]; !ok {
 		return &storage.NotFoundError{Kind: "blueprint", Key: handle}
 	}
 	var users []string

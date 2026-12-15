@@ -12,6 +12,7 @@ The server's tools call the same service layer as the control panel and the cons
 - [Patching values](#patching-values)
 - [Previewing a change](#previewing-a-change)
 - [Page trees](#page-trees)
+- [Blueprints and fieldsets](#blueprints-and-fieldsets)
 - [Navigation](#navigation)
 - [Forms](#forms)
 - [Resources](#resources)
@@ -156,6 +157,8 @@ The server tells the agent how to work when it connects: call `list_collections`
 | --- | --- | --- |
 | `list_collections` | none | `{collections: [{handle, title, dated, route, blueprint, count}]}` |
 | `get_collection` | `collection` | `{collection: {handle, title, dated, route, blueprint, count, default_order}, blueprint: {handle, title, fields: [{handle, type, display, instructions, required, config, fields?, sets?}]}, schema}`. `fields` (a group's or grid's) and `sets` (a replicator's, each `{handle, display, instructions, fields}`) hold the child fields of a [structured field](#structured-content). `schema` is the JSON Schema (draft 2020-12) an entry's `data` must satisfy. |
+| `get_structure` | none | `{version, field_types, definitions}` with [unexpanded source definitions](#blueprints-and-fieldsets) |
+| `save_structure` | `version`, `definition`, optional `create` (default false) | The refreshed catalog after saving one complete definition |
 | `list_entries` | `collection`, and optionally `status` (`draft` or `published`), `search` (ignoring case: the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `where: [{field, op, value}]`, `order_by: [{field, dir}]`, `limit` (1 to 100, 25 unless set), `offset` | `{collection, entries: [{id, slug, title, status, scheduled, date, updated_at}], total, limit, offset, has_more}` |
 | `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, data}}` |
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date`, `message` | `{entry}` as `get_entry` returns it |
@@ -486,6 +489,52 @@ items=$(laravel skriveri:tree guides --json | jq -c '.items')
 laravel skriveri:tree:save guides --items="$items" --json
 ```
 
+## Blueprints and fieldsets
+
+Use `get_collection` for the fields an entry accepts. It resolves imports and includes a JSON Schema. To edit configuration, call `get_structure`. Both structure tools require `manage blueprints` because definitions are shared across sites. Read-only servers omit `save_structure`.
+
+The catalog lists the registered `field_types` and each definition by `kind` and `handle`. Copy the current `version` into each `save_structure` call. Include `create: true` for a new definition. Omit it to replace an existing one. Send the entire source definition, including settings and field order you want to keep. A fieldset change affects every importing blueprint.
+
+For example, create a reusable fieldset with the current catalog version.
+
+```json
+{
+  "version": "<version from get_structure>",
+  "create": true,
+  "definition": {
+    "kind": "fieldset",
+    "handle": "seo",
+    "title": "Search",
+    "fields": [{"handle": "summary", "type": "text", "config": {"max_length": 150}}]
+  }
+}
+```
+
+Use the version returned by that save for the next call.
+
+```json
+{
+  "version": "<version from save_structure>",
+  "create": true,
+  "definition": {
+    "kind": "blueprint",
+    "handle": "article",
+    "title": "Article",
+    "imports": ["seo"],
+    "fields": [{"handle": "headline", "type": "text", "required": true}]
+  }
+}
+```
+
+A blueprint expands its `imports` in order before its local `fields`. Keep the handles in `imports` when editing. Copying the expanded fields into the source as well would duplicate them. Fieldsets cannot import other fieldsets. For a `collection` or `global`, set `blueprint` to an existing blueprint handle. Preserve existing `sites`. Restart the application after changing public routes.
+
+The console uses the same definitions and returns the same catalog with `--json`. Replace the version placeholder with the actual value before running the save.
+
+```bash
+laravel skriveri:structure --json
+laravel skriveri:structure:save --create --version='<current version>' --definition='{"kind":"collection","handle":"articles","title":"Articles","blueprint":"article"}' --json
+```
+
 ## Navigation
 
 Call `get_navigation` before changing a menu. Send the complete tree to `save_navigation`, including any children and custom `data` you want to keep. Passing `[]` clears the menu. Omitting `items` fails. A menu can have up to 500 items across eight levels.
@@ -549,6 +598,8 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `validation_failed` | The entry is invalid. Every problem is listed at once: the entry's own attributes (`slug`, `status`, `date`) and its data alike. | `collection`, `entry` (its ID or slug, or `null` when it has neither yet), `blueprint`, and `errors: [{field, rule, message, path?, params?}]`, where `message` says what a valid value looks like, `params` holds the rule's limits, such as `{"max": 200}` for `max_length`, and `path` is a nested field's `field` split into its segments (see [Structured content](#structured-content)). |
 | `collection_not_found` | No collection has that handle. | `collection`, and `collections`, the handles that exist. |
 | `entry_not_found` | No entry has that ID, or that slug in the collection. | `key` |
+| `structure_conflict` | Another change made this catalog version stale. | Call `get_structure` again and reconcile both changes before retrying. |
+| `structure_invalid` | The definition or operation is invalid. | Check the message and the current source definitions. |
 | `navigation_not_found` | No menu has that handle on the active site. | `handle`. Use `list_navigations` to check the available menus. |
 | `global_not_found` | No global set has that handle. | `global`, and `globals`, the handles that exist. |
 | `revision_not_found` | No revision has that ID; it may have been pruned. | `revision` |
@@ -608,7 +659,7 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 
 - **Off by default.** The HTTP route answers only when `SKRIVERI_MCP_ENABLED` is on, and then only to requests with the token. The stdio command runs only where someone can already run your application's commands.
 - **A long secret.** The token must be at least 32 characters, travels as a bearer token, and is compared in constant time. Rotate it by changing `SKRIVERI_MCP_TOKEN` and restarting.
-- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `patch_entry`, `delete_entry`, `preview_entry`, `end_preview`, `upload_asset`, `delete_asset`, `move_asset`, `set_asset_metadata`, `asset_variant`, `save_term`, `rename_term`, `delete_term`, `save_page_tree`, `move_page`, `save_navigation`, `delete_navigation`, `update_global`, `patch_global`, `restore_revision`, `save_form`, `delete_form`, `mark_submission`, and `delete_submission` altogether (`get_page_tree`, `list_navigations`, `get_navigation`, `list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, `get_revision`, `list_forms`, `get_form`, `list_form_field_types`, `list_submissions`, and `get_submission` stay): the agent never sees them.
+- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `patch_entry`, `delete_entry`, `preview_entry`, `end_preview`, `upload_asset`, `delete_asset`, `move_asset`, `set_asset_metadata`, `asset_variant`, `save_term`, `rename_term`, `delete_term`, `save_page_tree`, `move_page`, `save_structure`, `save_navigation`, `delete_navigation`, `update_global`, `patch_global`, `restore_revision`, `save_form`, `delete_form`, `mark_submission`, and `delete_submission` altogether (`get_structure`, `get_page_tree`, `list_navigations`, `get_navigation`, `list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, `get_revision`, `list_forms`, `get_form`, `list_form_field_types`, `list_submissions`, and `get_submission` stay): the agent never sees them.
 - **No server files.** `upload_asset` takes the file's bytes in the call; no tool reads a path on the server's disk, and asset paths can't climb out of the assets root or reach hidden files.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.

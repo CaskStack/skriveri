@@ -117,7 +117,7 @@ type Problem struct {
 type Options struct {
 	// ReadOnly leaves out the tools that change content (create_entry,
 	// update_entry, patch_entry, delete_entry, upload_asset, delete_asset,
-	// set_asset_metadata, move_asset, asset_variant,
+	// set_asset_metadata, move_asset, asset_variant, save_structure,
 	// update_global, patch_global, restore_revision, save_form, delete_form,
 	// mark_submission, delete_submission, and the extensions' tools that
 	// write), and the preview tools, so an agent can read but not write.
@@ -205,6 +205,11 @@ func instructions(readOnly bool) string {
 New entries are drafts unless you pass status "published"; publish only when you are asked to.
 `)
 	}
+	b.WriteString("\nFor schema administration, get_structure lists source definitions, reusable fieldsets and the current catalog version.")
+	if !readOnly {
+		b.WriteString(" Only change configuration when asked. Use save_structure with this version and one complete definition. Pass create=true only to add a new definition. On structure_conflict read again and reconcile changes.")
+	}
+	b.WriteString("\n")
 	b.WriteString(`
 Assets are uploaded files, such as images and PDFs. An entry's assets field holds their paths, relative to the assets root, such as "images/cover.jpg". list_assets lists a folder's files with their public URLs.`)
 	if !readOnly {

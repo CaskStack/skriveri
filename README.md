@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 0.5.0 is a public beta.** [Try it on the starter site](docs/public-beta.md), [review the upgrade notes and limits](docs/public-beta.md#upgrade-from-v040) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 0.6.0 is a public beta.** [Try the blueprint editor and reusable fieldsets](docs/structure.md), [review upgrade notes and limits](docs/structure.md#upgrade-from-v050) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -12,6 +12,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Who can use the control panel](#who-can-use-the-control-panel)
 - [Extensions](#extensions)
 - [Content files](#content-files)
+- [Blueprint editor and fieldsets](docs/structure.md)
 - [Structured content](#structured-content)
 - [Live preview](#live-preview)
 - [Navigation](#navigation)
@@ -415,7 +416,7 @@ laravel skriveri:export content-export
 
 The optional `forms`, `navigations` and `page_trees` counts in transfer JSON report definitions copied between directories, including planned copies on a dry run. Submissions and asset files need separate backups.
 
-Export writes every collection, blueprint, form definition, and entry to the directory, creating it if needed, so it is a complete content directory; to return to flat files, export to `content` (with the database driver active), then set `SKRIVERI_DRIVER=flatfile`. Import copies another directory's collections and blueprints too, replacing those with the same handles (the active content directory's own files are never rewritten), and refuses, changing nothing, when an entry's slug is already used by a different entry; it names both. Both keep each entry's ID, slug, status, date, data, and `created_at`, but **`updated_at` becomes the time of the copy** for every entry written. Entries in the destination that the source lacks are left alone.
+Export writes every collection, blueprint, reusable fieldset, form definition, and entry to the directory, creating it if needed, so it is a complete content directory; to return to flat files, export to `content` (with the database driver active), then set `SKRIVERI_DRIVER=flatfile`. Import copies another directory's collections and blueprints too, replacing those with the same handles (the active content directory's own files are never rewritten), and refuses, changing nothing, when an entry's slug is already used by a different entry; it names both. Both keep each entry's ID, slug, status, date, data, and `created_at`, but **`updated_at` becomes the time of the copy** for every entry written. Entries in the destination that the source lacks are left alone.
 
 ## Assets
 
@@ -464,6 +465,8 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:tree {collection}` | Lists the active site’s ordered pages. | `{collection, site?, items}` |
 | `skriveri:tree:save {collection}` | Replaces the tree with the nested array from `--items`. | `{collection, site?, items}` |
 | `skriveri:page:move {collection} {entry}` | Moves a branch to `--index`, optionally under `--parent`. | `{moved}` |
+| `skriveri:structure` | Lists source definitions and registered types. | `{version, field_types, definitions}` |
+| `skriveri:structure:save` | Saves a complete `--definition` at `--version`. Use `--create` for a new definition. | Updated catalog |
 | `skriveri:collections` | Lists collections with their entry counts. | `[{handle, title, dated, route, blueprint, count}]` |
 | `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--search=text` (the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
 | `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |

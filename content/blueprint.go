@@ -3,6 +3,7 @@ package content
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -91,6 +92,9 @@ type Blueprint struct {
 	Handle string `yaml:"-"`
 	// Title is the blueprint's human-readable name.
 	Title string `yaml:"title,omitempty"`
+	// Imports names reusable fieldsets in order, before local fields. A
+	// resolved blueprint has no imports. See [ResolveBlueprint].
+	Imports []string `yaml:"imports,omitempty"`
 	// Fields lists the blueprint's fields in display order.
 	Fields []Field `yaml:"fields,omitempty"`
 }
@@ -111,6 +115,7 @@ func (b *Blueprint) Clone() *Blueprint {
 		return nil
 	}
 	c := *b
+	c.Imports = slices.Clone(b.Imports)
 	if b.Fields != nil {
 		c.Fields = cloneFields(b.Fields)
 	}
@@ -183,6 +188,15 @@ func (b *Blueprint) Check(types *FieldTypes) error {
 	c := checker{types: types, add: func(format string, args ...any) {
 		cerr.Problems = append(cerr.Problems, fmt.Sprintf(format, args...))
 	}}
+	seen := make(map[string]bool)
+	for _, handle := range b.Imports {
+		if !ValidHandle(handle) {
+			c.add("import %q is invalid: %s", handle, HandleRule)
+		} else if seen[handle] {
+			c.add("fieldset %q is imported more than once; import it only once", handle)
+		}
+		seen[handle] = true
+	}
 	c.fields(b.Fields, "", "", 1, false)
 	if len(cerr.Problems) > 0 {
 		return cerr

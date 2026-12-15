@@ -77,7 +77,7 @@ function ConfigField({ field, value, values, onChange, id, error, formFields, an
     const registered = ['text', 'textarea', 'toggle', 'select', 'integer', 'email'].includes(registryName) ? fieldType(registryName) : undefined;
     const grouped = composite.has(field.type) || (field.type === 'select' && field.config.multiple === true);
     const readOnly = !registered && !['options', 'list', 'number', 'form_addresses', 'form_template'].includes(field.type);
-    const LabelTag = grouped || readOnly || field.type === 'toggle' ? 'span' : 'label';
+    const LabelTag = grouped || readOnly ? 'span' : 'label';
 
     let control;
     switch (field.type) {

@@ -99,6 +99,7 @@ type Ability struct {
 
 - **Entries:** `view` (reading a collection, its blueprint, its entries), `create`, `edit`, `delete`, and `publish`, which every save that publishes, unpublishes, or changes a published entry asks as well as `create` or `edit`. So a context allowed `edit` but not `publish` writes drafts only.
 - **Terms:** `view`, `edit` (saving, renaming, merging), `delete`. **Global values:** `view`, `edit`.
+- **Blueprints** require `manage` for reading or changing Structure, including collections, global sets and reusable fieldsets. Use `skriveri.StructureAbility()` for this site-wide administrative permission.
 - **Assets:** `view`, `upload`, `delete`; **asset folders:** `manage`. **Problems:** `view`.
 - **Collections, global sets, taxonomies:** `create`. **Revisions:** `prune`. **Search:** `reindex` (`skriveri:search:reindex`). Restoring a revision asks what the equivalent save asks.
 - **Live preview:** it asks what saving the entry asks, and nothing of its own (see [Live preview](#live-preview)).

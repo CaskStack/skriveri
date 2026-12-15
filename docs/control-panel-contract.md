@@ -13,6 +13,7 @@ can?: Abilities                             // only when an extension authorizes
 nav: { collections: { handle: string; title: string }[]; globals: { handle: string; title: string }[]; assets: { url: string } }  // assets.url: the Assets page's path, such as "/cp/assets"; globals: see Globals
 nav.taxonomies: { handle: string; title: string }[]  // the taxonomies whose terms the user may view; see Taxonomies
 nav.navigation: boolean // can create or view a menu in this site
+nav.structure: boolean // can manage blueprints, fieldsets, collections and global sets
 nav.forms: { handle: string; title: string }[]  // the forms whose submissions the user may view; see Forms
 errors: Record<string, string>              // Inertia validation errors
 ```
@@ -104,6 +105,8 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 | Method and path | Page | Props |
 | --- | --- | --- |
 | `GET /` | `Dashboard` | `collections: (Collection & { count: number })[]`, `problems: Problem[]` (empty unless the user may view problems), `forms: DashboardForm[]` (see [Forms](#forms)) |
+| `GET /structure` | `Structure/Index` | `structure: StructureCatalog` (see [Structure](#structure)) |
+| `POST /structure` | JSON | returns the updated `StructureCatalog` |
 | `GET /collections/{collection}` | `Entries/Index` | `collection`, `entries: EntrySummary[]`, `filters: { search: string; status: '' \| 'draft' \| 'published' }`, `pagination: { page: number; per_page: number; total: number }` |
 | `GET /collections/{collection}/create` | `Entries/Edit` | `collection`, `blueprint`, `entry: null`, `options`, `preview`, `kept_sets: []` |
 | `POST /collections/{collection}` | redirect to the edit page | |
@@ -114,6 +117,49 @@ An empty date or integer field is sent as `null`; an empty text-like field as `"
 `{entry}` is the entry's ID. When the content can't be read (the store can't open, or the database isn't migrated), the collection and entry pages redirect to the dashboard with an `error` flash instead of failing; the dashboard lists what to fix. The index reads `search`, `status`, and `page` from the query string.
 
 `options` on the edit page describes the relationship (`entries`) fields: `options.entries[path]` is an `EntriesFieldOptions` (see [Relationship fields](#relationship-fields)) with the field's target collections and the entries it already links to. It holds no list of entries to pick from: the field searches for those. `options.terms[path]` is a `TermsFieldOptions` for each `terms` field (see [Taxonomies](#taxonomies)). `options.forms[path]` is a `FormFieldOptions` for each `form` field (see [The form field](#the-form-field)). `path` is the field's **definition path**: the handle for a top-level field, and for a field inside a compound field the path through the handles (see [Options of nested fields](#options-of-nested-fields)). Global set and term pages carry the same `options`.
+
+## Structure
+
+Both routes require `manage blueprints`. Use `nav.structure` for the sidebar link. The configuration is shared across sites.
+
+`GET /structure` renders `Structure/Index`. Its `structure` prop contains editable source definitions. An imported field belongs to its fieldset. The editor keeps that field out of the blueprint’s local `fields` list.
+
+```ts
+type StructureCatalog = {
+  version: string
+  field_types: string[]
+  definitions: StructureDefinition[]
+}
+type StructureDefinition = {
+  kind: 'blueprint' | 'fieldset' | 'collection' | 'global'
+  handle: string
+  title: string
+  fields?: StructureField[]          // blueprint and fieldset
+  imports?: string[]                 // blueprint only, in order before local fields
+  blueprint?: string                 // collection and global set
+  revisions?: boolean
+  revisions_keep?: number
+  sites?: string[]
+  route?: string                     // collection only
+  tree?: boolean
+  dated?: boolean
+  sort?: { field: string; dir?: string }[]
+}
+type StructureField = {
+  handle: string
+  type: string
+  display?: string
+  instructions?: string
+  required?: boolean
+  config?: Record<string, unknown>
+  fields?: StructureField[]
+  sets?: { handle: string; display?: string; instructions?: string; fields: StructureField[] }[]
+}
+```
+
+`POST /structure` accepts one JSON object `{version: string, create?: boolean, definition: StructureDefinition}`. Use the [JSON request headers and CSRF token](#calling-the-json-endpoints-csrf-and-headers). Send `create: true` to add a new handle. For edits, keep the original kind and handle and send the full definition, including any settings the editor does not display. Select an existing blueprint for a collection or global set. A fieldset cannot import other fieldsets.
+
+On success, replace the catalog with the response body and send its opaque version on the next save. A stale version returns `409` with code `structure_conflict`. Keep the draft so the editor can compare it with a fresh catalog before resubmitting. Invalid definitions return `422`, malformed JSON and unknown properties return `400`, and a non-JSON content type returns `415`. Service errors include `message` and `code`. For a permission refusal, see [Forbidden](#forbidden).
 
 ## Relationship fields
 

@@ -103,7 +103,20 @@ type CollectionRepository interface {
 	Delete(ctx context.Context, handle string) error
 }
 
-// BlueprintRepository reads and writes blueprint definitions.
+// BlueprintSources is the optional source-editing capability of a
+// [BlueprintRepository]. Both built-in drivers provide it. The returned
+// definitions are independent copies, sorted by handle.
+type BlueprintSources interface {
+	// Sources returns unexpanded definitions including their imports.
+	Sources(ctx context.Context) ([]*content.Blueprint, error)
+	// Fieldsets returns reusable groups of fields.
+	Fieldsets(ctx context.Context) ([]*content.Blueprint, error)
+	// SaveFieldset creates or replaces a fieldset and refreshes dependent blueprints.
+	SaveFieldset(ctx context.Context, b *content.Blueprint) error
+}
+
+// BlueprintRepository reads and writes blueprint definitions. All and Find
+// return expanded definitions. Use [BlueprintSources] for editable originals.
 type BlueprintRepository interface {
 	// All returns every blueprint, sorted by handle.
 	All(ctx context.Context) ([]*content.Blueprint, error)

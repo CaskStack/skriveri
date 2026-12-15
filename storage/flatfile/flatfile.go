@@ -3,6 +3,7 @@
 // Content lives under a root directory, normally the application's
 // content/ directory:
 //
+//	fieldsets/<handle>.yaml            reusable blueprint fields
 //	blueprints/<handle>.yaml           blueprint definitions
 //	collections/<handle>.yaml          collection definitions
 //	collections/<handle>/<slug>.md     one entry per file, in the default site
@@ -204,6 +205,8 @@ type index struct {
 	entries     map[string]*record                      // by ID
 	slugs       map[string]map[string]map[string]string // collection → site → slug → ID
 	collections map[string]*content.Collection
+	sources     map[string]*content.Blueprint
+	fieldsets   map[string]*content.Blueprint
 	blueprints  map[string]*content.Blueprint
 	taxonomies  map[string]*content.Taxonomy
 	terms       map[string]map[string]*termRecord // taxonomy → slug
@@ -226,6 +229,8 @@ func newIndex() *index {
 		entries:     map[string]*record{},
 		slugs:       map[string]map[string]map[string]string{},
 		collections: map[string]*content.Collection{},
+		sources:     map[string]*content.Blueprint{},
+		fieldsets:   map[string]*content.Blueprint{},
 		blueprints:  map[string]*content.Blueprint{},
 		taxonomies:  map[string]*content.Taxonomy{},
 		terms:       map[string]map[string]*termRecord{},
@@ -533,6 +538,9 @@ func (s *Store) scan() (*index, error) {
 		return nil, fmt.Errorf("skriveri: cannot read content directory: %s is not a directory", s.root)
 	}
 
+	if err := s.loadFieldsets(idx); err != nil {
+		return nil, err
+	}
 	bps, err := yamlFiles(s.blueprintsDir(), "blueprint", idx)
 	if err != nil {
 		return nil, err
@@ -543,6 +551,14 @@ func (s *Store) scan() (*index, error) {
 		if err != nil {
 			idx.report(path, err)
 			continue
+		}
+		idx.sources[h] = bp
+		if len(bp.Imports) > 0 {
+			bp, err = content.ResolveBlueprint(bp, idx.fieldsets)
+			if err != nil {
+				idx.report(path, err)
+				continue
+			}
 		}
 		if err := bp.Check(s.types); err != nil {
 			// Keep the blueprint so its entries keep their layout, but report it.
