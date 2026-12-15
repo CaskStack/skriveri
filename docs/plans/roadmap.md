@@ -90,6 +90,12 @@ Released [v0.10.0](https://github.com/CaskStack/skriveri/releases/tag/v0.10.0) a
 
 The v0.9.0 upgrade preserved the About page on flat files and SQLite without a migration. Chromium checked working copies, publication, refresh and cache reuse on both drivers. Pro used the same path on separate hosts to verify site isolation and alternate-language links.
 
+### v0.11.0 — Content API
+
+- [x] Add opt-in, read-only JSON routes for published entries with explicit field selection and bounded pagination. See the [Content API guide](../content-api.md).
+- [x] Verify visibility and permissions on both storage drivers and site isolation in Pro.
+- [ ] Verify the public beta and pinned starter.
+
 ## How the work is run
 
 A lead writes the plan, briefs workers, reviews and merges their branches, and runs the verification. Workers are chosen by what the task needs:

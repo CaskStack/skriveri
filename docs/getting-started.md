@@ -17,7 +17,7 @@ You'll publish a page called **Visiting hours**. Choose **A** for a working site
 In an empty directory, check out the public beta. Create a Go workspace so the starter uses the CMS from that same tag.
 
 ```bash
-git clone --depth 1 --branch v0.10.0 https://github.com/CaskStack/skriveri.git
+git clone --depth 1 --branch v0.11.0 https://github.com/CaskStack/skriveri.git
 cd skriveri/starter
 go work init . ..
 cp .env.example .env
@@ -43,7 +43,7 @@ Skip to [Check your work](#check-your-work).
 Start in a local Laravel Go v0.2.0 application with a working application key, web routes and embedded views. Use a new Git branch. These steps assume the default content path and flat files, an unused `visits` collection and an available `/visits` prefix.
 
 ```bash
-go get github.com/caskstack/skriveri@v0.10.0
+go get github.com/caskstack/skriveri@v0.11.0
 ```
 
 Import `"github.com/caskstack/skriveri"` in `bootstrap/app.go`. Add `skriveri.New()` to the existing packages in `laravel.Options`. If this is the first package, add this field inside the options literal.

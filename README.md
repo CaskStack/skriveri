@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 0.10.0 is a public beta.** [Try static caching](docs/static-caching.md), [review upgrade notes and limits](docs/static-caching.md#upgrade-from-v090) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 0.11.0 is a public beta.** [Try the Content API](docs/content-api.md), [review the upgrade steps](docs/content-api.md#upgrade-from-v0100) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -23,6 +23,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Revisions](#revisions)
 - [Working copies and scheduling](docs/working-copies.md)
 - [Storage drivers](#storage-drivers)
+- [Content API](docs/content-api.md)
 - [Static caching](docs/static-caching.md)
 - [Git integration](docs/git-integration.md)
 - [Full-text search](docs/full-text-search.md)

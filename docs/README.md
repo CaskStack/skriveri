@@ -25,6 +25,7 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 - [Render public pages](rendering.md), [query published content](full-text-search.md#query-a-public-site) and [connect an extension](extensions.md).
 - [Configure the package](../README.md#settings), [control panel access](../README.md#who-can-use-the-control-panel) and [storage](../README.md#storage-drivers).
 - [Use Go](../README.md#using-content-from-go), [run console commands](../README.md#console-commands) or [connect an MCP client](agents.md).
+- [Publish a JSON feed](content-api.md) with selected fields from a collection.
 - [Cache public HTML](static-caching.md) and verify that publishing refreshes the page.
 - [Record local Git commits](git-integration.md) for flat-file changes and recover a missed commit.
 - [Deploy the starter](../starter/README.md#deploying). Check [known limits](architecture.md#known-limits) before accepting writes.
@@ -43,6 +44,7 @@ Read each applicable step in order. Use the version in your application's `go.mo
 | 0.8.0 | [Search migration and reindexing](full-text-search.md#upgrade-from-v070) |
 | 0.9.0 | [Optional Git history and transaction fix](git-integration.md#upgrade-from-v080) |
 | 0.10.0 | [Static caching, off by default](static-caching.md#upgrade-from-v090) |
+| 0.11.0 | [Read-only Content API, off by default](content-api.md#upgrade-from-v0100) |
 
 ## Contribute
 

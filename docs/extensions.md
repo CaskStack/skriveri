@@ -71,7 +71,7 @@ app, err := laravel.New(laravel.Options{
 | `MCPExtender` | `MCPContext(ctx) ctx`, `MCPExtension(ctx) mcp.Extension` | Every MCP call; when an MCP server is built | — |
 | `ProblemReporter` | `ExtensionProblems(ctx) []Problem` | `cms.Problems`: `skriveri:doctor`, the dashboard, `content_problems` | — |
 | `Exporter` | `Export(ctx, dir) (ExportResult, error)` | `skriveri:export`, after the content is written | — |
-| `PublicRouter` | `PublicRoutes(route, register)` | `cms.Routes` | One set of routes at `/` |
+| `PublicRouter` | `PublicRoutes(route, register)` | `cms.Routes` and `cms.ContentRoutes` | One set of routes at `/` |
 | `PublicURLer` | `PublicURL(ctx, site, col, path) string` | Every entry and term URL | The route's path |
 | `PublicPager` | `PublicEntry(r, *SiteEntry, *PublicEntryPage) error` | `Show` and `ShowPage`, before the page renders | — |
 | `SubmissionChecker` | `CheckSubmission(ctx, *SubmissionCheck) error` | Every form submission, before validation, after the restrictions and the honeypot; see [Forms](#forms) | Nothing more is checked |
@@ -179,6 +179,7 @@ The `mcp` package exports what Skriveri's own tools use: `Success`, `Decode`, `O
 
 ## The public site
 
+- The [Content API](content-api.md) uses the same `PublicRouter` to scope its entry routes by site and collection. The names are `skriveri.content.index` and `skriveri.content.show` with the site prefix after `skriveri.content.` when supplied.
 - A `PublicRouter` decides how `cms.Routes` adds the routes: it calls `register(router, name, in)` once per router, with a name prefix after `skriveri.site.` (`""` for the first) and a filter of the collections that belong (nil for all).
 - A `PublicURLer` decides where content is: it gets the entry's site (storage form), its collection (nil for a term page), and the route's path, and returns the URL, or `""` for no page. `Entry.URL`, `EntryURL`, and the term URLs use it.
 - A `PublicPager` adds to the pages `Show` and `ShowPage` render: with `page.Head`, it may merge into the head (`head.Merge`); with `page.Props` (an Inertia page), it may add props. `SiteEntry.Shows(other)` says whether the page would show another entry (published, not in the future), for links to related entries.
