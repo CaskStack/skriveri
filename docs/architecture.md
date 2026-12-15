@@ -589,9 +589,11 @@ The built-in flat-file store reports changed paths under its write lock after up
 
 The [Content API](content-api.md) exposes published entries through explicit application routes. `cms.ContentRoutes` takes a collection-to-fields map and uses the public router, site scope and service-layer view checks. List and detail reads share the public visibility rules and exclude previews. A separate JSON presenter walks the blueprint for selected fields, including the declared children of compound fields, and skips hidden and unknown blocks. This keeps editorial metadata and undeclared values out of the response. The API sends `no-store` and bypasses the HTML cache.
 
-## What's next
+## Redirects and SEO fields
 
-Editors will be able to manage redirects and use a standard SEO group in blueprints.
+[Redirects](redirects-seo.md) use the redirects global set and the normal global edit and revision paths. When enabled, the service validates the full grid on writes and again on public reads. CMS.Routes attaches middleware after site selection and before the HTML cache. Each eligible request reads the list in O(n) time. The SEO fieldset uses ordinary entry fields. SEOHead overlays metadata during HTML rendering through WithHead, including in previews.
+
+## What's next
 
 Not yet placed in that order: previews of global sets and terms; hierarchical and per-collection taxonomies; and forms (multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`).
 

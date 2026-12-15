@@ -1,0 +1,23 @@
+title: Redirects
+fields:
+  - handle: rules
+    type: grid
+    display: Redirects
+    instructions: Use local paths like /old-page and /about. Link directly to the final page.
+    fields:
+      - handle: from
+        type: text
+        display: Old path
+        required: true
+      - handle: to
+        type: text
+        display: New path
+        required: true
+      - handle: status
+        type: select
+        display: Redirect type
+        required: true
+        config:
+          options:
+            - {value: "302", label: "302 — Temporary"}
+            - {value: "301", label: "301 — Permanent"}

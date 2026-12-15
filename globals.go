@@ -343,6 +343,11 @@ func (c *CMS) checkGlobal(ctx context.Context, handle, key string, data map[stri
 			}
 		}
 	}
+	if err == nil && c.cfg.Redirects && handle == "redirects" {
+		if _, invalid := redirectRules(clean["rules"]); len(invalid) > 0 {
+			verr.Errors = append(verr.Errors, invalid...)
+		}
+	}
 	if len(verr.Errors) > 0 {
 		return nil, nil, verr
 	}
