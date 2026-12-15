@@ -710,6 +710,10 @@ func (c *CMS) entryViewFuncs(ctx context.Context) template.FuncMap {
 		"skriveriAssetURL": func(path string) (string, error) {
 			return c.AssetURL(ctx, path)
 		},
+		// Sizes are selected by the template, never by public query parameters.
+		"skriveriAssetVariant": func(path string, width, height int) (string, error) {
+			return c.AssetVariant(ctx, path, width, height)
+		},
 		// skriveriMarkdown renders Markdown text to HTML, as markdown
 		// fields render.
 		"skriveriMarkdown": func(src any) (template.HTML, error) {

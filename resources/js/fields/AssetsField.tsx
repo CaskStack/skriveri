@@ -132,7 +132,7 @@ export function AssetsField({ field, id, value, onChange, error }: FieldProps) {
                                         <span className="text-xs font-medium">Missing file</span>
                                     </div>
                                 ) : asset ? (
-                                    <AssetThumb asset={asset} className="aspect-[4/3] w-full" iconClass="size-6" />
+                                    <AssetThumb asset={asset} api={api} className="aspect-[4/3] w-full" iconClass="size-6" />
                                 ) : (
                                     <div className="flex aspect-[4/3] items-center justify-center bg-sunken text-subtle">
                                         {lookupFailed ? <Icon name="file" className="size-6" /> : <Spinner className="size-5" />}
@@ -543,7 +543,7 @@ function Picker({ api, titleId, label, startDir, onDir, taken, canUpload, remain
                                             selected ? 'border-accent ring-2 ring-accent' : 'border-line hover:border-line-strong'
                                         } ${blocked ? 'opacity-50' : ''}`}
                                     >
-                                        <AssetThumb asset={asset} className="aspect-[4/3] w-full" iconClass="size-6" />
+                                        <AssetThumb asset={asset} api={api} className="aspect-[4/3] w-full" iconClass="size-6" />
                                         <span className="block w-full px-2 pt-1.5">
                                             <span className="block truncate text-xs font-medium text-ink">{asset.name}</span>
                                         </span>

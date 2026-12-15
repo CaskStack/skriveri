@@ -15,8 +15,8 @@ import (
 	"github.com/caskstack/skriveri/content"
 )
 
-// The asset commands: skriveri:assets, skriveri:asset:add, and
-// skriveri:asset:delete. With --json they print the control panel
+// The asset commands share JSON shapes and errors across transports.
+// With --json they print the control panel
 // contract's shapes, and errors as {"error": {"code", "message", ...}} with
 // the asset error codes the panel and the MCP tools use.
 
@@ -233,4 +233,96 @@ func siteSuffix(site string) string {
 	}
 
 	return " (site " + site + ")"
+}
+
+type assetEditCommand struct {
+	cms     *CMS
+	name    string
+	json    bool
+	alt     *string
+	caption *string
+	to      string
+	width   int
+	height  int
+}
+
+func (cmd *assetEditCommand) Name() string { return cmd.name }
+
+func (cmd *assetEditCommand) Description() string {
+	switch cmd.name {
+	case "skriveri:asset:metadata":
+		return "Replace an asset's alt text and caption"
+	case "skriveri:asset:move":
+		return "Rename or move an asset to a free path"
+	default:
+		return "Return the URL of a cached JPEG or PNG variant"
+	}
+}
+
+func (*assetEditCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "path", Description: "The asset path relative to the assets root (required)"}}
+}
+
+func (cmd *assetEditCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.json, "json", false, "Print the result as JSON")
+	switch cmd.name {
+	case "skriveri:asset:metadata":
+		cmd.alt, cmd.caption = nil, nil
+		flags.Func("alt", "Alt text (required, use --alt= to clear)", func(v string) error {
+			cmd.alt = &v
+			return nil
+		})
+		flags.Func("caption", "Caption (required, use --caption= to clear)", func(v string) error {
+			cmd.caption = &v
+			return nil
+		})
+	case "skriveri:asset:move":
+		flags.StringVar(&cmd.to, "to", "", "Full destination path relative to the assets root (required)")
+	default:
+		flags.IntVar(&cmd.width, "width", 0, "Maximum width in pixels (1–2048). Omit to fit by height")
+		flags.IntVar(&cmd.height, "height", 0, "Maximum height in pixels (1–2048). Omit to fit by width")
+	}
+}
+
+func (cmd *assetEditCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *assetEditCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "path", cmd.name+" images/cover.jpg"); err != nil {
+		return err
+	}
+	p := con.Args[0]
+	var a *Asset
+	var err error
+	switch cmd.name {
+	case "skriveri:asset:metadata":
+		if cmd.alt == nil || cmd.caption == nil {
+			return usageError("metadata", "skriveri: pass both --alt and --caption, using an empty value to clear a field")
+		}
+		a, err = cmd.cms.SetAssetMetadata(ctx, p, *cmd.alt, *cmd.caption)
+	case "skriveri:asset:move":
+		if cmd.to == "" {
+			return usageError("to", "skriveri: pass the destination path, such as --to=images/cover.jpg")
+		}
+		a, err = cmd.cms.MoveAsset(ctx, p, cmd.to)
+	default:
+		url, err := cmd.cms.AssetVariant(ctx, p, cmd.width, cmd.height)
+		if err != nil {
+			return err
+		}
+		if cmd.json {
+			return writeJSON(con, map[string]string{"url": url})
+		}
+		con.Line(url)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if cmd.json {
+		return writeJSON(con, assetJSON(a))
+	}
+	con.Successf("Updated %s: %s", a.Path, a.URL)
+	return nil
 }

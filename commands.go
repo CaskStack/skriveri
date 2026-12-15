@@ -46,6 +46,9 @@ func (c *CMS) commands() []laravel.Command {
 		&assetsCommand{cms: c},
 		&assetAddCommand{cms: c},
 		&assetDeleteCommand{cms: c},
+		&assetEditCommand{cms: c, name: "skriveri:asset:metadata"},
+		&assetEditCommand{cms: c, name: "skriveri:asset:move"},
+		&assetEditCommand{cms: c, name: "skriveri:asset:variant"},
 	}, append(append(append(c.taxonomyCommands(), c.globalCommands()...), c.revisionCommands()...), c.formCommands()...)...))
 }
 

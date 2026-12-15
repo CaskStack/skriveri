@@ -339,6 +339,8 @@ func assetJSON(a *Asset) map[string]any {
 		"name":        a.Name,
 		"dir":         a.Dir,
 		"url":         a.URL,
+		"alt":         a.Alt,
+		"caption":     a.Caption,
 		"size":        a.Size,
 		"mime":        a.MIME,
 		"kind":        a.Kind,

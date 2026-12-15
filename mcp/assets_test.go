@@ -1,7 +1,10 @@
 package mcp_test
 
 import (
+	"bytes"
 	"encoding/base64"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -121,7 +124,7 @@ func TestReadOnlyAgentsCanOnlyListAssets(t *testing.T) {
 	t.Parallel()
 	a := connectWithAssets(t, mcp.Options{ReadOnly: true})
 	a.ok(mcp.ToolListAssets, map[string]any{})
-	for _, tool := range []string{mcp.ToolUploadAsset, mcp.ToolDeleteAsset} {
+	for _, tool := range []string{mcp.ToolUploadAsset, mcp.ToolDeleteAsset, mcp.ToolSetAssetMetadata, mcp.ToolMoveAsset, mcp.ToolAssetVariant} {
 		res, err := a.cs.CallTool(a.ctx, &sdk.CallToolParams{Name: tool, Arguments: map[string]any{"name": "a.txt", "content": b64("x"), "path": "a.txt"}})
 		if err == nil && !res.IsError {
 			t.Errorf("%s worked on a read-only server", tool)
@@ -129,5 +132,28 @@ func TestReadOnlyAgentsCanOnlyListAssets(t *testing.T) {
 	}
 	if !strings.Contains(a.cs.InitializeResult().Instructions, "list_assets") || strings.Contains(a.cs.InitializeResult().Instructions, "upload_asset") {
 		t.Error("the read-only instructions are wrong about assets")
+	}
+}
+
+func TestAnAgentEditsAssets(t *testing.T) {
+	t.Parallel()
+	a := connectWithAssets(t, mcp.Options{})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 10, 8))); err != nil {
+		t.Fatal(err)
+	}
+	a.ok(mcp.ToolUploadAsset, map[string]any{"name": "cover.png", "content": b64(buf.String())})
+	a.fail(mcp.ToolSetAssetMetadata, map[string]any{"path": "cover.png", "alt": "Cover"}, mcp.CodeInvalidArguments)
+	meta := a.ok(mcp.ToolSetAssetMetadata, map[string]any{"path": "cover.png", "alt": "Cover", "caption": ""})
+	if meta["asset"].(map[string]any)["alt"] != "Cover" {
+		t.Fatalf("metadata = %v", meta)
+	}
+	out := a.ok(mcp.ToolMoveAsset, map[string]any{"path": "cover.png", "to": "book.png"})
+	if asset := out["asset"].(map[string]any); asset["path"] != "book.png" || asset["alt"] != "Cover" {
+		t.Fatalf("moved = %v", asset)
+	}
+	resized := a.ok(mcp.ToolAssetVariant, map[string]any{"path": "book.png", "height": 4})
+	if url, ok := resized["url"].(string); !ok || url == "" {
+		t.Fatalf("variant = %v", resized)
 	}
 }
