@@ -94,7 +94,9 @@ The v0.9.0 upgrade preserved the About page on flat files and SQLite without a m
 
 - [x] Add opt-in, read-only JSON routes for published entries with explicit field selection and bounded pagination. See the [Content API guide](../content-api.md).
 - [x] Verify visibility and permissions on both storage drivers and site isolation in Pro.
-- [ ] Verify the public beta and pinned starter.
+- [x] Verify the [public beta](https://github.com/CaskStack/skriveri/releases/tag/v0.11.0) at `f01c598` and pin the standalone starter to the published Go module.
+
+[Core CI](https://github.com/CaskStack/skriveri/actions/runs/49486051255) passed, including the database contracts on SQLite, PostgreSQL, MySQL and MariaDB. Chromium verified pagination, selected fields, denied reads and invalid queries on flat files and SQLite after upgrading from v0.10.0. The About entry was unchanged on both drivers. Pro checked roles and site isolation by prefix and host.
 
 ## How the work is run
 
@@ -125,7 +127,7 @@ In order, except that live preview (4) was built straight after structured conte
 | 7 | **Full-text search** (done) | Database full-text indexes behind the same `Search` field, covering nested text. Already listed. | M | 1 | opus |
 | 8 | **Git integration** (done) | Commit panel and agent changes to the content directory, with the editor as author; flat-file driver only. | S | nothing | sonnet |
 | 9 | **Static caching** (done) | Serve rendered pages from a cache, invalidated on save. | M | 2 (to know what a save touches) | sonnet |
-| 10 | **Content API** | A read-only JSON API for headless use, over the same service layer and authorisation. | S | nothing | sonnet |
+| 10 | **Content API** (done) | A read-only JSON API for headless use, over the same service layer and authorisation. | S | nothing | sonnet |
 | 11 | **Redirects and SEO fields** | A redirects list editors manage; a standard SEO group for blueprints. | S | 1 | sonnet, haiku |
 
 Left out on purpose: roles, permissions, and several sites (Skriveri Pro's); a WYSIWYG rich-text editor (Markdown with a replicator covers the need; see "Structured content" in `docs/architecture.md`); Statamic's templating language, addon marketplace, and widget system.
