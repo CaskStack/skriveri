@@ -86,8 +86,9 @@ export function settings(type: string): Field[] {
     switch (type) {
         case 'text':
         case 'textarea':
-        case 'markdown':
             return [field('max_length', 'Maximum characters', 'integer', { min: 1 })];
+        case 'markdown':
+            return [field('max_length', 'Maximum characters', 'integer', { min: 1 }), field('visual', 'Enable visual editor', 'toggle')];
         case 'select':
             return [field('options', 'Options', 'options'), field('multiple', 'Allow multiple choices', 'toggle'), maxItems];
         case 'entries':

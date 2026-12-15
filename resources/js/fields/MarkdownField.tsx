@@ -1,3 +1,4 @@
+import { VisualEditor } from './VisualEditor';
 import { useState } from 'react';
 import { renderMarkdown } from '../lib/markdown';
 import type { FieldProps } from './types';
@@ -5,6 +6,7 @@ import { asString, configNumber, configString } from './util';
 
 export function MarkdownField({ field, id, value, onChange, error, describedBy }: FieldProps) {
     const [mode, setMode] = useState<'write' | 'preview'>('write');
+    const [visual, setVisual] = useState(false);
     const text = asString(value);
     const tab = (name: 'write' | 'preview', label: string) => (
         <button
@@ -41,8 +43,13 @@ export function MarkdownField({ field, id, value, onChange, error, describedBy }
                     {tab('write', 'Write')}
                     {tab('preview', 'Preview')}
                 </div>
-                <span className="pr-1.5 text-xs text-subtle">Markdown</span>
+                {field.config.visual === true ? (
+                    <button type="button" className="rounded-md px-2 py-1 text-xs font-semibold text-accent hover:bg-surface"
+                        onClick={() => setVisual(true)}>Visual editor</button>
+                ) : <span className="pr-1.5 text-xs text-subtle">Markdown</span>}
             </div>
+            {visual && <VisualEditor value={text} label={field.display || field.handle}
+                limit={configNumber(field.config, 'max_length')} onApply={onChange} onClose={() => setVisual(false)} />}
             <div id={`${id}-panel-write`} role="tabpanel" aria-labelledby={`${id}-tab-write`} hidden={mode !== 'write'}>
                 <textarea
                     id={id}
