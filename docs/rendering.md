@@ -2,6 +2,8 @@
 
 Skriveri doesn't take over your application's routes. You declare the pages that show content in `routes/web.go`, with handlers Skriveri provides, and render them with your own views (or your own Inertia pages).
 
+To serve selected entry fields as JSON, register the [Content API](content-api.md).
+
 See [Static caching](static-caching.md) to reuse public HTML on anonymous requests and check when a page refreshes.
 
 ## What the public site shows
