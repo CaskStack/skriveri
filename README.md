@@ -6,6 +6,7 @@ A content management system for [Laravel Go](https://laravel.com/go) application
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
+- [Working roadmap to v1.0](docs/plans/roadmap.md)
 - [Documentation by task](docs/README.md)
 - [Install](#install)
 - [Quick start](#quick-start)
