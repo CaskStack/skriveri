@@ -217,6 +217,12 @@ Taxonomies, such as tags, group entries by terms: an entry's terms field holds t
 	}
 	b.WriteString("\n")
 	b.WriteString(`
+For collections with tree enabled, get_page_tree returns the ordered pages for this site.`)
+	if !readOnly {
+		b.WriteString(` move_page moves a page and its descendants to a zero-based position after removing that page. save_page_tree replaces the full hierarchy. Moving pages can change their URLs.`)
+	}
+	b.WriteString(`
+
 list_navigations lists the site's menus. get_navigation reads one menu and its ordered tree of links.`)
 	if !readOnly {
 		b.WriteString(` save_navigation replaces the whole tree, so keep every item, child and data field you want to retain. delete_navigation removes one menu and leaves the linked entries in place.`)

@@ -22,7 +22,7 @@ func collectionJSON(col *content.Collection) map[string]any {
 		route = col.Route
 	}
 
-	return map[string]any{
+	out := map[string]any{
 		"handle":    col.Handle,
 		"title":     collectionTitle(col),
 		"dated":     col.Dated,
@@ -30,6 +30,10 @@ func collectionJSON(col *content.Collection) map[string]any {
 		"blueprint": col.BlueprintHandle(),
 		"revisions": col.Revisions,
 	}
+	if col.Tree {
+		out["tree"] = true
+	}
+	return out
 }
 
 // blueprintJSON returns a Blueprint. col names the collection the

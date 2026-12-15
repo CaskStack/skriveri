@@ -72,6 +72,9 @@ type SiteEntry struct {
 	// route, or the pattern names a value the entry does not have. See
 	// [CMS.EntryURL].
 	URL string
+	// Breadcrumbs lists the root page through this page in a tree collection.
+	Breadcrumbs []Breadcrumb
+	slugPath    string
 	// Status is the entry's status; the public site shows only published
 	// entries.
 	Status content.Status
@@ -244,33 +247,44 @@ func (p *presenter) collection(handle string) (*content.Collection, *content.Blu
 // entry presents one entry: with a live preview in the presenter's
 // context, the previewed entry in place of its stored version.
 func (p *presenter) entry(e *content.Entry) (*SiteEntry, error) {
+	return p.entryIn(e, nil)
+}
+
+func (p *presenter) entryIn(e *content.Entry, indexes pageIndexes) (*SiteEntry, error) {
 	e = p.cms.previewIn(p.ctx).swap(e)
 	col, bp, err := p.collection(e.Collection)
 	if err != nil {
 		return nil, err
 	}
 
+	link, slugPath, crumbs, err := p.cms.entryLocation(p.ctx, col, e, indexes, p.includeFuture)
+	if err != nil {
+		return nil, err
+	}
 	return &SiteEntry{
-		ID:         e.ID,
-		Collection: e.Collection,
-		Slug:       e.Slug,
-		Title:      entryTitle(e),
-		URL:        p.cms.entryURLIn(p.ctx, col, e),
-		Status:     content.Status(status(e)),
-		Date:       e.Date,
-		UpdatedAt:  e.UpdatedAt,
-		Data:       e.Data,
-		entry:      e,
-		bp:         bp,
-		p:          p,
+		ID:          e.ID,
+		Collection:  e.Collection,
+		Slug:        e.Slug,
+		Title:       entryTitle(e),
+		URL:         link,
+		slugPath:    slugPath,
+		Breadcrumbs: crumbs,
+		Status:      content.Status(status(e)),
+		Date:        e.Date,
+		UpdatedAt:   e.UpdatedAt,
+		Data:        e.Data,
+		entry:       e,
+		bp:          bp,
+		p:           p,
 	}, nil
 }
 
 // entries presents a list of entries.
 func (p *presenter) entries(list []*content.Entry) ([]*SiteEntry, error) {
+	indexes := pageIndexes{}
 	out := make([]*SiteEntry, len(list))
 	for i, e := range list {
-		se, err := p.entry(e)
+		se, err := p.entryIn(e, indexes)
 		if err != nil {
 			return nil, err
 		}
@@ -293,18 +307,28 @@ func (p *presenter) entries(list []*content.Entry) ([]*SiteEntry, error) {
 // The [PublicURLer] extensions may change the path, such as to put it
 // under the URL of the entry's site, or leave the entry without one.
 func (c *CMS) EntryURL(ctx context.Context, e *content.Entry) (string, error) {
+	return c.entryURL(ctx, e, nil)
+}
+
+func (c *CMS) entryURL(ctx context.Context, e *content.Entry, indexes pageIndexes) (string, error) {
 	col, err := c.Collection(ctx, e.Collection)
 	if err != nil {
 		return "", err
 	}
 
-	return c.entryURLIn(ctx, col, e), nil
+	link, _, _, err := c.entryLocation(ctx, col, e, indexes, false)
+	return link, err
 }
 
-// entryURLIn returns e's URL, as the PublicURLers leave it; see
-// [CMS.EntryURL].
-func (c *CMS) entryURLIn(ctx context.Context, col *content.Collection, e *content.Entry) string {
-	return c.publicURL(ctx, e.Site, col, entryURL(col.Route, e))
+func (c *CMS) entryLocation(ctx context.Context, col *content.Collection, e *content.Entry, indexes pageIndexes, includeFuture bool) (string, string, []Breadcrumb, error) {
+	if !col.Tree {
+		return c.publicURL(ctx, e.Site, col, entryURL(col.Route, e)), e.Slug, nil, nil
+	}
+	path, crumbs, err := c.pageLocation(ctx, col, e, indexes, includeFuture)
+	if err != nil || len(crumbs) == 0 {
+		return "", "", nil, err
+	}
+	return crumbs[len(crumbs)-1].URL, path, crumbs, nil
 }
 
 // routeParam matches a route parameter, such as {slug}, {slug?}, or
@@ -408,7 +432,7 @@ func (e *SiteEntry) props() (map[string]any, error) {
 		link = e.URL
 	}
 
-	return e.p.cms.presentEntry(e.p.ctx, SurfacePublic, e.entry, map[string]any{
+	props := map[string]any{
 		"id":         e.ID,
 		"collection": e.Collection,
 		"slug":       e.Slug,
@@ -419,7 +443,11 @@ func (e *SiteEntry) props() (map[string]any, error) {
 		"updated_at": timeOrNull(e.UpdatedAt),
 		"data":       data,
 		"html":       html,
-	}), nil
+	}
+	if len(e.Breadcrumbs) > 0 {
+		props["breadcrumbs"] = e.Breadcrumbs
+	}
+	return e.p.cms.presentEntry(e.p.ctx, SurfacePublic, e.entry, props), nil
 }
 
 // Shows reports whether the page that shows e would show another entry:
@@ -427,7 +455,18 @@ func (e *SiteEntry) props() (map[string]any, error) {
 // dated in the future ([IncludeFuture]), not dated in the future. A
 // [PublicPager] uses it to link only to pages a visitor can see.
 func (e *SiteEntry) Shows(other *content.Entry) bool {
-	return public(other, e.p.now, e.p.includeFuture)
+	if !public(other, e.p.now, e.p.includeFuture) {
+		return false
+	}
+	col, err := e.p.cms.Collection(e.p.ctx, other.Collection)
+	if err != nil {
+		return false
+	}
+	if !col.Tree {
+		return true
+	}
+	path, _, err := e.p.cms.pageLocation(e.p.ctx, col, other, nil, e.p.includeFuture)
+	return err == nil && path != ""
 }
 
 // SiteAsset is an asset as the public site's views see it: a file an

@@ -11,6 +11,7 @@ The server's tools call the same service layer as the control panel and the cons
 - [Tools](#tools)
 - [Patching values](#patching-values)
 - [Previewing a change](#previewing-a-change)
+- [Page trees](#page-trees)
 - [Navigation](#navigation)
 - [Forms](#forms)
 - [Resources](#resources)
@@ -171,6 +172,9 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `save_term` | `taxonomy`, `slug` or `title` (the slug is derived from it), and optionally `data` | `{term: {taxonomy, slug, title, data, count, created_at, updated_at}}` |
 | `rename_term` | `taxonomy`, `from`, `to`, and optionally `merge` | `{taxonomy, from, to, merged, entries}`: `entries` counts the entries changed |
 | `delete_term` | `taxonomy`, `slug`, and optionally `remove_from_entries` (true unless set) | `{taxonomy, deleted, entries}` |
+| `get_page_tree` | `collection` | `{tree}` containing the active site's ordered page hierarchy |
+| `save_page_tree` | `collection`, `items` | `{tree}` with the saved hierarchy, including pages appended at the root |
+| `move_page` | `collection`, `entry`, `index`, optional `parent` | `{moved}` with the entry ID of the moved branch |
 | `list_navigations` | none | `{navigations}` with the menus the caller may view on the active site |
 | `get_navigation` | `handle` | `{navigation}` with the full ordered tree |
 | `save_navigation` | `handle`, `title`, `items` | `{navigation}` after creating or replacing a menu |
@@ -454,6 +458,29 @@ Expires 2024-05-01T12:30:00Z.
 
 `skriveri:entry:preview {id}` or `{collection} {slug}` takes the entry as `skriveri:entry` does, and `{collection}` alone previews an entry that does not exist yet. `--data` is a JSON object of the values (repeat it to merge objects), `--slug`, `--status`, and `--date` (`none` for no date) are the arguments above, and the same things are left out. `--token` updates a preview and `--token ... --end` ends it; write them as `--token=<token>`, since a token may start with `-`. `--json` prints what the tool returns (`{token, url, expires_at, problems}`, and `{"ended": true}` for `--end`), and a failure as `{"error": {"code", "message"}}` with the codes above and exit status 1 (2 for wrong arguments). Without `--json`, a value left out is listed beneath the link as `path: message`.
 
+## Page trees
+
+Use `list_collections` or `get_collection` to look for `tree: true`. A collection's page tree controls nesting and order on one site. Navigation menus can link to those pages independently. Moving a branch may change the public URLs of every page in it.
+
+1. Call `get_page_tree` with the collection handle. Its `tree.items` array includes drafts. Each item has an `entry` ID and may have a `children` array of the same shape. Use `get_entry` for the page title or slug.
+2. For one move, call `move_page`. Set `parent` to an entry ID in the same collection and site, or omit it for the root. Count the destination siblings **after** removing the branch. An `index` of 0 places it first. A page cannot become its own ancestor.
+3. To replace the hierarchy, pass the collection handle and the complete `items` array to `save_page_tree`. Keep each ID in one location only. Unplaced pages are appended at the root in slug order. An empty array resets the hierarchy, keeping the entries. If a parent was removed outside Skriveri, restore it or explicitly place the stranded pages before saving.
+
+The console equivalents accept `--json`. Create a hierarchical collection with `--tree`. An optional route takes a static prefix ending in `/{slug}`.
+
+```bash
+laravel skriveri:make:collection guides --tree --route='/guides/{slug}' --json
+laravel skriveri:tree guides --json
+```
+
+Once pages exist, set `PAGE_ID` and `PARENT_ID` to IDs from the tree. The first command moves one page beneath another. The last two read and resubmit the current order using [jq](https://jqlang.org/).
+
+```bash
+laravel skriveri:page:move guides "$PAGE_ID" --parent="$PARENT_ID" --index=0 --json
+items=$(laravel skriveri:tree guides --json | jq -c '.items')
+laravel skriveri:tree:save guides --items="$items" --json
+```
+
 ## Navigation
 
 Call `get_navigation` before changing a menu. Send the complete tree to `save_navigation`, including any children and custom `data` you want to keep. Passing `[]` clears the menu. Omitting `items` fails. A menu can have up to 500 items across eight levels.
@@ -576,7 +603,7 @@ Without the `slug`, the same call lists the `title` and `content` problems, with
 
 - **Off by default.** The HTTP route answers only when `SKRIVERI_MCP_ENABLED` is on, and then only to requests with the token. The stdio command runs only where someone can already run your application's commands.
 - **A long secret.** The token must be at least 32 characters, travels as a bearer token, and is compared in constant time. Rotate it by changing `SKRIVERI_MCP_TOKEN` and restarting.
-- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `patch_entry`, `delete_entry`, `preview_entry`, `end_preview`, `upload_asset`, `delete_asset`, `save_term`, `rename_term`, `delete_term`, `save_navigation`, `delete_navigation`, `update_global`, `patch_global`, `restore_revision`, `save_form`, `delete_form`, `mark_submission`, and `delete_submission` altogether (`list_navigations`, `get_navigation`, `list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, `get_revision`, `list_forms`, `get_form`, `list_form_field_types`, `list_submissions`, and `get_submission` stay): the agent never sees them.
+- **Read-only when you want it.** `SKRIVERI_MCP_READONLY=true`, or `--read-only` on the command, leaves out `create_entry`, `update_entry`, `patch_entry`, `delete_entry`, `preview_entry`, `end_preview`, `upload_asset`, `delete_asset`, `save_term`, `rename_term`, `delete_term`, `save_page_tree`, `move_page`, `save_navigation`, `delete_navigation`, `update_global`, `patch_global`, `restore_revision`, `save_form`, `delete_form`, `mark_submission`, and `delete_submission` altogether (`get_page_tree`, `list_navigations`, `get_navigation`, `list_assets`, `list_taxonomies`, `list_terms`, `list_revisions`, `get_revision`, `list_forms`, `get_form`, `list_form_field_types`, `list_submissions`, and `get_submission` stay): the agent never sees them.
 - **No server files.** `upload_asset` takes the file's bytes in the call; no tool reads a path on the server's disk, and asset paths can't climb out of the assets root or reach hidden files.
 - **Drafts by default.** New entries are drafts unless the agent passes `status: "published"`, and the server's instructions tell it to publish only when asked.
 - **The same rules as people.** Every write goes through the service layer, so blueprints validate data, slugs stay unique, and an entry can't move between collections.

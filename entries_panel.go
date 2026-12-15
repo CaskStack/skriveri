@@ -356,6 +356,10 @@ func (c *CMS) entriesDestroy(r *web.Request) *web.Response {
 		return res
 	}
 	if err := c.DeleteEntry(c.panelChange(r, deleteMessage(r)), e.ID); err != nil {
+		if cfg, ok := errors.AsType[*content.ConfigError](err); ok && col.Tree {
+			inertia.Flash(r, "error", sentence(strings.Join(cfg.Problems, " ")))
+			return web.RedirectRoute("skriveri.entries.edit", "collection", col.Handle, "entry", e.ID)
+		}
 		if errors.Is(err, storage.ErrNotFound) {
 			return web.Abort(http.StatusNotFound)
 		}

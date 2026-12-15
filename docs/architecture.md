@@ -549,21 +549,22 @@ Storage knows sites whether or not an extension uses them; without one, every si
 19. Search inside structured fields: `SearchEntries` finds text in groups, grids, and blocks (hidden blocks included, `SearchHidden`), on both drivers; `skriveri:entries --search` and `list_entries` use it; `ReindexSearch` and `skriveri:search:reindex` bring the database driver's index up to date.
 20. Live preview: the entry's real page rendered with unsaved values, beside the form in the panel (split view, toolbar, debounced updates, remembered layout), through `StartPreview`, `UpdatePreview`, and `EndPreview`; the overlay on Skriveri's site handlers and `PreviewMiddleware`; the `preview_entry` and `end_preview` tools; and `skriveri:entry:preview`.
 
+## Page trees
+
+A collection opts in with `tree: true`. The tree orders entry IDs for one collection and site. A move writes one configuration file. Entry files, revisions and database rows stay in place. A page's path and breadcrumb trail are computed from its ancestors at read time. The public presenter reuses the parent index within a listing. [Page trees](page-trees.md) describes visibility, recovery and route registration.
+
 ## What's next
 
-In this order:
+Navigation and page trees are implemented on the development branch. The next items are listed below.
 
-Structured content (the first item of the roadmap) and live preview, which was built straight after it, are done. The rest, in this order:
-
-1. Opt-in page trees for collections, ordered siblings, nested URLs and breadcrumbs. Navigation menus shipped on the development branch in Sprint 3.
-2. Asset metadata and image transforms: alt text and captions, rename and move, thumbnails, and resized images on demand with a cache.
-3. A blueprint editor and fieldsets: edit blueprints, collections, and global sets in the panel, and reusable field groups imported into blueprints.
-4. Working copies and scheduled publishing: draft changes to a published entry, publishing at a time, and comparing two chosen revisions in the panel.
-5. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, over the text the `search` column already gathers from compound values, and indexes on often-queried data fields.
-6. Git integration: commit panel and agent changes to the content directory, with the editor as author, for the flat-file driver.
-7. Static caching: serve rendered pages from a cache, invalidated on save (a page cache must skip requests with `skriveri_preview`; see [rendering.md](rendering.md#live-preview)).
-8. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
-9. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
+1. Asset metadata and image transforms: alt text and captions, rename and move, thumbnails, and resized images on demand with a cache.
+2. A blueprint editor and fieldsets: edit blueprints, collections, and global sets in the panel, and reusable field groups imported into blueprints.
+3. Working copies and scheduled publishing: draft changes to a published entry, publishing at a time, and comparing two chosen revisions in the panel.
+4. Full-text search (PostgreSQL `tsvector`, MySQL `FULLTEXT`, SQLite FTS5) behind the same `Search` field, over the text the `search` column already gathers from compound values, and indexes on often-queried data fields.
+5. Git integration: commit panel and agent changes to the content directory, with the editor as author, for the flat-file driver.
+6. Static caching: serve rendered pages from a cache, invalidated on save (a page cache must skip requests with `skriveri_preview`; see [rendering.md](rendering.md#live-preview)).
+7. A content API: a read-only JSON API for headless use, over the same service layer and authorisation.
+8. Redirects and SEO fields: a redirects list editors manage, and a standard SEO group for blueprints.
 
 Not yet placed in that order: previews of global sets and terms; hierarchical and per-collection taxonomies; and forms (multi-page forms and partial submissions, charts of submissions, a hosted URL for a form, searching submissions, localised field labels, and carrying submissions in `skriveri:export`).
 

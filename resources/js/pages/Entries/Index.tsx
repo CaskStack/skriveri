@@ -62,6 +62,12 @@ export default function EntriesIndex() {
             breadcrumbs={[{ label: 'Dashboard', href: cpUrl(base) }, { label: collection.title }]}
             actions={
                 <>
+                    {collection.tree && (
+                        <Link href={cpUrl(base, 'collections', collection.handle, 'tree')} className="sk-btn sk-btn-secondary">
+                            <Icon name="list" />
+                            Page tree
+                        </Link>
+                    )}
                     {collection.revisions && (
                         <Link href={cpUrl(base, 'collections', collection.handle, 'entries', 'deleted')} className="sk-btn sk-btn-secondary">
                             <Icon name="trash" />

@@ -32,6 +32,7 @@ func (c *CMS) PublicNavigation(ctx context.Context, handle string) ([]Navigation
 		return nil, err
 	}
 	now := clockNow(ctx)
+	indexes := pageIndexes{}
 	var resolve func([]content.NavigationItem) ([]NavigationLink, error)
 	resolve = func(items []content.NavigationItem) ([]NavigationLink, error) {
 		out := make([]NavigationLink, 0, len(items))
@@ -48,7 +49,7 @@ func (c *CMS) PublicNavigation(ctx context.Context, handle string) ([]Navigation
 				if e.Site != n.Site || !public(e, now, false) {
 					continue
 				}
-				url, err := c.EntryURL(ctx, e)
+				url, err := c.entryURL(ctx, e, indexes)
 				var denied *ForbiddenError
 				if errors.Is(err, storage.ErrNotFound) || errors.As(err, &denied) {
 					continue

@@ -15,6 +15,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 - [Structured content](#structured-content)
 - [Live preview](#live-preview)
 - [Navigation](#navigation)
+- [Page trees](#page-trees)
 - [Taxonomies](#taxonomies)
 - [Global sets](#global-sets)
 - [Storage drivers](#storage-drivers)
@@ -295,6 +296,12 @@ A preview is shown only to someone signed in to the control panel who may save t
 
 On the development branch, editors can arrange nested menus of entry references and URLs in the panel, with the console or through MCP. Use `{{range skriveriNavigation "main"}}<a href="{{.URL}}">{{.Label}}</a>{{end}}` for the top level. See [navigation menus](docs/navigation.md) for nested rendering, item metadata and permissions. This feature is scheduled for v0.4.0.
 
+## Page trees
+
+On the development branch, add `tree: true` to a collection with a route such as `/docs/{slug}`. Choose **Page tree** in the collection to arrange pages. A child named `install` under `guide` now lives at `/docs/guide/install`. Existing collections remain flat by default.
+
+Use `{{range .Entry.Breadcrumbs}}` for the path to a page and `{{range skriveriPageTree "docs"}}` for an ordered sidebar. See [page trees](docs/page-trees.md) before enabling nested routes on a live site.
+
 ## Taxonomies
 
 A taxonomy groups entries by terms, such as tags. Define one with `skriveri:make:taxonomy tags --route=/tags/{slug}`, which writes a YAML file, and give a blueprint a `terms` field:
@@ -407,7 +414,7 @@ The entry files stay where they are; with the database driver Skriveri no longer
 laravel skriveri:export content-export
 ```
 
-The optional `forms` and `navigations` counts in transfer JSON report definitions copied between directories, including planned copies on a dry run. Submissions and asset files need separate backups.
+The optional `forms`, `navigations` and `page_trees` counts in transfer JSON report definitions copied between directories, including planned copies on a dry run. Submissions and asset files need separate backups.
 
 Export writes every collection, blueprint, form definition, and entry to the directory, creating it if needed, so it is a complete content directory; to return to flat files, export to `content` (with the database driver active), then set `SKRIVERI_DRIVER=flatfile`. Import copies another directory's collections and blueprints too, replacing those with the same handles (the active content directory's own files are never rewritten), and refuses, changing nothing, when an entry's slug is already used by a different entry; it names both. Both keep each entry's ID, slug, status, date, data, and `created_at`, but **`updated_at` becomes the time of the copy** for every entry written. Entries in the destination that the source lacks are left alone.
 
@@ -453,6 +460,9 @@ Every command prints a table or message for people and, with `--json`, stable JS
 
 | Command | What it does | `--json` output |
 | --- | --- | --- |
+| `skriveri:tree {collection}` | Lists the active site’s ordered pages. | `{collection, site?, items}` |
+| `skriveri:tree:save {collection}` | Replaces the tree with the nested array from `--items`. | `{collection, site?, items}` |
+| `skriveri:page:move {collection} {entry}` | Moves a branch to `--index`, optionally under `--parent`. | `{moved}` |
 | `skriveri:collections` | Lists collections with their entry counts. | `[{handle, title, dated, route, blueprint, count}]` |
 | `skriveri:entries {collection}` | Lists a collection's entries in its default order. `--status=draft\|published`, `--search=text` (the slug, the title, and any text inside group, grid, and replicator fields, hidden blocks included), `--limit=N` (0, the default, lists all). | `[{id, slug, title, status, scheduled, date, updated_at}]` |
 | `skriveri:entry {id}` or `skriveri:entry {collection} {slug}` | Shows one entry, data included. | `{id, collection, slug, status, scheduled, date, created_at, updated_at, data}` |
@@ -461,7 +471,7 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:schema {collection}` | Prints the JSON Schema (draft 2020-12) of an entry's data. | Always JSON. |
 | `skriveri:doctor` | Lists content problems, a missing content directory among them. Exits with status 1 when there are any, except warnings (such as a block whose type left the blueprint), which are listed and exit 0. | `[{path, message, kind}]` |
 | `skriveri:search:reindex [collection]` | Brings the database driver's search index up to date for a collection, or every collection, after an upgrade or a blueprint change; searches are right without it, only slower. Reports 0 with flat files. | `{collection, reindexed}` |
-| `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`, `--route` (its entries' URL pattern, such as `/blog/{slug}`; none unless given). Never overwrites. | `{collection, blueprint}` |
+| `skriveri:make:collection {handle}` | Creates a collection and a starter blueprint with `title` (text, required) and `content` (markdown) fields. `--title`, `--dated`, `--tree`, `--route` (its entries' URL pattern, such as `/blog/{slug}`; none unless given). Never overwrites. | `{collection, blueprint}` |
 | `skriveri:export {path}` | Writes every collection, blueprint, taxonomy, term, global set, form definition, and entry to a flat-file content directory. Refuses the active content directory with the flat-file driver. `--with-revisions` writes the revisions too, to `{path}/revisions` or `--revisions-path`. | `{path, collections, blueprints, taxonomies, terms, globals, entries}`; `terms` counts the stored terms, and `globals` the sets with values; with `--with-revisions`, `revisions` and `revisions_path` |
 | `skriveri:import {path}` | Copies a flat-file content directory's collections, blueprints, taxonomies, terms, global sets, form definitions, and entries into the active store. `--dry-run` reports without changing anything. Exits with status 1, importing nothing, on a slug conflict. Refuses the active content directory with the flat-file driver. `--with-revisions` copies the revisions too, from `{path}/revisions` or `--revisions-path`. | `{path, dry_run, collections, blueprints, taxonomies, terms, globals, entries: {total, created, updated, unchanged}, conflicts, skipped}`, and `revisions` with `--with-revisions` |
 | `skriveri:taxonomies` | Lists taxonomies with their term counts. | `[{handle, title, route, blueprint, terms}]` |

@@ -1236,3 +1236,9 @@ With `fallback`, `values` holds the page's own values with `defaults` filling in
 - `GET /navigation/create` and `GET /navigation/{handle}/edit` render `Navigation/Edit` with `menu: {handle, title, items}`, `creating`, `can_edit`, `can_delete` and `entries: {id, title, collection, slug}[]`. The picker uses the active site's viewable collections.
 - `POST /navigation` creates a menu. `PUT /navigation/{handle}` replaces one without changing its handle. Both take the complete menu as JSON, with an array of items even when empty. An item has `entry` (ID) or `url`, a `label` (required for URLs), optional object `data` and optional nested `children`. Validation uses `handle`, `title` and `items`. Redirect to edit after saving when visible.
 - `DELETE /navigation/{handle}` deletes the menu and returns to its index. Entry content is unchanged.
+
+## Page trees
+
+An enabled collection includes `tree: true` in its collection props. The entries index links to `GET /collections/{collection}/tree`, which renders `PageTrees/Edit`. The page receives `collection`, `can_edit` and ordered `items`. Each item contains `entry` (ID), `title`, `slug`, `status`, `scheduled` and `children`. Flat collections return 404.
+
+`PUT /collections/{collection}/tree` accepts a complete `items` array. Send only `entry` and recursive `children` on each row. The site and collection come from the request context and URL. A successful save redirects to the editor. Validation errors appear under `items`. Removing a page's last parent reference places it at the root. Moving a row carries all its descendants.

@@ -225,8 +225,9 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 	if res != nil {
 		return nil, nil, nil, res
 	}
-	slug := r.PathValue("slug")
-	if !content.ValidSlug(slug) {
+	slugPath := r.PathValue("slug")
+	slug := leafSlug(slugPath, col.Tree)
+	if slug == "" || (col.Tree && strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f")) {
 		return nil, nil, nil, notFound(r)
 	}
 	q := amend(content.NewQuery(col.Handle).Where(content.AttrSlug, content.Eq, slug), o)
@@ -253,6 +254,9 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 	e, err := p.entry(found)
 	if err != nil {
 		return nil, nil, nil, web.Fail(err)
+	}
+	if col.Tree && e.slugPath != slugPath {
+		return nil, nil, nil, notFound(r)
 	}
 	extra, err := extraData(r, o)
 	if err != nil {
@@ -565,7 +569,11 @@ func (c *CMS) collectionRoutes(route *routing.Router, cols []*content.Collection
 		}
 		// No Where constraint on {slug}: Show checks it, and serves a file
 		// of the public directory that the route would otherwise hide.
-		route.Get(col.Route, Show(col.Handle, col.Handle+".show", opts...)).
+		pattern := col.Route
+		if col.Tree {
+			pattern = strings.Replace(pattern, "{slug}", "{slug...}", 1)
+		}
+		route.Get(pattern, Show(col.Handle, col.Handle+".show", opts...)).
 			Name("skriveri.site." + name + col.Handle + ".show")
 		if parent := indexPath(col.Route); parent != "" {
 			index := append(append([]SiteOption(nil), opts...), func(o *siteOptions) { o.optionalView = true })
@@ -640,6 +648,7 @@ func (c *CMS) registerSite(app *laravel.Registrar) {
 // first use.
 func (c *CMS) viewFuncs(ctx context.Context) template.FuncMap {
 	funcs := c.termViewFuncs(ctx)
+	funcs["skriveriPageTree"] = func(collection string) ([]NavigationLink, error) { return c.PublicPageTree(ctx, collection) }
 	funcs["skriveriNavigation"] = func(handle string) ([]NavigationLink, error) {
 		return c.PublicNavigation(ctx, handle)
 	}

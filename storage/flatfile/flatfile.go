@@ -12,6 +12,7 @@
 //	globals/<handle>.yaml              global set definitions
 //	globals/<handle>/values.yaml       a global set's values, in the default site
 //	globals/<handle>/<site>.yaml       its values in another site
+//	trees/[<site>/]<collection>.yaml   page trees
 //	navigation/[<site>/]<handle>.yaml  navigation menus
 //	forms/<handle>.yaml                form definitions
 //
@@ -209,7 +210,8 @@ type index struct {
 	problems    map[string][]problem              // by path
 	globalSets  map[string]*content.GlobalSet
 	globals     map[string]*globalRecord // by globalKey(handle, site)
-	navigations map[navigationKey]*content.Navigation
+	pageTrees   map[siteConfigKey]*content.PageTree
+	navigations map[siteConfigKey]*content.Navigation
 	forms       map[string]*content.Form
 }
 
@@ -230,7 +232,8 @@ func newIndex() *index {
 		problems:    map[string][]problem{},
 		globalSets:  map[string]*content.GlobalSet{},
 		globals:     map[string]*globalRecord{},
-		navigations: map[navigationKey]*content.Navigation{},
+		pageTrees:   map[siteConfigKey]*content.PageTree{},
+		navigations: map[siteConfigKey]*content.Navigation{},
 		forms:       map[string]*content.Form{},
 	}
 }
@@ -570,6 +573,9 @@ func (s *Store) scan() (*index, error) {
 		return nil, err
 	}
 
+	if err := s.scanPageTrees(idx); err != nil {
+		return nil, err
+	}
 	if err := s.scanNavigations(idx); err != nil {
 		return nil, err
 	}

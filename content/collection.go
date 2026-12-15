@@ -2,7 +2,9 @@ package content
 
 import (
 	"fmt"
+	"path"
 	"strings"
+	"unicode"
 )
 
 // Collection is a named set of entries, such as "blog" or "pages".
@@ -16,6 +18,8 @@ type Collection struct {
 	Blueprint string `yaml:"blueprint,omitempty"`
 	// Route is an optional URL pattern for entries, such as "/blog/{slug}".
 	Route string `yaml:"route,omitempty"`
+	// Tree enables ordered pages with nested URLs for this collection.
+	Tree bool `yaml:"tree,omitempty"`
 	// Sites lists the handles of the sites the collection's entries may
 	// be in, for an extension that partitions content by site; see
 	// [Collection.InSite]. Empty means the default site only.
@@ -83,6 +87,9 @@ func (c *Collection) Check() error {
 	if c.Route != "" && !strings.HasPrefix(c.Route, "/") {
 		cerr.Problems = append(cerr.Problems, fmt.Sprintf("route %q must start with \"/\", such as \"/blog/{slug}\"", c.Route))
 	}
+	if c.Tree && c.Route != "" && !validTreeRoute(c.Route) {
+		cerr.Problems = append(cerr.Problems, fmt.Sprintf("route %q: use a static prefix and a single /{slug} at the end of a tree route, such as /pages/{slug}, or omit the route", c.Route))
+	}
 	if c.RevisionsKeep != nil && *c.RevisionsKeep < 0 {
 		cerr.Problems = append(cerr.Problems, fmt.Sprintf("revisions_keep is %d: use how many revisions of each entry to keep, such as 50, or 0 to keep them all", *c.RevisionsKeep))
 	}
@@ -96,4 +103,9 @@ func (c *Collection) Check() error {
 		return cerr
 	}
 	return nil
+}
+
+func validTreeRoute(route string) bool {
+	prefix, ok := strings.CutSuffix(route, "/{slug}")
+	return ok && path.Clean(route) == route && !strings.ContainsAny(prefix, "{}?#%\\") && strings.IndexFunc(prefix, unicode.IsSpace) < 0 && strings.IndexFunc(prefix, unicode.IsControl) < 0
 }

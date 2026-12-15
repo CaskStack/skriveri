@@ -1,10 +1,12 @@
-import { router, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useForm, usePage } from '@inertiajs/react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { useAutoSlug } from '../../fields/useAutoSlug';
-import { afterBranch, canMove, itemsFrom, maxItems, move, problem, rowsFrom, type MenuItem, type MenuRow } from '../../lib/navigation';
+import { afterBranch, canMove, controls, move } from '../../lib/tree';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
+import { itemsFrom, maxItems, problem, rowsFrom, type MenuItem, type MenuRow } from '../../lib/navigation';
 import { cpUrl } from '../../lib/paths';
 import type { SharedProps } from '../../types';
 
@@ -15,13 +17,6 @@ type EditProps = SharedProps & {
     can_delete: boolean;
     entries: { id: string; title: string; collection: string; slug: string }[];
 };
-
-const controls = [
-    ['up', 'Move up', 'arrowUp'],
-    ['down', 'Move down', 'arrowDown'],
-    ['outdent', 'Outdent', 'arrowLeft'],
-    ['indent', 'Indent', 'arrowRight'],
-] as const;
 
 export default function NavigationEdit() {
     const props = usePage<EditProps>().props;
@@ -53,18 +48,7 @@ function Editor({ skriveri, menu, creating, can_edit, can_delete, entries }: Edi
     const targets = new Map(entries.map((entry) => [entry.id, entry.title || entry.slug]));
     const name = (row: MenuRow) => row.label || (row.target === 'entry' ? targets.get(row.entry) : row.url) || 'New link';
 
-    useEffect(() => {
-        if (!dirty) return;
-        const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-        window.addEventListener('beforeunload', warn);
-        const off = router.on('before', (event) => {
-            if (event.detail.visit.method === 'get' && !window.confirm('You have unsaved changes. Leave this page and lose them?')) event.preventDefault();
-        });
-        return () => {
-            window.removeEventListener('beforeunload', warn);
-            off();
-        };
-    }, [dirty]);
+    useUnsavedChanges(dirty);
 
     function focus(id: number, field = 'toggle') {
         window.requestAnimationFrame(() => document.getElementById('menu-' + field + '-' + id)?.focus());

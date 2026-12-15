@@ -55,6 +55,17 @@ func (c *CMS) PublishedBySlug(ctx context.Context, collection, slug string) (*co
 
 // published is Published, optionally keeping entries dated in the future.
 func (c *CMS) published(ctx context.Context, q content.EntryQuery, includeFuture bool) ([]*content.Entry, int, error) {
+	col, err := c.Collection(ctx, q.Collection)
+	if err != nil {
+		return nil, 0, err
+	}
+	if col.Tree {
+		entries, err := c.publishedAll(ctx, q, includeFuture)
+		if err != nil {
+			return nil, 0, err
+		}
+		return q.Paginate(entries), len(entries), nil
+	}
 	q = q.WithStatus(content.StatusPublished)
 	all := q.WithLimit(0).WithOffset(0)
 	now := clockNow(ctx)
@@ -108,11 +119,17 @@ func (c *CMS) publishedAll(ctx context.Context, q content.EntryQuery, includeFut
 	if err != nil {
 		return nil, err
 	}
-	if includeFuture {
-		return entries, nil
+	if !includeFuture {
+		entries = visibleOnly(entries, now)
 	}
-
-	return visibleOnly(entries, now), nil
+	col, err := c.Collection(ctx, q.Collection)
+	if err != nil {
+		return nil, err
+	}
+	if col.Tree {
+		return c.visiblePages(ctx, entries, includeFuture)
+	}
+	return entries, nil
 }
 
 // visibleOnly returns the entries that are published and not dated after

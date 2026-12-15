@@ -32,7 +32,7 @@ func (*collectionsCommand) Description() string {
 }
 
 func (cmd *collectionsCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {handle, title, dated, route, blueprint, count}`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {handle, title, dated, route, blueprint, count}, with tree: true for hierarchical collections`)
 }
 
 func (cmd *collectionsCommand) Run(ctx context.Context, con *console.Console) error {
@@ -54,7 +54,7 @@ func (cmd *collectionsCommand) run(ctx context.Context, con *console.Console) er
 		item := collectionJSON(col)
 		item["count"] = n
 		list[i] = item
-		rows[i] = []string{col.Handle, collectionTitle(col), yesNo(col.Dated), col.BlueprintHandle(), fmt.Sprint(n)}
+		rows[i] = []string{col.Handle, collectionTitle(col), yesNo(col.Dated), yesNo(col.Tree), col.BlueprintHandle(), fmt.Sprint(n)}
 	}
 	if cmd.json {
 		return writeJSON(con, list)
@@ -63,7 +63,7 @@ func (cmd *collectionsCommand) run(ctx context.Context, con *console.Console) er
 		con.Info("There are no collections yet. Create one with skriveri:make:collection.")
 		return nil
 	}
-	con.Table([]string{"Handle", "Title", "Dated", "Blueprint", "Entries"}, rows)
+	con.Table([]string{"Handle", "Title", "Dated", "Tree", "Blueprint", "Entries"}, rows)
 
 	return nil
 }
@@ -406,6 +406,7 @@ type makeCollectionCommand struct {
 	json  bool
 	title string
 	dated bool
+	tree  bool
 	route string
 }
 
@@ -417,6 +418,7 @@ func (*makeCollectionCommand) Description() string {
 func (cmd *makeCollectionCommand) Flags(flags *flag.FlagSet) {
 	flags.BoolVar(&cmd.json, "json", false, `Print a JSON object {collection, blueprint} in the control panel's Collection and Blueprint shapes`)
 	flags.StringVar(&cmd.title, "title", "", "The collection's `title`; made from the handle when unset")
+	flags.BoolVar(&cmd.tree, "tree", false, "Order pages in a tree. If set, --route must end in /{slug} after a static prefix")
 	flags.BoolVar(&cmd.dated, "dated", false, "Give the collection's entries a publication date")
 	flags.StringVar(&cmd.route, "route", "", "The `pattern` of its entries' URLs, such as /blog/{slug}, which gives entries a URL on the site; none when unset")
 }
@@ -441,7 +443,7 @@ func (cmd *makeCollectionCommand) run(ctx context.Context, con *console.Console)
 	if title == "" {
 		title = titleize(handle)
 	}
-	col := &content.Collection{Handle: handle, Title: title, Dated: cmd.dated, Route: strings.TrimSpace(cmd.route)}
+	col := &content.Collection{Handle: handle, Title: title, Dated: cmd.dated, Tree: cmd.tree, Route: strings.TrimSpace(cmd.route)}
 	bp := &content.Blueprint{
 		Handle: handle,
 		Title:  title,

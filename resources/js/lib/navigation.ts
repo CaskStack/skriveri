@@ -18,7 +18,6 @@ export type MenuRow = {
     extra: string;
 };
 
-export const maxDepth = 8;
 export const maxItems = 500;
 
 export function rowsFrom(items: MenuItem[]): MenuRow[] {
@@ -68,61 +67,4 @@ export function problem(row: MenuRow): string | undefined {
         if (error instanceof RangeError) return 'Use quotes around numbers too large to store exactly.';
     }
     return 'Enter a JSON object for extra fields or leave them empty.';
-}
-
-export function afterBranch(rows: MenuRow[], index: number) {
-    let end = index + 1;
-    while (end < rows.length && rows[end].depth > rows[index].depth) end++;
-    return end;
-}
-
-export type Move = 'up' | 'down' | 'indent' | 'outdent' | { at: number; after: boolean };
-
-/** Move the whole branch. A drop before or after a row adopts its level. */
-function placement(rows: MenuRow[], index: number, action: Move) {
-    const row = rows[index];
-    const end = afterBranch(rows, index);
-    let destination = index;
-    let depth = row.depth;
-    if (typeof action === 'object') {
-        if (action.at >= index && action.at < end) return null;
-        destination = action.after ? afterBranch(rows, action.at) : action.at;
-        depth = rows[action.at].depth;
-    } else if (action === 'up' || action === 'indent') {
-        let previous = index - 1;
-        while (previous >= 0 && rows[previous].depth > depth) previous--;
-        if (previous < 0 || rows[previous].depth !== depth) return null;
-        if (action === 'up') destination = previous;
-        else depth++;
-    } else if (action === 'down') {
-        if (rows[end]?.depth !== depth) return null;
-        destination = afterBranch(rows, end);
-    } else {
-        if (depth === 1) return null;
-        depth--;
-        destination = end;
-        while (destination < rows.length && rows[destination].depth > depth) destination++;
-    }
-    const delta = depth - row.depth;
-    for (let i = index; i < end; i++) {
-        if (rows[i].depth + delta > maxDepth) return null;
-    }
-    return { end, destination, delta };
-}
-
-export function canMove(rows: MenuRow[], index: number, action: Move) {
-    return placement(rows, index, action) !== null;
-}
-
-export function move(rows: MenuRow[], index: number, action: Move): MenuRow[] {
-    const plan = placement(rows, index, action);
-    if (!plan) return rows;
-    const { end, delta } = plan;
-    let destination = plan.destination;
-    const branch = rows.slice(index, end);
-    const next = rows.slice();
-    next.splice(index, branch.length);
-    if (destination >= end) destination -= branch.length;
-    next.splice(destination, 0, ...branch.map((child) => ({ ...child, depth: child.depth + delta })));
-    return next;
 }

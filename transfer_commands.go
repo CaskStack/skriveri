@@ -128,6 +128,14 @@ func (s keepDefinitions) Navigations() storage.NavigationRepository {
 	return keptNavigations{s.Store.Navigations()}
 }
 
+func (s keepDefinitions) PageTrees() storage.PageTreeRepository {
+	return keptPageTrees{s.Store.PageTrees()}
+}
+
+type keptPageTrees struct{ storage.PageTreeRepository }
+
+func (keptPageTrees) Save(context.Context, *content.PageTree) error { return nil }
+
 type keptNavigations struct{ storage.NavigationRepository }
 
 func (keptNavigations) Save(context.Context, *content.Navigation) error { return nil }
@@ -149,6 +157,7 @@ type transferCounts struct {
 	Globals     int `json:"globals"`
 	Forms       int `json:"forms,omitempty"`
 	Navigations int `json:"navigations,omitempty"`
+	PageTrees   int `json:"page_trees,omitempty"`
 }
 
 func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, error) {
@@ -187,7 +196,11 @@ func countDefinitions(ctx context.Context, s storage.Store) (transferCounts, err
 	if err != nil {
 		return transferCounts{}, err
 	}
-	return transferCounts{Navigations: len(menus), Forms: len(forms), Collections: len(cols), Blueprints: len(bps), Taxonomies: len(taxes), Terms: terms, Globals: len(globals)}, nil
+	trees, err := s.PageTrees().All(ctx)
+	if err != nil {
+		return transferCounts{}, err
+	}
+	return transferCounts{PageTrees: len(trees), Navigations: len(menus), Forms: len(forms), Collections: len(cols), Blueprints: len(bps), Taxonomies: len(taxes), Terms: terms, Globals: len(globals)}, nil
 }
 
 // exportCommand writes the active store's content to a flat-file content
@@ -268,7 +281,7 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 		return err
 	}
 	if shared {
-		counts.Forms, counts.Navigations = 0, 0
+		counts.Forms, counts.Navigations, counts.PageTrees = 0, 0, 0
 	}
 	var extra []ExportResult
 	for _, h := range hooks[Exporter](cmd.cms) {
@@ -282,6 +295,9 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 		out := map[string]any{"path": dir, "collections": counts.Collections, "blueprints": counts.Blueprints, "taxonomies": counts.Taxonomies, "terms": counts.Terms, "globals": counts.Globals, "entries": n}
 		if counts.Forms > 0 {
 			out["forms"] = counts.Forms
+		}
+		if counts.PageTrees > 0 {
+			out["page_trees"] = counts.PageTrees
 		}
 		if counts.Navigations > 0 {
 			out["navigations"] = counts.Navigations
@@ -302,6 +318,9 @@ func (cmd *exportCommand) run(ctx context.Context, con *console.Console) error {
 		}
 	}
 	con.Successf("Exported %d entries, %d collections, %d blueprints, and the values of %d global sets to %s.", n, counts.Collections, counts.Blueprints, counts.Globals, dir)
+	if counts.PageTrees > 0 {
+		con.Infof("Exported %s.", plural(counts.PageTrees, "page tree", "page trees"))
+	}
 	if counts.Navigations > 0 {
 		con.Infof("Exported %s.", plural(counts.Navigations, "menu", "menus"))
 	}
@@ -353,6 +372,7 @@ type importPlan struct {
 	Globals     int            `json:"globals"`
 	Forms       int            `json:"forms,omitempty"`
 	Navigations int            `json:"navigations,omitempty"`
+	PageTrees   int            `json:"page_trees,omitempty"`
 	Entries     importCounts   `json:"entries"`
 	Conflicts   []slugConflict `json:"conflicts"`
 	Skipped     []Problem      `json:"skipped"`
@@ -425,7 +445,7 @@ func (cmd *importCommand) run(ctx context.Context, con *console.Console) error {
 		// when moving to the database: the collections and blueprints are
 		// already in place, so they are not rewritten.
 		dst = keepDefinitions{dst}
-		plan.Collections, plan.Blueprints, plan.Taxonomies, plan.Forms, plan.Navigations = 0, 0, 0, 0, 0
+		plan.Collections, plan.Blueprints, plan.Taxonomies, plan.Forms, plan.Navigations, plan.PageTrees = 0, 0, 0, 0, 0, 0
 	}
 	revDir, err := cmd.revs.dir(cmd.cms, dir)
 	if err != nil {
@@ -486,6 +506,9 @@ func (cmd *importCommand) report(con *console.Console, plan *importPlan) {
 		{"unchanged", fmt.Sprint(e.Unchanged)},
 		{"total", fmt.Sprint(e.Total)},
 	})
+	if plan.PageTrees > 0 {
+		con.Infof("%s %s.", verb, plural(plan.PageTrees, "page tree", "page trees"))
+	}
 	if plan.Navigations > 0 {
 		con.Infof("%s %s.", verb, plural(plan.Navigations, "menu", "menus"))
 	}
@@ -518,7 +541,7 @@ func planImport(ctx context.Context, dst, src storage.Store) (*importPlan, error
 	if err != nil {
 		return nil, err
 	}
-	plan := &importPlan{Navigations: counts.Navigations, Collections: counts.Collections, Blueprints: counts.Blueprints, Taxonomies: counts.Taxonomies, Terms: counts.Terms, Globals: counts.Globals, Forms: counts.Forms, Conflicts: []slugConflict{}, Skipped: []Problem{}}
+	plan := &importPlan{PageTrees: counts.PageTrees, Navigations: counts.Navigations, Collections: counts.Collections, Blueprints: counts.Blueprints, Taxonomies: counts.Taxonomies, Terms: counts.Terms, Globals: counts.Globals, Forms: counts.Forms, Conflicts: []slugConflict{}, Skipped: []Problem{}}
 	if pr, ok := src.(problemReporter); ok {
 		for _, p := range pr.Problems() {
 			// A file with invalid values is read, and imported as it is.
