@@ -10,8 +10,8 @@ done
 (cd "$tmp/site" && exec ./site-app serve) >"$tmp/server.log" 2>&1 &
 pid=$!
 curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/up >/dev/null
-expected=$(sed -n 's/^> \*\*Skriveri \([0-9.]*\) is a public beta.*/v\1/p' README.md)
-[[ $expected =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+expected=$(sed -n 's/^> \*\*Skriveri \([0-9a-z.-]*\) is a .*/v\1/p' README.md)
+[[ $expected =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
 if [[ $2 == published ]]; then
     expected=$(cd "$tmp/site" && GOWORK=off go list -m -f '{{.Version}}' github.com/caskstack/skriveri)
     [[ -n $expected ]]

@@ -24,7 +24,7 @@ sizes=(1000 10000)
 args=(-test.run '^TestScale$')
 if [[ ${PROFILE_WRITES:-0} == 1 ]]; then
     export SKRIVERI_PROFILE_WRITES=1
-    sizes=(10000)
+    if [[ ${PROFILE_BOTH:-0} != 1 ]]; then sizes=(10000); fi
     args=(-test.run '^TestScale$/(save|publish)' -test.cpuprofile=cpu.out)
 fi
 for run in 1 2 3; do

@@ -1,0 +1,51 @@
+name: SQLite performance comparison
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Identify the runner and comparison commits
+        shell: bash
+        run: |
+          {
+            echo '### SQLite in memory, one client, GOMAXPROCS=2'
+            echo '~~~'
+            uname -smr
+            lscpu | grep -E '^(Model name:|CPU\(s\):|Thread\(s\) per core:|Hypervisor vendor:)'
+            grep MemTotal /proc/meminfo
+            nproc
+            go version
+            git rev-parse 'v0.12.0^{commit}' HEAD
+            echo '~~~'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Measure both orders and profile writes on the same machine
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in normal reversed writes; do
+            reverse=0
+            profile=0
+            args=()
+            if [[ $mode == reversed ]]; then reverse=1; fi
+            if [[ $mode == writes ]]; then profile=1; args=(--writes); fi
+            csv="$RUNNER_TEMP/$mode.csv"
+            REVERSE=$reverse PROFILE_BOTH=1 PROFILE_WRITES=$profile bash scripts/performance/run.sh HEAD | tee "$csv"
+            echo "### $mode" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 scripts/performance/report.py "${args[@]}" < "$csv" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          python3 scripts/performance/review.py "$RUNNER_TEMP" | tee -a "$GITHUB_STEP_SUMMARY"

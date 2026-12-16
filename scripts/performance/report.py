@@ -22,7 +22,7 @@ def load(rows, writes=False):
             raise ValueError(f'duplicate {key}')
         data[key] = values
     if writes:
-        if len(data) not in (24, 30):
+        if len(data) not in (24, 30, 60):
             raise ValueError('expected three write profiles for both versions')
         return data
     if len(data) != 132:
@@ -55,7 +55,7 @@ if __name__ == '__main__':
     data = load(csv.reader(sys.stdin), writes)
     print('| Entries | Operation | CMS | v0.12 ms | v0.19 ms | Change | SQL before / after |')
     print('| ---: | --- | --- | ---: | ---: | ---: | ---: |')
-    sizes = (10000,) if writes else (1000, 10000)
+    sizes = (10000,) if writes and len(data) < 60 else (1000, 10000)
     operations = ('save', 'publish') if writes else ('render', 'list', 'search', 'save', 'publish')
     for size in sizes:
         for op in operations:
