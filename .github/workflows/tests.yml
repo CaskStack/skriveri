@@ -9,6 +9,27 @@ permissions:
   contents: read
 
 jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+      - name: Check the minimum compiler without automatic toolchain upgrades
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go version
+          go build ./...
+          (cd starter && go build ./... && go test ./cmd/...)
+      - name: Compare Go contracts and compile an external application
+        run: bash scripts/compat-go/check.sh
+
   go:
     runs-on: ubuntu-latest
     services:

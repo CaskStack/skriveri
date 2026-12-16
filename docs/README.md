@@ -36,6 +36,8 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 
 ## Upgrade an existing installation
 
+Check the [compatibility matrix](compatibility.md) before upgrading. The starter pins the last published version until the next tag is available.
+
 The v0.17.0 beta includes visual editing but identifies itself as 0.15.0 in the panel and MCP. For the correction, run `go get github.com/caskstack/skriveri@v0.17.1` in your application, run its tests and rebuild the binary to include the updated panel. This release adds no migrations. Existing sites retain their settings. Use the [optional practice site](editor-pilot.md) to try the [editor workflow](editor-handbook.md) in isolation. The [screen-reader walkthrough and pilot observations](coverage.md#editor-workflow-evidence) remain pending.
 
 Read each applicable step in order. Use the version in your application's `go.mod` as the starting point. Test on a copy, including uploads and private storage.
@@ -54,6 +56,11 @@ Read each applicable step in order. Use the version in your application's `go.mo
 | 0.12.0 | [Optional redirects and SEO fields](redirects-seo.md#upgrade-from-v0110) |
 | 0.13.0 | [Required write versions and explicit nested feed fields](content-integrity.md#upgrade-from-v0120) |
 | 0.14.0 | [Upgrade and restore a populated site](operations.md#upgrade-to-v0140) and [recover an interrupted import](transfer-recovery.md) |
+| 0.15.0 | [Practice the editor workflow](editor-pilot.md) |
+| 0.16.0 | [Review the theme work still in progress](plans/roadmap.md#themes-and-frontend-experience) |
+| 0.17.1 | [Enable visual editing](visual-editing.md) |
+| 0.18.0 | [Install a starter kit in a new directory](starter-kits.md) |
+| 0.19.0 | [Review the candidate contracts](compatibility.md) |
 
 ## Contribute
 

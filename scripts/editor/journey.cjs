@@ -119,11 +119,9 @@ async function run(browser) {
         assert.fail('No cache hit after five anonymous requests');
     }
     try {
-        if (process.argv[2] === 'published') {
-            const expected = process.argv[3];
-            step('published module version ' + expected);
-            assert.equal(await a.locator('aside span.tabular-nums').filter({hasText:/^v[0-9]/}).first().innerText(), expected);
-        }
+        const version = process.argv[3];
+        step(process.argv[2] + ' module version ' + version);
+        assert.equal(await a.locator('aside span.tabular-nums').filter({hasText:/^v[0-9]/}).first().innerText(), version);
         step('asset upload, alt text and keyboard focus return');
         await a.goto('/cp/assets');
         const png = await a.evaluate(() => {

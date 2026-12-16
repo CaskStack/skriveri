@@ -1,0 +1,63 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Decode the documented protocol independently of the installer's plan type.
+// Extra JSON fields are compatible, renamed or removed fields are not.
+func TestKitProtocol(t *testing.T) {
+	t.Chdir("../..")
+	for _, kit := range []string{"nord", "fjord", "vingard"} {
+		t.Run(kit, func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "site")
+			for _, dry := range []bool{true, false} {
+				args := []string{"--kit", kit, "--dest", dest, "--json"}
+				if dry {
+					args = append(args, "--dry-run")
+				}
+				var buf bytes.Buffer
+				if err := run(args, strings.NewReader(""), &buf); err != nil {
+					t.Fatal(err)
+				}
+				var p struct {
+					Kit, Dest, Requirements, Next string
+					Files                         []string
+					Installed                     *bool
+				}
+				if err := json.Unmarshal(buf.Bytes(), &p); err != nil {
+					t.Fatal(err)
+				}
+				if p.Kit != kit || p.Dest != dest || p.Requirements == "" || p.Installed == nil || *p.Installed == dry || (p.Next == "") != dry || !slices.IsSorted(p.Files) {
+					t.Fatalf("invalid installer response %s", buf.String())
+				}
+				if dry {
+					continue
+				}
+				var actual []string
+				err := filepath.WalkDir(dest, func(path string, d os.DirEntry, err error) error {
+					if err != nil {
+						return err
+					}
+					if !d.IsDir() {
+						actual = append(actual, filepath.ToSlash(strings.TrimPrefix(path, dest+string(os.PathSeparator))))
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				slices.Sort(actual)
+				if !slices.Equal(actual, p.Files) {
+					t.Fatalf("installed files %v differ from reported files %v", actual, p.Files)
+				}
+			}
+		})
+	}
+}

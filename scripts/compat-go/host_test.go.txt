@@ -1,0 +1,42 @@
+package host_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/caskstack/skriveri"
+	laravel "go.laravel.com"
+	"go.laravel.com/laraveltest"
+)
+
+// Restrict editing through a hook implemented entirely by a consumer.
+type reader struct{}
+
+func (reader) ExtensionName() string { return "reader" }
+
+func (reader) Authorize(_ context.Context, a skriveri.Ability) error {
+	if a.Action == "view" {
+		return nil
+	}
+	return &skriveri.ForbiddenError{Permission: "read only", Collection: a.Handle, Action: a.Action}
+}
+
+var _ skriveri.Authorizer = reader{}
+
+func TestHost(t *testing.T) {
+	cms := skriveri.New()
+	cms.Extend(reader{})
+	laraveltest.New(t, laravel.Options{Packages: []laravel.Package{cms}}, laraveltest.Env(map[string]string{
+		"SKRIVERI_CONTENT_PATH": t.TempDir(), "SKRIVERI_WATCH": "false", "SKRIVERI_DRIVER": "flatfile",
+	}))
+	a := skriveri.Ability{Kind: skriveri.AbilityEntries, Handle: "pages", Action: "view"}
+	if err := cms.Authorize(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	a.Action = "edit"
+	var denied *skriveri.ForbiddenError
+	if err := cms.Authorize(t.Context(), a); !errors.As(err, &denied) {
+		t.Fatalf("expected edit denial, got %v", err)
+	}
+}

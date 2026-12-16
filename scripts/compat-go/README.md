@@ -1,0 +1,20 @@
+# Go compatibility check
+
+From the repository root, run `bash scripts/compat-go/check.sh` with the v0.12.0 tag available. An optional first argument points at an unpacked v0.12.0 module for offline runs. Both builds require Go 1.27.1 or later in the 1.27 line and the dependencies in each module’s go.sum.
+
+The check compiles both modules and loads their compiler export data with the standard Go type checker. Each package has a SHA-256 digest of its ordered export records. The [reviewed difference](changes.diff) shows every changed record. The root `Version` value varies with the release and only its type is pinned. Separate temporary Go modules compile and run [the same consumer](host_test.go.txt) against each tree. The consumer registers Skriveri in a Laravel Go application and checks both a permitted read and a denied edit through its own authorizer.
+
+## v0.12.0 to v0.19.0
+
+Across eight importable packages, 2,078 records became 2,116. All 38 additional records are additive. A record can represent a field or method, so these counts are larger than the number of new declarations.
+
+- The root package adds content exposure reporting, version tokens, expected-version context and conflict handling.
+- Storage adds optional `VersionedWrites`, supporting helpers and errors, plus copy progress reporting. Existing repository interfaces retain their method sets. A driver should only advertise versioned writes when it can compare the token and commit atomically.
+- The database driver exposes schema checks and reports versioned write support on entries and globals.
+- The content, MCP, flat-file, migrations and storage test packages have identical recorded surfaces.
+
+The check covers public package declarations, exported struct fields and tags, comparability, interface methods and exported pointer method sets. It excludes internal packages and separate modules. It can flag harmless parameter renames and does not establish behavioral compatibility, generic constraint equivalence or every promoted-method and embedding edge case. Use the storage and protocol suites alongside it.
+
+## Reviewing a change
+
+Run `go run scripts/compat-go/snapshot.go /tmp/candidate.sha256 > /tmp/candidate.api` to inspect the candidate. For a new comparison, build the same executable with `go build -o /tmp/snapshot scripts/compat-go/snapshot.go`, run it in the baseline module with a separate digest path and capture stdout. Review `diff -U0 -L v0.12.0 -L candidate /tmp/baseline.api /tmp/candidate.api` before changing the candidate digest and difference together. Preserve the v0.12.0 digest. Document changes and migration steps during review.
