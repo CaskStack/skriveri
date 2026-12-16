@@ -1,3 +1,11 @@
+---
+title: Override a starter template
+description: Install an escaped quote block with a host fallback and verify the result in development and production.
+type: how-to
+audience: developer
+since: "1.0.0-rc.1"
+---
+
 # Override a starter template
 
 A developer installs public views as Go HTML templates in the application's `resources/views/` directory. Keep them under version control. Only trusted code may select or render a template. The control panel edits field values. Neither a content field nor a preset can supply a path, a template or a template function.

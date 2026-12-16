@@ -4,6 +4,9 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 
 ## Start here
 
+- [Evaluate RC.1 and record the release decision](rc1.md).
+- [Override a public template](theme-templates.md) or [change site appearance](../starter/README.md#editor-appearance).
+
 - [Choose Nord, Fjord or Vingård](starter-kits.md), publish a page and add a custom block.
 - [Publish your first page](getting-started.md) in the starter or your own Laravel Go site.
 - [Run the starter](../starter/README.md#install-and-run) and explore [what it includes](starter-kit.md).

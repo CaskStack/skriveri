@@ -13,7 +13,7 @@ Skriveri and Laravel Go are both in beta, so expect changes. Skriveri is not aff
 
 ## Requirements
 
-- Go 1.27.1 or later.
+- Go 1.27.5 or a later patched release in the 1.27 line for deployment. CI also checks source compatibility with 1.27.1.
 - Optionally, the [Laravel CLI](https://laravel.com/go/docs/installation#installing-the-laravel-cli) (`laravel`). Every command below also works as `go run . <command>`.
 
 ## Start with a design
@@ -92,6 +92,18 @@ laravel skriveri:doctor
 ```
 
 ## Change the design
+
+### Editor appearance
+
+Set `APP_URL` to the exact public origin including a nonstandard port. Set `SKRIVERI_APPEARANCE_EDITOR` to one trusted existing account email and restart the starter. Leave the variable unset to deny all access. Sign in and open **Appearance** in the public footer or visit `/manage/appearance`. Keep the application on a single trusted host with its own storage directory. A multisite host needs a separate policy and store per site before enabling this feature.
+
+Try light and dark accent colors, headings, reading width, spacing, logo and icon treatments, and header and footer alignment. Check **Phone** and **Full** widths before choosing **Apply to site**. The sandboxed preview never writes a file. An invalid color pair shows contrast feedback. Reload and reconcile if another session has changed the design.
+
+**Reset to original** returns to the current developer stylesheet. **Restore previous** swaps the active design and its last saved state. Both affect the live site. An applied editor design takes precedence over the CLI preset. Back up `storage/appearance.json` privately alongside the CLI files. Use one writer process. Existing applications must integrate the starter routes, service registration, templates, handlers and assets together. Route `/design/theme.css` to the Go app and honor its no-store response so cached pages pick up changes on reload.
+
+### Developer presets
+
+See [scaffolding, installation, local preview and rollback](cmd/theme/README.md) and [template overrides](../docs/theme-templates.md).
 
 Classic is the default. Nord uses teal links, serif headings, a wider reading column and smaller corners. In a local copy of the starter, run these commands from the directory containing `go.mod`.
 

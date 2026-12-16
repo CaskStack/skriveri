@@ -1,12 +1,13 @@
 # Documentation coverage
 
-This inventory covers the v0.19.0 public beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the v1.0.0-rc.1 release candidate. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
 | Compatibility and stability | [Supported contracts](compatibility.md), [Go changes](../scripts/compat-go/README.md), [wire examples](../scripts/compat-wire/README.md) | Recheck compiler and framework versions at RC |
 | Deployment safeguards | [Reference](security.md) and [private reports](../SECURITY.md) | Recheck advisories before every release |
 | Performance | [SQLite measurements](performance.md) | Repeat flagged comparisons on a dedicated runner |
+| Appearance controls | [Editor and developer guide](../starter/README.md#change-the-design), [template fallback](theme-templates.md) | Observe a theme change and restore with a screen reader |
 | Installation and registration | [Guide](../starter/README.md), [package reference](../README.md#install) | Time a fresh install through publication |
 | Starter kits and onboarding | [Designer guide and notice block](starter-kits.md) | Observe first-time editors customizing a kit |
 | Starter layouts, feeds and sitemap | [Guide](starter-kit.md), [minimal example](../example/README.md) | Rebuild a feed from scratch |
@@ -48,7 +49,7 @@ The [browser job](../.github/workflows/editor.yml) exercises the published depen
 
 In [Chromium 141.0.7390.37 on the published SQLite starter](https://github.com/CaskStack/skriveri/actions/runs/49646236039/job/152906360718), a submission with an empty text block displayed the error summary but focus did not reach it. This affects focus order and error identification (WCAG 2.2 criteria 2.4.3 and 3.3.1). Skriveri v0.15.0 moves focus when the summary mounts in entry and global editors. A regression test checks that clearing one error while correcting another does not steal focus. The browser check activates the error link by keyboard and verifies the nested field receives focus.
 
-**Pending human evidence.** Record three first-time editor sessions, fixes and retests, and a screen-reader walkthrough at normal and 200% browser zoom using the [pilot sheet](editor-pilot.md). The Chromium job checks actual tab zoom through a temporary extension in its disposable test profile. A human still needs to check visibility, reading order and spoken feedback.
+**[Candidate evidence and remaining tasks](rc1.md).** Record three first-time editor sessions, fixes and retests, and a screen-reader walkthrough at normal and 200% browser zoom using the [pilot sheet](editor-pilot.md). The Chromium job checks actual tab zoom through a temporary extension in its disposable test profile. A human still needs to check visibility, reading order and spoken feedback.
 
 ## Developer paths
 

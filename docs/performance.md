@@ -86,6 +86,14 @@ python3 scripts/performance/report.py --writes < writes.csv
 | 10,000 | publish | cold | 9.522 | 10.777 | +13.2% | 17 / 17 |
 | 10,000 | publish | warm | 0.879 | 0.807 | -8.2% | 17 / 17 |
 
-The [longer write series](../scripts/performance/writes.csv) did not reproduce a median slowdown above 20%. The two shorter runs disagree on several operations, and CPU profiling changes timing. Keep the differences open for an idle, dedicated runner before RC. Repeat cold publication at 1,000 entries and both writes at 10,000 first, then repeat the full matrix. Investigate any repeatable increase above 20% before clearing the release gate. Preserve version checks during optimization.
+The [longer write series](../scripts/performance/writes.csv) did not reproduce a median slowdown above 20%. The two shorter runs disagree on several operations, and CPU profiling changes timing. The differences prompted a dedicated runner comparison before RC.
 
 These measurements cover single-client, short-entry SQLite workloads only. They do not predict durable commit time, network throughput, concurrent writer behavior, flat-file scans or production capacity. At 10,000 entries the broad nested search was the slowest warm operation in both full candidate runs. Test representative search terms and page sizes on the deployment driver before sizing a site.
+
+## Dedicated runner recheck
+
+[GitHub Actions run 49698923209](https://github.com/CaskStack/skriveri/actions/runs/49698923209/job/153091104074) compared v0.12.0 (`4db8a21`) with the candidate (`eb66565`) on a single Ubuntu 24.04 VM with four AMD EPYC 7763 vCPUs, 15.6 GiB memory and Go 1.27.5. The [workflow](../.github/workflows/performance.yml) runs both full orders followed by 100-sample write profiles at both sizes (`PROFILE_BOTH=1 PROFILE_WRITES=1`). Each series has three rounds.
+
+Only the initial 10,000-entry cold save exceeded the threshold. Its median p95 rose from 1.983 to 2.520 ms (+27.1%). Reversing the order reduced the difference to +1.1%, and longer profiles showed +2.1%. Both versions issued five statements. Cold publication at 1,000 entries changed by +3.5%, −1.1% and −12.1% respectively. Median peak RSS varied by at most 1.4% between versions in the full runs.
+
+No increase above 20% repeated on this runner. This closes the earlier SQLite investigation for this commit. Check the final candidate’s job summary for repeated increases and investigate any recurrence before RC. Keep the write protections in place.

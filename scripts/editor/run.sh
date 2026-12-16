@@ -2,7 +2,7 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
-bash scripts/editor/training.sh "$tmp/site" "$1" "$2"
+TRAINING_APPEARANCE_EDITOR=alice@example.test bash scripts/editor/training.sh "$tmp/site" "$1" "$2"
 export EDITOR_PASSWORD=$(openssl rand -hex 20)
 for name in alice bob; do
     (cd "$tmp/site" && ./site-app user:create "$name@example.test" --password="$EDITOR_PASSWORD")

@@ -8,7 +8,7 @@ since: "0.19.0"
 
 # Skriveri compatibility and stability
 
-Use this reference when updating a Laravel Go application or maintaining an integration. **v0.19.0 is a public beta.** It establishes the compatibility baseline for release-candidate testing. Review the release notes before each beta upgrade. The 1.x support promise starts with v1.0.0.
+Use this reference when updating a Laravel Go application or maintaining an integration. **v1.0.0-rc.1 is a release candidate.** The v0.19.0 baseline governs compatibility testing. Review the release notes before each beta upgrade. The 1.x support promise starts with v1.0.0.
 
 ## Supported combinations
 
@@ -68,9 +68,9 @@ The [starter](../starter/README.md) reads one YAML document from `themes/<name>/
 | `measure` | Integer from 32 to 52 rem |
 | `radius` | Finite number from 0 to 2 rem |
 
-Run `go run ./cmd/theme check nord` from the generated site before activation. Activation changes only `public/css/theme.css`. Invalid presets leave the current stylesheet in place. A missing preset has no automatic substitution. Keep custom styles in the host and check contrast again if you change its surfaces.
+Run `go run ./cmd/theme check nord` from the generated site before activation. Activation updates `public/css/theme.css` and keeps a private rollback copy. A saved [editor override](../starter/README.md#editor-appearance) takes precedence until reset. Invalid presets leave the current stylesheet in place. A missing preset has no automatic substitution. Keep custom styles in the host and check contrast again if you change its surfaces.
 
-The host owns layout, home, page, collection, partial and block templates. Presets share these views. There is no automatic theme-specific template search. A Go template block uses its layout default when the host supplies no override.
+The host owns layout, home, page, collection, partial and block templates. Presets share these views. There is no automatic theme-specific template search. A Go template block uses its layout default when the host supplies no override. The [quote block example](theme-templates.md) tries a fixed developer override first.
 
 - `cms.Routes` uses `<collection>.show` for slug routes. A fixed prefix followed by `/{slug}` adds `<collection>.index`, which returns 404 without its view. A root slug route leaves the home page to the host and allows public files such as `/robots.txt` when no entry matches.
 - Explicit `Show` and `Index` calls use the supplied view. For example, `blog.show` resolves to `resources/views/blog/show.html`.

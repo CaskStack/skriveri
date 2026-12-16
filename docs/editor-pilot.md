@@ -10,13 +10,15 @@ since: "0.15.0"
 
 Use a clean checkout of the candidate, Go 1.27.1 or later, Git, Bash and Python 3. Use a fresh directory and a clean shell without deployment credentials. Keep the site on loopback. Use fictional data and a different site for each participant. The script copies tracked starter files from HEAD. It enables page history, an editable **Practice links** menu, search metadata, redirects and a two-minute anonymous cache on the copy only.
 
+For the appearance walkthrough, open `/manage/appearance` as the designated editor. Check focus, contrast feedback, the phone preview and the public page before applying. Apply, restore and check that a second account cannot edit the design. Record the result with the other tasks.
+
 ## Prepare a local session
 
 From the repository root, run the following commands. Keep this terminal open.
 
 ```bash
 practice=$(mktemp -d)
-bash scripts/editor/training.sh "$practice/site" flatfile checkout
+TRAINING_APPEARANCE_EDITOR=editor@example.test bash scripts/editor/training.sh "$practice/site" flatfile checkout
 cd "$practice/site"
 ./site-app user:create editor@example.test
 ./site-app user:create partner@example.test
