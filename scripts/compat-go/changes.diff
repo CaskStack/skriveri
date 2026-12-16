@@ -1,0 +1,59 @@
+--- v0.12.0
++++ candidate
+@@ -88,0 +89 @@
++skriveri.CMS func (*skriveri.CMS).ContentExposure(ctx context.Context, collection string, previous []string, proposed []string) (skriveri.ContentExposure, error)
+@@ -282,0 +284,6 @@
++skriveri.ContentExposure struct comparable=false
++skriveri.ContentExposure field Before []string embedded=false "json:\"before\""
++skriveri.ContentExposure field After []string embedded=false "json:\"after\""
++skriveri.ContentExposure field Added []string embedded=false "json:\"added\""
++skriveri.ContentExposure field Removed []string embedded=false "json:\"removed\""
++skriveri.ContentExposure field Unmatched []string embedded=false "json:\"unmatched\""
+@@ -301,0 +309 @@
++skriveri.EntryVersion func skriveri.EntryVersion(e *skriveri/content.Entry) string
+@@ -304,0 +313,2 @@
++skriveri.ErrVersionConflict var skriveri.ErrVersionConflict error
++skriveri.ErrVersioningUnavailable var skriveri.ErrVersioningUnavailable error
+@@ -424,0 +435 @@
++skriveri.GlobalVersion func skriveri.GlobalVersion(g *skriveri.Global) string
+@@ -929,0 +941 @@
++skriveri.VersionConflictError alias skriveri/storage.VersionConflictError
+@@ -931,0 +944 @@
++skriveri.WithExpectedVersion func skriveri.WithExpectedVersion(ctx context.Context, version string) context.Context
+@@ -1802,0 +1816 @@
++skriveri/storage.CheckVersion func skriveri/storage.CheckVersion(ctx context.Context, actual string) error
+@@ -1810,0 +1825,4 @@
++skriveri/storage.CopyProgress struct comparable=true
++skriveri/storage.CopyProgress field Phase string embedded=false ""
++skriveri/storage.CopyProgress field Entries int embedded=false ""
++skriveri/storage.CopyProgress field Terms int embedded=false ""
+@@ -1811,0 +1830 @@
++skriveri/storage.CopyWithProgress func skriveri/storage.CopyWithProgress(ctx context.Context, dst skriveri/storage.Store, src skriveri/storage.Store) (skriveri/storage.CopyProgress, error)
+@@ -1822,0 +1842 @@
++skriveri/storage.EntryVersion func skriveri/storage.EntryVersion(e *skriveri/content.Entry) string
+@@ -1827,0 +1848 @@
++skriveri/storage.ErrVersionConflict var skriveri/storage.ErrVersionConflict error
+@@ -1828,0 +1850 @@
++skriveri/storage.ExpectedVersion func skriveri/storage.ExpectedVersion(ctx context.Context) (string, bool)
+@@ -1842,0 +1865 @@
++skriveri/storage.GlobalVersion func skriveri/storage.GlobalVersion(g *skriveri/content.GlobalValues) string
+@@ -1929,0 +1953,11 @@
++skriveri/storage.VersionConflictError struct comparable=true
++skriveri/storage.VersionConflictError field Expected string embedded=false ""
++skriveri/storage.VersionConflictError field Actual string embedded=false ""
++skriveri/storage.VersionConflictError func (*skriveri/storage.VersionConflictError).Code() string
++skriveri/storage.VersionConflictError func (*skriveri/storage.VersionConflictError).Details() map[string]any
++skriveri/storage.VersionConflictError func (*skriveri/storage.VersionConflictError).Error() string
++skriveri/storage.VersionConflictError func (*skriveri/storage.VersionConflictError).Message() string
++skriveri/storage.VersionConflictError func (*skriveri/storage.VersionConflictError).Unwrap() error
++skriveri/storage.VersionedWrites interface
++skriveri/storage.VersionedWrites SupportsVersionedWrites func() bool
++skriveri/storage.WithExpectedVersion func skriveri/storage.WithExpectedVersion(ctx context.Context, version string) context.Context
+@@ -1931,0 +1966 @@
++skriveri/storage.WithoutExpectedVersion func skriveri/storage.WithoutExpectedVersion(ctx context.Context) context.Context
+@@ -1941,0 +1977 @@
++skriveri/storage/database.Entries func (*skriveri/storage/database.Entries).CheckSchema(ctx context.Context) error
+@@ -1955,0 +1992 @@
++skriveri/storage/database.Entries func (*skriveri/storage/database.Entries).SupportsVersionedWrites() bool
+@@ -1960,0 +1998 @@
++skriveri/storage/database.Globals func (*skriveri/storage/database.Globals).SupportsVersionedWrites() bool

@@ -1,9 +1,12 @@
 # Documentation coverage
 
-This inventory covers the v0.18.0 public beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the v0.19.0 public beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
+| Compatibility and stability | [Supported contracts](compatibility.md), [Go changes](../scripts/compat-go/README.md), [wire examples](../scripts/compat-wire/README.md) | Recheck compiler and framework versions at RC |
+| Deployment safeguards | [Reference](security.md) and [private reports](../SECURITY.md) | Recheck advisories before every release |
+| Performance | [SQLite measurements](performance.md) | Repeat flagged comparisons on a dedicated runner |
 | Installation and registration | [Guide](../starter/README.md), [package reference](../README.md#install) | Time a fresh install through publication |
 | Starter kits and onboarding | [Designer guide and notice block](starter-kits.md) | Observe first-time editors customizing a kit |
 | Starter layouts, feeds and sitemap | [Guide](starter-kit.md), [minimal example](../example/README.md) | Rebuild a feed from scratch |

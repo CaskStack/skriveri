@@ -1,0 +1,204 @@
+{
+  "cli_collections": [
+    {
+      "blueprint": "blog",
+      "count": 1,
+      "dated": true,
+      "handle": "blog",
+      "revisions": false,
+      "route": "/blog/{slug}",
+      "title": "Blog"
+    },
+    {
+      "blueprint": "page",
+      "count": 0,
+      "dated": false,
+      "handle": "pages",
+      "revisions": false,
+      "route": null,
+      "title": "Pages"
+    }
+  ],
+  "cli_entry": {
+    "collection": "blog",
+    "created_at": "\u003ctimestamp\u003e",
+    "data": {
+      "content": "*Hello*",
+      "title": "Hello"
+    },
+    "date": "2024-05-01T12:00:00Z",
+    "id": "\u003cid\u003e",
+    "scheduled": false,
+    "slug": "hello",
+    "status": "published",
+    "updated_at": "\u003ctimestamp\u003e"
+  },
+  "cli_invalid": {
+    "error": {
+      "argument": "status",
+      "code": "invalid_arguments",
+      "message": "skriveri: the status \"live\" is invalid: use draft or published"
+    }
+  },
+  "cli_missing": {
+    "error": {
+      "code": "collection_not_found",
+      "collection": "news",
+      "collections": [
+        "blog",
+        "pages"
+      ],
+      "message": "skriveri: there is no collection \"news\": use one of blog, pages"
+    }
+  },
+  "http_entry": {
+    "data": {
+      "date": "2024-05-01T12:00:00Z",
+      "fields": {
+        "content": "*Hello*",
+        "title": "Hello"
+      },
+      "slug": "hello"
+    }
+  },
+  "http_invalid": {
+    "error": {
+      "code": "invalid_query",
+      "message": "Use only page (1–1000000) and per_page (1–100) on the index, and no parameters on a single entry."
+    }
+  },
+  "http_list": {
+    "data": [
+      {
+        "date": "2024-05-01T12:00:00Z",
+        "fields": {
+          "content": "*Hello*",
+          "title": "Hello"
+        },
+        "slug": "hello"
+      }
+    ],
+    "meta": {
+      "page": 1,
+      "per_page": 20,
+      "total": 1
+    }
+  },
+  "http_missing": {
+    "error": {
+      "code": "not_found",
+      "message": "Content not found."
+    }
+  },
+  "mcp_read_only": {
+    "missing_collection": {
+      "code": "collection_not_found",
+      "collection": "news",
+      "collections": [
+        "blog",
+        "pages"
+      ],
+      "message": "There is no collection \"news\". Use one of: blog, pages."
+    },
+    "resources": {
+      "skriveri://collections": "application/json"
+    },
+    "templates": {
+      "skriveri://collections/{handle}/schema": "application/schema+json"
+    },
+    "tools": {
+      "content_problems": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "get_collection": "3442666db2744f6a227582d26f812c864b889322eea2c250aceb32dcb59919a0",
+      "get_entry": "4d022e90a8f420e86da10b6818a5a623ba4800dabb1d93dd6cb09d31c73cf954",
+      "get_form": "72f037d63aee2bff1d84d833870e1ce9f5e40a930d0158b142c708df72a9addb",
+      "get_global": "ee4027b592398d0db9f7aad5a6f74b77224a194ceea2a1f1c3797ede4d66d0bd",
+      "get_navigation": "b9ea352417a3cf38295dde5f1126b7755abc1e1b86226c4105318bf0637dffd0",
+      "get_page_tree": "d4e28d2bc074913ed184719c25f8f3a330e30ae229479dda442a8efd8b649f81",
+      "get_revision": "30b2210c16bcffac789343c31df341a6f6da703b21504fe399a7a6e289687a8c",
+      "get_structure": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "get_submission": "aacdd301909918d4f3cea0e7825d799fefb6fe35cf9a20575dca5295577becde",
+      "get_working_copy": "bc44918e548b78eb29bf9bd83dd7364ef8177ba6fdffbb8951ea6f082c733c0d",
+      "list_assets": "474d525ab1edfe605e56c2b43d120d0cd9924f910f55ac5688fba590b3b16f16",
+      "list_collections": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_entries": "1536e7d58b6d1eb93910780e33c57194977fa62cc637b4c0084bc70a1d3d6f35",
+      "list_form_field_types": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_forms": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_globals": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_navigations": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_revisions": "54606a5349a0fba14755f0f699e6999774e31ab701387439e43d360b98b88374",
+      "list_submissions": "f4fb411e6edf30b51fc11bdf6d4d2b0f6399574b55d73afb34dcce68e2fcd4dc",
+      "list_taxonomies": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_terms": "b027fbce72c8ad5cd57af337bf5c67d994328b3bdc989337b8ec23c32eae64c2"
+    }
+  },
+  "mcp_writable": {
+    "missing_collection": {
+      "code": "collection_not_found",
+      "collection": "news",
+      "collections": [
+        "blog",
+        "pages"
+      ],
+      "message": "There is no collection \"news\". Use one of: blog, pages."
+    },
+    "resources": {
+      "skriveri://collections": "application/json"
+    },
+    "templates": {
+      "skriveri://collections/{handle}/schema": "application/schema+json"
+    },
+    "tools": {
+      "asset_variant": "a136e911b4766f394b6d0550ad03b48c1f9ab1245210d62b1956ed1b3ac491c0",
+      "content_problems": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "create_entry": "7023a42bcaee69beef657f0e269d36e391920054514707881cd71b688c463eb2",
+      "delete_asset": "05b57715ae97a7e4de23a47d482119f194863f10afd510bbe45163a5ee868939",
+      "delete_entry": "b76d0ea316d60fd52432145631c107d53122cf6d39224c375133cd66ee45bcb7",
+      "delete_form": "dd21308c303144e17a3fc19314074693965c3523f3750ae5f8e786649ad115bb",
+      "delete_navigation": "b9ea352417a3cf38295dde5f1126b7755abc1e1b86226c4105318bf0637dffd0",
+      "delete_submission": "910ad703ffcc17c009d1103d2b1527a1308047fea7846c91bb0ca0c087556766",
+      "delete_term": "aec20b45b57b9f3e25d175337836de07615781d2c64262850e8aa958167d8aaf",
+      "discard_working_copy": "d33eb0f1d7990fff4640b982b8fa92df14fa73bda8a629e205e0adea25f64906",
+      "end_preview": "f1d85025e98f14389989b0450135f7720e1172d9deeb15809dcb93671ca643e9",
+      "get_collection": "3442666db2744f6a227582d26f812c864b889322eea2c250aceb32dcb59919a0",
+      "get_entry": "4d022e90a8f420e86da10b6818a5a623ba4800dabb1d93dd6cb09d31c73cf954",
+      "get_form": "72f037d63aee2bff1d84d833870e1ce9f5e40a930d0158b142c708df72a9addb",
+      "get_global": "ee4027b592398d0db9f7aad5a6f74b77224a194ceea2a1f1c3797ede4d66d0bd",
+      "get_navigation": "b9ea352417a3cf38295dde5f1126b7755abc1e1b86226c4105318bf0637dffd0",
+      "get_page_tree": "d4e28d2bc074913ed184719c25f8f3a330e30ae229479dda442a8efd8b649f81",
+      "get_revision": "30b2210c16bcffac789343c31df341a6f6da703b21504fe399a7a6e289687a8c",
+      "get_structure": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "get_submission": "aacdd301909918d4f3cea0e7825d799fefb6fe35cf9a20575dca5295577becde",
+      "get_working_copy": "bc44918e548b78eb29bf9bd83dd7364ef8177ba6fdffbb8951ea6f082c733c0d",
+      "list_assets": "474d525ab1edfe605e56c2b43d120d0cd9924f910f55ac5688fba590b3b16f16",
+      "list_collections": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_entries": "1536e7d58b6d1eb93910780e33c57194977fa62cc637b4c0084bc70a1d3d6f35",
+      "list_form_field_types": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_forms": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_globals": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_navigations": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_revisions": "54606a5349a0fba14755f0f699e6999774e31ab701387439e43d360b98b88374",
+      "list_submissions": "f4fb411e6edf30b51fc11bdf6d4d2b0f6399574b55d73afb34dcce68e2fcd4dc",
+      "list_taxonomies": "fc3ccb5b7368faaa35353571cf206c746ee5f829c88da2a80423e39c012d56eb",
+      "list_terms": "b027fbce72c8ad5cd57af337bf5c67d994328b3bdc989337b8ec23c32eae64c2",
+      "mark_submission": "8adf462a858ca9e9b0fc990de14bc1049b8de2c689f1b2a5d9cdabc47f7918a2",
+      "move_asset": "3b790141926811bb92bc6c8a056cdf11796c7aeb90b1f7c10b72b36e3254e787",
+      "move_page": "8b6da53debb257830a90258a32cc080326e854998bbd2f704a4d09e7071d340d",
+      "patch_entry": "1ae7add7e9cffdb1e7028261cdc1cac5d6b4ecb48b1092195e5d3604450a96cb",
+      "patch_global": "21ced2782b336fd30fb2dcc56d627ccf97a0e809a074d915b2029a3cb3fa0469",
+      "preview_entry": "fc1b8107ada0cbdeeabc63fde87f957fec4ec7f31d394f9f8083ed19566c5b1c",
+      "publish_working_copy": "877f3322e385f5b32f04c19f74c18a39556fe4836f5b850b3aab7ff1438a48b6",
+      "rename_term": "65a5d86c6118a12130e124c2e2cf567bca4c6d9816e879687af997df5015e533",
+      "restore_revision": "56b45ba28e88d7ae3cca52c08bac0119173e8f0e5b46673bb44c6036b18c8d71",
+      "save_form": "f8b3a44b2018e61592376e9be323ec5116590d81b23fed860560f06d7a59b0fd",
+      "save_navigation": "6641ee927fb9345fbdf6507b9b04cf0aef8cf4329741a57c6ee21729715a624a",
+      "save_page_tree": "27bc5e6065c6339a7c2624eaf5f4a08a160bae6925034b42fdede250ca1026df",
+      "save_structure": "8219107e6d706aba887af7157b1ef6ed81354fa3d9a196c8e2bf6badeb5f5cf1",
+      "save_term": "36e63187f6f006bc09aea049a46c176a1be428469f292ac7714506c5343eba38",
+      "save_working_copy": "148ecffda60c60c71007f60961e68ba318ba4425eb994075b1472fd569e8520f",
+      "set_asset_metadata": "99279c36a15fdda90b7cd308735274ed9a51d6269a7b460039fb1c6e36a8c800",
+      "update_entry": "f3fbed1ca3d0bfab663ab02dc971104c12d8c57610330553f20f0ff111f571dc",
+      "update_global": "cdc1495e2bffe4c59fc31e436bd4ae785bda7176cb30604c84102c6e983f27d1",
+      "upload_asset": "329a6f6aadcb7792a9b1d5d30ef0bd5a919eed4bc244882a966487fe83fb6bfd"
+    }
+  }
+}

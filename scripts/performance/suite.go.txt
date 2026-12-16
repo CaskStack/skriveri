@@ -1,0 +1,164 @@
+package skriveri_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/caskstack/skriveri"
+	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage/storagetest"
+	laravel "go.laravel.com"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+)
+
+func TestScale(t *testing.T) {
+	n, err := strconv.Atoi(os.Getenv("ROWS"))
+	if err != nil || (n != 1000 && n != 10000) {
+		t.Fatal("set ROWS to 1000 or 10000")
+	}
+	if os.Getenv(rootDatabaseURL) != "" {
+		t.Fatal("this measurement requires an isolated in-memory database")
+	}
+	sampleCount := 20
+	if os.Getenv("SKRIVERI_PROFILE_WRITES") == "1" {
+		sampleCount = 100
+	}
+	var queries atomic.Int64
+	opts := append([]laraveltest.Option{laraveltest.OptionFunc(func(_ testing.TB, o *laravel.Options) {
+		o.QueryListener = func(context.Context, db.ExecutedQuery) { queries.Add(1) }
+	})}, onDatabase()...)
+	configure := func(c *skriveri.Config) { c.Redirects = true; c.RevisionsPath = t.TempDir() }
+	seed := publicSiteWith(t, configure, blogRoutes(), opts...)
+	conn := db.From(seed.ctx())
+	if conn == nil {
+		t.Fatal("missing database")
+	}
+	for _, p := range []string{"globals/redirects.yaml", "blueprints/redirects.yaml"} {
+		b, err := os.ReadFile(filepath.Join("docs/examples/seo-redirects", p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, seed.dir, p, string(b))
+	}
+	bp := storagetest.BlogBlueprint()
+	bp.Fields = append(bp.Fields, content.Field{Handle: "seo", Type: "group", Fields: []content.Field{{Handle: "description", Type: "text"}}})
+	if err := content.SaveBlueprint(filepath.Join(seed.dir, "blueprints/blog.yaml"), bp); err != nil {
+		t.Fatal(err)
+	}
+	ctx := seed.ctx()
+	var rules []any
+	for i := range 100 {
+		rules = append(rules, map[string]any{"from": fmt.Sprintf("/blog/old-%d", i), "to": fmt.Sprintf("/blog/post-%d", i), "status": "301"})
+	}
+	if _, err := seed.cms.SaveGlobal(ctx, "redirects", map[string]any{"rules": rules}); err != nil {
+		t.Fatal(err)
+	}
+	store, err := seed.cms.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range n {
+		e := &content.Entry{ID: content.NewID(), Collection: "blog", Slug: fmt.Sprintf("post-%d", i), Date: day.Add(-time.Duration(i) * time.Hour), Status: content.StatusPublished, Data: map[string]any{"title": fmt.Sprintf("Post %d", i), "content": "A **short** post.", "seo": map[string]any{"description": "A nested description"}}}
+		if err := store.Entries().Save(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live, err := seed.cms.EntryBySlug(ctx, "blog", "post-0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each cold call gets a new CMS and store, but shares the populated
+	// transaction and immutable configuration with the seed application.
+	open := func(t *testing.T) *site {
+		return publicSiteWith(t, configure, blogRoutes(), withSQLite,
+			laraveltest.Env(map[string]string{
+				"SKRIVERI_DRIVER":       "database",
+				"SKRIVERI_CONTENT_PATH": seed.dir,
+				"DATABASE_URL":          "sqlite::memory:",
+			}),
+			laraveltest.OptionFunc(func(_ testing.TB, o *laravel.Options) { o.DB = conn }))
+	}
+	for _, op := range []string{"render", "list", "search", "save", "publish"} {
+		for _, state := range []string{"cold", "warm"} {
+			t.Run(op+"_"+state, func(t *testing.T) {
+				var samples, counts []int64
+				var high uint64
+				call := func(t *testing.T, s *site, i int) {
+					c, ctx := s.cms, s.ctx()
+					before := queries.Load()
+					start := time.Now()
+					switch op {
+					case "render":
+						s.Get("/blog/post-0").AssertOK()
+					case "list":
+						s.Get("/blog").AssertOK()
+					case "search":
+						if _, total, err := c.SearchEntries(ctx, content.NewQuery("blog").WithLimit(20), "nested"); err != nil || total != n {
+							t.Fatalf("search count %d: %v", total, err)
+						}
+					case "save":
+						live.Data["title"] = fmt.Sprintf("%s save %d", state, i)
+						live = s.save(t, live)
+					case "publish":
+						draft := live.Clone()
+						draft.Data["title"] = fmt.Sprintf("%s published %d", state, i)
+						w, err := c.SaveWorkingCopy(ctx, draft, c.WorkingCopyBase(live), time.Time{})
+						if err != nil {
+							t.Fatal(err)
+						}
+						live, err = c.PublishWorkingCopy(ctx, live.ID, w.Version)
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+					elapsed := time.Since(start).Microseconds()
+					if i < 0 {
+						return
+					}
+					samples = append(samples, elapsed)
+					counts = append(counts, queries.Load()-before)
+					var stats runtime.MemStats
+					runtime.ReadMemStats(&stats)
+					high = max(high, stats.HeapAlloc)
+				}
+				if state == "cold" {
+					for i := range sampleCount {
+						if !t.Run(fmt.Sprint(i), func(t *testing.T) { call(t, open(t), i) }) {
+							t.FailNow()
+						}
+					}
+				} else {
+					s := open(t)
+					for i := -1; i < sampleCount; i++ {
+						call(t, s, i)
+					}
+				}
+				slices.Sort(samples)
+				slices.Sort(counts)
+				if counts[0] < 1 {
+					t.Fatal("no SQL captured")
+				}
+				fmt.Printf("RESULT,%d,%s,%s,%d,%d,%d,%d\n", n, op, state, samples[95*sampleCount/100-1], counts[0], counts[sampleCount-1], high)
+			})
+		}
+	}
+	var r syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &r); err != nil {
+		t.Fatal(err)
+	}
+	rss := r.Maxrss
+	if runtime.GOOS == "linux" {
+		rss *= 1024
+	}
+	fmt.Printf("RSS,%d,%d\n", n, rss)
+}

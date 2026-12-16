@@ -15,7 +15,7 @@ This document records the decisions, how the pieces fit, what is built, its know
 | Configuration storage | Always files | Blueprints, collections, and site settings belong in version control whichever content driver is in use. |
 | Control panel | Inertia and React, pre-built and embedded | It matches what new Laravel Go applications ship with, and applications need no Node to install Skriveri. |
 | Public site rendering | Laravel's HTML views plus Go helpers, with Inertia page handlers too | The application's handlers stay in charge of routing. |
-| Go version | 1.27, and in practice 1.27.1 or later | 1.27 is Laravel Go's minimum. Go 1.27.0's `database/sql` can hang forever in `Rows.Err` once a query's rows have closed (a lost wakeup, fixed in 1.27.1), which shows up in the database driver. `go.mod` carries `toolchain go1.27.4`, so a Go that fetches toolchains builds with a fixed one. |
+| Go version | 1.27, and in practice 1.27.1 or later | 1.27 is Laravel Go's minimum. Go 1.27.0's `database/sql` can hang forever in `Rows.Err` once a query's rows have closed (a lost wakeup, fixed in 1.27.1), which shows up in the database driver. `go.mod` carries `toolchain go1.27.5`, so a Go that fetches toolchains builds with a fixed one. |
 | Assets | Files on a Laravel Go storage disk (`public` by default), through the framework's `storage` package; entries hold paths | The framework already abstracts local and S3 disks and serves public disks at `/storage`, so Skriveri needs no file interface or route of its own. Paths keep content files plain and portable. |
 | Agent access | An MCP server in the MIT core, off by default over HTTP and token-protected; an extension may limit what it may do (Pro: one role for agents, `SKRIVERI_MCP_ROLE`) | Being operable by agents is the reason to choose Skriveri. Permissions per agent (per token), approval workflows, and audit logs are left for a paid tier. |
 | Users | The application's own; `Config.User` describes the signed-in one (ID, name, email) | Laravel Go applications already have users and sign-in. Skriveri has no user table, so it works with any user model and either driver. What a user may do is an extension's business (Pro: `Config.Access` gives the roles). |
@@ -599,7 +599,7 @@ The [Content API](content-api.md) exposes published entries through explicit app
 
 ## What's next
 
-The [v1.0.0 roadmap](plans/roadmap.md) calls for a v0.19.0 contract freeze following starter themes, optional visual editing and guided installs. The current Markdown and replicator behavior described above remains supported.
+The [v1.0.0 roadmap](plans/roadmap.md) uses the [v0.19.0 compatibility matrix](compatibility.md) as the candidate baseline. Recheck the compiler, framework, downstream integrations and measured limits before cutting an RC. The current Markdown and replicator behavior described above remains supported.
 
 Ideas for later releases include previews of global sets and terms, hierarchical and per-collection taxonomies, and richer forms. Form ideas include multi-page forms, partial submissions, charts, hosted URLs, submission search, localised labels and submission transfer through `skriveri:export`.
 

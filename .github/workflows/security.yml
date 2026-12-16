@@ -1,0 +1,64 @@
+name: Dependency review
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ['.', starter, example]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Check module integrity and reachable advisories
+        working-directory: ${{ matrix.module }}
+        env:
+          GOWORK: 'off'
+        run: |
+          go mod tidy -diff
+          go mod download
+          go mod verify
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          if ! "$(go env GOPATH)/bin/govulncheck" ./... > "$RUNNER_TEMP/go-review"; then
+            # Show only upgrade candidates and public module checksums.
+            # Keep advisory details and call paths off public logs.
+            "$(go env GOPATH)/bin/govulncheck" -json ./... > "$RUNNER_TEMP/updates"
+            jq -r 'select(.finding.trace[0].function != null) | .finding | select(.fixed_version != null) | [.trace[0].module,.fixed_version] | @tsv' "$RUNNER_TEMP/updates" | sort -u |
+              while read -r module version; do
+                case "$module" in
+                  stdlib|toolchain) echo "Go toolchain update: $version" ;;
+                  *) go mod download -json "$module@$version" | jq -c '{Path,Version,Sum,GoModSum}' ;;
+                esac
+              done
+            echo 'Review the module privately with govulncheck before release.'
+            exit 1
+          fi
+  panel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check panel runtime dependencies
+        working-directory: resources
+        run: |
+          if ! npm audit --omit=dev --ignore-scripts --json > "$RUNNER_TEMP/panel-review"; then
+            echo 'Review panel runtime dependencies privately with npm audit before release.'
+            exit 1
+          fi
