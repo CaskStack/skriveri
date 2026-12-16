@@ -13,20 +13,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: ['.', starter]
+        module: ['.', starter, example]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
           cache: false
       - name: Check module integrity and reachable advisories
         working-directory: ${{ matrix.module }}
         env:
           GOWORK: 'off'
         run: |
+          go mod tidy -diff
           go mod download
           go mod verify
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
