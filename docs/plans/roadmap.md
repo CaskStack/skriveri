@@ -2,7 +2,7 @@
 
 ## Skriveri v1.0.0
 
-**Working plan · 15 December 2026 · [Starter Kits and Onboarding beta](https://github.com/CaskStack/skriveri/releases/tag/v0.18.0)**
+**Working plan · 15 December 2026 · [Compatibility and Stability beta](https://github.com/CaskStack/skriveri/releases/tag/v0.19.0)**
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
@@ -111,7 +111,7 @@ See the [kit sources](../../starter/kits), [installer tests](../../starter/cmd/k
 
 ## Freeze the supported contracts
 
-**v0.19.0 · Compatibility and Stability.** [PR #49](https://github.com/CaskStack/skriveri/pull/49) records the candidate contracts and measurements. Keep the lowercase Go module path. Start with Go 1.27.1 or later in the tested 1.27 line and the pinned Laravel Go version. Reconfirm the precise matrix at RC. A beta dependency is acceptable only if the maintainer can support a named combination and isolate incompatible upstream changes. Otherwise hold at RC.
+**v0.19.0 · [Public beta](https://github.com/CaskStack/skriveri/releases/tag/v0.19.0).** [PR #49](https://github.com/CaskStack/skriveri/pull/49) records the candidate contracts and measurements. Keep the lowercase Go module path. Start with Go 1.27.1 or later in the tested 1.27 line and the pinned Laravel Go version. Reconfirm the precise matrix at RC. A beta dependency is acceptable only if the maintainer can support a named combination and isolate incompatible upstream changes. Otherwise hold at RC.
 
 - [x] Publish a stability table for exported Go packages, storage interfaces, extension hooks, content files, configuration, migrations, template helpers, HTTP JSON, CLI JSON and MCP tools. Identify internal panel payloads and experimental APIs explicitly. Include theme settings, template fallback, kit manifests and rich-text serialization. Capture v0.12 fixtures, record intentional changes and freeze the candidate fixtures here.
 - [x] Run Go API diffs, compile a small external host and extension, compare JSON and error fixtures, and check MCP discovery in writable and read-only modes over both transports. Require new storage capabilities to use optional interfaces where feasible. For 1.x, document deprecations and replacements before removal in a future major release.
