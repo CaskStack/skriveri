@@ -85,7 +85,7 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 - [x] **Management.** Add scaffolding, trusted local installation, compatibility checks and isolated preview before activation. Reject unsafe paths and incompatible packages. Verify cache invalidation and rollback on both drivers with unchanged content, URLs, drafts and uploads. Expose shared operations with machine-readable results and explicit permissions.
 - [x] **Appearance.** Give editors a Fjord panel for approved logo, icon, colors, type, width, spacing, header, footer and dark mode settings. Include responsive preview, reset and contrast feedback. Verify authorization and site isolation. Editors cannot supply executable templates or arbitrary CSS.
 - [ ] **Human validation.** Complete both open items under [Editor Workflow](#prove-the-editor-workflow) using the [pilot sheet](../editor-pilot.md). Include a theme change and rollback in the walkthrough. Recheck critical fixes before release.
-- [ ] **Integration.** Exercise Pro and the reference website against the current beta and candidate. Record actual module versions, update pins in their own reviewed changes and repeat against the published beta.
+- [x] **Integration.** Pro and the reference website passed with the published v0.19.0 module and the RC.1 checkout. Their beta pins are in separate pull requests. See the [release record](../rc1.md).
 
 ## Rich-text editing
 
