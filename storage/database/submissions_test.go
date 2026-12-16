@@ -3,6 +3,7 @@ package database_test
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -186,4 +187,35 @@ func TestSubmissionsWithoutAContext(t *testing.T) {
 	if _, err := r.List(context.Background(), storage.SubmissionQuery{Form: "contact"}); err == nil || !strings.Contains(err.Error(), "database") {
 		t.Fatalf("List without a database = %v", err)
 	}
+}
+
+func TestFormLimitUpgrade(t *testing.T) {
+	dialects(t, func(t *testing.T, ctx context.Context, conn *db.DB) {
+		at := slices.IndexFunc(migrations.All, func(m db.Migration) bool {
+			return m.Name == "2026_12_16_000100_create_skriveri_form_locks_table"
+		})
+		if at <= 0 {
+			t.Fatal("missing form locks migration")
+		}
+		if _, err := (db.Migrator{DB: conn, Migrations: migrations.All[:at]}).Fresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		repo := database.NewSubmissions()
+		if err := repo.Save(ctx, &content.Submission{Form: "contact"}); err != nil {
+			t.Fatal(err)
+		}
+		probe := newStore(t, ctx).Entries().(*database.Entries)
+		if err := probe.CheckSchema(ctx); err == nil || !strings.Contains(err.Error(), "skriveri_form_locks") {
+			t.Fatalf("schema check before migration: %v", err)
+		}
+		if _, err := (db.Migrator{DB: conn, Migrations: migrations.All}).Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := probe.CheckSchema(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if saved, err := repo.SaveWithinLimit(ctx, &content.Submission{Form: "contact"}, time.Time{}, 1); err != nil || saved {
+			t.Fatalf("admission to a form already full before migration: %v, %v", saved, err)
+		}
+	})
 }

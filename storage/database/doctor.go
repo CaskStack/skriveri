@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/schema"
 )
 
-// CheckSchema inspects the live entry, search and scheduling schema without
+// CheckSchema inspects the live entry, search, scheduling and form schema without
 // writing a probe entry or relying on the migration ledger. In particular,
 // counting entries succeeds even when a save would fail on search_words.
 func (r *Entries) CheckSchema(ctx context.Context) error {
@@ -33,6 +33,12 @@ func (r *Entries) CheckSchema(ctx context.Context) error {
 		return err
 	} else if !ok {
 		return fmt.Errorf("skriveri: missing or incomplete %s required for scheduled publication", copyTable)
+	}
+
+	if ok, err := schema.HasColumns(ctx, formLocksTable, "handle"); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("skriveri: missing or incomplete %s required for form submission limits", formLocksTable)
 	}
 
 	// Detect a partially applied full-text migration, even if the column exists.

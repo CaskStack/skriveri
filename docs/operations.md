@@ -29,7 +29,7 @@ If you are coming from v0.12.0, first [update write clients and review public fe
 
 ### Rehearse the upgrade from source
 
-In a checkout with both release tags and Go 1.27.1 or later, run `bash scripts/recovery.sh`. It builds the fixture against each tagged release and the working tree. It seeds separate flat-file and SQLite sites, captures their files with processes stopped, upgrades the originals, then restores into empty directories with the original executable and upgrades again. The CI job adds disposable PostgreSQL, MySQL and MariaDB services and uses their native dump and restore programs. The fixture uses local test disks and keeps delivery workers stopped.
+In a checkout with the v0.12.0, v0.13.0 and v1.0.0-rc.1 tags and Go 1.27.1 or later, run `bash scripts/recovery.sh`. It builds the fixture against each tagged release and the working tree. It seeds separate flat-file and SQLite sites, captures their files with processes stopped, upgrades the originals, then restores into empty directories with the original executable and upgrades again. The CI job adds disposable PostgreSQL, MySQL and MariaDB services and uses their native dump and restore programs. The fixture uses local test disks and keeps delivery workers stopped.
 
 The test runs in UTC and America/Los_Angeles across the repeated hour in November. Check each phase in the log for the recovered change and elapsed restore time. These timings cover a synthetic site. Measure your own restore with real data volumes, application secrets and infrastructure before scheduling downtime.
 
@@ -76,6 +76,7 @@ Capture one consistent recovery point while writes are paused. Record the time, 
 | Flat-file drafts | For the default content root, the sibling `.content-working-copies/` contains unpublished work. Keep it private and out of Git. |
 | Flat-file history and responses | `SKRIVERI_REVISIONS_PATH` and `SKRIVERI_SUBMISSIONS_PATH`, normally under `storage/skriveri/` |
 | Media and private uploads | The asset disk, associated metadata, private form upload disk and any remote storage prefixes |
+| Starter appearance | Private `storage/appearance.json`, the theme manifests, `public/css/theme.css` and `storage/theme-rollback.css` when present |
 | Deployment | Matching binary, static files, environment configuration and a separate protected copy of the keys required to recover the application |
 
 Store encrypted copies away from the server. Restrict access to the restore team. Check that hidden directories and remote disks appear in the backup manifest. A content export alone omits working copies, submissions and uploaded files.

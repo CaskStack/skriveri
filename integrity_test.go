@@ -121,7 +121,11 @@ func TestIntegrityCustomStoreMustSupportVersions(t *testing.T) {
 	s := newSite(t)
 	e := s.post(t, "first", "Original", content.StatusPublished)
 	// This wrapper advertises only the old repository interface.
-	spied(t, s)
+	if err := skriveri.WrapStore(s.cms, func(st storage.Store) storage.Store {
+		return storage.Compose(st, struct{ storage.EntryRepository }{st.Entries()})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ctx := skriveri.WithExpectedVersion(s.ctx(), skriveri.EntryVersion(e))
 	e.Data["title"] = "Replacement"
 	if _, err := s.cms.SaveEntry(ctx, e); !errors.Is(err, skriveri.ErrVersioningUnavailable) {

@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -237,45 +238,81 @@ func generated(css []byte) (string, error) {
 
 func activate(root *os.Root, css []byte) error {
 	old, err := readFile(root, target)
-	if err == nil {
-		if bytes.Equal(old, css) {
-			return nil
-		}
-		if _, err := generated(old); err != nil {
-			return err
-		}
-		if err := safe(root, backup); err != nil {
-			return err
-		}
-		if err := root.MkdirAll("storage", 0700); err != nil {
-			return err
-		}
-		if err := write(root, backup, old, 0600); err != nil {
-			return err
-		}
-	} else if !os.IsNotExist(err) {
+	if os.IsNotExist(err) {
+		return write(root, target, css, 0644)
+	}
+	if err != nil || bytes.Equal(old, css) {
 		return err
 	}
-	return write(root, target, css, 0644)
+	if _, err := generated(old); err != nil {
+		return err
+	}
+	if err := safe(root, backup); err != nil {
+		return err
+	}
+	if err := root.MkdirAll("storage", 0700); err != nil {
+		return err
+	}
+
+	// Finish both writes before replacing either file. Keep the prior
+	// rollback untouched until the new stylesheet is in place.
+	next, err := stage(root, target, css, 0644)
+	if err != nil {
+		return err
+	}
+	previous, err := stage(root, backup, old, 0600)
+	if err != nil {
+		root.Remove(next)
+		return err
+	}
+	return commitTheme(root, next, previous, old)
+}
+
+func commitTheme(root *os.Root, next, previous string, old []byte) error {
+	if err := root.Rename(next, target); err != nil {
+		root.Remove(next)
+		root.Remove(previous)
+		return err
+	}
+	if err := root.Rename(previous, backup); err != nil {
+		// The two destinations can be on different filesystems. If even
+		// the repair fails, retain the staged CSS for manual recovery.
+		if restore := write(root, target, old, 0644); restore != nil {
+			return errors.Join(err, fmt.Errorf("restore %s from %s manually: %w", target, previous, restore))
+		}
+		root.Remove(previous)
+		return err
+	}
+	return nil
 }
 
 func write(root *os.Root, p string, data []byte, mode os.FileMode) error {
-	if err := safe(root, p); err != nil {
+	tmp, err := stage(root, p, data, mode)
+	if err != nil {
 		return err
+	}
+	if err := root.Rename(tmp, p); err != nil {
+		root.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func stage(root *os.Root, p string, data []byte, mode os.FileMode) (string, error) {
+	if err := safe(root, p); err != nil {
+		return "", err
 	}
 	tmp := p + ".tmp"
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer root.Remove(tmp)
-	_, err = f.Write(data)
-	closeErr := f.Close()
-	if err != nil {
-		return err
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
 	}
-	if closeErr != nil {
-		return closeErr
+	if err := errors.Join(err, f.Close()); err != nil {
+		root.Remove(tmp)
+		return "", err
 	}
-	return root.Rename(tmp, p)
+	return tmp, nil
 }

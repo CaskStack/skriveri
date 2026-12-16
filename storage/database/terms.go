@@ -38,6 +38,9 @@ type Terms struct {
 
 var _ storage.TermRepository = (*Terms)(nil)
 
+// SupportsVersionedWrites reports support for atomic term version checks.
+func (*Terms) SupportsVersionedWrites() bool { return true }
+
 // NewTerms returns a database term repository. It checks that a term's
 // taxonomy exists in taxonomies before saving it, and reads the
 // taxonomy's blueprint from blueprints to normalise field values. Both are
@@ -107,15 +110,19 @@ func (t *Terms) Find(ctx context.Context, taxonomy, slug string) (*content.Term,
 	if len(rows) == 0 {
 		return nil, &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + slug}
 	}
+	return t.decode(ctx, rows[0])
+}
+
+func (t *Terms) decode(ctx context.Context, row termRow) (*content.Term, error) {
 	var bp *content.Blueprint
-	if tax, err := t.taxonomies.Find(ctx, taxonomy); err == nil {
+	if tax, err := t.taxonomies.Find(ctx, row.Taxonomy); err == nil {
 		if bp, err = t.blueprint(ctx, tax); err != nil {
 			return nil, err
 		}
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return nil, err
 	}
-	return t.term(rows[0], bp)
+	return t.term(row, bp)
 }
 
 // All returns a taxonomy's stored terms, sorted by slug, or a
@@ -176,13 +183,18 @@ func (t *Terms) Save(ctx context.Context, term *content.Term) error {
 	}
 	now := t.r.clock(ctx)
 	write := func(ctx context.Context) error { return t.write(ctx, d, tm, data, now) }
-	if db.InTransaction(ctx) {
+	expected, guarded := storage.ExpectedVersion(ctx)
+	if guarded || db.InTransaction(ctx) {
 		err = db.Transaction(ctx, write)
 	} else {
 		err = write(ctx)
 	}
 	if err != nil {
 		if db.IsUniqueViolation(err) {
+			if guarded {
+				current, _ := t.Find(ctx, tm.Taxonomy, tm.Slug)
+				return &storage.VersionConflictError{Expected: expected, Actual: storage.TermVersion(current)}
+			}
 			return fmt.Errorf("skriveri: cannot save term %q in taxonomy %q: it was created by another save at the same time; try again: %w", tm.Slug, tm.Taxonomy, err)
 		}
 		return fmt.Errorf("skriveri: cannot save term %q in taxonomy %q: %w", tm.Slug, tm.Taxonomy, err)
@@ -191,12 +203,38 @@ func (t *Terms) Save(ctx context.Context, term *content.Term) error {
 	return nil
 }
 
+// readForWrite locks protected snapshots until the save or delete commits.
+func (t *Terms) readForWrite(ctx context.Context, d sqlDialect, taxonomy, slug string) ([]termRow, error) {
+	rows, err := db.Select[termRow](reading(ctx), "select "+d.termColumns()+" from "+d.q(TermTable)+" where "+d.q("taxonomy")+" = ? and "+d.q("slug")+" = ?"+d.versionLock(ctx), taxonomy, slug)
+	if err != nil {
+		return nil, err
+	}
+	if _, guarded := storage.ExpectedVersion(ctx); guarded {
+		var current *content.Term
+		if len(rows) > 0 {
+			current, err = t.decode(ctx, rows[0])
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := storage.CheckVersion(ctx, storage.TermVersion(current)); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
 // write inserts or updates tm, setting its timestamps. It writes nothing
 // when the stored term is the same.
 func (t *Terms) write(ctx context.Context, d sqlDialect, tm *content.Term, data string, now time.Time) error {
 	table := d.q(TermTable)
 	where := d.q("taxonomy") + " = ? and " + d.q("slug") + " = ?"
-	existing, err := db.Select[termRow](reading(ctx), "select "+d.termColumns()+" from "+table+" where "+where, tm.Taxonomy, tm.Slug)
+	// For a create-only precondition the primary key arbitrates competing
+	// inserts. Locking a missing row can deadlock two InnoDB writers.
+	if expected, guarded := storage.ExpectedVersion(ctx); guarded && expected == storage.TermVersion(nil) {
+		return t.insert(ctx, d, tm, data, now)
+	}
+	existing, err := t.readForWrite(ctx, d, tm.Taxonomy, tm.Slug)
 	if err != nil {
 		return err
 	}
@@ -218,13 +256,17 @@ func (t *Terms) write(ctx context.Context, d sqlDialect, tm *content.Term, data 
 		}
 		// Deleted since it was read: create it again.
 	}
+	return t.insert(ctx, d, tm, data, now)
+}
+
+func (t *Terms) insert(ctx context.Context, d sqlDialect, tm *content.Term, data string, now time.Time) error {
 	if tm.CreatedAt.IsZero() {
 		tm.CreatedAt = now
 	} else {
 		tm.CreatedAt = tm.CreatedAt.UTC().Truncate(time.Second)
 	}
 	tm.UpdatedAt = now
-	_, err = db.Exec(ctx, "insert into "+table+" ("+d.termColumns()+") values (?, ?, ?, ?, ?, ?)",
+	_, err := db.Exec(ctx, "insert into "+d.q(TermTable)+" ("+d.termColumns()+") values (?, ?, ?, ?, ?, ?)",
 		tm.Taxonomy, tm.Slug, tm.Title, data, tm.CreatedAt, tm.UpdatedAt)
 	return t.r.changed(ctx, err)
 }
@@ -242,6 +284,22 @@ func (t *Terms) Delete(ctx context.Context, taxonomy, slug string) error {
 	if err != nil {
 		return err
 	}
+	if _, guarded := storage.ExpectedVersion(ctx); guarded {
+		return db.Transaction(ctx, func(tx context.Context) error {
+			rows, err := t.readForWrite(tx, d, taxonomy, slug)
+			if err != nil {
+				return err
+			}
+			if len(rows) == 0 {
+				return &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + slug}
+			}
+			return t.deleteTerm(tx, d, taxonomy, slug)
+		})
+	}
+	return t.deleteTerm(ctx, d, taxonomy, slug)
+}
+
+func (t *Terms) deleteTerm(ctx context.Context, d sqlDialect, taxonomy, slug string) error {
 	res, err := db.Exec(ctx, "delete from "+d.q(TermTable)+" where "+d.q("taxonomy")+" = ? and "+d.q("slug")+" = ?", taxonomy, slug)
 	if err != nil {
 		return fmt.Errorf("skriveri: cannot delete term %q of taxonomy %q: %w", slug, taxonomy, err)

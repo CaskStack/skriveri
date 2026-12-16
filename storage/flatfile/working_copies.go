@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/internal/copyscan"
 	"github.com/caskstack/skriveri/storage"
 	"github.com/caskstack/skriveri/storage/internal/workingcopy"
 )
@@ -152,7 +153,11 @@ func (r entryRepo) DueWorkingCopies(ctx context.Context, now time.Time) ([]*cont
 		return nil, err
 	}
 	var out []*content.WorkingCopy
+	var unreadable copyscan.Unreadable
 	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		id, ok := strings.CutSuffix(file.Name(), ".json")
 		if !ok || !content.ValidID(id) {
 			continue
@@ -162,7 +167,8 @@ func (r entryRepo) DueWorkingCopies(ctx context.Context, now time.Time) ([]*cont
 			continue
 		}
 		if err != nil {
-			return nil, err
+			unreadable = append(unreadable, id)
+			continue
 		}
 		if !w.PublishAt.IsZero() && !w.PublishAt.After(now) {
 			out = append(out, w)
@@ -171,5 +177,5 @@ func (r entryRepo) DueWorkingCopies(ctx context.Context, now time.Time) ([]*cont
 	slices.SortFunc(out, func(a, b *content.WorkingCopy) int {
 		return cmp.Or(a.PublishAt.Compare(b.PublishAt), strings.Compare(a.Entry.ID, b.Entry.ID))
 	})
-	return out, nil
+	return out, unreadable.Err()
 }

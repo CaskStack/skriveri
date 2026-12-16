@@ -24,6 +24,8 @@ import (
 // listing a form's submissions newest first.
 const SubmissionsTable = "skriveri_submissions"
 
+const formLocksTable = "skriveri_form_locks"
+
 // Submissions is the database submission repository. It implements
 // [storage.SubmissionRepository] and [storage.SubmissionChecker]; its
 // methods are safe for concurrent use. Like [Entries], it runs each query
@@ -127,6 +129,59 @@ func (r *Submissions) Save(ctx context.Context, s *content.Submission) error {
 	if err != nil {
 		return err
 	}
+	return r.save(ctx, d, s)
+}
+
+// SaveWithinLimit takes a transaction-scoped lock on the form handle
+// before counting. Reuse the selected connection throughout, including
+// when the repository is configured with a named connection.
+func (r *Submissions) SaveWithinLimit(ctx context.Context, s *content.Submission, since time.Time, limit int) (bool, error) {
+	if s == nil || limit <= 0 || s.Fake || s.Spam() {
+		return false, errors.New("skriveri: expected a real submission and a positive form limit")
+	}
+	if err := s.Check(); err != nil {
+		return false, err
+	}
+	ctx, d, err := r.r.conn(ctx)
+	if err != nil {
+		return false, err
+	}
+	lock := "insert into " + formLocksTable + " (handle) values (?)"
+	if d.mysql() {
+		lock += " on duplicate key update handle = ?"
+	} else {
+		lock += " on conflict (handle) do update set handle = ?"
+	}
+	real := false
+	where, args := r.where(d, storage.SubmissionQuery{Form: s.Form, Site: content.AllSites, Status: content.SubmissionSubmitted, Fake: &real, Since: since})
+	count := "select count(*) from " + d.q(SubmissionsTable) + where
+	// A surrounding MySQL transaction might already have an older
+	// consistent snapshot. A locking read sees current committed rows.
+	if d.mysql() && db.From(ctx).InTransaction() {
+		count += " for update"
+	}
+	var saved *content.Submission
+	err = db.TransactionWithAttempts(ctx, 3, func(tx context.Context) error {
+		saved = nil
+		if _, err := db.Exec(tx, lock, s.Form, s.Form); err != nil {
+			return err
+		}
+		n, err := db.SelectOne[int](tx, count, args...)
+		if err != nil || n >= limit {
+			return err
+		}
+		saved = s.Clone()
+		return r.save(tx, d, saved)
+	})
+	if err != nil || saved == nil {
+		return false, err
+	}
+	s.ID, s.CreatedAt, s.Status = saved.ID, saved.CreatedAt, saved.Status
+	s.FinalizedAt = saved.FinalizedAt
+	return true, nil
+}
+
+func (r *Submissions) save(ctx context.Context, d sqlDialect, s *content.Submission) error {
 	c := s.Clone()
 	if c.ID == "" {
 		c.ID = content.NewID()

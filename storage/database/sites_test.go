@@ -125,7 +125,7 @@ func TestSitesMigration(t *testing.T) {
 func openEmpty(t *testing.T, open func(t testing.TB) (context.Context, *db.DB)) *db.DB {
 	t.Helper()
 	ctx, conn := open(t)
-	for _, table := range []string{database.Table, "skriveri_terms", database.GlobalsTable, database.RevisionsTable, database.SubmissionsTable, "skriveri_working_copies", "skriveri_entries_fts", "migrations"} {
+	for _, table := range []string{database.Table, "skriveri_terms", database.GlobalsTable, database.RevisionsTable, database.SubmissionsTable, "skriveri_form_locks", "skriveri_working_copies", "skriveri_entries_fts", "migrations"} {
 		if err := schema.DropIfExists(ctx, table); err != nil {
 			t.Fatal(err)
 		}

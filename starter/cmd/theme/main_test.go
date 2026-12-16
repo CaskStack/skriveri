@@ -169,3 +169,84 @@ func TestManagement(t *testing.T) {
 		t.Fatal("invalid name accepted by renderer")
 	}
 }
+
+func TestFailedActivationPreservesRollback(t *testing.T) {
+	original, err := preset.Render("classic", []byte(scaffold))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nord := read(t, "../../themes/nord/theme.yaml")
+	t.Chdir(t.TempDir())
+	for _, p := range []string{"public/css", "themes/nord", "themes/classic"} {
+		if err := os.MkdirAll(p, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, b := range map[string][]byte{target: original, "themes/nord/theme.yaml": nord, "themes/classic/theme.yaml": []byte(scaffold)} {
+		if err := os.WriteFile(p, b, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := run([]string{"activate", "nord"}); err != nil {
+		t.Fatal(err)
+	}
+	active := read(t, target)
+	for _, p := range []string{target, backup} {
+		stale := p + ".tmp"
+		if err := os.WriteFile(stale, []byte("interrupted"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := run([]string{"activate", "classic"}); err == nil {
+			t.Fatal("accepted stale file", stale)
+		}
+		if !bytes.Equal(read(t, target), active) || !bytes.Equal(read(t, backup), original) {
+			t.Fatal("staging failure changed active or rollback CSS", stale)
+		}
+		if string(read(t, stale)) != "interrupted" {
+			t.Fatal("overwrote a pre-existing temporary file")
+		}
+		if err := os.Remove(stale); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := run([]string{"rollback"}); err != nil || !bytes.Equal(read(t, target), original) || !bytes.Equal(read(t, backup), active) {
+		t.Fatal("rollback after failed activation", err)
+	}
+}
+
+func TestFailedThemeRenamesPreserveBothFiles(t *testing.T) {
+	for _, failed := range []string{target, backup} {
+		t.Run(failed, func(t *testing.T) {
+			dir := t.TempDir()
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			for _, p := range []string{"public/css", "storage"} {
+				if err := root.MkdirAll(p, 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for p, data := range map[string]string{target: "active", backup: "previous", target + ".tmp": "new", backup + ".tmp": "active"} {
+				if p != failed+".tmp" {
+					if err := root.WriteFile(p, []byte(data), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			// A missing staged file forces a real rename error even as root.
+			if err := commitTheme(root, target+".tmp", backup+".tmp", []byte("active")); err == nil {
+				t.Fatal("reported success on failed rename")
+			}
+			if string(read(t, dir+"/"+target)) != "active" || string(read(t, dir+"/"+backup)) != "previous" {
+				t.Fatal("changed active or rollback CSS")
+			}
+			for _, p := range []string{target + ".tmp", backup + ".tmp"} {
+				if _, err := root.Lstat(p); !os.IsNotExist(err) {
+					t.Fatalf("unexpected staged file %s: %v", p, err)
+				}
+			}
+		})
+	}
+}

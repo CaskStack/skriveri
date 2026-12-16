@@ -2,11 +2,15 @@ package skriveri
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"fmt"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
 	"go.laravel.com/schedule"
+
+	"github.com/caskstack/skriveri/internal/copyscan"
 )
 
 func (c *CMS) registerPublication(app *laravel.Registrar) {
@@ -36,6 +40,14 @@ func (cmd *publishDueCommand) Flags(f *flag.FlagSet) {
 func (cmd *publishDueCommand) Run(ctx context.Context, con *console.Console) error {
 	n, err := cmd.cms.PublishDue(ctx)
 	if err != nil {
+		var unreadable copyscan.Unreadable
+		if errors.As(err, &unreadable) {
+			err = &CommandError{
+				Code:    codeFailed,
+				Message: fmt.Sprintf("skriveri: published %d. %v", n, err),
+				Details: map[string]any{"published": n},
+			}
+		}
 		return cmd.cms.finish(ctx, con, cmd.json, err)
 	}
 	if cmd.json {

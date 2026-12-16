@@ -696,10 +696,17 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 	if _, err := s.Taxonomies().Find(ctx, taxonomy); err != nil {
 		return 0, err
 	}
-	_, err = s.Terms().Find(ctx, taxonomy, slug)
+	terms := s.Terms()
+	old, err := terms.Find(ctx, taxonomy, slug)
 	stored := err == nil
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return 0, err
+	}
+	deleteCtx := WithExpectedVersion(ctx, storage.TermVersion(old))
+	if stored {
+		if err := requireVersioning(deleteCtx, terms); err != nil {
+			return 0, err
+		}
 	}
 	fields, err := termFields(ctx, s, taxonomy)
 	if err != nil {
@@ -742,7 +749,7 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 		}
 	}
 	if stored {
-		if err := s.Terms().Delete(ctx, taxonomy, slug); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		if err := terms.Delete(deleteCtx, taxonomy, slug); err != nil && !errors.Is(err, storage.ErrNotFound) {
 			return changed, err
 		}
 	}
@@ -763,12 +770,12 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 // [storage.ErrNotFound]. An actor in ctx needs edit on the taxonomy's
 // terms.
 //
-// The data moves first, then the entries change one by one, then the
+// The destination data is written first, then entries change one by one, then the
 // global sets whose values hold the term, then the data of the terms that
 // hold it in a terms field of their own taxonomy's blueprint; each is read
-// again just before it is changed, so an edit saved since is kept. If
-// saving one fails, the error says so: renaming again with merge set
-// finishes the job. The count is of entries only.
+// again just before it is changed. The source data is deleted last. If
+// a save fails, reconcile both terms before resuming with merge set.
+// The count is of entries only.
 func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermEdit, taxonomy); err != nil {
 		return 0, err
@@ -795,7 +802,8 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	if err != nil {
 		return 0, err
 	}
-	old, err := s.Terms().Find(ctx, taxonomy, from)
+	terms := s.Terms()
+	old, err := terms.Find(ctx, taxonomy, from)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return 0, err
 	}
@@ -808,7 +816,7 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	if old == nil && len(using) == 0 {
 		return 0, &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + from}
 	}
-	target, err := s.Terms().Find(ctx, taxonomy, to)
+	target, err := terms.Find(ctx, taxonomy, to)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return 0, err
 	}
@@ -823,16 +831,17 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 			return 0, &existsError{fmt.Sprintf("skriveri: term %q already exists in taxonomy %q: rename %q to another slug, or merge it into %q", to, taxonomy, from, to)}
 		}
 	}
+	deleteCtx := WithExpectedVersion(ctx, storage.TermVersion(old))
 	if old != nil {
+		if err := requireVersioning(deleteCtx, terms); err != nil {
+			return 0, err
+		}
 		if target == nil {
 			moved := old.Clone()
 			moved.Slug = to
-			if err := s.Terms().Save(ctx, moved); err != nil {
+			if err := terms.Save(WithExpectedVersion(ctx, storage.TermVersion(nil)), moved); err != nil {
 				return 0, err
 			}
-		}
-		if err := s.Terms().Delete(ctx, taxonomy, from); err != nil && !errors.Is(err, storage.ErrNotFound) {
-			return 0, err
 		}
 	}
 	changed := 0
@@ -848,19 +857,27 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 			return dirty
 		})
 		if err != nil {
-			return changed, fmt.Errorf("skriveri: renamed term %q of taxonomy %q to %q in %d entries, but could not save entry %q in collection %q: %w; rename it again with merge to finish", from, taxonomy, to, changed, e.Slug, e.Collection, err)
+			return changed, fmt.Errorf("skriveri: renamed term %q of taxonomy %q to %q in %d entries, but could not save entry %q in collection %q: %w; compare both terms before resuming with merge (keeps destination data)", from, taxonomy, to, changed, e.Slug, e.Collection, err)
 		}
 		if did {
 			changed++
 		}
 	}
 	if _, err := c.rewriteGlobalTerms(rctx, s, taxonomy, from, to); err != nil {
-		return changed, fmt.Errorf("%w; rename it again with merge to finish", err)
+		return changed, fmt.Errorf("%w; compare both terms before resuming with merge (keeps destination data)", err)
 	}
 	if _, err := c.rewriteTermData(rctx, s, taxonomy, from, to); err != nil {
-		return changed, fmt.Errorf("%w; rename it again with merge to finish", err)
+		return changed, fmt.Errorf("%w; compare both terms before resuming with merge (keeps destination data)", err)
 	}
 
+	// Retain a stored source until all rewrites succeed. A late conflict
+	// can otherwise leave only global or term references, which cannot
+	// identify the source for a retry.
+	if old != nil {
+		if err := terms.Delete(deleteCtx, taxonomy, from); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return changed, fmt.Errorf("skriveri: could not remove source term %q after rewriting references to %q in taxonomy %q: %w; compare both terms before resuming with merge (keeps destination data)", from, to, taxonomy, err)
+		}
+	}
 	return changed, nil
 }
 

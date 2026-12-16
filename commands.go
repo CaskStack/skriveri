@@ -520,6 +520,9 @@ func (cmd *doctorCommand) Flags(flags *flag.FlagSet) {
 
 func (cmd *doctorCommand) Run(ctx context.Context, con *console.Console) error {
 	problems := cmd.cms.Problems(ctx)
+	if p := cmd.cms.workingCopyProblem(ctx); p != nil {
+		problems = append(problems, *p)
+	}
 	if cmd.json {
 		if problems == nil {
 			problems = []Problem{}

@@ -229,6 +229,12 @@ access:
 
 The limit counts submitted (not spam) submissions that are not fake, since the period started. A restricted form answers with a code a person or an agent can act on: `form_closed`, `form_limit_reached`, or `login_required`; the page shows the form's message in place of the fields.
 
+Use a stored form for limited capacity. A `store: false` form retains no responses to count. The count spans all sites. The page can cache a count for five seconds, but the built-in stores check capacity again when saving a real response. Concurrent submissions competing for the last place cannot both succeed. A refusal at this stage removes temporary uploads and skips delivery. A moderator can still reclassify spam and an operator can import historical responses.
+
+- **Database.** Run `migrate` before accepting submissions on RC.2. The new `skriveri_form_locks` table holds only a handle per limited form. Its row serializes the count and save within one transaction.
+- **Flat files.** Use a filesystem shared by all writers that supports exclusive advisory locks on Linux, macOS and BSD. Leave the hidden `.<handle>.lock` files in the submissions root in place. The OS releases the lock on exit. On other platforms an exclusive directory serves as the lock. After an interrupted write on those platforms, stop all writers and check for a leftover lock directory before removing it.
+- **Custom stores.** Implement `storage.LimitedSubmissionRepository` for atomic admission across processes and application instances. With the original repository interface alone, Skriveri serializes admission within one CMS instance.
+
 ## Connections
 
 A connection sends each submission to a destination, by a connector. They are the `connections` of the form file, keyed by connector handle; Skriveri has two, `email` and `webhook`, and `Config.FormConnectors` or an [extension](extensions.md#forms) adds more.

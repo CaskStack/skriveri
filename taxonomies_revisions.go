@@ -33,18 +33,23 @@ func termChange(ctx context.Context, from, to string) context.Context {
 // no longer holds it, or no longer exists, is left alone, and the result is
 // false. The history is taken before the change.
 func (c *CMS) saveTermRewrite(ctx context.Context, s storage.Store, id string, change func(*content.Entry) bool) (bool, error) {
-	e, err := s.Entries().Find(ctx, id)
+	repo := s.Entries()
+	e, err := repo.Find(ctx, id)
 	if errors.Is(err, storage.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	writeCtx := WithExpectedVersion(ctx, EntryVersion(e))
 	h := c.entryHistory(ctx, s, e)
 	if !change(e) {
 		return false, nil
 	}
-	if err := s.Entries().Save(ctx, e); err != nil {
+	if err := requireVersioning(writeCtx, repo); err != nil {
+		return false, err
+	}
+	if err := repo.Save(writeCtx, e); err != nil {
 		return false, err
 	}
 	if h != nil {
@@ -64,18 +69,23 @@ func (c *CMS) saveTermRewrite(ctx context.Context, s storage.Store, id string, c
 // before changing them, and change reports whether that copy still held
 // the term.
 func (c *CMS) saveGlobalTermRewrite(ctx context.Context, s storage.Store, handle, site string, change func(*content.GlobalValues) bool) (bool, error) {
-	values, err := s.Globals().FindInSite(ctx, handle, site)
+	repo := s.Globals()
+	values, err := repo.FindInSite(ctx, handle, site)
 	if errors.Is(err, storage.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	writeCtx := WithExpectedVersion(ctx, storage.GlobalVersion(values))
 	h := c.globalHistory(ctx, s, handle, site)
 	if !change(values) {
 		return false, nil
 	}
-	if err := s.Globals().Save(ctx, values); err != nil {
+	if err := requireVersioning(writeCtx, repo); err != nil {
+		return false, err
+	}
+	if err := repo.Save(writeCtx, values); err != nil {
 		return false, err
 	}
 	h.recordGlobal(ctx, values.Data)

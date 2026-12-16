@@ -32,11 +32,8 @@ const limitCountMargin = 10
 // delete, mark, prune, or clearing of fakes all do it). What it cannot see
 // is another process writing the same store, which it is wrong about for
 // at most the lifetime. A page showing "closed" or "open" a few seconds
-// late is harmless; the limit itself is enforced on POST, which trusts a
-// cached number only while the form is more than [limitCountMargin]
-// submissions short of its limit, and counts for real when it is closer, so
-// a POST never overshoots the limit by more than concurrent POSTs already
-// could.
+// late is harmless. This is only a preflight check. The final admission
+// count never uses this cache, even when far below the limit.
 //
 // A count that was started before an invalidation does not store its
 // result, so a write that lands while it counts is never hidden.
@@ -47,6 +44,8 @@ type limitCounts struct {
 
 // limitEntry is the cached count of one form.
 type limitEntry struct {
+	// Used only with custom repositories lacking atomic admissions.
+	admit sync.Mutex
 	// gen is bumped by every invalidation.
 	gen uint64
 	// valid says n is a count made for since, at counted.
@@ -130,6 +129,63 @@ func (c *CMS) realSubmissions(ctx context.Context, form string, since time.Time,
 	l.mu.Unlock()
 
 	return n, nil
+}
+
+// saveSubmission is the only admission point for new, real responses.
+// Keep validation, uploads and external delivery outside the lock.
+func (c *CMS) saveSubmission(ctx context.Context, form *content.Form, s *content.Submission, now time.Time) error {
+	repo, err := c.SubmissionStore()
+	if err != nil {
+		return err
+	}
+	if form.Access == nil || form.Access.Limit <= 0 {
+		return repo.Save(ctx, s)
+	}
+	since := limitPeriodStart(now, form.Access.LimitPeriod)
+	limit := form.Access.Limit
+	if limited, ok := repo.(storage.LimitedSubmissionRepository); ok {
+		saved, err := limited.SaveWithinLimit(ctx, s, since, limit)
+		if err != nil || saved {
+			return err
+		}
+		return formFull(form)
+	}
+	// Legacy custom repositories can coordinate callers of this CMS only.
+	l := &c.forms.limits
+	l.mu.Lock()
+	entry := l.entry(s.Form)
+	l.mu.Unlock()
+	entry.admit.Lock()
+	defer entry.admit.Unlock()
+	real := false
+	n, err := repo.Count(ctx, storage.SubmissionQuery{Form: s.Form, Site: content.AllSites, Status: content.SubmissionSubmitted, Fake: &real, Since: since})
+	if err != nil {
+		return err
+	}
+	if n >= limit {
+		l.invalidate(s.Form)
+		return formFull(form)
+	}
+	return repo.Save(ctx, s)
+}
+
+func formFull(form *content.Form) *FormRestrictedError {
+	return &FormRestrictedError{Form: form.Handle, Restriction: CodeFormLimitReached, Text: cmpOr(form.Access.ClosedMessage, "This form is no longer taking submissions.")}
+}
+
+// Preserve the optional cross-process admission capability when wrapping
+// repositories, including the invalidation on a capacity refusal.
+type limitedRepo struct {
+	limitCountingRepo
+	limited storage.LimitedSubmissionRepository
+}
+
+func (r limitedRepo) SaveWithinLimit(ctx context.Context, s *content.Submission, since time.Time, limit int) (bool, error) {
+	saved, err := r.limited.SaveWithinLimit(ctx, s, since, limit)
+	if s != nil {
+		r.limits.invalidate(s.Form)
+	}
+	return saved, err
 }
 
 // limitCountingRepo is the submission repository the service layer uses: it

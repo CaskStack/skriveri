@@ -310,7 +310,11 @@ func (c *CMS) SubmissionStore() (storage.SubmissionRepository, error) {
 	default:
 		repo = flatfile.NewSubmissions(c.cfg.SubmissionsPath)
 	}
-	c.forms.repo = limitCountingRepo{SubmissionRepository: repo, limits: &c.forms.limits}
+	counting := limitCountingRepo{SubmissionRepository: repo, limits: &c.forms.limits}
+	c.forms.repo = counting
+	if limited, ok := repo.(storage.LimitedSubmissionRepository); ok {
+		c.forms.repo = limitedRepo{counting, limited}
+	}
 
 	return c.forms.repo, nil
 }

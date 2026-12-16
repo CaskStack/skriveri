@@ -91,6 +91,11 @@ func (r *spyEntries) CountItems(ctx context.Context, q content.EntryQuery, field
 	return r.EntryRepository.CountItems(ctx, q, field)
 }
 
+func (r *spyEntries) SupportsVersionedWrites() bool {
+	v, ok := r.EntryRepository.(storage.VersionedWrites)
+	return ok && v.SupportsVersionedWrites()
+}
+
 func (r *spyEntries) Save(ctx context.Context, e *content.Entry) error {
 	if r.s.beforeSave != nil {
 		r.s.beforeSave(e)
