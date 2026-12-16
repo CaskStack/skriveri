@@ -19,6 +19,7 @@ import (
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
+	"app/handlers/appearance"
 	"app/models"
 	"app/resources"
 	"app/routes"
@@ -47,6 +48,7 @@ func Options() laravel.Options {
 	})
 
 	return laravel.Options{
+		Services: laravel.BuildServices(appearance.New),
 		Packages: []laravel.Package{cms},
 		Routes: laravel.Routes{
 			Web: func(route *routing.Router, cfg *config.Config) {

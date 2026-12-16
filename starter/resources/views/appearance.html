@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Appearance · Skriveri</title>
+    <link rel="stylesheet" href="/appearance/fjord.css">
+    <link rel="stylesheet" href="/appearance/panel.css">
+    <script defer src="/appearance/panel.js"></script>
+</head>
+<body>
+<main>
+    <a href="/cp" class="back"><span aria-hidden="true">←</span> Control panel</a>
+    <h1>Appearance</h1>
+    <form id="appearance" action="/manage/appearance" method="post">
+        {{csrfField}}
+        <input type="hidden" name="version" value="{{.Version}}">
+        <section class="fj-glass settings" aria-label="Public site settings">
+            <fieldset>
+                <legend>Palette</legend>
+                <label class="fj-field">Light accent
+                    <input class="fj-input" type="color" name="accent" value="{{.Settings.Accent}}">
+                    <span id="accent">{{.Settings.Accent}}</span>
+                </label>
+                <label class="fj-field">Dark accent
+                    <input class="fj-input" type="color" name="dark_accent" value="{{.Settings.DarkAccent}}">
+                    <span id="dark_accent">{{.Settings.DarkAccent}}</span>
+                </label>
+                <label class="fj-field">Color mode
+                    <select class="fj-input" name="mode">
+                        <option value="auto"{{if eq .Settings.Mode "auto"}} selected{{end}}>Auto</option>
+                        <option value="light"{{if eq .Settings.Mode "light"}} selected{{end}}>Light</option>
+                        <option value="dark"{{if eq .Settings.Mode "dark"}} selected{{end}}>Dark</option>
+                    </select>
+                </label>
+                <label class="fj-field">Headings
+                    <select class="fj-input" name="headings">
+                        <option value="serif"{{if eq .Settings.Headings "serif"}} selected{{end}}>Serif</option>
+                        <option value="sans"{{if eq .Settings.Headings "sans"}} selected{{end}}>Sans</option>
+                    </select>
+                </label>
+            </fieldset>
+            <fieldset>
+                <legend>Identity</legend>
+                <label class="fj-field">Logo
+                    <select class="fj-input" name="logo">
+                        <option value="mark"{{if eq .Settings.Logo "mark"}} selected{{end}}>Mark</option>
+                        <option value="wordmark"{{if eq .Settings.Logo "wordmark"}} selected{{end}}>Wordmark</option>
+                        <option value="monogram"{{if eq .Settings.Logo "monogram"}} selected{{end}}>Monogram</option>
+                    </select>
+                </label>
+                <label class="fj-field">Icon
+                    <select class="fj-input" name="icon">
+                        <option value="default"{{if eq .Settings.Icon "default"}} selected{{end}}>Default</option>
+                        <option value="round"{{if eq .Settings.Icon "round"}} selected{{end}}>Round</option>
+                        <option value="square"{{if eq .Settings.Icon "square"}} selected{{end}}>Square</option>
+                    </select>
+                </label>
+            </fieldset>
+            <fieldset>
+                <legend>Layout</legend>
+                <label class="fj-field">Header
+                    <select class="fj-input" name="header">
+                        <option value="inline"{{if eq .Settings.Header "inline"}} selected{{end}}>Inline</option>
+                        <option value="stacked"{{if eq .Settings.Header "stacked"}} selected{{end}}>Stacked</option>
+                    </select>
+                </label>
+                <label class="fj-field">Footer
+                    <select class="fj-input" name="footer">
+                        <option value="inline"{{if eq .Settings.Footer "inline"}} selected{{end}}>Inline</option>
+                        <option value="stacked"{{if eq .Settings.Footer "stacked"}} selected{{end}}>Stacked</option>
+                    </select>
+                </label>
+                <label class="fj-field">Spacing
+                    <select class="fj-input" name="spacing">
+                        <option value="compact"{{if eq .Settings.Spacing "compact"}} selected{{end}}>Compact</option>
+                        <option value="regular"{{if eq .Settings.Spacing "regular"}} selected{{end}}>Regular</option>
+                        <option value="airy"{{if eq .Settings.Spacing "airy"}} selected{{end}}>Airy</option>
+                    </select>
+                </label>
+                <label class="fj-field">Text width
+                    <input type="range" name="measure" min="32" max="52" step="1" value="{{.Settings.Measure}}">
+                    <span id="measure">{{.Settings.Measure}} rem</span>
+                </label>
+            </fieldset>
+            <div class="actions">
+                <button class="fj-button" type="submit" name="action" value="apply">Apply to site</button>
+                <button class="fj-button" data-variant="secondary" type="submit" name="action" value="preview">Preview</button>
+                <button class="fj-button" data-variant="secondary" type="submit" name="action" value="rollback">Restore previous</button>
+                <button class="fj-button" data-variant="secondary" type="submit" name="action" value="reset">Reset to original</button>
+            </div>
+        </section>
+        <section class="fj-glass stage" aria-labelledby="preview-title">
+            <div class="toolbar">
+                <h2 id="preview-title">Site preview</h2>
+                <div role="group" aria-label="Preview width">
+                    <button type="button" class="fj-button" data-width="wide" aria-pressed="true">Full</button>
+                    <button type="button" class="fj-button" data-width="mobile" aria-pressed="false">Phone</button>
+                </div>
+            </div>
+            <p id="status" role="status" aria-live="polite">Changes stay private until you apply them. Restore and reset change the live site.</p>
+            <iframe id="preview" title="Home page preview" src="/" sandbox="allow-same-origin"></iframe>
+        </section>
+    </form>
+    <noscript>Enable JavaScript for the interactive preview and site updates.</noscript>
+</main>
+</body>
+</html>

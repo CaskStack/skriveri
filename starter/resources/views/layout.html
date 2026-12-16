@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark">
     {{block "head" .}}{{head}}{{end}}
     <link rel="stylesheet" href="/css/site.css">
-    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/design/theme.css">
 </head>
 <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -43,6 +43,7 @@
                 <li><a href="/feed.xml">Feed</a></li>
                 {{if auth}}
                 <li><a href="/cp">Control panel</a></li>
+                    {{if canEditAppearance}}<li><a href="/manage/appearance">Appearance</a></li>{{end}}
                 <li>
                     <form method="POST" action="{{route "logout"}}" class="inline-form">
                         {{csrfField}}

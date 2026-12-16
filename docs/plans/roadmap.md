@@ -2,11 +2,11 @@
 
 ## Skriveri v1.0.0
 
-**Working plan · 15 December 2026 · [Compatibility and Stability beta](https://github.com/CaskStack/skriveri/releases/tag/v0.19.0)**
+**Working plan · 15 December 2026 · [Release candidate 1](../rc1.md)**
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**Theme work from v0.16.0 remains open.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. The v0.19.0 matrix records the existing public contracts. Revisit any additions during the release-candidate review.
+**RC.1 collects the remaining human evidence.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. The v0.19.0 matrix records the existing public contracts. Revisit any additions during the release-candidate review.
 
 | Milestone | Accountable lead | Completion evidence |
 | --- | --- | --- |
@@ -78,18 +78,18 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Themes and frontend experience
 
-**v0.16.0 · In progress.** A theme owns presentation. A kit may also supply schemas and sample content on a fresh site. Keep existing application routes, Inertia pages and embedded views working without theme configuration.
+**v0.16.0 · Starter engineering completed in [PR #51](https://github.com/CaskStack/skriveri/pull/51).** A theme owns presentation. A kit may also supply schemas and sample content on a fresh site. Keep existing application routes, Inertia pages and embedded views working without theme configuration.
 
 - [x] **Design presets.** [PR #43](https://github.com/CaskStack/skriveri/pull/43) adds [Classic and Nord](../../starter/README.md#change-the-design). [Starter tests](../../starter/cmd/theme/main_test.go) cover invalid settings, contrast, repeated activation and rollback. [All four Chromium runs](https://github.com/CaskStack/skriveri/actions/runs/49667586023) checked light and dark accents, keyboard focus on the skip link and byte-for-byte stylesheet restoration on flat files and SQLite.
-- [ ] **Templates.** Document layout, page, collection, partial and block lookup with fallback to host defaults. Implement one override end to end with Go HTML templates. Test escaping, missing blocks, head metadata, navigation, forms, SEO and previews. Keep template installation under developer control.
-- [ ] **Management.** Add scaffolding, trusted local installation, compatibility checks and isolated preview before activation. Reject unsafe paths and incompatible packages. Verify cache invalidation and rollback on both drivers with unchanged content, URLs, drafts and uploads. Expose shared operations with machine-readable results and explicit permissions.
-- [ ] **Appearance.** Give editors a Fjord panel for approved logo, icon, colors, type, width, spacing, header, footer and dark mode settings. Include responsive preview, reset and contrast feedback. Verify authorization and site isolation. Editors cannot supply executable templates or arbitrary CSS.
+- [x] **Templates.** Document layout, page, collection, partial and block lookup with fallback to host defaults. Implement one override end to end with Go HTML templates. Test escaping, missing blocks, head metadata, navigation, forms, SEO and previews. Keep template installation under developer control.
+- [x] **Management.** Add scaffolding, trusted local installation, compatibility checks and isolated preview before activation. Reject unsafe paths and incompatible packages. Verify cache invalidation and rollback on both drivers with unchanged content, URLs, drafts and uploads. Expose shared operations with machine-readable results and explicit permissions.
+- [x] **Appearance.** Give editors a Fjord panel for approved logo, icon, colors, type, width, spacing, header, footer and dark mode settings. Include responsive preview, reset and contrast feedback. Verify authorization and site isolation. Editors cannot supply executable templates or arbitrary CSS.
 - [ ] **Human validation.** Complete both open items under [Editor Workflow](#prove-the-editor-workflow) using the [pilot sheet](../editor-pilot.md). Include a theme change and rollback in the walkthrough. Recheck critical fixes before release.
 - [ ] **Integration.** Exercise Pro and the reference website against the current beta and candidate. Record actual module versions, update pins in their own reviewed changes and repeat against the published beta.
 
 ## Rich-text editing
 
-**v0.17.0 · [Public beta](https://github.com/CaskStack/skriveri/releases/tag/v0.17.0).** [PR #44](https://github.com/CaskStack/skriveri/pull/44) shipped optional visual Markdown editing and included the Classic and Nord presets. No separate v0.16.0 beta was published. Continue the outstanding theme and human validation work above. The v0.17.1 patch corrects the version reported by the panel and MCP.
+**v0.17.0 · [Public beta](https://github.com/CaskStack/skriveri/releases/tag/v0.17.0).** [PR #44](https://github.com/CaskStack/skriveri/pull/44) shipped optional visual Markdown editing and included the Classic and Nord presets. No separate v0.16.0 beta was published. See the RC.1 theme changes and remaining human validation above. The v0.17.1 patch corrects the version reported by the panel and MCP.
 
 - [x] Verify [Chromium editing and publishing](https://github.com/CaskStack/skriveri/actions/runs/49675399594) and [cross-client tests](../../visual_markdown_test.go) on flat files and SQLite. The checklist below tracks the broader milestone.
 
@@ -126,11 +126,11 @@ See the [kit sources](../../starter/kits), [installer tests](../../starter/cmd/k
 - [Performance measurements](../performance.md) compare both versions with the same in-memory SQLite dataset. The measurements do not establish capacity for a production deployment.
 - Follow the [reporting policy](../../SECURITY.md) and [deployment checks](../security.md).
 
-**Open before RC.** Repeat the flagged performance cases on a dedicated runner, resolve unexplained regressions, confirm the support matrix and repeat the downstream suite against the exact release candidate. The outstanding theme and human validation work above remains open.
+**Candidate review.** See the [release record](../rc1.md), dedicated performance run and downstream checks. Complete human validation before stable.
 
 ## Run the release candidate
 
-**v1.0.0-rc.1 · Freeze features.** Invite one independent editorial team and use a maintained reference site such as GetSkriveri.com for the other pilot. Arrange access and consent separately. Cover one flat-file site and one database site. Start editor observation with the beta and repeat the critical tasks on the exact candidate.
+**v1.0.0-rc.1 · [Freeze features](../rc1.md).** Invite one independent editorial team and use a maintained reference site such as GetSkriveri.com for the other pilot. Arrange access and consent separately. Cover one flat-file site and one database site. Start editor observation with the beta and repeat the critical tasks on the exact candidate.
 
 - [ ] Run at least one full publishing cycle on each site over a proposed 14-day observation window. Include a scheduled change, concurrent edit, rollback, backup restore and operator handoff. Collect only redacted results and record the candidate commit and resolved module.
 - [ ] Review every failure. Block on confirmed data loss, unintended disclosure, unauthorized writes, broken supported upgrades, failed recovery, inaccessible critical tasks or an incompatible frozen contract. Assign all other issues an owner, impact, workaround and target release.
