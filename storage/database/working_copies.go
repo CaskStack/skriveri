@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/internal/copyscan"
 	"github.com/caskstack/skriveri/storage"
 	"github.com/caskstack/skriveri/storage/internal/workingcopy"
 )
@@ -80,7 +81,7 @@ func (r *Entries) FindWorkingCopy(ctx context.Context, id string) (*content.Work
 			return nil, err
 		}
 		if len(rows) > 0 {
-			return rows[0], nil
+			return workingcopy.Decode(rows[0].ID, []byte(rows[0].Snapshot))
 		}
 	}
 	return nil, &storage.NotFoundError{Kind: "working copy", Key: id}
@@ -88,31 +89,37 @@ func (r *Entries) FindWorkingCopy(ctx context.Context, id string) (*content.Work
 
 // DueWorkingCopies lists scheduled snapshots whose time has arrived.
 func (r *Entries) DueWorkingCopies(ctx context.Context, now time.Time) ([]*content.WorkingCopy, error) {
-	return r.readCopies(ctx, "publish_at <= ? order by publish_at, entry_id", now.UTC().Format(copyTime))
-}
-
-func (r *Entries) readCopies(ctx context.Context, where string, arg any) ([]*content.WorkingCopy, error) {
-	ctx, _, err := r.conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	type copyRow struct {
-		ID       string `db:"entry_id"`
-		Snapshot string `db:"snapshot"`
-	}
-	rows, err := db.Select[copyRow](reading(ctx), "select entry_id, snapshot from "+copyTable+" where "+where, arg)
+	rows, err := r.readCopies(ctx, "publish_at <= ? order by publish_at, entry_id", now.UTC().Format(copyTime))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]*content.WorkingCopy, 0, len(rows))
+	var unreadable copyscan.Unreadable
 	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		w, err := workingcopy.Decode(row.ID, []byte(row.Snapshot))
 		if err != nil {
-			return nil, err
+			unreadable = append(unreadable, row.ID)
+			continue
 		}
 		out = append(out, w)
 	}
-	return out, nil
+	return out, unreadable.Err()
+}
+
+type copyRow struct {
+	ID       string `db:"entry_id"`
+	Snapshot string `db:"snapshot"`
+}
+
+func (r *Entries) readCopies(ctx context.Context, where string, arg any) ([]copyRow, error) {
+	ctx, _, err := r.conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return db.Select[copyRow](reading(ctx), "select entry_id, snapshot from "+copyTable+" where "+where, arg)
 }
 
 // CommitWorkingCopy consumes a snapshot and publishes it in one transaction.

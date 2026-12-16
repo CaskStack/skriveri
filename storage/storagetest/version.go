@@ -105,3 +105,31 @@ func testGlobalVersions(t *testing.T, s *suite) {
 		}
 	}
 }
+
+func testTermVersions(t *testing.T, s *suite) {
+	s.setupTerms(t)
+	repo := s.store.Terms()
+	var current *content.Term
+	for _, stage := range []string{"create", "update"} {
+		base := storage.TermVersion(current)
+		ctx := storage.WithExpectedVersion(s.ctx, base)
+		titles := []string{"First " + stage, "Second " + stage}
+		winner, actual := raceVersions(t, base, func(i int) error {
+			return repo.Save(ctx, &content.Term{Taxonomy: "topics", Slug: "go", Title: titles[i], Data: map[string]any{"summary": "Same content"}})
+		})
+		current = s.findTerm(t, "topics", "go")
+		if current.Title != titles[winner] || storage.TermVersion(current) != actual {
+			t.Fatalf("unexpected stored term or conflict version: %#v, %s", current, actual)
+		}
+		if err := repo.Delete(ctx, "topics", "go"); !errors.Is(err, storage.ErrVersionConflict) {
+			t.Fatalf("stale term deletion: %v", err)
+		}
+	}
+	ctx := storage.WithExpectedVersion(s.ctx, storage.TermVersion(current))
+	if err := repo.Delete(ctx, "topics", "go"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, current); !errors.Is(err, storage.ErrVersionConflict) {
+		t.Fatalf("stale term recreated: %v", err)
+	}
+}

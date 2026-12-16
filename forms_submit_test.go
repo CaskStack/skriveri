@@ -787,3 +787,60 @@ func TestConcurrentSubmissionsAndPageViewsAreRaceFree(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// Pause the first caller between the access check and the save. The
+// second caller takes the last place before the first resumes.
+func TestFormLimitRecheckedAtAdmission(t *testing.T) {
+	test := func(t *testing.T, driver []laraveltest.Option, configure func(*skriveri.Config)) {
+		arrived, resume := make(chan struct{}), make(chan struct{})
+		var paused atomic.Bool
+		gate := &checker{name: "gate", fn: func(ctx context.Context, _ *skriveri.SubmissionCheck) error {
+			if paused.CompareAndSwap(false, true) {
+				close(arrived)
+				select {
+				case <-resume:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			return nil
+		}}
+		s := newFormSite(t, driver, formOptions{noContact: true, exts: []skriveri.Extension{gate}, configure: configure})
+		s.saveForm(t, "seats", accessForm("  limit: 1\n  closed_message: All booked.\n"))
+		ctx, cancel := context.WithTimeout(s.ctx(), 20*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.cms.SubmitForm(ctx, "seats", named("first"))
+			done <- err
+		}()
+		select {
+		case <-arrived:
+		case err := <-done:
+			t.Fatalf("first submission returned before validation: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		_, err := s.cms.SubmitForm(ctx, "seats", named("second"))
+		close(resume)
+		first := <-done
+		if err != nil {
+			t.Fatal(err)
+		}
+		var restricted *skriveri.FormRestrictedError
+		if !errors.As(first, &restricted) || restricted.Code() != "form_limit_reached" || restricted.Message() != "All booked." {
+			t.Fatalf("first submission: %v, want configured limit refusal", first)
+		}
+		if got := s.listed(t, "seats", skriveri.SubmissionFilter{}); len(got) != 1 || got[0].Data["name"] != "second" {
+			t.Fatalf("stored responses: %+v", got)
+		}
+		if len(s.fake.deliveries()) != 1 {
+			t.Fatal("expected only the accepted response to be delivered")
+		}
+	}
+	t.Run("custom", func(t *testing.T) {
+		repo := &countingSubmissions{SubmissionRepository: flatfile.NewSubmissions(t.TempDir())}
+		test(t, nil, func(c *skriveri.Config) { c.Submissions = repo })
+	})
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) { test(t, driver, nil) })
+}

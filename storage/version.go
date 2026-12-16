@@ -11,7 +11,7 @@ import (
 )
 
 // ErrVersionConflict means that a protected write no longer matches the
-// stored entry or global values. Read the current values before reapplying.
+// stored entry, term or global values. Read the current values before reapplying.
 var ErrVersionConflict = errors.New("skriveri: content changed, reload and compare your edits before saving")
 
 // VersionConflictError reports the expected and stored fingerprints.
@@ -31,7 +31,7 @@ func (e *VersionConflictError) Code() string { return "version_conflict" }
 
 type expectedVersionKey struct{}
 
-// WithExpectedVersion limits an entry Save or Delete or a global Save to
+// WithExpectedVersion limits an entry or term Save or Delete, or a global Save, to
 // the exact snapshot read earlier. Use the returned context for that write
 // alone. An explicitly empty token always fails. Omitting the precondition
 // keeps the low-level repository's unconditional write behavior.
@@ -74,6 +74,19 @@ func GlobalVersion(g *content.GlobalValues) string {
 	return fingerprint(v)
 }
 
+// TermVersion fingerprints the stored term returned by Find, including
+// its taxonomy and slug. TermVersion(nil) is a create-only precondition
+// for a slug without stored data.
+func TermVersion(t *content.Term) string {
+	if t == nil {
+		return fingerprint(nil)
+	}
+	v := *t
+	v.CreatedAt, v.UpdatedAt = v.CreatedAt.UTC(), v.UpdatedAt.UTC()
+	v.Data = content.PlainData(v.Data)
+	return fingerprint(v)
+}
+
 func fingerprint(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -91,7 +104,7 @@ func CheckVersion(ctx context.Context, actual string) error {
 	return nil
 }
 
-// VersionedWrites is an optional capability of entry and global repositories.
+// VersionedWrites is an optional capability of entry, term and global repositories.
 // Only advertise it when checking the supplied version atomically with the
 // write. The service layer can then reject unsupported protected writes.
 type VersionedWrites interface {

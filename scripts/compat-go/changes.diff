@@ -35,9 +35,12 @@
 +skriveri/storage.ErrVersionConflict var skriveri/storage.ErrVersionConflict error
 @@ -1828,0 +1850 @@
 +skriveri/storage.ExpectedVersion func skriveri/storage.ExpectedVersion(ctx context.Context) (string, bool)
-@@ -1842,0 +1865 @@
+@@ -1842,0 +1865,3 @@
 +skriveri/storage.GlobalVersion func skriveri/storage.GlobalVersion(g *skriveri/content.GlobalValues) string
-@@ -1929,0 +1953,11 @@
++skriveri/storage.LimitedSubmissionRepository interface
++skriveri/storage.LimitedSubmissionRepository SaveWithinLimit func(ctx context.Context, s *skriveri/content.Submission, since time.Time, limit int) (bool, error)
+@@ -1929,0 +1955,12 @@
++skriveri/storage.TermVersion func skriveri/storage.TermVersion(t *skriveri/content.Term) string
 +skriveri/storage.VersionConflictError struct comparable=true
 +skriveri/storage.VersionConflictError field Expected string embedded=false ""
 +skriveri/storage.VersionConflictError field Actual string embedded=false ""
@@ -49,11 +52,17 @@
 +skriveri/storage.VersionedWrites interface
 +skriveri/storage.VersionedWrites SupportsVersionedWrites func() bool
 +skriveri/storage.WithExpectedVersion func skriveri/storage.WithExpectedVersion(ctx context.Context, version string) context.Context
-@@ -1931,0 +1966 @@
+@@ -1931,0 +1969 @@
 +skriveri/storage.WithoutExpectedVersion func skriveri/storage.WithoutExpectedVersion(ctx context.Context) context.Context
-@@ -1941,0 +1977 @@
+@@ -1941,0 +1980 @@
 +skriveri/storage/database.Entries func (*skriveri/storage/database.Entries).CheckSchema(ctx context.Context) error
-@@ -1955,0 +1992 @@
+@@ -1955,0 +1995 @@
 +skriveri/storage/database.Entries func (*skriveri/storage/database.Entries).SupportsVersionedWrites() bool
-@@ -1960,0 +1998 @@
+@@ -1960,0 +2001 @@
 +skriveri/storage/database.Globals func (*skriveri/storage/database.Globals).SupportsVersionedWrites() bool
+@@ -1987,0 +2029 @@
++skriveri/storage/database.Submissions func (*skriveri/storage/database.Submissions).SaveWithinLimit(ctx context.Context, s *skriveri/content.Submission, since time.Time, limit int) (bool, error)
+@@ -1995,0 +2038 @@
++skriveri/storage/database.Terms func (*skriveri/storage/database.Terms).SupportsVersionedWrites() bool
+@@ -2051,0 +2095 @@
++skriveri/storage/flatfile.Submissions func (*skriveri/storage/flatfile.Submissions).SaveWithinLimit(ctx context.Context, s *skriveri/content.Submission, since time.Time, limit int) (bool, error)

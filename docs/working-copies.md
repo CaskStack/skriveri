@@ -30,6 +30,10 @@ Run the application's Laravel Go scheduler every minute. For local testing in a 
 
 The scheduler stores times in UTC and processes due copies on the next tick, including overdue work after downtime. Monitor scheduler errors. A conflicting slug, changed live entry or invalid blueprint leaves the copy in place. Other due entries can still publish. If the live version changed, keep a separate record of your draft, discard the outdated copy and reapply your changes to the new version. If another editor changed the draft, reload and review their changes before retrying.
 
+If a working copy is unreadable, the scheduler skips it, reports the affected entry IDs and continues with readable copies. The database scans due rows. Flat files require reading each copy to learn its schedule, so even an unscheduled damaged file may appear in the report. If the scan itself fails, the scheduler stops.
+
+Run `skriveri:doctor --json` to repeat the scan without publishing. Check storage access and compare the affected snapshots with a private backup before restoring them. On a run that skips unreadable copies, `skriveri:publish-due --json` exits with status 1 and reports the successful count in `error.published`. Successful updates stay published.
+
 With access controls installed, viewing a copy requires view and edit access to its entry and site. Publishing, scheduling and changing or discarding an already scheduled copy also require publish access. The scheduler runs as the application and records the scheduling actor when available. It does not look up that person's current roles. Cancel outstanding schedules when withdrawing approval.
 
 ## Compare revisions

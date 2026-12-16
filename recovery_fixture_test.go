@@ -101,6 +101,15 @@ func TestRecoveryFixture(t *testing.T) {
 		t.Fatalf("block search: %v", hits)
 	}
 	if phase == "upgrade" {
+		// The old submission must count toward the limit on the migrated site.
+		// Exercise the new write path before the form closes.
+		_, err := cms.SubmitForm(ctx, "apply", skriveri.FormInput{Data: map[string]any{"name": "Grace"}})
+		recoveryCheck(t, err)
+		_, err = cms.SubmitForm(ctx, "apply", skriveri.FormInput{Data: map[string]any{"name": "Lin"}})
+		var full *skriveri.FormRestrictedError
+		if !errors.As(err, &full) || full.Code() != skriveri.CodeFormLimitReached {
+			t.Fatalf("expected the migrated form to be full: %v", err)
+		}
 		for i, want := range []int{0, 1, 0} {
 			if i == 1 {
 				s.TravelTo(due)
@@ -157,6 +166,7 @@ fields:
           - {handle: body, type: markdown}
 `)
 	writeFile(t, dir, "forms/apply.yaml", uploadYAML+`access:
+  limit: 2
   close_at: 2026-11-01T01:30:00-08:00
 connections:
   email:

@@ -106,17 +106,22 @@ func (c *CMS) rewriteTermData(ctx context.Context, s storage.Store, taxonomy, fr
 // what it changes, and saves it when it did. A term deleted since is left
 // alone.
 func (c *CMS) saveTermDataRewrite(ctx context.Context, s storage.Store, taxonomy, slug string, change func(*content.Term) bool) (bool, error) {
-	t, err := s.Terms().Find(ctx, taxonomy, slug)
+	repo := s.Terms()
+	t, err := repo.Find(ctx, taxonomy, slug)
 	if errors.Is(err, storage.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	writeCtx := WithExpectedVersion(ctx, storage.TermVersion(t))
 	if !change(t) {
 		return false, nil
 	}
-	if err := s.Terms().Save(ctx, t); err != nil {
+	if err := requireVersioning(writeCtx, repo); err != nil {
+		return false, err
+	}
+	if err := repo.Save(writeCtx, t); err != nil {
 		return false, err
 	}
 

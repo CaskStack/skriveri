@@ -2,9 +2,13 @@ package skriveri_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
 	"github.com/caskstack/skriveri/content"
@@ -133,6 +137,72 @@ func TestWorkingCopyConflicts(t *testing.T) {
 		}
 		if err = c.DeleteEntry(ctx, e.ID); err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+// Storage damage can leave one or more snapshots unreadable. Recoverable
+// failures must identify the entries without exposing private draft values.
+func TestPublishDueIsolatesDamagedWorkingCopies(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+		s.TravelTo(now)
+		ctx := s.ctx()
+		schedule := func(slug string, when time.Time) string {
+			t.Helper()
+			e := s.post(t, slug, "Live", content.StatusPublished)
+			e.Data["title"] = "Updated"
+			if _, err := s.cms.SaveWorkingCopy(ctx, e, "", when); err != nil {
+				t.Fatal(err)
+			}
+			return e.ID
+		}
+		at := now.Add(time.Hour)
+		first := schedule("first", at)
+		good := schedule("good", at)
+		last := schedule("last", at)
+		later := schedule("later", at.Add(time.Hour))
+		for _, id := range []string{first, last} {
+			// A valid JSON object also exercises JSONB drivers.
+			data := `{"PublishAt":"private draft"}`
+			if driver != nil {
+				if _, err := db.Exec(ctx, "update skriveri_working_copies set snapshot = ? where entry_id = ?", data, id); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if id == first {
+					data = "{"
+				}
+				dir := filepath.Join(filepath.Dir(s.dir), "."+filepath.Base(s.dir)+"-working-copies")
+				if err := os.WriteFile(filepath.Join(dir, id+".json"), []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		s.TravelTo(at)
+		check := func(message string) {
+			t.Helper()
+			if !strings.Contains(message, first) || !strings.Contains(message, last) || strings.Contains(message, "private draft") {
+				t.Fatalf("damaged copy diagnostics: %s", message)
+			}
+		}
+		s.Command("skriveri:doctor --json").AssertExitCode(1).AssertOutputContains(first).AssertOutputContains(last)
+		report := decode[failure](t, s.Command("skriveri:publish-due --json").AssertExitCode(1)).Error
+		if report["published"] != float64(1) || report["code"] != "failed" {
+			t.Fatalf("partial publication: %v", report)
+		}
+		check(report["message"].(string))
+		n, err := s.cms.PublishDue(ctx)
+		if n != 0 || err == nil {
+			t.Fatalf("retry: %d %v", n, err)
+		}
+		check(err.Error())
+		for id, want := range map[string]string{first: "Live", good: "Updated", last: "Live", later: "Live"} {
+			if e, err := s.cms.Entry(ctx, id); err != nil || e.Data["title"] != want {
+				t.Fatalf("entry %s: %v %v", id, e, err)
+			}
 		}
 	})
 }

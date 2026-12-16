@@ -462,6 +462,21 @@ func (r termRepo) All(ctx context.Context, taxonomy string) ([]*content.Term, er
 	return out, nil
 }
 
+// SupportsVersionedWrites reports atomic version checks within one store.
+func (termRepo) SupportsVersionedWrites() bool { return true }
+
+// The caller holds the store's write lock through the mutation.
+func checkTermVersion(ctx context.Context, rec *termRecord) error {
+	if _, guarded := storage.ExpectedVersion(ctx); !guarded {
+		return nil
+	}
+	var current *content.Term
+	if rec != nil {
+		current = rec.term
+	}
+	return storage.CheckVersion(ctx, storage.TermVersion(current))
+}
+
 func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -492,6 +507,9 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 	}
 	now := s.now().UTC().Truncate(time.Second)
 	existing := idx.terms[term.Taxonomy][term.Slug]
+	if err := checkTermVersion(ctx, existing); err != nil {
+		return err
+	}
 	if existing != nil {
 		term.CreatedAt = existing.term.CreatedAt
 		term.UpdatedAt = existing.term.UpdatedAt
@@ -553,6 +571,9 @@ func (r termRepo) Delete(ctx context.Context, taxonomy, slug string) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	rec, ok := s.idx.terms[taxonomy][slug]
+	if err := checkTermVersion(ctx, rec); err != nil {
+		return err
+	}
 	if !ok {
 		return &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + slug}
 	}

@@ -209,3 +209,7 @@ func TestFormsSeenWhenChangedOnDisk(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func (s sharedSubmissions) SaveWithinLimit(ctx context.Context, sub *content.Submission, since time.Time, limit int) (bool, error) {
+	return s.r().SaveWithinLimit(ctx, sub, since, limit)
+}

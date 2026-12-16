@@ -44,3 +44,12 @@ func createSkriveriSubmissionsTable(ctx context.Context) error {
 		table.Index("form", "site", "status", "id")
 	})
 }
+
+// A row per limited form gives concurrent submissions a common lock even
+// when no one has submitted yet. No counter needs to be reconciled on
+// deletions, imports, moderation or the start of a new limit period.
+func createSkriveriFormLocksTable(ctx context.Context) error {
+	return schema.Create(ctx, "skriveri_form_locks", func(table *schema.Blueprint) {
+		table.String("handle").Length(64).Primary()
+	})
+}

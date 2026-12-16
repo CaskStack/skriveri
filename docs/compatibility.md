@@ -8,7 +8,7 @@ since: "0.19.0"
 
 # Skriveri compatibility and stability
 
-Use this reference when updating a Laravel Go application or maintaining an integration. **v1.0.0-rc.1 is a release candidate.** The v0.19.0 baseline governs compatibility testing. Review the release notes before each beta upgrade. The 1.x support promise starts with v1.0.0.
+Use this reference when updating a Laravel Go application or maintaining an integration. **v1.0.0-rc.2 is a release candidate.** The v0.19.0 baseline governs compatibility testing. Review the release notes before each beta upgrade. The 1.x support promise starts with v1.0.0.
 
 ## Supported combinations
 

@@ -146,7 +146,7 @@ func (c *CMS) restriction(ctx context.Context, form *content.Form, authenticated
 			return nil, err
 		}
 		if n >= a.Limit {
-			return &FormRestrictedError{Form: form.Handle, Restriction: CodeFormLimitReached, Text: cmpOr(a.ClosedMessage, "This form is no longer taking submissions.")}, nil
+			return formFull(form), nil
 		}
 	}
 
@@ -425,12 +425,8 @@ func (c *CMS) SubmitForm(ctx context.Context, handle string, in FormInput) (*con
 		return nil, err
 	}
 	if form.Stores() { // 9
-		repo, err := c.SubmissionStore()
-		if err == nil {
-			err = repo.Save(ctx, sub)
-		}
-		if err != nil {
-			c.discardUploads(ctx, sub)
+		if err := c.saveSubmission(ctx, form, sub, now); err != nil {
+			c.discardUploads(context.WithoutCancel(ctx), sub)
 			return nil, err
 		}
 	}

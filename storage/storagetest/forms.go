@@ -388,6 +388,7 @@ func RunSubmissions(t *testing.T, newRepo func(t *testing.T) (storage.Submission
 	t.Run("Forms", h(testSubmissionForms))
 	t.Run("ReturnsCopies", h(testSubmissionReturnsCopies))
 	t.Run("ConcurrentSaves", h(testSubmissionConcurrentSaves))
+	t.Run("ConcurrentLimit", h(testSubmissionConcurrentLimit))
 }
 
 // subID returns the n-th of a series of IDs that sort in the order of n.
@@ -1092,5 +1093,43 @@ func testSubmissionConcurrentSaves(t *testing.T, r storage.SubmissionRepository,
 	}
 	if got := countSubmissions(t, r, ctx, storage.SubmissionQuery{Form: "replaced", Site: content.AllSites}); got != 1 {
 		t.Fatalf("after concurrent replacements, Count = %d, want 1", got)
+	}
+}
+
+func testSubmissionConcurrentLimit(t *testing.T, r storage.SubmissionRepository, ctx context.Context) {
+	limited, ok := r.(storage.LimitedSubmissionRepository)
+	if !ok {
+		t.Skip("optional admission check unavailable")
+	}
+	const writers = 8
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	var saved [writers]bool
+	var errs [writers]error
+	for i := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sub := newSubmission("seats")
+			if i%2 == 0 {
+				sub.Site = "no"
+			}
+			<-start
+			saved[i], errs[i] = limited.SaveWithinLimit(ctx, sub, time.Time{}, 1)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	n := 0
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("writer %d: %v", i, err)
+		}
+		if saved[i] {
+			n++
+		}
+	}
+	if got := countSubmissions(t, r, ctx, storage.SubmissionQuery{Form: "seats", Site: content.AllSites}); n != 1 || got != 1 {
+		t.Fatalf("accepted %d, stored %d, want one across all sites", n, got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/internal/copyscan"
 	"github.com/caskstack/skriveri/storage"
 )
 
@@ -189,15 +190,19 @@ func (c *CMS) PublishDue(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	now := clockNow(ctx)
+	var failures []error
 	due, err := r.DueWorkingCopies(ctx, now)
 	if err != nil {
-		return 0, err
+		// Never trust a partial result alongside an arbitrary storage error.
+		if _, ok := err.(copyscan.Unreadable); !ok {
+			return 0, err
+		}
+		failures = append(failures, err)
 	}
-	var failures []error
 	count := 0
 	for _, w := range due {
 		if err := ctx.Err(); err != nil {
-			return count, err
+			return count, errors.Join(append(failures, err)...)
 		}
 		if w.PublishAt.IsZero() || w.PublishAt.After(now) {
 			continue
@@ -213,4 +218,21 @@ func (c *CMS) PublishDue(ctx context.Context) (int, error) {
 		count++
 	}
 	return count, errors.Join(failures...)
+}
+
+// workingCopyProblem checks the scheduler's inputs on a doctor run without
+// scanning every private draft on routine panel requests.
+func (c *CMS) workingCopyProblem(ctx context.Context) *Problem {
+	if !c.problemsAllowed(ctx) {
+		return nil
+	}
+	r, err := c.copies()
+	if err != nil {
+		return nil // Optional capability. Problems already reports store errors.
+	}
+	_, err = r.DueWorkingCopies(ctx, clockNow(ctx))
+	if unreadable, ok := err.(copyscan.Unreadable); ok {
+		return &Problem{Path: "working copies", Kind: ProblemUnreadable, Message: unreadable.Error()}
+	}
+	return nil
 }

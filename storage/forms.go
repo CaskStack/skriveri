@@ -73,6 +73,17 @@ type SubmissionRepository interface {
 	Forms(ctx context.Context) ([]string, error)
 }
 
+// LimitedSubmissionRepository is an optional admission check for forms with
+// a positive access limit. Implementations serialize competing admissions to
+// the same form across all writers sharing a store, including the first one.
+// SaveWithinLimit counts real submitted responses across sites since the
+// inclusive period start (zero for all time). It returns false, nil without
+// saving when full. Otherwise it saves a new real response as Save does.
+// Use ordinary Save for moderation, imports, fake responses and finalization.
+type LimitedSubmissionRepository interface {
+	SaveWithinLimit(ctx context.Context, s *content.Submission, since time.Time, limit int) (bool, error)
+}
+
 // SubmissionQuery selects submissions.
 type SubmissionQuery struct {
 	// Form is the handle of the form whose submissions to select. It may
