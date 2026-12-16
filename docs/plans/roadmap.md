@@ -2,7 +2,7 @@
 
 ## Skriveri v1.0.0
 
-**Working plan · 15 December 2026 · [Rich Text Editing beta](https://github.com/CaskStack/skriveri/releases/tag/v0.17.0)**
+**Working plan · 15 December 2026 · [Starter Kits and Onboarding beta](https://github.com/CaskStack/skriveri/releases/tag/v0.18.0)**
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
@@ -101,7 +101,7 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Starter kits and onboarding
 
-**v0.18.0 · [Starter kits and onboarding](../starter-kits.md).** Let a first-time user choose a design, add content and publish.
+**v0.18.0 · [Public beta](https://github.com/CaskStack/skriveri/releases/tag/v0.18.0).** [PR #47](https://github.com/CaskStack/skriveri/pull/47) shipped [three starter kits](../starter-kits.md). [All four editor jobs passed](https://github.com/CaskStack/skriveri/actions/runs/49685133835). Let a first-time user choose a design, add content and publish.
 
 - [x] Ship Nord for editorial sites, Fjord for software sites and Vingård for hospitality. Include original or appropriately licensed sample assets, reusable blocks, menus, forms and accessible layouts. Keep the public design independent of the panel.
 - [x] Provide a guided first run and reproducible command-line install. Show the files and requirements up front. Refuse collisions, keep credentials and submissions out of kits and test interrupted installs and retry.
