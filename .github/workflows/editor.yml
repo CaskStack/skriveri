@@ -32,3 +32,8 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/tools/node_modules
         run: bash scripts/editor/run.sh "${{ matrix.driver }}" "${{ matrix.source }}"
+      - name: Install, publish and restore each starter kit
+        if: matrix.driver == 'flatfile'
+        env:
+          NODE_PATH: ${{ runner.temp }}/tools/node_modules
+        run: bash scripts/kits/run.sh "${{ matrix.source }}"

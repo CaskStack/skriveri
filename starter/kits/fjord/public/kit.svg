@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.5" fill="#728bd8"/>
+    </pattern>
+    <linearGradient id="layer" x2="1" y2="1">
+      <stop stop-color="#dffeff"/>
+      <stop offset="1" stop-color="#689aff"/>
+    </linearGradient>
+    <path id="tile" d="M99 0 320-113 541 0 320 113Z" stroke="#dffeff" stroke-linejoin="round" stroke-width="3"/>
+  </defs>
+  <rect width="640" height="480" fill="#172962"/>
+  <rect width="640" height="480" fill="url(#dots)"/>
+  <use href="#tile" y="320" fill="#2947a3"/>
+  <use href="#tile" y="240" fill="#487af3" opacity=".86"/>
+  <use href="#tile" y="160" fill="url(#layer)" opacity=".94"/>
+  <path fill="none" stroke="#172962" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" d="m242 157 63 32 97-61"/>
+  <g stroke="#dffeff" stroke-width="3" stroke-dasharray="6 7">
+    <path d="M99 160V320M541 160V320M320 273V433"/>
+  </g>
+</svg>

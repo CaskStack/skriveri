@@ -8,7 +8,7 @@ This document records the decisions, how the pieces fit, what is built, its know
 
 | Decision | Choice | Why |
 | --- | --- | --- |
-| Shape | A Laravel Go package (`laravel.Package`), installed with `go get` and one line in `bootstrap/app.go` | It is the framework's own extension point and covers routes, views, assets, migrations, commands, jobs, and services. A starter kit comes later. |
+| Shape | A Laravel Go package (`laravel.Package`), installed with `go get` and one line in `bootstrap/app.go` | It is the framework's own extension point and covers routes, views, assets, migrations, commands, jobs, and services. The standalone starter offers three [site kits](starter-kits.md). |
 | Module path | `github.com/caskstack/skriveri` | Lowercase, as Go imports expect. It can move to a custom domain before 1.0. |
 | Licence | MIT core; Skriveri Pro (`github.com/caskstack/skriveri-pro`) is a separate, commercial module | Pro holds roles and permissions and several sites. It is built only on the core's documented extension seam, so whatever it does an application's own extension can do, and the core never depends on it. |
 | Content storage | Flat files and a database, behind one interface, chosen by `SKRIVERI_DRIVER` | Flat files in Git are the main draw; a database suits larger sites. |
@@ -436,6 +436,10 @@ A revision is an immutable snapshot of an entry or a global set's values, taken 
 - **Copying.** `storage.Copy` leaves revisions alone; `storage.CopyRevisions` copies them. `skriveri:export` and `skriveri:import` move them only with `--with-revisions`, as flat files in the export's `revisions/` directory (or `--revisions-path`), which the flat-file store doesn't read.
 - **Doctor.** Unreadable revision files or rows are problems of kind `unreadable`, and so is a revisions path that can't be written while any collection or set records revisions, or a database without the table.
 
+## Starter kits
+
+The standalone starter owns the installer, presets, example entries, forms and public templates. Run `go run ./cmd/kit` in a clean starter directory. The installer verifies an explicit file list and stages a new application beside its destination. It never imports into a running CMS. The resulting site uses the same repositories, publication rules and panel as the base starter. Theme activation only changes generated CSS. See the [designer guide](starter-kits.md).
+
 ## Public site rendering
 
 The application declares its content routes in `routes/web.go` with handlers Skriveri provides: `Show` and `Index` render the application's HTML views with a `ShowData` or `IndexData` (`SiteEntry` values with URLs, titles, rendered Markdown, and related entries), and `ShowPage` and `IndexPage` render Inertia pages. They show only public entries. `(*CMS).Routes` mounts `Show` and `Index` for every collection whose route has `{slug}`. Laravel matches routes before it serves `public/`, so when no entry matches, `Show` serves the file from `public/` that its route hides (such as `/robots.txt` under `/{slug}`). `Index` and `IndexPage` answer `404` past the last page. View functions (`skriveriEntries`, `skriveriEntry`, `skriveriMarkdown`, `skriveriAssetURL`) and `SiteEntry.Assets`/`Asset` read content from any view, through the render's context. Markdown renders with goldmark, without raw HTML unless `SKRIVERI_MARKDOWN_UNSAFE_HTML` is on, into a bounded cache keyed by the entry, field, and update time (empty for `skriveriMarkdown` and `CMS.Markdown`) and the SHA-256 digest of the source, so a render is found again only for the very same text: a non-cryptographic hash and a length, which it once used, let anyone who can write a value (a drafter's preview among them) craft text whose render visitors of another page would get. The cache holds at most 1024 values and 32 MiB, counting each value's key (its caller key and 32-byte digest), its HTML, and 192 bytes of overhead; a value that would count for more than 2 MiB is rendered every time. A request showing a live preview carries a mark in its context (`internal/sharedcache`, set in `previewing`), and every cache shared between requests honours it: the Markdown cache renders without reading or writing, and a missing block view is logged but not recorded for `Problems`. A cache added later that is shared between requests takes the context and checks `sharedcache.Bypassed`, so no call site has to remember previews. See [rendering.md](rendering.md).
@@ -595,7 +599,7 @@ The [Content API](content-api.md) exposes published entries through explicit app
 
 ## What's next
 
-The [v1.0.0 roadmap](plans/roadmap.md) adds starter themes, optional visual editing and guided installs before the v0.19.0 contract freeze. The current Markdown and replicator behavior described above remains supported.
+The [v1.0.0 roadmap](plans/roadmap.md) calls for a v0.19.0 contract freeze following starter themes, optional visual editing and guided installs. The current Markdown and replicator behavior described above remains supported.
 
 Ideas for later releases include previews of global sets and terms, hierarchical and per-collection taxonomies, and richer forms. Form ideas include multi-page forms, partial submissions, charts, hosted URLs, submission search, localised labels and submission transfer through `skriveri:export`.
 

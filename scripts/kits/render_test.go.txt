@@ -1,0 +1,23 @@
+package main_test
+
+import (
+	"os"
+	"testing"
+
+	"app/tests"
+)
+
+func TestInstalledKit(t *testing.T) {
+	client := tests.New(t)
+	home := client.Get("/").AssertOK().AssertSee("/kit.svg").AssertSee(`href="/contact"`)
+	client.Get("/contact").AssertOK().AssertSee(`action="/skriveri/forms/contact"`)
+	client.Get("/blog/field-notes").AssertOK()
+	client.Get("/about").AssertOK().AssertSee("<blockquote>").AssertSee("skriveri-form-contact")
+	if os.Getenv("KIT_RESTORED") == "yes" {
+		home.AssertDontSee("Our new introduction").AssertDontSee(`href="/hours"`)
+		client.Get("/hours").AssertNotFound()
+		return
+	}
+	home.AssertSee("Our new introduction").AssertSee(`href="/hours"`)
+	client.Get("/hours").AssertOK().AssertSee("<strong>Open Saturday</strong>").AssertSee("Use the north entrance.")
+}

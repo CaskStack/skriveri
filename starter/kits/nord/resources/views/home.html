@@ -1,0 +1,27 @@
+{{template "layout" .}}
+
+{{define "head"}}
+    {{head}}
+    <link rel="stylesheet" href="/css/kit.css">
+{{end}}
+
+{{define "content"}}
+<section class="cover" aria-labelledby="cover-title">
+    <div>
+        <h1 id="cover-title">Where the coast keeps time</h1>
+        {{with skriveriEntry "pages" "about"}}
+            {{with .Get "description"}}<p class="lead">{{.}}</p>{{end}}
+        {{end}}
+        {{with skriveriEntry "pages" "contact"}}<a class="button" href="{{.URL}}">Write to the editors</a>{{end}}
+    </div>
+    <img src="/kit.svg" width="640" height="480" alt="">
+</section>
+{{with skriveriEntries "blog" 3}}
+<section class="section" aria-labelledby="notes">
+    <h2 class="section__title" id="notes">Dispatches</h2>
+    <div class="post-list">
+        {{range .}}{{template "partials.post-card" .}}{{end}}
+    </div>
+</section>
+{{end}}
+{{end}}

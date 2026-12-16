@@ -2,6 +2,8 @@
 
 The Skriveri starter kit is a complete Laravel Go application with Skriveri installed: a blog and pages website with a theme, example content, a control panel that only signed-in users can open, and an MCP server set up for coding agents. It lives in the [`starter/`](../starter) directory of this repository, and will move to a repository of its own.
 
+For a new editorial, software or hospitality site, [install a starter kit](starter-kits.md). This page describes the original example app in the checkout.
+
 ## What's in it
 
 - Collections `blog` (dated, at `/blog/{slug}`) and `pages` (at `/{slug}`), with blueprints that use most of Skriveri's field types.

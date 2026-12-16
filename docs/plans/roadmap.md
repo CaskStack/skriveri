@@ -101,11 +101,13 @@ See the [v0.12 performance and interface baseline](baseline-012.md).
 
 ## Starter kits and onboarding
 
-**v0.18.0 · Planned.** Let a first-time user choose a design, add content and publish.
+**v0.18.0 · [Starter kits and onboarding](../starter-kits.md).** Let a first-time user choose a design, add content and publish.
 
-- [ ] Ship Nord for editorial sites, Fjord for software sites and Vingård for hospitality. Include original or appropriately licensed sample assets, reusable blocks, menus, forms and accessible layouts. Keep the public design independent of the panel.
-- [ ] Provide a guided first run and reproducible command-line install. Show the files and requirements up front. Refuse collisions, keep credentials and submissions out of kits and test interrupted installs and retry.
-- [ ] Install each kit from a clean checkout and a published module. Measure time to first publish, replace sample content, test small screens and keyboard navigation, switch designs and restore a backup. Publish a designer guide and a worked extension example.
+- [x] Ship Nord for editorial sites, Fjord for software sites and Vingård for hospitality. Include original or appropriately licensed sample assets, reusable blocks, menus, forms and accessible layouts. Keep the public design independent of the panel.
+- [x] Provide a guided first run and reproducible command-line install. Show the files and requirements up front. Refuse collisions, keep credentials and submissions out of kits and test interrupted installs and retry.
+- [x] Install each kit from a clean checkout and a published module. Measure time to first publish, replace sample content, test small screens and keyboard navigation, switch designs and restore a backup. Publish a designer guide and a worked extension example.
+
+See the [kit sources](../../starter/kits), [installer tests](../../starter/cmd/kit/main_test.go) and [publication and restore journey](../../scripts/kits/run.sh). The [editor workflow](../../.github/workflows/editor.yml) records automated timings for both module sources. These include compilation and test time. Human editor observations remain separate.
 
 ## Freeze the supported contracts
 

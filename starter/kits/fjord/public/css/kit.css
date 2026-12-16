@@ -1,0 +1,33 @@
+main .cover {
+    display: grid;
+    align-items: center;
+    gap: calc(var(--space) * 1.5);
+    overflow-wrap: anywhere;
+}
+
+.cover img {
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius);
+}
+
+.cover h1 {
+    font-size: clamp(2.4rem, 6vw, 4.75rem);
+    letter-spacing: -0.04em;
+    line-height: 1.03;
+}
+
+html body {
+    font-family: var(--font-sans);
+}
+
+main .cover {
+    background: var(--paper-raised);
+    padding: calc(var(--space) * 1.5);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+}
+
+@media (min-width: 48rem) {
+    main .cover { grid-template-columns: 1fr 1fr; }
+}
