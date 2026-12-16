@@ -96,15 +96,24 @@ async function run(browser) {
         assert.match(await guest.title(),/Vineyard directions/);
         assert.match(await guest.locator('article').innerText(),/Accessible parking/);
         assert.equal(await guest.locator('article img').getAttribute('alt'),alt);
-        // A delayed file watcher event can invalidate the new cache entry.
-        // Check every response for stale HTML, even on the way to a hit.
+        // A watcher reload between get and put changes the cache generation.
+        // That render is served without storage or a MISS header. Allow one
+        // such race on files only. Still require fresh HTML and a real HIT.
+        let allowUnstored = process.argv[4] === 'flatfile';
         for (let attempt=0; attempt<5; attempt++) {
             await guest.context().clearCookies();
             const warm = await guest.request.get(path);
             assert.equal(warm.status(),200);
-            assert.ok((await warm.text()).includes('<h1>'+expected+'</h1>'));
+            const html = await warm.text();
+            assert.ok(html.includes('<h1>'+expected+'</h1>'));
+            assert.ok(html.includes('<strong>Cellar hours</strong>'));
             const cache = warm.headers()['x-skriveri-cache'];
             if (cache==='HIT') return;
+            if (cache === undefined && allowUnstored) {
+                allowUnstored = false;
+                console.log('Retrying one uncached flat-file response', path);
+                continue;
+            }
             assert.equal(cache,'MISS');
         }
         assert.fail('No cache hit after five anonymous requests');
