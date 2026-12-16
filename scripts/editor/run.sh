@@ -15,7 +15,7 @@ if [[ $2 == published ]]; then
     expected=$(cd "$tmp/site" && GOWORK=off go list -m -f '{{.Version}}' github.com/caskstack/skriveri)
     [[ -n $expected ]]
 fi
-node scripts/editor/journey.cjs "$2" "$expected" | tee "$tmp/result"
+node scripts/editor/journey.cjs "$2" "$expected" "$1" | tee "$tmp/result"
 grep -qx 'editor journeys passed: 1' "$tmp/result"
 (cd "$tmp/site" && go build -o theme-tool ./cmd/theme)
 node scripts/editor/themes.cjs "$tmp/site"

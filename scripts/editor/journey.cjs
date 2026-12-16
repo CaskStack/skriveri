@@ -1,8 +1,6 @@
 // Run only against the throwaway site created by run.sh.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-// The published starter remains on its previous module until the beta is tagged.
-const visual = process.argv[2] === 'checkout';
 const baseURL = 'http://127.0.0.1:8000';
 const button = (p, name) => p.getByRole('button', {name, exact: typeof name === 'string'});
 const field = (p, path) => p.locator('[id="field-' + path + '"]');
@@ -94,19 +92,28 @@ async function run(browser) {
             return;
         }
         assert.equal(await guest.locator('h1').innerText(),expected);
-        if (visual) assert.equal(await guest.locator('article .prose strong').innerText(), 'Cellar hours');
+        assert.equal(await guest.locator('article .prose strong').innerText(), 'Cellar hours');
         assert.match(await guest.title(),/Vineyard directions/);
         assert.match(await guest.locator('article').innerText(),/Accessible parking/);
         assert.equal(await guest.locator('article img').getAttribute('alt'),alt);
-        // A delayed file watcher event can invalidate the new cache entry.
-        // Check every response for stale HTML, even on the way to a hit.
+        // A watcher reload between get and put changes the cache generation.
+        // That render is served without storage or a MISS header. Allow one
+        // such race on files only. Still require fresh HTML and a real HIT.
+        let allowUnstored = process.argv[4] === 'flatfile';
         for (let attempt=0; attempt<5; attempt++) {
             await guest.context().clearCookies();
             const warm = await guest.request.get(path);
             assert.equal(warm.status(),200);
-            assert.ok((await warm.text()).includes('<h1>'+expected+'</h1>'));
+            const html = await warm.text();
+            assert.ok(html.includes('<h1>'+expected+'</h1>'));
+            assert.ok(html.includes('<strong>Cellar hours</strong>'));
             const cache = warm.headers()['x-skriveri-cache'];
             if (cache==='HIT') return;
+            if (cache === undefined && allowUnstored) {
+                allowUnstored = false;
+                console.log('Retrying one uncached flat-file response', path);
+                continue;
+            }
             assert.equal(cache,'MISS');
         }
         assert.fail('No cache hit after five anonymous requests');
@@ -152,7 +159,7 @@ async function run(browser) {
         step('nested validation and accessible correction');
         await a.goto('/cp/collections/pages/create');
         await field(a,'title').fill(title);
-        if (visual) {
+        {
             step('visual Markdown, undo, plain-text paste and explicit apply');
             await button(a,'Visual editor').click();
             const modal = a.getByRole('dialog',{name:'Edit Content visually'});
@@ -196,7 +203,7 @@ async function run(browser) {
         await save(a);
         await a.waitForURL(/\/pages\/[A-Za-z0-9]{26}$/);
         const edit = a.url();
-        if (visual) {
+        {
             assert.equal(await field(a,'content').inputValue(),'**Cellar hours**');
             await button(a,'Visual editor').click();
             await a.locator('dialog .ProseMirror strong').waitFor();
@@ -214,7 +221,7 @@ async function run(browser) {
         await a.setViewportSize({width:1440,height:900});
         await button(a,'Preview').first().click();
         await a.frameLocator('iframe:not([aria-hidden=true])').getByText(/Accessible parking/).first().waitFor();
-        if (visual) await a.frameLocator('iframe:not([aria-hidden=true])').locator('article .prose strong').filter({hasText:'Cellar hours'}).waitFor();
+        await a.frameLocator('iframe:not([aria-hidden=true])').locator('article .prose strong').filter({hasText:'Cellar hours'}).waitFor();
         await visit(null);
         await a.goto(edit);
         await a.locator('label').filter({has:a.locator('#entry-status-published')}).click();
