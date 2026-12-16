@@ -2,12 +2,13 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 0.17.1 is a public beta.** [Practice the editor workflow](docs/editor-handbook.md), [review the outstanding accessibility and usability checks](docs/coverage.md#editor-workflow-evidence) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 0.18.0 is a public beta.** [Practice the editor workflow](docs/editor-handbook.md), [review the outstanding accessibility and usability checks](docs/coverage.md#editor-workflow-evidence) or [report a problem](https://github.com/CaskStack/skriveri/issues). Expect breaking changes before 1.0. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
 - [Working roadmap to v1.0](docs/plans/roadmap.md)
 - [Documentation by task](docs/README.md)
+- [Choose a starter kit and publish a page](docs/starter-kits.md)
 - [Install](#install)
 - [Quick start](#quick-start)
 - [Settings](#settings)

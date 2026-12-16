@@ -1,10 +1,11 @@
 # Documentation coverage
 
-This inventory covers the v0.17.1 public beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the v0.18.0 public beta. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
 | Installation and registration | [Guide](../starter/README.md), [package reference](../README.md#install) | Time a fresh install through publication |
+| Starter kits and onboarding | [Designer guide and notice block](starter-kits.md) | Observe first-time editors customizing a kit |
 | Starter layouts, feeds and sitemap | [Guide](starter-kit.md), [minimal example](../example/README.md) | Rebuild a feed from scratch |
 | Configuration, control panel access and actors | [Reference](../README.md#settings), [access](../README.md#who-can-use-the-control-panel) | Show denied and allowed sign-ins |
 | Collections, entries, routes and status | [Guide](../README.md#quick-start) | Explain draft visibility with two browsers |

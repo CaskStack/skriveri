@@ -16,6 +16,10 @@ Skriveri and Laravel Go are both in beta, so expect changes. Skriveri is not aff
 - Go 1.27.1 or later.
 - Optionally, the [Laravel CLI](https://laravel.com/go/docs/installation#installing-the-laravel-cli) (`laravel`). Every command below also works as `go run . <command>`.
 
+## Start with a design
+
+From a clean checkout of this directory, run `go run ./cmd/kit` to choose Nord for editorial work, Fjord for software or Vingård for hospitality. Review the file list and choose a new directory. Follow the [designer guide](../docs/starter-kits.md) to publish a page, switch presets and add a custom block. To use the original example app in place, continue below.
+
 ## Install and run
 
 The standalone starter uses the published Skriveri v0.17.1 public beta. [Enable visual editing](../docs/visual-editing.md) for individual Markdown fields. [Practice the editor workflow](../docs/editor-pilot.md) on an isolated copy. [Plan the upgrade and rehearse a restore](../docs/operations.md#upgrade-to-v0140). [Review concurrent edits and upgrade clients](../docs/content-integrity.md) before updating an existing site. [Set up redirects and SEO fields](../docs/redirects-seo.md) to manage old links and search metadata. Follow the [Content API guide](../docs/content-api.md) to serve selected fields as JSON. To work on Skriveri itself, run `go work init . ..` here in a full checkout to use the local package. Try [full-text search](../docs/full-text-search.md). See [working copies and scheduling](../docs/working-copies.md). Try the [Structure walkthrough](../docs/structure.md) to build a reusable fieldset or the [asset steps from v0.5.0](../docs/public-beta.md#try-it-on-a-fresh-site) to edit a page cover using your current installation.
