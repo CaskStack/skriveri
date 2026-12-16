@@ -1,4 +1,4 @@
-// Command theme compiles a local starter preset before deployment.
+// Command theme manages trusted presets in a local starter checkout.
 package main
 
 import (
@@ -6,25 +6,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
+	"io/fs"
 	"os"
+	"path"
 	"regexp"
-	"strconv"
+	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"app/internal/preset"
 )
 
-type preset struct {
-	Version    int
-	Accent     string
-	DarkAccent string `yaml:"dark_accent"`
-	Headings   string
-	Measure    int
-	Radius     *float64
+func main() {
+	if execute(os.Args[1:], os.Stdout, os.Stderr) != 0 {
+		os.Exit(1)
+	}
 }
 
-func main() {
-	args := os.Args[1:]
+func execute(args []string, out, stderr io.Writer) int {
 	machine := len(args) > 0 && args[len(args)-1] == "--json"
 	if machine {
 		args = args[:len(args)-1]
@@ -32,31 +29,59 @@ func main() {
 	names, err := run(args)
 	if err != nil {
 		if machine {
-			json.NewEncoder(os.Stderr).Encode(map[string]string{"error": err.Error()})
+			json.NewEncoder(stderr).Encode(map[string]string{"error": err.Error()})
 		} else {
-			fmt.Fprintln(os.Stderr, err)
+			fmt.Fprintln(stderr, err)
 		}
-		os.Exit(1)
+		return 1
 	}
 	if machine {
-		json.NewEncoder(os.Stdout).Encode(map[string]any{"action": args[0], "themes": names})
-		return
+		result := map[string]any{"action": args[0], "themes": names}
+		if args[0] == "preview" {
+			result["path"] = previewPath(names[0])
+		}
+		json.NewEncoder(out).Encode(result)
+		return 0
 	}
 	for _, name := range names {
-		fmt.Println(name)
+		fmt.Fprintln(out, name)
 	}
+	if args[0] == "preview" {
+		fmt.Fprintln(out, previewPath(names[0]))
+	}
+	return 0
 }
 
+const (
+	target   = "public/css/theme.css"
+	backup   = "storage/theme-rollback.css"
+	scaffold = `version: 1
+accent: "#b4441c"
+dark_accent: "#f0895c"
+headings: sans
+measure: 40
+radius: 0.6
+`
+)
+
 func run(args []string) ([]string, error) {
+	root, err := os.OpenRoot(".")
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
 	if len(args) == 1 && args[0] == "list" {
-		dirs, err := os.ReadDir("themes")
+		if err := safe(root, "themes"); err != nil {
+			return nil, err
+		}
+		dirs, err := fs.ReadDir(root.FS(), "themes")
 		if err != nil {
 			return nil, err
 		}
 		names := []string{}
 		for _, d := range dirs {
-			if d.IsDir() && validName(d.Name()) {
-				if _, err := compile(d.Name()); err != nil {
+			if d.IsDir() && preset.ValidName(d.Name()) {
+				if _, err := compile(root, d.Name()); err != nil {
 					return nil, err
 				}
 				names = append(names, d.Name())
@@ -64,150 +89,193 @@ func run(args []string) ([]string, error) {
 		}
 		return names, nil
 	}
-	if len(args) != 2 || (args[0] != "check" && args[0] != "activate") {
-		return nil, fmt.Errorf("usage: go run ./cmd/theme list | check NAME | activate NAME [--json]")
-	}
-	css, err := compile(args[1])
-	if err != nil {
-		return nil, err
-	}
-	if args[0] == "activate" {
-		if err := install(css); err != nil {
+	if len(args) == 1 && args[0] == "rollback" {
+		css, err := readFile(root, backup)
+		if err != nil {
 			return nil, err
 		}
+		name, err := generated(css)
+		if err != nil {
+			return nil, err
+		}
+		return []string{name}, activate(root, css)
 	}
-	return args[1:], nil
+	if len(args) < 2 || len(args) > 3 || (len(args) == 3) != (args[0] == "install") {
+		return nil, fmt.Errorf("usage: go run ./cmd/theme list | scaffold NAME | install NAME PATH/theme.yaml | check NAME | preview NAME | activate NAME | rollback [--json]")
+	}
+	name := args[1]
+	if !preset.ValidName(name) {
+		return nil, fmt.Errorf("invalid theme name %q", name)
+	}
+	switch args[0] {
+	case "scaffold", "install":
+		data := []byte(scaffold)
+		if args[0] == "install" {
+			if path.Base(args[2]) != "theme.yaml" {
+				return nil, fmt.Errorf("install requires a local theme.yaml")
+			}
+			data, err = readFile(root, args[2])
+			if err != nil {
+				return nil, err
+			}
+		}
+		if _, err = preset.Render(name, data); err != nil {
+			return nil, err
+		}
+		dir := "themes/" + name
+		if err = safe(root, dir); err != nil {
+			return nil, err
+		}
+		if err = root.Mkdir(dir, 0755); err != nil {
+			return nil, err
+		}
+		if err = write(root, dir+"/theme.yaml", data, 0644); err != nil {
+			root.Remove(dir)
+			return nil, err
+		}
+	case "check", "preview", "activate":
+		css, err := compile(root, name)
+		if err != nil {
+			return nil, err
+		}
+		if args[0] == "activate" {
+			return []string{name}, activate(root, css)
+		}
+		if args[0] == "preview" {
+			return []string{name}, preview(root, name, css)
+		}
+	default:
+		return nil, fmt.Errorf("unknown theme command %q", args[0])
+	}
+	return []string{name}, nil
 }
 
-func validName(name string) bool {
-	return regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$").MatchString(name)
-}
-
-func compile(name string) ([]byte, error) {
-	if !validName(name) {
-		return nil, fmt.Errorf("invalid theme name %q: use lowercase letters, digits and hyphens", name)
+// Keep both source and destination paths inside this project, including
+// links that might otherwise point from a theme to the public directory.
+func safe(root *os.Root, p string) error {
+	if !fs.ValidPath(p) || p == "." || strings.ContainsAny(p, "\\:") {
+		return fmt.Errorf("invalid project path %q", p)
 	}
-	root, err := os.OpenRoot("themes")
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	data, err := root.ReadFile(name + "/theme.yaml")
-	if err != nil {
-		return nil, err
-	}
-	css, err := render(name, data)
-	if err != nil {
-		return nil, fmt.Errorf("themes/%s/theme.yaml: %w", name, err)
-	}
-	return css, nil
-}
-
-func render(name string, data []byte) ([]byte, error) {
-	var p preset
-	d := yaml.NewDecoder(bytes.NewReader(data))
-	d.KnownFields(true)
-	if err := d.Decode(&p); err != nil {
-		return nil, err
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return nil, fmt.Errorf("expected one YAML document")
-	}
-	if p.Version != 1 {
-		return nil, fmt.Errorf("version must be 1")
-	}
-	if p.Headings != "sans" && p.Headings != "serif" {
-		return nil, fmt.Errorf("headings must be sans or serif")
-	}
-	if p.Measure < 32 || p.Measure > 52 {
-		return nil, fmt.Errorf("measure must be 32 to 52 rem")
-	}
-	if p.Radius == nil || math.IsNaN(*p.Radius) || *p.Radius < 0 || *p.Radius > 2 {
-		return nil, fmt.Errorf("radius must be 0 to 2 rem")
-	}
-	// Check accent links against the starter's surfaces and button text.
-	if err := contrast(p.Accent, "#fbfaf7", "#ffffff", "#f6e7df"); err != nil {
-		return nil, fmt.Errorf("accent: %w", err)
-	}
-	if err := contrast(p.DarkAccent, "#17181c", "#1f2025", "#3a2a23"); err != nil {
-		return nil, fmt.Errorf("dark_accent: %w", err)
-	}
-	return fmt.Appendf(nil, `/* Generated by cmd/theme from themes/%s/theme.yaml */
-:root {
-    --accent: %s;
-    --measure: %drem;
-    --radius: %grem;
-}
-
-h1, h2, h3 {
-    font-family: var(--font-%s);
-}
-
-@media (prefers-color-scheme: dark) {
-    :root {
-        --accent: %s;
-    }
-}
-`, name, p.Accent, p.Measure, *p.Radius, p.Headings, p.DarkAccent), nil
-}
-
-func contrast(color string, surfaces ...string) error {
-	if !regexp.MustCompile("^#[0-9a-fA-F]{6}$").MatchString(color) {
-		return fmt.Errorf("use a quoted #RRGGBB color")
-	}
-	a := luminance(color)
-	for _, surface := range surfaces {
-		b := luminance(surface)
-		if (max(a, b)+0.05)/(min(a, b)+0.05) < 4.5 {
-			return fmt.Errorf("%s needs at least 4.5 to 1 contrast against %s", color, surface)
+	for part := p; part != "."; part = path.Dir(part) {
+		info, err := root.Lstat(part)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing symbolic link %s", part)
 		}
 	}
 	return nil
 }
 
-func luminance(hex string) float64 {
-	channel := func(i int) float64 {
-		n, _ := strconv.ParseUint(hex[i:i+2], 16, 8)
-		v := float64(n) / 255
-		if v <= 0.04045 {
-			return v / 12.92
-		}
-		return math.Pow((v+0.055)/1.055, 2.4)
+func readFile(root *os.Root, p string) ([]byte, error) {
+	if err := safe(root, p); err != nil {
+		return nil, err
 	}
-	return 0.2126*channel(1) + 0.7152*channel(3) + 0.0722*channel(5)
+	info, err := root.Lstat(p)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 16384 {
+		return nil, fmt.Errorf("%s must be a regular file of at most 16 KiB", p)
+	}
+	return root.ReadFile(p)
 }
 
-func install(css []byte) error {
-	root, err := os.OpenRoot(".")
+func compile(root *os.Root, name string) ([]byte, error) {
+	p := "themes/" + name + "/theme.yaml"
+	data, err := readFile(root, p)
 	if err != nil {
+		return nil, err
+	}
+	css, err := preset.Render(name, data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", p, err)
+	}
+	return css, nil
+}
+
+func previewPath(name string) string { return "storage/theme-preview/" + name + ".html" }
+
+func preview(root *os.Root, name string, css []byte) error {
+	p := previewPath(name)
+	if err := safe(root, p); err != nil {
 		return err
 	}
-	defer root.Close()
-	const target = "public/css/theme.css"
-	old, err := root.ReadFile(target)
+	if err := root.MkdirAll(path.Dir(p), 0700); err != nil {
+		return err
+	}
+	// Both interpolations are validated by preset.Render. No live site data
+	// or routes are needed to inspect the standalone sample.
+	html := fmt.Appendf(nil, `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>%s preview</title><style>
+:root{--font-serif:Georgia,serif;--font-sans:system-ui,sans-serif;--paper:#fbfaf7;color:#1d1c1a}
+@media(prefers-color-scheme:dark){:root{--paper:#17181c;color:#ebe7df}}
+body{background:var(--paper);font:1.1rem/1.6 var(--font-sans);max-width:var(--measure);margin:3rem auto;padding:1rem}
+a{color:var(--accent)}button{color:var(--paper);background:var(--accent);border:0;padding:1em;border-radius:var(--radius)}
+%s</style><main><h1>Theme preview</h1><p>Check the heading, reading width, corner radius and <a href="#sample">accent color</a>. Change your system appearance to see the other palette.</p><button id="sample" type="button">Sample button</button></main></html>`, name, css)
+	return write(root, p, html, 0600)
+}
+
+// Only replace or restore stylesheets that round trip through the renderer.
+// This also preserves a previous design after its source YAML has changed.
+func generated(css []byte) (string, error) {
+	pattern := regexp.MustCompile(`(?s)^/\* Generated by cmd/theme from themes/([a-z0-9-]+)/theme.yaml \*/.*?--accent: (#[0-9a-fA-F]{6});.*?--measure: ([0-9]+)rem;.*?--radius: ([0-9.e+-]+)rem;.*?--font-(sans|serif).*?--accent: (#[0-9a-fA-F]{6});`)
+	if m := pattern.FindStringSubmatch(string(css)); m != nil {
+		data := fmt.Appendf(nil, "version: 1\naccent: %q\nmeasure: %s\nradius: %s\nheadings: %s\ndark_accent: %q\n", m[2], m[3], m[4], m[5], m[6])
+		if rendered, err := preset.Render(m[1], data); err == nil && bytes.Equal(css, rendered) {
+			return m[1], nil
+		}
+	}
+	return "", fmt.Errorf("refusing custom or damaged theme CSS")
+}
+
+func activate(root *os.Root, css []byte) error {
+	old, err := readFile(root, target)
 	if err == nil {
 		if bytes.Equal(old, css) {
 			return nil
 		}
-		if !bytes.HasPrefix(old, []byte("/* Generated by cmd/theme from ")) {
-			return fmt.Errorf("refusing to replace custom %s", target)
+		if _, err := generated(old); err != nil {
+			return err
+		}
+		if err := safe(root, backup); err != nil {
+			return err
+		}
+		if err := root.MkdirAll("storage", 0700); err != nil {
+			return err
+		}
+		if err := write(root, backup, old, 0600); err != nil {
+			return err
 		}
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	const tmp = target + ".tmp"
-	file, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	return write(root, target, css, 0644)
+}
+
+func write(root *os.Root, p string, data []byte, mode os.FileMode) error {
+	if err := safe(root, p); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
 	defer root.Remove(tmp)
-	_, err = file.Write(css)
-	closeErr := file.Close()
+	_, err = f.Write(data)
+	closeErr := f.Close()
 	if err != nil {
 		return err
 	}
 	if closeErr != nil {
 		return closeErr
 	}
-	return root.Rename(tmp, target)
+	return root.Rename(tmp, p)
 }

@@ -15,7 +15,8 @@ func TestThemeStylesheetFollowsTheBaseStyles(t *testing.T) {
 		} else {
 			page.AssertOK()
 		}
-		page.AssertSeeInOrder("/css/site.css", "/css/theme.css")
+		page.AssertSeeInOrder("/css/site.css", "/design/theme.css")
 	}
 	client.Get("/css/theme.css").AssertOK().AssertSee("prefers-color-scheme: dark")
+	client.Get("/design/theme.css").AssertOK().AssertSee("prefers-color-scheme: dark")
 }

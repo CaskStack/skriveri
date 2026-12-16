@@ -3,6 +3,7 @@
 package site
 
 import (
+	"app/handlers/appearance"
 	"context"
 	"html/template"
 	"math"
@@ -61,8 +62,19 @@ func EntryHead(_ *web.Request, e *skriveri.SiteEntry) head.Head {
 //
 //	{{readingTime .Entry}}                 the minutes it takes to read an entry
 //	{{isCurrent (shared "path") "/blog"}}  whether the page is that path or below it
-func ViewFuncs(context.Context) template.FuncMap {
+func ViewFuncs(ctx context.Context) template.FuncMap {
 	return template.FuncMap{
+		"canEditAppearance": func() bool { return appearance.Allowed(ctx) },
+		"quoteOverride": func(block *skriveri.SiteValues) (template.HTML, error) {
+			const name = "overrides.blocks.quote"
+			if !view.Exists(ctx, name) {
+				return "", nil
+			}
+			// Only a trusted, fixed HTML view can produce markup. Its fields
+			// are escaped by html/template before reaching the host block.
+			rendered, err := view.Render(ctx, name, block)
+			return template.HTML(rendered), err
+		},
 		"readingTime": ReadingTime,
 		"isCurrent":   IsCurrent,
 	}

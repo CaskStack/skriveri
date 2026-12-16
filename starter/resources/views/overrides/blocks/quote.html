@@ -1,0 +1,6 @@
+<section class="block block-quote">
+    <figure>
+        <blockquote>{{.Get "text"}}</blockquote>
+        {{with .Get "cite"}}<figcaption class="block-cite">&mdash; {{.}}</figcaption>{{end}}
+    </figure>
+</section>

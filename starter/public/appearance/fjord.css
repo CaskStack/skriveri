@@ -1,0 +1,100 @@
+/* Fjord UI 1.2.0 · MIT · see FJORD-LICENSE.txt.
+   Tokens, cards, buttons and fields from https://github.com/CaskStack/fjord/blob/v1.2.0/packages/css/style.css
+   Omitted unrelated imports and orb styles. */
+@layer fjord {
+  :root {
+    --fj-control-size: 2.75rem;
+    --fj-raised-shadow: var(--fj-edge), 0 3px 9px -5px #041d3536;
+  }
+  :root, [data-fjord-mode] {
+    color-scheme: light dark;
+    --fj-bg: light-dark(#f1f6f9, #09121e);
+    --fj-surface: light-dark(#fff, #132333);
+    --fj-text: light-dark(#11273c, #edf7ff);
+    --fj-muted: light-dark(#435871, #adbed2);
+    --fj-line: light-dark(#d4dfe9, #314258);
+    --fj-border: light-dark(#677d90, #8399b1);
+    --fj-primary: light-dark(#006751, #63efc6);
+    --fj-on-primary: light-dark(#fff, #062c26);
+    --fj-danger: light-dark(#b4233c, #ff9da8);
+    --fj-focus: light-dark(#324cb7, #97bfff);
+    --fj-radius: 0.75rem;
+    --fj-space: 0.25rem;
+  }
+
+  [data-fjord-mode="light"] { color-scheme: light; }
+  [data-fjord-mode="dark"] { color-scheme: dark; }
+
+  .fj-card, .fj-glass {
+    box-sizing: border-box;
+    padding: calc(6 * var(--fj-space));
+    color: var(--fj-text);
+    background: var(--fj-surface);
+    border: 1px solid var(--fj-line);
+    border-radius: calc(1.5 * var(--fj-radius));
+    box-shadow: 0 12px 36px -16px rgb(5 24 56 / 18%);
+  }
+
+  @supports (backdrop-filter: blur(1px)) {
+    .fj-glass {
+      background: var(--fj-polish,none),var(--fj-flare,none),color-mix(in srgb, var(--fj-surface) 88%, transparent);
+      box-shadow:var(--fj-glass-shadow,var(--fj-edge),var(--fj-cast));
+      backdrop-filter: blur(22px) saturate(135%);
+    }
+  }
+
+  .fj-button, .fj-input {
+    box-sizing: border-box;
+    min-block-size: var(--fj-control-size);
+    padding: .55rem 1rem;
+    border: 1px solid transparent;
+    border-radius: var(--fj-radius);
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+
+  .fj-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(2 * var(--fj-space));
+    color: var(--fj-on-primary);
+    background: var(--fj-primary);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .fj-button[data-variant="secondary"], .fj-input {
+    color: var(--fj-text);
+    background: var(--fj-surface);
+    border-color: var(--fj-border);
+  }
+
+  .fj-button:enabled:hover { box-shadow: inset 0 0 0 2px currentColor; }
+  .fj-button:enabled:active { text-decoration: underline; }
+
+  .fj-field {
+    display: grid;
+    gap: calc(2 * var(--fj-space));
+    color: var(--fj-text);
+  }
+
+  .fj-input { font-weight: 400; inline-size: 100%; min-inline-size: 0; }
+  .fj-input::placeholder { color: var(--fj-muted); opacity: 1; }
+  .fj-input[aria-invalid="true"] { border-color: var(--fj-danger); }
+  :is(.fj-input, .fj-button):disabled { opacity: 0.6; cursor: not-allowed; }
+
+  :is(.fj-input, .fj-button):focus-visible {
+    outline: 3px solid var(--fj-focus);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .fj-glass { background: var(--fj-surface); backdrop-filter: none; }
+  }
+
+  @media (forced-colors: active) {
+    .fj-button, .fj-input { border: 1px solid ButtonText; }
+  }
+}

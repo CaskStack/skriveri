@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
 
+	"app/handlers/appearance"
 	"app/handlers/feed"
 	"app/handlers/sessions"
 	"app/handlers/sitemap"
@@ -18,6 +19,9 @@ import (
 func Web(route *routing.Router, cfg *config.Config) {
 	// The home page reads its posts with the skriveriEntries view function.
 	route.View("/", "home", nil).Name("home")
+	route.Get("/design/theme.css", appearance.CSS)
+	route.Get("/manage/appearance", appearance.Manage)
+	route.Post("/manage/appearance", appearance.Manage)
 
 	route.Get("/feed.xml", feed.Show).Name("feed")
 	route.Get("/sitemap.xml", sitemap.Show).Name("sitemap")
