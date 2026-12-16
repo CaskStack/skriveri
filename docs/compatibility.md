@@ -15,7 +15,7 @@ Use this reference when updating a Laravel Go application or maintaining an inte
 | Component | Candidate target |
 | --- | --- |
 | Go module | `github.com/caskstack/skriveri` using lowercase imports, including all subpackages |
-| Toolchain | Go 1.27.1 or later in the 1.27 line. The module suggests 1.27.4. Exclude 1.27.0 because database queries can hang on close. |
+| Toolchain | Go 1.27.1 or later in the 1.27 line. Use 1.27.5 or a later patched 1.27 release for deployment. The 1.27.1 job only checks source compatibility. Exclude 1.27.0 because database queries can hang on close. |
 | Host | `go.laravel.com v0.2.0` as pinned in [go.mod](../go.mod). Retest registration, middleware, migrations, sessions, templates and console commands before changing that dependency. |
 | Storage | Flat files with one writer, or the database driver with SQLite, PostgreSQL 16, MySQL 8.0 or MariaDB 10.11. See the [test workflow](../.github/workflows/tests.yml). |
 
@@ -92,6 +92,19 @@ A `markdown` field stores a Markdown string, including when `config.visual` is t
 2. For v0.12 clients, [review compound field selections](content-api.md#upgrade-from-v0120). Since v0.13, a parent alone selects no descendants. Specify leaf paths such as `blocks.text.body`. Compare anonymous responses before and after adding a sibling field.
 3. [Update protected writers](content-integrity.md) together. Read the current version before editing, submit the expected version and reconcile conflicts before retrying. Refresh cached MCP schemas. Rebuild the host and workers, run pending migrations once and test both allowed and denied operations in staging.
 4. If verification fails, pause writes and disable affected feeds before restoring the previous application and matching data snapshot. Review older field selection rules before reopening public routes. Reconcile changes made after the snapshot before resuming writes.
+
+## Verify an integration
+
+The [Go comparison](../scripts/compat-go/README.md) builds an application outside the module and checks the public declarations against v0.12.0. The [client fixtures](../scripts/compat-wire/README.md) cover selected CLI and HTTP responses, error cases and agent discovery. Run the checks from a full clone with the v0.12.0 tag available.
+
+```sh
+bash scripts/compat-go/check.sh
+bash scripts/compat-wire/check.sh
+go test -race -count=1 -run '^TestWireCompatibility$' .
+(cd starter && go test ./cmd/...)
+```
+
+The [starter checks](../.github/workflows/editor.yml) compare published and local builds. Review [operator safeguards](security.md) and [measured SQLite limits](performance.md) separately. A passing schema comparison cannot establish access control or performance.
 
 ## Deprecation in 1.x
 

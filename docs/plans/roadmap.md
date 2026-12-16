@@ -6,7 +6,7 @@
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**Theme work from v0.16.0 remains open.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. Freeze public interfaces in v0.19.0 after themes, editing and installation have exercised them.
+**Theme work from v0.16.0 remains open.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. The v0.19.0 matrix records the existing public contracts. Revisit any additions during the release-candidate review.
 
 | Milestone | Accountable lead | Completion evidence |
 | --- | --- | --- |
@@ -111,13 +111,22 @@ See the [kit sources](../../starter/kits), [installer tests](../../starter/cmd/k
 
 ## Freeze the supported contracts
 
-**v0.19.0 · Make the support promise explicit.** Keep the lowercase Go module path. Start with Go 1.27.1 or later in the tested 1.27 line and the pinned Laravel Go version. Reconfirm the precise matrix at RC. A beta dependency is acceptable only if the maintainer can support a named combination and isolate incompatible upstream changes. Otherwise hold at RC.
+**v0.19.0 · Compatibility and Stability.** [PR #49](https://github.com/CaskStack/skriveri/pull/49) records the candidate contracts and measurements. Keep the lowercase Go module path. Start with Go 1.27.1 or later in the tested 1.27 line and the pinned Laravel Go version. Reconfirm the precise matrix at RC. A beta dependency is acceptable only if the maintainer can support a named combination and isolate incompatible upstream changes. Otherwise hold at RC.
 
-- [ ] Publish a stability table for exported Go packages, storage interfaces, extension hooks, content files, configuration, migrations, template helpers, HTTP JSON, CLI JSON and MCP tools. Identify internal panel payloads and experimental APIs explicitly. Include theme settings, template fallback, kit manifests and rich-text serialization. Capture v0.12 fixtures, record intentional changes and freeze the candidate fixtures here.
-- [ ] Run Go API diffs, compile a small external host and extension, compare JSON and error fixtures, and check MCP discovery in writable and read-only modes over both transports. Require new storage capabilities to use optional interfaces where feasible. For 1.x, document deprecations and replacements before removal in a future major release.
-- [ ] Test the starter, Pro and reference website against both a candidate checkout and a published module. Record resolved versions. Verify permissions, host and prefix isolation, preview privacy, cache behavior, agent access and denied operations. Keep private downstream tests outside public fork jobs.
-- [ ] Establish reproducible measurements at 1,000 and 10,000 entries with nested fields and a realistic redirect list. Record hardware, driver, dataset, concurrency, cold and warm p95 latency, query counts and peak memory for rendering, listing, search, saving and publishing. Repeat three times. As a proposed threshold, investigate any regression above 20% in median p95 latency or peak memory versus v0.12 on the same runner. Publish measured limits and resolve unexplained regressions before RC.
-- [ ] Publish a private security reporting route, affected-version policy and patch owner. Review dependencies and defaults. Verify production panel denial without authorization, HTTP MCP disabled by default, read-only operation, private uploads, form delivery boundaries, and preview exclusion from shared caches. Record findings privately where appropriate.
+- [x] Publish a stability table for exported Go packages, storage interfaces, extension hooks, content files, configuration, migrations, template helpers, HTTP JSON, CLI JSON and MCP tools. Identify internal panel payloads and experimental APIs explicitly. Include theme settings, template fallback, kit manifests and rich-text serialization. Capture v0.12 fixtures, record intentional changes and freeze the candidate fixtures here.
+- [x] Run Go API diffs, compile a small external host and extension, compare JSON and error fixtures, and check MCP discovery in writable and read-only modes over both transports. Require new storage capabilities to use optional interfaces where feasible. For 1.x, document deprecations and replacements before removal in a future major release.
+- [x] Test the starter, Pro and reference website against both a candidate checkout and a published module. Record resolved versions. Verify permissions, host and prefix isolation, preview privacy, cache behavior, agent access and denied operations. Keep private downstream tests outside public fork jobs.
+- [x] Establish reproducible measurements at 1,000 and 10,000 entries with nested fields and a realistic redirect list. Record hardware, driver, dataset, concurrency, cold and warm p95 latency, query counts and peak memory for rendering, listing, search, saving and publishing. Repeat three times. As a proposed threshold, investigate any regression above 20% in median p95 latency or peak memory versus v0.12 on the same runner. Publish measured limits and resolve unexplained regressions before RC.
+- [x] Publish a private security reporting route, affected-version policy and patch owner. Review dependencies and defaults. Verify production panel denial without authorization, HTTP MCP disabled by default, read-only operation, private uploads, form delivery boundaries, and preview exclusion from shared caches. Record findings privately where appropriate.
+
+### Verification for v0.19.0
+
+- See the [stability matrix](../compatibility.md), [reviewed Go differences and external application](../../scripts/compat-go/README.md) and [client fixtures](../../scripts/compat-wire/README.md). The new storage capability is optional. Four MCP update and patch tools require version tokens.
+- [Downstream checks](../downstream.md) cover the starter, Pro and reference site. Keep private test code in private projects.
+- [Performance measurements](../performance.md) compare both versions with the same in-memory SQLite dataset. The measurements do not establish capacity for a production deployment.
+- Follow the [reporting policy](../../SECURITY.md) and [deployment checks](../security.md).
+
+**Open before RC.** Repeat the flagged performance cases on a dedicated runner, resolve unexplained regressions, confirm the support matrix and repeat the downstream suite against the exact release candidate. The outstanding theme and human validation work above remains open.
 
 ## Run the release candidate
 

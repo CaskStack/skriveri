@@ -19,16 +19,17 @@ Review the deployed host with its actual configuration. The starter’s local ex
 
 ## Review dependencies
 
-Run these checks from a clean checkout on a supported Go 1.27 patch with Node 22 and registry access. Repeat for the actual deployed application when its dependency graph differs.
+Run these checks from a clean checkout on Go 1.27.5 or a later patched 1.27 release with Node 22 and registry access. Repeat for the actual deployed application when its dependency graph differs.
 
 ```sh
 go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 export GOWORK=off
 go mod download && go mod verify && govulncheck ./...
 (cd starter && go mod download && go mod verify && govulncheck ./...)
+(cd example && go mod download && go mod verify && govulncheck ./...)
 (cd resources && npm audit --omit=dev --ignore-scripts)
 ```
 
-The [dependency workflow](../.github/workflows/security.yml) checks the core and published starter separately and reviews the control panel runtime lockfile. Module verification checks local downloads against recorded hashes. Advisory checks depend on database coverage, build tags and the versions selected on the runner. They do not cover every platform or development tool. Review the complete panel toolchain separately with `npm audit` in `resources`.
+The [dependency workflow](../.github/workflows/security.yml) checks the core, starter and example separately and reviews the control panel runtime lockfile. Module verification checks local downloads against recorded hashes. Advisory checks depend on database coverage, build tags and the versions selected on the runner. They do not cover every platform or development tool. Review the complete panel toolchain separately with `npm audit` in `resources`.
 
 Review changes to Laravel Go routing and session behavior, MCP SDK transports, Markdown and YAML parsing and the panel’s React, Inertia and ProseMirror packages. Rebuild the panel after a frontend dependency change. Reproduce failures privately, distinguish registry failures from advisory matches and retest the affected paths before upgrading.

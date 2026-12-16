@@ -32,6 +32,9 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 - [Publish a JSON feed](content-api.md) with selected fields from a collection.
 - [Cache public HTML](static-caching.md) and verify that publishing refreshes the page.
 - [Record local Git commits](git-integration.md) for flat-file changes and recover a missed commit.
+- [Check production defaults](security.md) and [report a security concern privately](../SECURITY.md).
+- [Check downstream integrations](downstream.md) against a candidate and the published module.
+- [Reproduce the SQLite performance measurements](performance.md) before sizing a deployment.
 - [Deploy the starter](../starter/README.md#deploying). Check [known limits](architecture.md#known-limits) before accepting writes.
 
 ## Upgrade an existing installation
