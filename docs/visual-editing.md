@@ -1,6 +1,6 @@
 # Visual Markdown editing
 
-This is an opt-in feature for the v0.17.0 development branch. The v0.15.0 module in the standalone starter predates this control. To try the candidate, use a fresh checkout of this branch and run `go work init . ..` inside `starter/` before following the [starter instructions](../starter/README.md#install-and-run).
+Visual editing is optional in Skriveri v0.17.0 and later. The original v0.17.0 release reports 0.15.0 in the panel and MCP. Use v0.17.1 for the corrected version. If you copied the starter from an earlier tag, run `go get github.com/caskstack/skriveri@v0.17.1` from the starter directory and rebuild. See the [starter instructions](../starter/README.md#install-and-run).
 
 ## Enable one field
 
@@ -28,7 +28,7 @@ Write and Preview remain available. The visual editor accepts single-line paragr
 
 ProseMirror provides structured selections, transactions, keyboard commands, lists and history in the panel. The site needs no editor runtime. Skriveri uses a restricted schema, plain-text clipboard input and a Markdown serializer. ProseMirror JSON and pasted HTML are never saved. Before applying, the editor parses its output again and checks that it reproduces the edited document. It also compares the underlying field with its opening value. No partial update is sent on failure.
 
-The [control-panel tests](../resources/js/fields/VisualEditor.test.tsx) cover opt-in behavior, validation and discard. The [browser journey](../scripts/editor/journey.cjs) uses an isolated practice blueprint for the candidate. The published module runs the original journey until its version advances.
+The [control-panel tests](../resources/js/fields/VisualEditor.test.tsx) cover opt-in behavior, validation and discard. The [browser journey](../scripts/editor/journey.cjs) uses an isolated practice blueprint and checks the version in the panel against the installed module on published builds.
 
 [Cross-client tests](../visual_markdown_test.go) exercise the same Markdown through CLI and MCP updates, length limits, full-text search, rendering, API reads and export to a fresh installation from both stores.
 
