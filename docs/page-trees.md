@@ -22,7 +22,7 @@ Collections without a tree keep their existing routes. Enabling a tree leaves un
 
 ## Arrange and publish
 
-Open **Page tree** from the collection. Drag to reorder or tab to Move up, Move down, Indent or Outdent and press Enter. To make a page a child, place it after its intended parent and indent it. A move carries the whole branch. Choose **Save tree** to publish the arrangement immediately. You need permission to view and edit entries in the collection.
+Open **Page tree** from the collection. Drag to reorder or tab to Move up, Move down, Indent or Outdent and press Enter. To make a page a child, place it after its intended parent and indent it. A move carries the whole branch. Choose **Save tree** to publish the arrangement immediately. You need permission to view and edit entries in the collection. Placing a published page under a draft, scheduled or missing ancestor hides it, and moving it out shows it again. Either change also needs permission to publish in the collection.
 
 - An entry ID can appear once. Cycles and nesting deeper than 16 levels are rejected. Slugs remain unique throughout the collection on a site, even across different parents.
 - Draft, scheduled and missing ancestors hide their descendants from the public tree, listings and nested routes. Restore a missing parent or explicitly place each stranded page in a full replacement tree.
