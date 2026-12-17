@@ -385,14 +385,29 @@ func TestAFailingConnectionDoesNotFailAStoredSubmission(t *testing.T) {
 		s.saveForm(t, "contact", contactYAML)
 
 		sub := s.submit(t, validContact())
-		if sub.FinalizedAt == nil {
-			t.Error("the submission was not finalized")
+		if sub.FinalizedAt != nil {
+			t.Error("a submission that could not be dispatched was finalized")
 		}
 		stored, err := s.cms.Submission(s.ctx(), "contact", sub.ID)
-		if err != nil || stored.FinalizedAt == nil {
+		if err != nil || stored.FinalizedAt != nil {
 			t.Errorf("stored = %+v, %v", stored, err)
 		}
-		if len(warned) != 1 || !strings.Contains(warned[0], "the service is down") || !strings.Contains(warned[0], "fake[0]") {
+
+		// Redelivery fails while the service is down, then delivers, once.
+		if _, err := s.cms.RedeliverSubmission(s.ctx(), "contact", sub.ID); err == nil {
+			t.Error("redelivery to a service that is down succeeded")
+		}
+		s.fake.fail = nil
+		before := len(s.fake.deliveries())
+		got, err := s.cms.RedeliverSubmission(s.ctx(), "contact", sub.ID)
+		if err != nil || got.FinalizedAt == nil || len(s.fake.deliveries()) != before+1 {
+			t.Fatalf("redelivery = %+v, %v, deliveries %d, want %d", got, err, len(s.fake.deliveries()), before+1)
+		}
+		if _, err := s.cms.RedeliverSubmission(s.ctx(), "contact", sub.ID); err == nil || len(s.fake.deliveries()) != before+1 {
+			t.Errorf("a delivered submission was delivered again: %v", err)
+		}
+		s.fake.fail = errors.New("the service is down")
+		if len(warned) != 2 || !strings.Contains(warned[0], "the service is down") || !strings.Contains(warned[0], "fake[0]") {
 			t.Errorf("warnings = %q", warned)
 		}
 		text := problemsText(s)
@@ -401,6 +416,20 @@ func TestAFailingConnectionDoesNotFailAStoredSubmission(t *testing.T) {
 			t.Errorf("Problems = %s", text)
 		}
 	})
+}
+
+func TestFormFailuresAreSharedThroughTheCache(t *testing.T) {
+	s := newFormSite(t, nil, formOptions{noContact: true})
+	skriveri.SetWarn(s.cms, func(string) {})
+	s.fake.fail = errors.New("the service is down")
+	s.saveForm(t, "contact", contactYAML)
+	s.submit(t, validContact())
+
+	// Another process (a doctor run) has none of this one's memory.
+	skriveri.ForgetFormFailuresInMemory(s.cms)
+	if text := problemsText(s); !strings.Contains(text, "could not be dispatched") {
+		t.Errorf("Problems = %s", text)
+	}
 }
 
 func TestEveryDueConnectionIsDispatchedOnce(t *testing.T) {

@@ -437,6 +437,11 @@ func (c *CMS) SubmitForm(ctx context.Context, handle string, in FormInput) (*con
 			return nil, ferr
 		}
 	}
+	if form.Stores() && len(out.errs) > 0 {
+		// The submission is kept, and not finalized: RedeliverSubmission
+		// dispatches it again, and finalizes it then.
+		return sub.Clone(), nil
+	}
 	c.markFinalized(ctx, form, sub)
 	c.runListeners(ctx, form, sub)
 
@@ -640,11 +645,19 @@ func (c *CMS) runListeners(ctx context.Context, form *content.Form, sub *content
 
 // finalizeSubmission runs step 10 for a submission that is already stored:
 // the dispatch, the finalization, and the listeners. It is what marking a
-// submission as not spam runs for one that was never finalized.
-func (c *CMS) finalizeSubmission(ctx context.Context, form *content.Form, sub *content.Submission) {
-	c.dispatchConnections(ctx, form, sub)
+// submission as not spam runs for one that was never finalized, and what
+// [CMS.RedeliverSubmission] runs again. A connection that could not be
+// dispatched leaves the submission not finalized, with its listeners
+// waiting, and is returned as a *FormDeliveryError.
+func (c *CMS) finalizeSubmission(ctx context.Context, form *content.Form, sub *content.Submission) error {
+	out := c.dispatchConnections(ctx, form, sub)
+	if len(out.errs) > 0 {
+		return &FormDeliveryError{Form: form.Handle, Reason: fmt.Sprintf("%d of its %d connection%s could not be dispatched: %v", len(out.errs), out.due, plural(out.due, "", "s"), errors.Join(out.errs...)), Errors: out.errs}
+	}
 	c.markFinalized(ctx, form, sub)
 	c.runListeners(ctx, form, sub)
+
+	return nil
 }
 
 // logFormFailure logs a failure that did not fail its call.

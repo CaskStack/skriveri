@@ -209,7 +209,42 @@ func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*
 		}
 		return nil, err
 	}
-	c.finalizeSubmission(c.siteContext(ctx, sub.Site), def, sub)
+	// A failed dispatch is recorded, and RedeliverSubmission tries again;
+	// the submission is marked as not spam all the same.
+	_ = c.finalizeSubmission(c.siteContext(ctx, sub.Site), def, sub)
+
+	return sub, nil
+}
+
+// RedeliverSubmission dispatches a stored submission's connections again
+// and returns it as it is stored. It is for a submission whose dispatch
+// failed, which SubmitForm keeps without a finalized time: when every
+// connection is dispatched, the submission is finalized and the listeners
+// run. A submission that is spam, or already finalized, is refused, so a
+// delivery is never made twice. A connection still failing returns a
+// *FormDeliveryError, and the submission stays as it is. An actor in ctx
+// needs edit on the form's submissions.
+func (c *CMS) RedeliverSubmission(ctx context.Context, form, id string) (*content.Submission, error) {
+	if err := c.allowSubmissions(ctx, content.ActionEdit, form); err != nil {
+		return nil, err
+	}
+	sub, err := c.findSubmission(ctx, form, id)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case sub.Spam():
+		return nil, &FormDeliveryError{Form: form, Reason: fmt.Sprintf("submission %s is marked as spam, so it is not delivered: mark it as not spam first", id)}
+	case sub.FinalizedAt != nil:
+		return nil, &FormDeliveryError{Form: form, Reason: fmt.Sprintf("submission %s was already delivered, at %s", id, sub.FinalizedAt.Format(time.RFC3339))}
+	}
+	def, err := c.findForm(ctx, form)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.finalizeSubmission(c.siteContext(ctx, sub.Site), def, sub); err != nil {
+		return nil, err
+	}
 
 	return sub, nil
 }

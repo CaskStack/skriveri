@@ -31,3 +31,11 @@ func UploadsPath(c *CMS, form, id string) string {
 
 	return p
 }
+
+// ForgetFormFailuresInMemory empties the failures this process met, as a
+// process that did not meet them has none.
+func ForgetFormFailuresInMemory(c *CMS) {
+	c.forms.mu.Lock()
+	c.forms.failures = nil
+	c.forms.mu.Unlock()
+}

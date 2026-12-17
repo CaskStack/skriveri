@@ -523,7 +523,7 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:submissions:export {form}` | Writes a form's submissions as CSV or JSON. `--format`, `--columns`, `--status`, `--output`. | With `--output`: `{form, format, output, count}` |
 | `skriveri:mcp` | Serves the MCP server over standard input and output, for an agent's MCP client to start. `--read-only`. | Speaks MCP. |
 
-The forms commands also include `skriveri:form:fieldtypes`, `form:delete`, `form:submit`, `submission:delete`, `submission:spam`, `submissions:prune`, and `submissions:fake`; see [docs/forms.md](docs/forms.md#console-commands).
+The forms commands also include `skriveri:form:fieldtypes`, `form:delete`, `form:submit`, `submission:delete`, `submission:spam`, `submission:redeliver`, `submissions:prune`, and `submissions:fake`; see [docs/forms.md](docs/forms.md#console-commands).
 
 Extensions may add commands of their own, flags to these, and keys to their `--json` output (see [Extensions](#extensions)).
 
