@@ -247,7 +247,6 @@ func (c *CMS) deletePageEntry(ctx context.Context, s storage.Store, e *content.E
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
-	var lift func() error
 	if err == nil {
 		group, i := pagePosition(&tree.Items, e.ID)
 		if group != nil && len((*group)[i].Children) > 0 {
@@ -262,29 +261,72 @@ func (c *CMS) deletePageEntry(ctx context.Context, s storage.Store, e *content.E
 			if livePageBelow((*group)[i].Children, live) {
 				return treeProblem(e.Collection, "move or delete the children of %q before deleting it", e.Slug)
 			}
-			// Only deleted pages remain below it. They take its place, so
-			// restoring one lands where its parent was instead of under a
-			// parent that is gone, which would strand it.
-			lift = func() error {
-				children := (*group)[i].Children
-				items := append(append(append([]content.PageTreeItem{}, (*group)[:i]...), children...), (*group)[i+1:]...)
-				*group = items
-				return s.PageTrees().Save(ctx, tree)
-			}
 		}
 	}
-	if err := s.Entries().Delete(ctx, e.ID); err != nil {
-		return err
-	}
-	if lift != nil {
-		return lift()
-	}
-	return nil
+	return s.Entries().Delete(ctx, e.ID)
 }
 
 func livePageBelow(items []content.PageTreeItem, live map[string]bool) bool {
 	for _, item := range items {
 		if live[item.Entry] || livePageBelow(item.Children, live) {
+			return true
+		}
+	}
+	return false
+}
+
+// repairRestoredPage runs after a deleted page is recreated. A deleted
+// parent keeps its node in the tree, so a page restored while its parent is
+// still deleted would sit under a missing page: hidden, and blocking every
+// move. It is lifted to its parent's place instead, repeatedly while the
+// parent is missing. Restoring the parent first needs no repair: the page is
+// still under its node. Repair is best effort; the page is already restored,
+// and a save of the tree places it explicitly.
+func (c *CMS) repairRestoredPage(ctx context.Context, s storage.Store, e *content.Entry) {
+	col, err := s.Collections().Find(ctx, e.Collection)
+	if err != nil || !col.Tree {
+		return
+	}
+	c.pageTreeMu.Lock()
+	defer c.pageTreeMu.Unlock()
+	tree, err := s.PageTrees().Find(ctx, e.Collection, e.Site)
+	if err != nil {
+		return
+	}
+	entries, err := s.Entries().Query(ctx, content.NewQuery(e.Collection).WithSite(e.Site))
+	if err != nil {
+		return
+	}
+	live := make(map[string]bool, len(entries))
+	for _, other := range entries {
+		live[other.ID] = true
+	}
+	changed := false
+	for liftBeforeMissingParent(&tree.Items, e.ID, live) {
+		changed = true
+	}
+	if changed {
+		_ = s.PageTrees().Save(ctx, tree)
+	}
+}
+
+// liftBeforeMissingParent moves the page, with its branch, to just before
+// its parent when that parent is not live, and reports whether it did.
+func liftBeforeMissingParent(items *[]content.PageTreeItem, id string, live map[string]bool) bool {
+	for i := range *items {
+		item := &(*items)[i]
+		for j, child := range item.Children {
+			if child.Entry != id {
+				continue
+			}
+			if live[item.Entry] {
+				return false
+			}
+			item.Children = slices.Delete(item.Children, j, j+1)
+			*items = slices.Insert(*items, i, child)
+			return true
+		}
+		if liftBeforeMissingParent(&item.Children, id, live) {
 			return true
 		}
 	}

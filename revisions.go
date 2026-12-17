@@ -620,6 +620,9 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 		return nil, err
 	}
 	res.Entry, res.Recorded = saved, recorded
+	if res.Recreated {
+		c.repairRestoredPage(ctx, s, saved)
+	}
 
 	return res, nil
 }
