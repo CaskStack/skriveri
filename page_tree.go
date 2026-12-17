@@ -247,6 +247,7 @@ func (c *CMS) deletePageEntry(ctx context.Context, s storage.Store, e *content.E
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
+	var lift func() error
 	if err == nil {
 		group, i := pagePosition(&tree.Items, e.ID)
 		if group != nil && len((*group)[i].Children) > 0 {
@@ -261,9 +262,24 @@ func (c *CMS) deletePageEntry(ctx context.Context, s storage.Store, e *content.E
 			if livePageBelow((*group)[i].Children, live) {
 				return treeProblem(e.Collection, "move or delete the children of %q before deleting it", e.Slug)
 			}
+			// Only deleted pages remain below it. They take its place, so
+			// restoring one lands where its parent was instead of under a
+			// parent that is gone, which would strand it.
+			lift = func() error {
+				children := (*group)[i].Children
+				items := append(append(append([]content.PageTreeItem{}, (*group)[:i]...), children...), (*group)[i+1:]...)
+				*group = items
+				return s.PageTrees().Save(ctx, tree)
+			}
 		}
 	}
-	return s.Entries().Delete(ctx, e.ID)
+	if err := s.Entries().Delete(ctx, e.ID); err != nil {
+		return err
+	}
+	if lift != nil {
+		return lift()
+	}
+	return nil
 }
 
 func livePageBelow(items []content.PageTreeItem, live map[string]bool) bool {

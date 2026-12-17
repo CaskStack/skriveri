@@ -207,3 +207,53 @@ func TestPageTreeDoesNotPromoteOrphans(t *testing.T) {
 		}
 	})
 }
+
+func TestRestoringAChildOfADeletedParentKeepsTheTreeUsable(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := revisionSite(t, nil, driver...)
+		st, err := s.cms.Store()
+		if err != nil {
+			t.Fatal(err)
+		}
+		col, err := st.Collections().Find(s.ctx(), "blog")
+		if err != nil {
+			t.Fatal(err)
+		}
+		col.Tree = true
+		if err := st.Collections().Save(s.ctx(), col); err != nil {
+			t.Fatal(err)
+		}
+		ctx := s.ctx()
+		a := s.post(t, "alpha", "Alpha", content.StatusPublished)
+		b := s.post(t, "bravo", "Bravo", content.StatusPublished)
+		c := s.post(t, "charlie", "Charlie", content.StatusPublished)
+		wantAllowed(t, "nest", s.cms.MovePage(ctx, "blog", b.ID, a.ID, 0))
+		wantAllowed(t, "delete child", s.cms.DeleteEntry(ctx, b.ID))
+		wantAllowed(t, "delete parent", s.cms.DeleteEntry(ctx, a.ID))
+		deleted, err := s.cms.DeletedEntries(ctx, "blog")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rev string
+		for _, d := range deleted {
+			if d.Subject.Entry == b.ID {
+				rev = d.ID
+			}
+		}
+		if rev == "" {
+			t.Fatalf("deleted child not listed: %+v", deleted)
+		}
+		if _, err := s.cms.RestoreRevision(ctx, rev); err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+		found := map[string]bool{}
+		for _, it := range treeItems(t, s) {
+			found[it.Entry] = true
+		}
+		if !found[b.ID] || !found[c.ID] {
+			t.Fatalf("restored page missing from the tree: %+v", treeItems(t, s))
+		}
+		wantAllowed(t, "move after restore", s.cms.MovePage(ctx, "blog", c.ID, "", 0))
+	})
+}
