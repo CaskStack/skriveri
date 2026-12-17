@@ -557,6 +557,6 @@ Custom implementations of `storage.Store` must now implement `Navigations() stor
 
 ## Page trees
 
-Implement `PageTrees() storage.PageTreeRepository` on custom stores. The database driver delegates to its configuration store. The panel, service, commands and MCP tools check the active site and the collection's entry view permission. Reordering additionally requires entry edit permission. This can change public URLs immediately. Review who may edit a collection before enabling its tree.
+Implement `PageTrees() storage.PageTreeRepository` on custom stores. The database driver delegates to its configuration store. The panel, service, commands and MCP tools check the active site and the collection's entry view permission. Reordering additionally requires entry edit permission. This can change public URLs immediately. A write that changes which published pages a hidden ancestor covers also asks for entry publish permission, because it takes pages off the public site or puts them back. Review who may edit a collection before enabling its tree.
 
 A public URL extension receives the assembled nested path. When mounting routes by hand, capture the complete slug path with `{slug...}` and pass it to the normal show handler.

@@ -508,7 +508,7 @@ Expires 2024-05-01T12:30:00Z.
 
 ## Page trees
 
-Use `list_collections` or `get_collection` to look for `tree: true`. A collection's page tree controls nesting and order on one site. Navigation menus can link to those pages independently. Moving a branch may change the public URLs of every page in it.
+Use `list_collections` or `get_collection` to look for `tree: true`. A collection's page tree controls nesting and order on one site. Navigation menus can link to those pages independently. Moving a branch may change the public URLs of every page in it. A move or a saved tree that hides a published page under a draft or scheduled page, or shows one again, needs publish permission and otherwise returns `forbidden`.
 
 1. Call `get_page_tree` with the collection handle. Its `tree.items` array includes drafts. Each item has an `entry` ID and may have a `children` array of the same shape. Use `get_entry` for the page title or slug.
 2. For one move, call `move_page`. Set `parent` to an entry ID in the same collection and site, or omit it for the root. Count the destination siblings **after** removing the branch. An `index` of 0 places it first. A page cannot become its own ancestor.

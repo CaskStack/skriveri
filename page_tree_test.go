@@ -14,7 +14,7 @@ import (
 
 func editorialTreeSite(t *testing.T, driver []laraveltest.Option) *site {
 	t.Helper()
-	roles := fakeRoles{"viewer": {"view blog entries"}, "editor": {"edit blog entries"}}
+	roles := fakeRoles{"viewer": {"view blog entries"}, "editor": {"edit blog entries"}, "publisher": {"edit blog entries", "publish blog entries"}}
 	s := newSiteWith(t, []skriveri.Extension{roles, fakeShelves{}}, driver...)
 	st, err := s.cms.Store()
 	if err != nil {
@@ -125,6 +125,52 @@ func TestPageTreeAuthorisationAndScope(t *testing.T) {
 		}
 		invalidTreeChange(t, s.cms.SavePageTree(ctx, tree))
 		invalidTreeChange(t, s.cms.MovePage(ctx, "blog", main.ID, other.ID, 0))
+	})
+}
+
+// A tree write that hides a published page under a draft, or lifts one
+// out, changes what the public site shows, so it needs publish as well as
+// edit. A move that leaves every published page as visible as it was
+// needs edit alone.
+func TestHidingOrRevealingAPublishedPageNeedsPublish(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := editorialTreeSite(t, driver)
+		ctx := s.ctx()
+		live := s.post(t, "pricing", "Pricing", content.StatusPublished)
+		home := s.post(t, "home", "Home", content.StatusPublished)
+		draft := s.post(t, "holding", "Holding", content.StatusDraft)
+		editor, publisher := withRoles(ctx, "editor"), withRoles(ctx, "publisher")
+
+		wantForbidden(t, "hide by move", s.cms.MovePage(editor, "blog", live.ID, draft.ID, 0), "publish blog entries")
+		if _, err := s.cms.PublishedByPath(ctx, "blog", "pricing"); err != nil {
+			t.Fatalf("the refused move changed the public site: %v", err)
+		}
+		tree, err := s.cms.PageTree(editor, "blog")
+		if err != nil {
+			t.Fatal(err)
+		}
+		hidden := &content.PageTree{Collection: "blog", Items: []content.PageTreeItem{
+			{Entry: home.ID},
+			{Entry: draft.ID, Children: []content.PageTreeItem{{Entry: live.ID}}},
+		}}
+		wantForbidden(t, "hide by replacement", s.cms.SavePageTree(editor, hidden), "publish blog entries")
+		wantAllowed(t, "unchanged replacement", s.cms.SavePageTree(editor, tree))
+		wantAllowed(t, "move among visible pages", s.cms.MovePage(editor, "blog", live.ID, home.ID, 0))
+		if _, err := s.cms.PublishedByPath(ctx, "blog", "home/pricing"); err != nil {
+			t.Fatalf("moved page: %v", err)
+		}
+
+		wantAllowed(t, "publisher hides", s.cms.MovePage(publisher, "blog", live.ID, draft.ID, 0))
+		if _, err := s.cms.PublishedByPath(ctx, "blog", "holding/pricing"); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("hidden page: want not found, got %v", err)
+		}
+		wantForbidden(t, "reveal", s.cms.MovePage(editor, "blog", live.ID, "", 0), "publish blog entries")
+		wantAllowed(t, "move a hidden page under its hidden parent", s.cms.MovePage(editor, "blog", live.ID, draft.ID, 0))
+		wantAllowed(t, "publisher reveals", s.cms.MovePage(publisher, "blog", live.ID, "", 0))
+		if _, err := s.cms.PublishedByPath(ctx, "blog", "pricing"); err != nil {
+			t.Fatalf("revealed page: %v", err)
+		}
 	})
 }
 

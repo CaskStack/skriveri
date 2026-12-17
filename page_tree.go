@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/caskstack/skriveri/content"
@@ -22,7 +23,9 @@ func (c *CMS) PageTree(ctx context.Context, collection string) (*content.PageTre
 }
 
 // SavePageTree replaces the active site's tree. A caller needs view and
-// edit on the collection. Unlisted pages are appended as roots in slug order.
+// edit on the collection, and publish as well when the new tree hides a
+// published page under a draft, scheduled or missing ancestor, or shows
+// one again. Unlisted pages are appended as roots in slug order.
 func (c *CMS) SavePageTree(ctx context.Context, tree *content.PageTree) error {
 	if err := content.ValidatePageTree(tree); err != nil {
 		return err
@@ -36,6 +39,7 @@ func (c *CMS) SavePageTree(ctx context.Context, tree *content.PageTree) error {
 
 // MovePage moves an entire branch to a zero-based index among the target
 // siblings after removing the branch. An empty parent means the root level.
+// It needs the permissions SavePageTree does.
 func (c *CMS) MovePage(ctx context.Context, collection, entry, parent string, index int) error {
 	_, err := c.pageTree(ctx, collection, nil, func(tree *content.PageTree) error {
 		siblings, at := pagePosition(&tree.Items, entry)
@@ -113,6 +117,10 @@ func (c *CMS) pageTree(ctx context.Context, collection string, replacement *cont
 	if err != nil {
 		return nil, err
 	}
+	var covered map[string]bool
+	if writing {
+		covered = coveredPages(ctx, tree.Items, entries)
+	}
 	if err := completePageTree(tree, entries, replacement, writing); err != nil {
 		return nil, err
 	}
@@ -125,11 +133,45 @@ func (c *CMS) pageTree(ctx context.Context, collection string, replacement *cont
 		if err := content.ValidatePageTree(tree); err != nil {
 			return nil, err
 		}
+		// Placing a published page under a hidden ancestor takes it off
+		// the public site, and lifting it out puts it back: both are a
+		// change of publication, whatever the entry's own status says.
+		if !maps.Equal(covered, coveredPages(ctx, tree.Items, entries)) {
+			if err := c.allowEntries(ctx, content.ActionPublish, collection); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.PageTrees().Save(ctx, tree); err != nil {
 			return nil, err
 		}
 	}
 	return tree, nil
+}
+
+// coveredPages returns the published pages of a tree that an ancestor
+// hides from the public site: one that is missing, a draft, or dated in
+// the future, as the public tree, listings and nested routes read it.
+func coveredPages(ctx context.Context, items []content.PageTreeItem, entries []*content.Entry) map[string]bool {
+	now := clockNow(ctx)
+	shown := make(map[string]bool, len(entries))
+	published := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		published[e.ID] = e.Status == "" || e.Status == content.StatusPublished
+		shown[e.ID] = published[e.ID] && (e.Date.IsZero() || !e.Date.After(now))
+	}
+	covered := map[string]bool{}
+	var walk func([]content.PageTreeItem, bool)
+	walk = func(items []content.PageTreeItem, hidden bool) {
+		for _, item := range items {
+			if hidden && published[item.Entry] {
+				covered[item.Entry] = true
+			}
+			walk(item.Children, hidden || !shown[item.Entry])
+		}
+	}
+	walk(items, false)
+
+	return covered
 }
 
 // completePageTree distinguishes new entries from descendants stranded by
