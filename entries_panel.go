@@ -493,6 +493,10 @@ func (c *CMS) saveFailure(r *web.Request, e *content.Entry, err error) *web.Resp
 		return invalidResponse(r, c.panelErrors(r, e.Collection, e.Data, verr.Errors))
 	case errors.As(err, &taken):
 		var invalid validation.Errors
+		if taken.File != "" {
+			invalid.Add(content.AttrSlug, fmt.Sprintf("A file for the slug %q exists but could not be read, so saving would replace it: fix or remove %s, or choose another slug.", taken.Slug, taken.File))
+			return invalidResponse(r, invalid)
+		}
 		invalid.Add(content.AttrSlug, fmt.Sprintf("Another entry in this collection already uses the slug %q: choose another, such as %q.", taken.Slug, taken.Slug+"-2"))
 		return invalidResponse(r, invalid)
 	case errors.Is(err, storage.ErrNotFound):

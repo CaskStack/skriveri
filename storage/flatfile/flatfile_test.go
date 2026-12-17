@@ -842,3 +842,53 @@ func TestOpenErrors(t *testing.T) {
 		t.Errorf("Open of a file succeeded")
 	}
 }
+
+func TestSaveDoesNotReplaceAnUnreadableFile(t *testing.T) {
+	dir := t.TempDir()
+	open(t, dir)
+	broken := "---\ntitle: [unclosed\n---\n\nHand-written work.\n"
+	dupID := "---\nid: " + idA + "\nstatus: published\ncreated_at: 2024-06-01T12:00:00Z\nupdated_at: 2024-06-01T12:00:00Z\ntitle: Second copy\n---\n"
+	files := map[string]string{
+		"collections/pages/a-first.md": "---\nid: " + idA + "\ntitle: First\n---\n",
+		"collections/pages/broken.md":  broken,
+		"collections/pages/dup-id.md":  dupID,
+	}
+	for name, data := range files {
+		write(t, filepath.Join(dir, filepath.FromSlash(name)), data)
+	}
+	s := open(t, dir)
+	ctx := t.Context()
+
+	for _, slug := range []string{"broken", "dup-id"} {
+		e := &content.Entry{Collection: "pages", Slug: slug, Data: map[string]any{"title": "New"}}
+		err := s.Entries().Save(ctx, e)
+		var taken *storage.SlugTakenError
+		if !errors.As(err, &taken) || !errors.Is(err, storage.ErrSlugTaken) {
+			t.Fatalf("creating %s over an unindexed file: got %v, want a *SlugTakenError", slug, err)
+		}
+		if want := filepath.Join(dir, "collections", "pages", slug+".md"); taken.File != want || taken.ID != "" {
+			t.Errorf("SlugTakenError = %+v, want File %s and no ID", taken, want)
+		}
+		if !strings.Contains(err.Error(), "fix or remove") {
+			t.Errorf("error %q does not say what to fix", err)
+		}
+	}
+	// Renaming an indexed entry onto the file is refused too.
+	e := &content.Entry{Collection: "pages", Slug: "fine", Data: map[string]any{"title": "Fine"}}
+	if err := s.Entries().Save(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	e.Slug = "broken"
+	if err := s.Entries().Save(ctx, e); !errors.Is(err, storage.ErrSlugTaken) {
+		t.Errorf("renaming onto an unindexed file: got %v, want ErrSlugTaken", err)
+	}
+	if got := read(t, filepath.Join(dir, "collections", "pages", "broken.md")); got != broken {
+		t.Errorf("broken.md was changed:\n%s", got)
+	}
+	if got := read(t, filepath.Join(dir, "collections", "pages", "dup-id.md")); got != dupID {
+		t.Errorf("dup-id.md was changed:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "collections", "pages", "fine.md")); err != nil {
+		t.Errorf("fine.md was moved: %v", err)
+	}
+}

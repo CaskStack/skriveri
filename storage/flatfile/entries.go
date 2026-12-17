@@ -192,6 +192,15 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 	if err != nil {
 		return err
 	}
+	// A file the index skipped (it could not be read, or its ID is another
+	// file's) still holds the slug: writing would replace it.
+	if existing == nil || existing.path != path {
+		if taken, err := fileExists(path); err != nil {
+			return fmt.Errorf("skriveri: cannot check for a file at %s: %w", path, err)
+		} else if taken {
+			return &storage.SlugTakenError{Collection: ent.Collection, Site: ent.Site, Slug: ent.Slug, File: path}
+		}
+	}
 	now := s.now().UTC().Truncate(time.Second)
 
 	if existing != nil {
@@ -259,6 +268,15 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 		s.written(ctx, path)
 	}
 	return nil
+}
+
+// fileExists reports whether something is at path.
+func fileExists(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // writeBack copies the attributes Save assigns to the caller's entry.

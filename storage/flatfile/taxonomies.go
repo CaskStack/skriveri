@@ -510,6 +510,17 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 	if err := checkTermVersion(ctx, existing); err != nil {
 		return err
 	}
+	if existing == nil {
+		// A file the index skipped, because it could not be read, still
+		// holds the slug: writing would replace it.
+		taken, err := fileExists(path)
+		if err != nil {
+			return fmt.Errorf("skriveri: cannot check for a file at %s: %w", path, err)
+		}
+		if taken {
+			return fmt.Errorf("skriveri: term %q in taxonomy %q cannot be saved: %s holds that slug but could not be read (skriveri:doctor says why); fix or remove that file, or choose another slug", term.Slug, term.Taxonomy, path)
+		}
+	}
 	if existing != nil {
 		term.CreatedAt = existing.term.CreatedAt
 		term.UpdatedAt = existing.term.UpdatedAt
