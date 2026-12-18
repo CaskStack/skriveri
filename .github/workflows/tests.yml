@@ -100,6 +100,13 @@ jobs:
         run: |
           packages=$(go list -f '{{if ne .ImportPath "github.com/caskstack/skriveri/storage/database"}}{{.ImportPath}}{{end}}' ./...)
           go test -race $packages
+      # The root package's forEachDriver tests use in-memory SQLite above; here
+      # each one works in a database of its own on every server.
+      - name: Root package on each database server
+        run: |
+          SKRIVERI_TEST_DATABASE_URL="$SKRIVERI_TEST_POSTGRES_URL" go test -race .
+          SKRIVERI_TEST_DATABASE_URL="$SKRIVERI_TEST_MYSQL_URL" go test -race .
+          SKRIVERI_TEST_DATABASE_URL="$SKRIVERI_TEST_MARIADB_URL" go test -race .
       - name: Repeat submission deletion under the race detector
         run: go test -race -count=50 -run '^TestSubmissionContract$/^DeleteWhere$' ./storage/database
       - name: Database driver race tests
