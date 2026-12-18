@@ -194,6 +194,7 @@ func (t *tools) listAssets(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 	out["assets"] = assets
 	if limit > 0 || offset > 0 {
 		out["limit"], out["offset"] = limit, offset
+		out["pagination"] = pageInfo(total, limit, offset)
 	}
 	where := "the assets root"
 	if args.Dir != "" {

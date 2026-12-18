@@ -533,6 +533,10 @@ func TestTheSubmissionTools(t *testing.T) {
 			res.StructuredContent["limit"] != float64(2) || res.StructuredContent["status"] != "submitted" {
 			t.Fatalf("list_submissions = %+v", res)
 		}
+		// The paging has the shape the console's --json commands print.
+		if pg, _ := res.StructuredContent["pagination"].(map[string]any); pg["total"] != float64(3) || pg["limit"] != float64(2) || pg["offset"] != float64(0) {
+			t.Errorf("pagination = %v", res.StructuredContent["pagination"])
+		}
 		first := res.StructuredContent["submissions"].([]any)[0].(map[string]any)
 		if first["id"] != ids[2] || first["data"].(map[string]any)["name"] != "Alan" || first["status"] != "submitted" || first["untrusted"] != true {
 			t.Errorf("the newest = %v", first)

@@ -522,7 +522,7 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:revisions:prune` | Deletes revisions past each collection's or set's `revisions_keep`, or past `--keep=N`. | `{pruned}` |
 | `skriveri:global:patch {handle}` | `skriveri:entry:patch` for a global set's values. | The set, as `skriveri:global` prints it |
 | `skriveri:make:global {handle}` | Creates a global set and a starter blueprint with `title` and `content` fields. `--title`. Never overwrites. | `{global, blueprint}` |
-| `skriveri:forms` | Lists the forms with their submission counts. | `[{handle, title, stores, fields, connections, submissions, spam, fake, latest}]` |
+| `skriveri:forms` | Lists the forms with their submission counts. | `[{handle, title, stores, fields, connections, submissions: {submitted, spam, fake, latest_at}}]` |
 | `skriveri:form {form}` | Shows a form's definition and the JSON Schema of its submissions. | `{form, definition, schema}` |
 | `skriveri:make:form {handle}` | Creates a form (name, email, and message unless `--fields HANDLE:TYPE,...`). `--title`, `--to` (an email connection to that address). Never overwrites. | `{form, definition, path, paste, submissions, connection}` |
 | `skriveri:submissions {form}` | Lists a form's submissions, newest first. `--status=submitted\|spam`, `--limit`, `--offset`. | `{submissions, pagination}` |
