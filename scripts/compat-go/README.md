@@ -63,6 +63,16 @@ Three more records, all additive, for a total of 2,153. Existing repository and 
 - The root package adds `CMS.DeleteAssetReporting`, which deletes an asset and returns the references it found, and `RestoreConflictError.ErrorDetails`, the structured details of a restore conflict.
 - The content package adds `EntryQuery.CheckBlueprint`, which reports a filter on an unknown field or with a value of the wrong type. See [agents](../../docs/agents.md).
 
+## Form export, email and webhook settings
+
+Seven more records, all additive, for a total of 2,160. Existing repository interfaces keep their method sets.
+
+- `Config` adds `FormsWebhookSecret`, which signs webhook deliveries, and `FormEmailViews`, `FormEmailMailers`, `FormEmailSenders` and `FormEmailFixedRecipients`, which limit what the email connector may use. All are empty or false by default. See [forms](../../docs/forms.md).
+- `ExportOptions` adds `IncludeRemoved`, off by default, which adds columns for values under handles the form no longer has.
+- `storage.SubmissionQuery` adds `BeforeID`, which pages a listing by the ID of the last submission read. A custom submission store must honour it, or an export reads the first page again.
+
+One changed line is not an API change. `CMS.ExportSubmissions` is now recorded as returning `(#rv1 error)` instead of `error`. Its range-over-func loop returns from the function, and the compiler then names the result in its export data, as it already does for `CMS.Assets` and `CMS.DeleteAssetFolder`. The signature a caller sees is the same.
+
 ## Reviewing a change
 
 Run `go run scripts/compat-go/snapshot.go /tmp/candidate.sha256 > /tmp/candidate.api` to inspect the candidate. For a new comparison, build the same executable with `go build -o /tmp/snapshot scripts/compat-go/snapshot.go`, run it in the baseline module with a separate digest path and capture stdout. Review `diff -U0 -L v0.12.0 -L candidate /tmp/baseline.api /tmp/candidate.api` before changing the candidate digest and difference together. Preserve the v0.12.0 digest. Document changes and migration steps during review.

@@ -299,6 +299,7 @@ var formTypeTable = map[string]formTypeInfo{
 			cfgField("extensions", "list", "File types", "Allowed extensions in lower case, without dots, such as pdf or png. Without it, every type the site accepts.", false, nil),
 			cfgField("store", "toggle", "Keep in assets", "Move accepted files into the assets, so they stay after the temporary copy is deleted.", false, nil),
 			cfgField("folder", "text", "Assets folder", "Where kept files go. Default forms/<handle>.", false, nil),
+			cfgField("random_names", "toggle", "Unguessable names", "Prefix each kept file's name with random characters, so its public URL cannot be guessed from the name the visitor gave it. Only for kept files.", false, nil),
 		},
 		display: "Attachment"},
 }

@@ -484,6 +484,7 @@ func (c *CMS) termsUpdate(r *web.Request) *web.Response {
 	if res := readJSONBody(r, &p, `{"title": "Laravel Go", "data": {}}`); res != nil {
 		return res
 	}
+	keepStoredIntegers(p.Data, t.Data)
 	if _, err := c.SaveTerm(WithExpectedVersion(r, p.Version), &content.Term{Taxonomy: tax.Handle, Slug: t.Slug, Title: p.Title, Data: p.Data}); err != nil {
 		return c.termFailure(r, tax, p.Data, err)
 	}

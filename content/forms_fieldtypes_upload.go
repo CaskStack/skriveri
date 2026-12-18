@@ -51,7 +51,7 @@ func (formUploadType) maxFiles(f Field) int64 {
 }
 
 func (formUploadType) CheckConfig(f Field) error {
-	if err := checkFormConfig(f, true, "max_files", "max_size", "extensions", "store", "folder"); err != nil {
+	if err := checkFormConfig(f, true, "max_files", "max_size", "extensions", "store", "folder", "random_names"); err != nil {
 		return err
 	}
 	if v, ok := f.Config["max_files"]; ok && v != nil {
@@ -78,6 +78,9 @@ func (formUploadType) CheckConfig(f Field) error {
 		}
 	}
 	if err := checkConfigBool(f, "store"); err != nil {
+		return err
+	}
+	if err := checkConfigBool(f, "random_names"); err != nil {
 		return err
 	}
 	if v, ok := f.Config["folder"]; ok && v != nil {

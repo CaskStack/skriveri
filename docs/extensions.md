@@ -120,7 +120,7 @@ Storage is site-aware whether or not anything uses it: an entry has a `Site` and
 A `SiteScoper` gives sites a meaning:
 
 - `ScopeSite(ctx, site)` returns the storage form of the site a call names: `""` for the site the context works in, a site as callers name it (such as `"no"`), or `content.AllSites` for every site. It refuses a site that doesn't exist, or that the context may not work in.
-- `AllowSite(ctx, site)` checks a site in its storage form, such as the site of an entry found by ID.
+- `AllowSite(ctx, site)` checks a site in its storage form, such as the site of an entry found by ID. The revisions of an entry are checked against its site, and once it is deleted against the site in its newest revision.
 - `InSite(ctx, site)` returns a context working in a site, as the core does when it restores a revision of another site's entry.
 
 An `EntryChecker` sees every entry save, with the stored entry when it is an update. It reports problems with `check.Fail`, which join the save's `*content.ValidationError`, and may change the entry: a new entry is saved in the site the checker leaves on it. An update never changes an entry's site or origin, whatever the checker does.
