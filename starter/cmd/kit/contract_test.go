@@ -61,3 +61,21 @@ func TestKitProtocol(t *testing.T) {
 		})
 	}
 }
+
+// An installed site must carry the agent instructions and the MCP wiring.
+func TestKitInstallsAgentFiles(t *testing.T) {
+	t.Chdir("../..")
+	for _, kit := range []string{"nord", "fjord", "vingard"} {
+		t.Run(kit, func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "site")
+			if err := run([]string{"--kit", kit, "--dest", dest}, strings.NewReader(""), &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"AGENTS.md", "CLAUDE.md", ".mcp.json", "README.md", ".agents/skills/writing-laravel-go-apps/SKILL.md"} {
+				if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(name))); err != nil {
+					t.Errorf("%s missing from installed kit: %v", name, err)
+				}
+			}
+		})
+	}
+}
