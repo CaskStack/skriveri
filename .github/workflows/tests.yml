@@ -98,6 +98,9 @@ jobs:
       - name: Go files are formatted
         run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - run: go vet ./...
+      - name: Tag matches skriveri.Version
+        if: github.ref_type == 'tag'
+        run: go test -count=1 -v -run '^TestReleaseTagMatchesVersion$' .
       # Give the server contracts their own Go test process. Otherwise all
       # four databases share the same ten-minute package timeout.
       - name: Upgrade populated sites and restore snapshots
