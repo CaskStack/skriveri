@@ -18,6 +18,8 @@ func TestFirstPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("starter tutorial: %v\n%s", err, out)
 	}
+	// Shown by go test -v, which CI uses for this test, so the log says what ran.
+	t.Logf("%s", strings.TrimSpace(string(firstLine(out))))
 	guide, err := os.ReadFile("getting-started.md")
 	if err != nil {
 		t.Fatal(err)
@@ -36,5 +38,11 @@ func TestFirstPage(t *testing.T) {
 	if !strings.Contains(string(out), "not the documented tag") {
 		t.Fatalf("tag %s does not exist; the tutorial must say it ran against HEAD:\n%s", tag, out)
 	}
-	t.Logf("tag %s does not exist yet; the tutorial ran against HEAD", tag)
+	t.Logf("WARNING: tag %s does not exist yet; the tutorial ran against HEAD, not the documented tag", tag)
+}
+
+// firstLine returns the script's opening line, which names the ref it ran against.
+func firstLine(out []byte) []byte {
+	line, _, _ := strings.Cut(string(out), "\n")
+	return []byte(line)
 }
