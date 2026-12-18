@@ -310,6 +310,23 @@ func (c *CMS) EntryURL(ctx context.Context, e *content.Entry) (string, error) {
 	return c.entryURL(ctx, e, nil)
 }
 
+// EntryURLs returns [CMS.EntryURL] for each entry, in order. On tree
+// collections it reads each page tree once for the whole list, not once per
+// entry, so prefer it to calling EntryURL in a loop, as a sitemap or a feed
+// does.
+func (c *CMS) EntryURLs(ctx context.Context, entries []*content.Entry) ([]string, error) {
+	indexes := pageIndexes{}
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		u, err := c.entryURL(ctx, e, indexes)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = u
+	}
+	return out, nil
+}
+
 func (c *CMS) entryURL(ctx context.Context, e *content.Entry, indexes pageIndexes) (string, error) {
 	col, err := c.Collection(ctx, e.Collection)
 	if err != nil {
