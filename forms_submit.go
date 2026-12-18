@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oklog/ulid/v2"
+	"go.laravel.com/cache"
 	"go.laravel.com/date"
 
 	"github.com/caskstack/skriveri/content"
@@ -439,7 +440,9 @@ func (c *CMS) SubmitForm(ctx context.Context, handle string, in FormInput) (*con
 	}
 	if form.Stores() && len(out.errs) > 0 {
 		// The submission is kept, and not finalized: RedeliverSubmission
-		// dispatches it again, and finalizes it then.
+		// dispatches the connections that failed again, and finalizes it
+		// then.
+		c.keepProgress(ctx, form, sub)
 		return sub.Clone(), nil
 	}
 	c.markFinalized(ctx, form, sub)
@@ -561,8 +564,8 @@ func (o dispatchOutcome) failure(form string) *FormDeliveryError {
 	switch {
 	case o.enabled == 0:
 		return &FormDeliveryError{Form: form, Reason: "the form has no enabled connection to send submissions to: add one, or set store: true to keep them"}
-	case o.due > 0 && o.sent == 0:
-		return &FormDeliveryError{Form: form, Reason: fmt.Sprintf("none of its %d connection%s could be dispatched: %v", o.due, plural(o.due, "", "s"), errors.Join(o.errs...)), Errors: o.errs}
+	case len(o.errs) > 0 && o.sent == 0:
+		return &FormDeliveryError{Form: form, Reason: fmt.Sprintf("none of its %d connection%s could be dispatched: %v", max(o.due, 1), plural(max(o.due, 1), "", "s"), errors.Join(o.errs...)), Errors: o.errs}
 	}
 
 	return nil
@@ -572,7 +575,11 @@ func (o dispatchOutcome) failure(form string) *FormDeliveryError {
 // that store become assets, and every enabled connection whose conditions
 // the submission meets is dispatched, in the order of the connectors'
 // handles, then of the connections. A failure is recorded for Problems and
-// does not stop the others.
+// does not stop the others. A connection dispatched is added to
+// sub.Dispatched, and one already there is not dispatched again, so a
+// submission dispatched a second time sends only what failed the first. A
+// file that cannot be moved to the assets fails the dispatch before any
+// connection is sent, so no delivery goes without its files.
 func (c *CMS) dispatchConnections(ctx context.Context, form *content.Form, sub *content.Submission) dispatchOutcome {
 	var out dispatchOutcome
 	if len(c.formUploadFields(form)) > 0 {
@@ -582,6 +589,8 @@ func (c *CMS) dispatchConnections(ctx context.Context, form *content.Form, sub *
 		}
 		if err != nil {
 			c.formFailedDetail(ctx, form.Handle, fmt.Sprintf("the files uploaded with submission %s to form %q could not be moved to the assets", sub.ID, form.Handle), err)
+			out.errs = append(out.errs, fmt.Errorf("the files of the submission could not be moved to the assets: %w", err))
+			return out
 		}
 	}
 	dispatch := c.forms.dispatch
@@ -601,6 +610,10 @@ func (c *CMS) dispatchConnections(ctx context.Context, form *content.Form, sub *
 			}
 			out.due++
 			id, _ := connection["id"].(string)
+			if id != "" && slices.Contains(sub.Dispatched, id) {
+				out.sent++
+				continue
+			}
 			if err == nil {
 				err = dispatch(ctx, form, handle, id, sub.Clone())
 			}
@@ -610,10 +623,29 @@ func (c *CMS) dispatchConnections(ctx context.Context, form *content.Form, sub *
 				continue
 			}
 			out.sent++
+			if id != "" {
+				sub.Dispatched = append(sub.Dispatched, id)
+			}
 		}
 	}
 
 	return out
+}
+
+// keepProgress saves a stored submission that is not finalized, with the
+// connections dispatched so far and the paths of the files moved to the
+// assets, so that dispatching it again repeats neither.
+func (c *CMS) keepProgress(ctx context.Context, form *content.Form, sub *content.Submission) {
+	if !form.Stores() {
+		return
+	}
+	repo, err := c.SubmissionStore()
+	if err == nil {
+		err = repo.Save(ctx, sub)
+	}
+	if err != nil {
+		c.formFailed(ctx, form.Handle, fmt.Sprintf("submission %s to form %q could not be saved with the connections dispatched so far, so a redelivery may send them again: %v", sub.ID, form.Handle, err))
+	}
 }
 
 // markFinalized is the second half of step 10: it sets the submission's
@@ -648,16 +680,102 @@ func (c *CMS) runListeners(ctx context.Context, form *content.Form, sub *content
 // submission as not spam runs for one that was never finalized, and what
 // [CMS.RedeliverSubmission] runs again. A connection that could not be
 // dispatched leaves the submission not finalized, with its listeners
-// waiting, and is returned as a *FormDeliveryError.
+// waiting, and is returned as a *FormDeliveryError; the connections that
+// were dispatched are kept on the submission, so the next run sends only the
+// others. The submission is claimed first, and read again, so two calls at
+// once cannot both dispatch it: the one that comes second finds it
+// finalized, or being delivered, and returns a *FormDeliveryError. On
+// success sub is the submission as it was stored.
 func (c *CMS) finalizeSubmission(ctx context.Context, form *content.Form, sub *content.Submission) error {
+	if form.Stores() {
+		unlock, err := c.lockSubmission(ctx, form.Handle, sub.ID)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		repo, err := c.SubmissionStore()
+		if err != nil {
+			return err
+		}
+		fresh, err := repo.Find(ctx, sub.Form, sub.ID)
+		if err != nil {
+			return err
+		}
+		*sub = *fresh
+	}
+	switch {
+	case sub.Spam():
+		return &FormDeliveryError{Form: form.Handle, Reason: fmt.Sprintf("submission %s is marked as spam, so it is not delivered: mark it as not spam first", sub.ID)}
+	case sub.FinalizedAt != nil:
+		return &FormDeliveryError{Form: form.Handle, Reason: fmt.Sprintf("submission %s was already delivered, at %s", sub.ID, sub.FinalizedAt.Format(time.RFC3339))}
+	}
 	out := c.dispatchConnections(ctx, form, sub)
 	if len(out.errs) > 0 {
-		return &FormDeliveryError{Form: form.Handle, Reason: fmt.Sprintf("%d of its %d connection%s could not be dispatched: %v", len(out.errs), out.due, plural(out.due, "", "s"), errors.Join(out.errs...)), Errors: out.errs}
+		c.keepProgress(ctx, form, sub)
+		return &FormDeliveryError{Form: form.Handle, Reason: fmt.Sprintf("%d of its %d connection%s could not be dispatched: %v", len(out.errs), max(out.due, 1), plural(max(out.due, 1), "", "s"), errors.Join(out.errs...)), Errors: out.errs}
 	}
 	c.markFinalized(ctx, form, sub)
 	c.runListeners(ctx, form, sub)
 
 	return nil
+}
+
+// deliveryLockTTL is how long a submission's claim lasts in the cache when
+// its holder never releases it (a process that died mid-delivery).
+const deliveryLockTTL = 15 * time.Minute
+
+// lockSubmission claims a stored submission for delivery, and returns what
+// releases the claim. It fails at once, with a *FormDeliveryError, when
+// another call holds it. The claim is in this process, and in the
+// application's cache when ctx carries it, so another process of the
+// application is held off too (use a cache store the processes share).
+func (c *CMS) lockSubmission(ctx context.Context, form, id string) (func(), error) {
+	busy := &FormDeliveryError{Form: form, Reason: fmt.Sprintf("submission %s is being delivered by another call: try again once it is done", id)}
+	c.forms.mu.Lock()
+	if _, held := c.forms.delivering[id]; held {
+		c.forms.mu.Unlock()
+		return nil, busy
+	}
+	if c.forms.delivering == nil {
+		c.forms.delivering = map[string]struct{}{}
+	}
+	c.forms.delivering[id] = struct{}{}
+	c.forms.mu.Unlock()
+	release := func() {
+		c.forms.mu.Lock()
+		delete(c.forms.delivering, id)
+		c.forms.mu.Unlock()
+	}
+	var lock *cache.AtomicLock
+	acquired, answered := true, false
+	err := withCache(func() error {
+		lock = cache.Lock("skriveri:forms:deliver:"+id, deliveryLockTTL)
+		var err error
+		acquired, err = lock.Acquire(ctx)
+		answered = true
+
+		return err
+	})
+	switch {
+	case err != nil && !answered:
+		// No cache in ctx: this process's claim is all there is.
+		return release, nil
+	case err != nil:
+		release()
+		return nil, fmt.Errorf("skriveri: claiming submission %s of form %q for delivery: %w", id, form, err)
+	case !acquired:
+		release()
+		return nil, busy
+	}
+
+	return func() {
+		_ = withCache(func() error {
+			_, err := lock.Release(ctx)
+
+			return err
+		})
+		release()
+	}, nil
 }
 
 // logFormFailure logs a failure that did not fail its call.

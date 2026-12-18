@@ -64,10 +64,13 @@ const maxFormFailures = 10
 // formState is what the forms feature keeps on the CMS. Register replaces
 // it, so registering twice leaves nothing of the first behind.
 type formState struct {
-	// mu guards repo and failures.
+	// mu guards repo, failures, and delivering.
 	mu       sync.Mutex
 	repo     storage.SubmissionRepository
 	failures []Problem
+	// delivering holds the IDs of the submissions this process is
+	// delivering; see lockSubmission.
+	delivering map[string]struct{}
 	// limits caches the submission counts access limits are checked
 	// against; see forms_limit.go. It is safe for concurrent use.
 	limits limitCounts

@@ -32,8 +32,9 @@ import (
 //	<dir>/<form>/<site>/<id>.yaml     a submission in another site
 //
 // A file holds the submission's id, form, status, fake (only when true),
-// created_at, finalized_at (only once set), and data, in that order, with
-// the data's keys sorted. The form and the site come from the path, and the
+// created_at, finalized_at (only once set), dispatched (the IDs of the
+// connections already dispatched, only when there are some), and data, in
+// that order, with the data's keys sorted. The form and the site come from the path, and the
 // path is checked against the file when it is read. Nothing is cached, so
 // submissions written by another process are seen at once.
 //
@@ -566,12 +567,13 @@ type submissionFile struct {
 	Fake        bool           `yaml:"fake"`
 	CreatedAt   string         `yaml:"created_at"`
 	FinalizedAt string         `yaml:"finalized_at"`
+	Dispatched  []string       `yaml:"dispatched"`
 	Data        map[string]any `yaml:"data"`
 }
 
 // renderSubmission writes a submission as YAML, keys in a fixed order: id,
-// form, status, fake (when true), created_at, finalized_at (when set), and
-// data, its keys sorted.
+// form, status, fake (when true), created_at, finalized_at (when set),
+// dispatched (when not empty), and data, its keys sorted.
 func renderSubmission(sub *content.Submission) ([]byte, error) {
 	m := &yaml.Node{Kind: yaml.MappingNode}
 	add := func(key string, n *yaml.Node) { m.Content = append(m.Content, scalar(key), n) }
@@ -589,6 +591,15 @@ func renderSubmission(sub *content.Submission) ([]byte, error) {
 	add("created_at", timestampNode(formatTime(sub.CreatedAt)))
 	if sub.FinalizedAt != nil {
 		add("finalized_at", timestampNode(formatTime(*sub.FinalizedAt)))
+	}
+	if len(sub.Dispatched) > 0 {
+		list := &yaml.Node{Kind: yaml.SequenceNode}
+		for _, id := range sub.Dispatched {
+			n := &yaml.Node{}
+			_ = n.Encode(id)
+			list.Content = append(list.Content, n)
+		}
+		add("dispatched", list)
 	}
 	data := &yaml.Node{Kind: yaml.MappingNode}
 	for _, k := range content.SortedKeys(sub.Data) {
@@ -682,6 +693,7 @@ func parseSubmission(raw []byte) (*content.Submission, error) {
 	if !fin.IsZero() {
 		sub.FinalizedAt = &fin
 	}
+	sub.Dispatched = f.Dispatched
 	sub.Data = make(map[string]any, len(f.Data))
 	for k, v := range f.Data {
 		sub.Data[k] = content.PlainValue(v)

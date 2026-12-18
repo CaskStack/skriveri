@@ -218,11 +218,15 @@ func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*
 
 // RedeliverSubmission dispatches a stored submission's connections again
 // and returns it as it is stored. It is for a submission whose dispatch
-// failed, which SubmitForm keeps without a finalized time: when every
-// connection is dispatched, the submission is finalized and the listeners
-// run. A submission that is spam, or already finalized, is refused, so a
-// delivery is never made twice. A connection still failing returns a
-// *FormDeliveryError, and the submission stays as it is. An actor in ctx
+// failed, which SubmitForm keeps without a finalized time: the connections
+// that were not dispatched are, and when every one is, the submission is
+// finalized and the listeners run. A connection already dispatched is not
+// dispatched again, and the submission is claimed while it is delivered, so
+// a delivery is never made twice. A submission that is spam, already
+// finalized, or being delivered by another call is refused with a
+// *FormDeliveryError. A connection still failing returns one too, the
+// submission keeps what was dispatched, and a later call sends only the
+// rest. An actor in ctx
 // needs edit on the form's submissions.
 func (c *CMS) RedeliverSubmission(ctx context.Context, form, id string) (*content.Submission, error) {
 	if err := c.allowSubmissions(ctx, content.ActionEdit, form); err != nil {
@@ -232,16 +236,12 @@ func (c *CMS) RedeliverSubmission(ctx context.Context, form, id string) (*conten
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case sub.Spam():
-		return nil, &FormDeliveryError{Form: form, Reason: fmt.Sprintf("submission %s is marked as spam, so it is not delivered: mark it as not spam first", id)}
-	case sub.FinalizedAt != nil:
-		return nil, &FormDeliveryError{Form: form, Reason: fmt.Sprintf("submission %s was already delivered, at %s", id, sub.FinalizedAt.Format(time.RFC3339))}
-	}
 	def, err := c.findForm(ctx, form)
 	if err != nil {
 		return nil, err
 	}
+	// finalizeSubmission claims the submission and reads it again, and
+	// refuses one that is spam or finalized by then.
 	if err := c.finalizeSubmission(c.siteContext(ctx, sub.Site), def, sub); err != nil {
 		return nil, err
 	}

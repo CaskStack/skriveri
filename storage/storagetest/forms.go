@@ -507,10 +507,23 @@ func testSubmissionReplace(t *testing.T, r storage.SubmissionRepository, ctx con
 	}
 	// Clearing FinalizedAt and the fake mark replaces them too.
 	again.FinalizedAt, again.Fake = nil, true
+	again.Dispatched = []string{"mail", "hook-2"}
 	saveSubmission(t, r, ctx, again)
 	last, _ := r.Find(ctx, "contact", s.ID)
 	if last.FinalizedAt != nil || !last.Fake {
 		t.Fatalf("after clearing FinalizedAt, Find = %+v", last)
+	}
+	// The connections already dispatched are kept in order, and cleared.
+	if !reflect.DeepEqual(last.Dispatched, []string{"mail", "hook-2"}) {
+		t.Fatalf("Find's Dispatched = %#v, want [mail hook-2]", last.Dispatched)
+	}
+	if untouched, _ := r.Find(ctx, "contact", other.ID); untouched == nil || len(untouched.Dispatched) != 0 {
+		t.Fatalf("saving Dispatched changed another submission: %+v", untouched)
+	}
+	last.Dispatched = nil
+	saveSubmission(t, r, ctx, last)
+	if cleared, _ := r.Find(ctx, "contact", s.ID); len(cleared.Dispatched) != 0 {
+		t.Fatalf("after clearing Dispatched, Find = %+v", cleared)
 	}
 }
 

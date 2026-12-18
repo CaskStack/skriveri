@@ -46,6 +46,12 @@ type FakeUploads struct {
 	// Path is put in each kept file's value when set, as a seam that
 	// stores files would.
 	Path string
+	// MovePath, when set, makes finalize move each file that has no path
+	// yet to the assets under it, as a seam that stores files would, and
+	// record "move <name>".
+	MovePath string
+	// FinalizeErr is returned by finalize when set.
+	FinalizeErr error
 	// Calls lists what was asked, such as "keep contact/ID file.txt".
 	Calls []string
 }
@@ -88,8 +94,43 @@ func (u *FakeUploads) keep(_ context.Context, form *content.Form, id string, upl
 
 func (u *FakeUploads) finalize(_ context.Context, form *content.Form, s *content.Submission) (map[string][]map[string]any, error) {
 	u.record("finalize " + form.Handle + "/" + s.ID)
+	if u.FinalizeErr != nil {
+		return nil, u.FinalizeErr
+	}
+	if u.MovePath == "" {
+		return nil, nil
+	}
+	out := map[string][]map[string]any{}
+	for k, v := range s.Data {
+		var items []map[string]any
+		switch list := v.(type) {
+		case []map[string]any:
+			items = list
+		case []any:
+			for _, it := range list {
+				m, ok := it.(map[string]any)
+				if !ok {
+					items = nil
+					break
+				}
+				items = append(items, m)
+			}
+		}
+		for _, it := range items {
+			moved := map[string]any{}
+			for ik, iv := range it {
+				moved[ik] = iv
+			}
+			if p, _ := moved["path"].(string); p == "" {
+				name, _ := moved["name"].(string)
+				moved["path"] = u.MovePath + "/" + name
+				u.record("move " + name)
+			}
+			out[k] = append(out[k], moved)
+		}
+	}
 
-	return nil, nil
+	return out, nil
 }
 
 func (u *FakeUploads) discard(_ context.Context, form, id string) error {

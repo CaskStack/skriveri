@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -981,6 +982,10 @@ type Submission struct {
 	// FinalizedAt is when the submission's connections were dispatched, or
 	// nil if they have not been.
 	FinalizedAt *time.Time
+	// Dispatched holds the IDs of the connections already dispatched, in
+	// the order they were. A submission that is not finalized keeps them,
+	// so that dispatching it again sends only the connections that failed.
+	Dispatched []string
 	// Data holds the values, by field handle, in plain form (see
 	// [PlainData]).
 	Data map[string]any
@@ -999,6 +1004,7 @@ func (s *Submission) Clone() *Submission {
 		t := *s.FinalizedAt
 		c.FinalizedAt = &t
 	}
+	c.Dispatched = slices.Clone(s.Dispatched)
 	c.Data = CloneData(s.Data)
 
 	return &c
