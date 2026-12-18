@@ -3,6 +3,8 @@ package skriveri
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -293,6 +295,13 @@ func (u *diskUploads) storeField(ctx context.Context, disk *disks.Disk, dir stri
 		name := content.SafeAssetName(itemName(r.item))
 		if name == "" {
 			name = "file." + content.AssetExtension(itemName(r.item))
+		}
+		if uploadRandomNames(ff.Field) {
+			var b [8]byte
+			if _, err := rand.Read(b[:]); err != nil {
+				return nil, fmt.Errorf("skriveri: naming the file %q of field %q: %w", itemName(r.item), ff.Handle, err)
+			}
+			name = hex.EncodeToString(b[:]) + "-" + name
 		}
 		uploads = append(uploads, AssetUpload{Name: name, Content: f})
 		which = append(which, i)

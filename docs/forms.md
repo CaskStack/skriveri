@@ -172,7 +172,7 @@ Every input type also takes `placeholder` and `autocomplete` (text up to 200 cha
 | `scale` | A whole number | `min` (1), `max` (5), `min_label`, `max_label`; at most 11 points |
 | `rating` | A whole number from 1 | `max` (3 to 10, 5 unless set) |
 | `ranking` | Every option's value, in the visitor's order | `options` (at least 2) |
-| `upload` | One entry per file: `{name, size, type, path?}` | `max_files` (1 to 20, 1 unless set), `max_size` (bytes), `extensions` (lowercase, no dots), `store`, `folder` |
+| `upload` | One entry per file: `{name, size, type, path?}` | `max_files` (1 to 20, 1 unless set), `max_size` (bytes), `extensions` (lowercase, no dots), `store`, `folder`, `random_names` |
 | `heading` | None | `text` (one line) |
 | `paragraph` | None | `text` |
 | `banner` | None | `text`, `tone` (`info`, `success`, or `warning`) |
@@ -323,7 +323,7 @@ Each file is checked before anything is written: its size against `SKRIVERI_FORM
 
 Files are kept on a private disk, `SKRIVERI_FORMS_UPLOADS_DISK` (the `local` disk unless set; a disk with public URLs is refused and `skriveri:doctor` says so), under `SKRIVERI_FORMS_UPLOADS_PATH` (`skriveri/form-uploads`: relative, no `..`) as `<form>/<submission id>/<n>-<safe name>`. They stay there for 24 hours, and the prune job then removes those no connection used, except the files of a stored submission that is not finalized (one whose dispatch failed, or that was kept without dispatching): those stay until it is redelivered, however late, or deleted. Deleting a submission deletes its files, deleting a form deletes all of its files, and the prune removes what a form that no longer exists left behind.
 
-An email connection with `attachments` attaches them. A field with `store: true` also copies each file into the assets, under the field's `folder` or `forms/<form handle>`, never overwriting a file, so editors can use them; the submission's value then has the asset `path`. The value is `{name, size, type}`, and `path` when stored.
+An email connection with `attachments` attaches them. A field with `store: true` also copies each file into the assets, under the field's `folder` or `forms/<form handle>`, never overwriting a file, so editors can use them; the submission's value then has the asset `path`. The value is `{name, size, type}`, and `path` when stored. Kept files are public under the assets URL, and their names come from the visitor's file names, so a URL such as `/assets/forms/apply/cv.pdf` can be guessed. Set `random_names: true` (off by default, so existing paths do not change) to prefix each kept file's name with 16 random hex characters (`forms/apply/9f2c41d07ab3e58c-cv.pdf`). Active content types are refused either way.
 
 ## Spam
 

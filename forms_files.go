@@ -155,6 +155,14 @@ func uploadStore(f content.Field) bool {
 	return v
 }
 
+// uploadRandomNames reports whether the files an upload field moves into the
+// assets get a random prefix: the field says random_names: true.
+func uploadRandomNames(f content.Field) bool {
+	v, _ := f.Config["random_names"].(bool)
+
+	return v
+}
+
 // checkUploads checks the files of a submission without storing anything,
 // for the fields that apply: how many (max_files), how big (file_size: the
 // field's max_size and SKRIVERI_FORMS_UPLOAD_MAX_SIZE), and of what type
