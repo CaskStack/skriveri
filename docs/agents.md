@@ -133,7 +133,7 @@ curl https://example.com/skriveri/mcp \
 
 A request without the right token gets `401 Unauthorized` with a `WWW-Authenticate: Bearer` header, and never reaches the server. The token is compared in constant time.
 
-The route is a bare route: it skips the web group's sessions, cookies, and CSRF protection, which a bearer token makes unnecessary. Each client may make `SKRIVERI_MCP_RATE_LIMIT` requests a minute (300 unless set; failed attempts count too), a request body may be at most 8 MiB (room for a 5 MiB file sent to `upload_asset` in base64), and a request has 30 seconds to answer. Rate limits are counted in your application's cache, so use the `database` or `redis` cache store in production. Serve the route over HTTPS only: the token travels in every request.
+The route is a bare route: it skips the web group's sessions, cookies, and CSRF protection, which a bearer token makes unnecessary. Each client may make `SKRIVERI_MCP_RATE_LIMIT` requests a minute (300 unless set; failed attempts count too), a request body may be at most 8 MiB (room for a 5 MiB file sent to `upload_asset` in base64), and a request has 30 seconds to answer. The route has no session, so requests are counted by the client IP address Laravel Go reports; behind a reverse proxy list its addresses in `m.Proxies` in `bootstrap/app.go`, or all clients share one count. Rate limits are counted in your application's cache, so use the `database` or `redis` cache store in production. Serve the route over HTTPS only: the token travels in every request.
 
 ## Settings
 

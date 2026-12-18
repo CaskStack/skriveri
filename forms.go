@@ -164,7 +164,7 @@ func formFieldTypes(extra []content.FormFieldType) (*content.FormFieldTypes, err
 func formConnectors(cfg *Config, settingsTypes *content.FieldTypes) (map[string]FormConnector, error) {
 	out := map[string]FormConnector{}
 	from := map[string]string{}
-	for _, conn := range builtinFormConnectors(settingsTypes) {
+	for _, conn := range builtinFormConnectors(cfg, settingsTypes) {
 		h := conn.Handle()
 		out[h], from[h] = conn, fmt.Sprintf("the built-in connector %q", h)
 	}
@@ -255,6 +255,11 @@ func checkForms(cfg *Config, base string) error {
 	default:
 		return fmt.Errorf(`skriveri: SKRIVERI_FORMS_CSV_HEADERS is %q: use "handle" (the fields' handles as the first row) or "display" (their labels)`, cfg.FormsCSVHeaders)
 	}
+	// A repeated or blank entry would make the email settings' choices
+	// invalid, so each list is trimmed and left with one of each.
+	cfg.FormEmailViews = cleanList(cfg.FormEmailViews)
+	cfg.FormEmailMailers = cleanList(cfg.FormEmailMailers)
+	cfg.FormEmailSenders = cleanList(cfg.FormEmailSenders)
 	cfg.SubmissionsPath = strings.TrimSpace(cfg.SubmissionsPath)
 	if cfg.SubmissionsPath == "" {
 		cfg.SubmissionsPath = DefaultSubmissionsPath
@@ -268,6 +273,20 @@ func checkForms(cfg *Config, base string) error {
 	}
 
 	return nil
+}
+
+// cleanList trims a list's items and drops blank and repeated ones
+// (SKRIVERI_FORMS_EMAIL_VIEWS, _MAILERS, and _SENDERS, or the Config
+// fields they set).
+func cleanList(in []string) []string {
+	var out []string
+	for _, item := range in {
+		if item = strings.TrimSpace(item); item != "" && !slices.Contains(out, item) {
+			out = append(out, item)
+		}
+	}
+
+	return out
 }
 
 // registerForms installs what the forms feature adds to the application:

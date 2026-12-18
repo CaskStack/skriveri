@@ -312,6 +312,45 @@ func TestASiteScoperScopesTheServiceLayer(t *testing.T) {
 
 func errOf[T any](_ T, err error) error { return err }
 
+func errOf3[T, U any](_ T, _ U, err error) error { return err }
+
+func TestASiteScoperGuardsTheRevisionsOfADeletedEntry(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		dir := t.TempDir()
+		writeConfig(t, dir)
+		writeGlobals(t, dir)
+		writeRevisionsOn(t, dir, nil)
+		env := laraveltest.Env(map[string]string{"SKRIVERI_REVISIONS_PATH": filepath.Join(t.TempDir(), "revisions")})
+		client, cms := newExtendedCMS(t, dir, []skriveri.Extension{fakeShelves{}}, nil, append([]laraveltest.Option{local, env}, driver...)...)
+		s := &site{Client: client, cms: cms, dir: dir}
+		b := context.WithValue(s.ctx(), fakeShelfKey{}, "b")
+		onB, err := s.cms.SaveEntry(b, &content.Entry{Collection: "blog", Slug: "hei", Data: map[string]any{"title": "Hei"}})
+		if err != nil || onB.Site != "b" {
+			t.Fatalf("saving on shelf b: %+v, %v", onB, err)
+		}
+		subject := content.EntrySubject("blog", onB.ID)
+		locked := context.WithValue(s.ctx(), fakeLockedKey{}, true)
+		list, _, err := s.cms.Revisions(b, subject, skriveri.RevisionOptions{})
+		if err != nil || len(list) == 0 {
+			t.Fatalf("shelf b's revisions: %v, %v", list, err)
+		}
+		revID := list[0].ID
+		wantForbidden(t, "a locked context lists a live entry's revisions", errOf3(s.cms.Revisions(locked, subject, skriveri.RevisionOptions{})), "use shelf b")
+
+		if err := s.cms.DeleteEntry(b, onB.ID); err != nil {
+			t.Fatal(err)
+		}
+		wantForbidden(t, "a locked context lists a deleted entry's revisions", errOf3(s.cms.Revisions(locked, subject, skriveri.RevisionOptions{})), "use shelf b")
+		wantForbidden(t, "a locked context reads a deleted entry's revision", errOf(s.cms.Revision(locked, revID)), "use shelf b")
+		wantForbidden(t, "a locked context restores a deleted entry", errOf(s.cms.RestoreRevision(locked, revID)), "use shelf b")
+		wantAllowed(t, "shelf b lists its deleted entry's revisions", errOf3(s.cms.Revisions(b, subject, skriveri.RevisionOptions{})))
+		wantAllowed(t, "shelf b reads its deleted entry's revision", errOf(s.cms.Revision(b, revID)))
+		// An entry with neither an entry nor a revision has nothing to guard.
+		wantAllowed(t, "a locked context lists an unknown entry's revisions", errOf3(s.cms.Revisions(locked, content.EntrySubject("blog", "01HZZZZZZZZZZZZZZZZZZZZZZZ"), skriveri.RevisionOptions{})))
+	})
+}
+
 func TestAnEntryCheckerChecksAndAdjustsSaves(t *testing.T) {
 	t.Parallel()
 	s := shelvesSite(t)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -210,6 +211,29 @@ func TestAFileLargerThanItSaidIsRefusedAndNothingIsLeft(t *testing.T) {
 	if n := len(s.listed(t, "apply", skriveri.SubmissionFilter{})); n != 0 {
 		t.Errorf("%d submissions kept", n)
 	}
+}
+
+func TestRandomNamesKeepAFilesPublicURLFromBeingGuessed(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newFormSite(t, driver, formOptions{noContact: true, with: []laraveltest.Option{laraveltest.FakeDisk("local")}})
+		s.saveForm(t, "apply", strings.Replace(applyYAML, "store: true,", "store: true, random_names: true,", 1))
+		var paths []string
+		for range 2 {
+			sub, err := apply(s, skriveri.FormInput{Data: map[string]any{"name": "Ada"}, Files: files("cv", "Résumé.txt", "x")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, _ := uploadList(t, sub.Data["cv"])[0]["path"].(string)
+			if !regexp.MustCompile(`^applications/[0-9a-f]{16}-resume\.txt$`).MatchString(p) {
+				t.Fatalf("path = %q", p)
+			}
+			s.Disk("public").AssertContents("assets/"+p, "x")
+			paths = append(paths, p)
+		}
+		if paths[0] == paths[1] {
+			t.Errorf("two files share the path %q", paths[0])
+		}
+	})
 }
 
 // noAssets is an extension that lets nobody upload assets.

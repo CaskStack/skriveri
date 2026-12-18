@@ -636,7 +636,7 @@ func (c *CMS) fakeDestroy(r *web.Request) *web.Response {
 }
 
 // submissionsExport answers GET /forms/{form}/export?format=&columns[]=
-// &status=&all_sites= with a download. The options are checked before
+// &status=&all_sites=&include_removed= with a download. The options are checked before
 // anything is sent, so a bad one is a 422 and not half a file.
 func (c *CMS) submissionsExport(r *web.Request) *web.Response {
 	f, res := c.jsonFormRoute(r)
@@ -644,13 +644,20 @@ func (c *CMS) submissionsExport(r *web.Request) *web.Response {
 		return res
 	}
 	q := r.URL.Query()
+	invalid := map[string][]string{}
 	opts := ExportOptions{Format: q.Get("format"), Status: q.Get("status"), AllSites: siteParam(r)}
+	switch q.Get("include_removed") {
+	case "", "0", "false":
+	case "1", "true":
+		opts.IncludeRemoved = true
+	default:
+		invalid["include_removed"] = []string{"Use 1 or 0."}
+	}
 	if opts.Format == "" {
 		opts.Format = ExportCSV
 	}
 	opts.Columns = append(opts.Columns, q["columns[]"]...)
 	opts.Columns = append(opts.Columns, q["columns"]...)
-	invalid := map[string][]string{}
 	var exp FormExporter
 	for _, e := range c.FormExporters() {
 		if e.Handle() == opts.Format {

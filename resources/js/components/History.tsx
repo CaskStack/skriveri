@@ -190,7 +190,7 @@ export function RevisionDialog({ base, id, comparison, unsaved = false, onClose 
         if (id === null || restoring) return;
         setRestoring(true);
         setRestoreError(null);
-        restoreRevision(base, id, message)
+        restoreRevision(base, id, message, shown?.current_version ?? '')
             .then((result) => {
                 onClose();
                 router.visit(result.redirect, { preserveScroll: false });
@@ -203,7 +203,7 @@ export function RevisionDialog({ base, id, comparison, unsaved = false, onClose 
                 }
             })
             .finally(() => setRestoring(false));
-    }, [base, id, message, onClose, restoring]);
+    }, [base, id, message, onClose, restoring, shown]);
 
     const revision = shown?.revision;
     const diff = shown?.diff;

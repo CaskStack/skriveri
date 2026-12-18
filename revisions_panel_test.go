@@ -232,3 +232,35 @@ func TestRestoringOverAnUnreadableFileNamesTheFile(t *testing.T) {
 		t.Errorf("the unreadable file = %q, %v", got, err)
 	}
 }
+
+func TestTheRestoreEndpointChecksTheVersionTheDialogSaw(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := revisionPanelSite(t, driver...)
+		post := s.save(t, &content.Entry{Collection: "blog", Slug: "hello", Status: content.StatusDraft, Data: map[string]any{"title": "First"}})
+		post.Data["title"] = "Second"
+		post = s.save(t, post)
+		first := s.revisions(t, content.EntrySubject("blog", post.ID))[1].ID
+
+		writer := asJSON(s.with("writer"))
+		currentVersion := func() string {
+			return writer.Get("/cp/revisions/" + first).AssertOK().JSON[map[string]any]()["current_version"].(string)
+		}
+		seen := currentVersion()
+		if seen == "" || seen != skriveri.EntryVersion(post) {
+			t.Fatalf("current_version = %q, want %q", seen, skriveri.EntryVersion(post))
+		}
+
+		// Someone else saves after the dialog loaded.
+		post.Data["title"] = "Third"
+		s.save(t, post)
+		writer.PostJSON("/cp/revisions/"+first+"/restore", map[string]any{"version": seen}).AssertConflict().
+			AssertJSONPath("code", "version_conflict")
+		if e, err := s.cms.Entry(s.ctx(), post.ID); err != nil || e.Data["title"] != "Third" {
+			t.Fatalf("entry = %v, %v", e, err)
+		}
+
+		fresh := currentVersion()
+		writer.PostJSON("/cp/revisions/"+first+"/restore", map[string]any{"version": fresh}).AssertOK()
+	})
+}

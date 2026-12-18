@@ -24,12 +24,12 @@ import (
 
 // builtinConnectors returns the email and webhook connectors, and registers
 // the settings-only field types they use in settingsTypes.
-func builtinConnectors(settingsTypes *content.FieldTypes) []FormConnector {
+func builtinConnectors(cfg *Config, settingsTypes *content.FieldTypes) []FormConnector {
 	settingsTypes.Register(formAddressesType{})
 	settingsTypes.Register(formTemplateType{})
 	settingsTypes.Register(formURLType{})
 
-	return []FormConnector{newEmailConnector(), webhookConnector{}}
+	return []FormConnector{newEmailConnector(cfg), webhookConnector{secret: cfg.FormsWebhookSecret}}
 }
 
 // --- permanent failures ---
@@ -86,6 +86,11 @@ type formDeliveryJob struct {
 	Connection string
 	// Tries is how many attempts the connector allows; 0 means the default.
 	Tries int
+	// Stored says the form kept the submission when the job was queued,
+	// so the job reads it again when it runs and skips one that was
+	// deleted or marked as spam since. A job queued without it (by an
+	// earlier version) delivers what it carries.
+	Stored bool
 	// Submission is the submission to deliver.
 	Submission deliverySubmission
 }
@@ -125,7 +130,8 @@ func (j formDeliveryJob) JobOptions() queue.Options {
 }
 
 // Handle delivers the submission. A connection or form that was deleted
-// since the job was queued is skipped. A failure the connector marks
+// since the job was queued is skipped, and so is a stored submission that
+// was deleted or marked as spam since. A failure the connector marks
 // permanent, and one that no retry can fix (the connection's settings are
 // invalid, its connector is gone), fails the job without another attempt.
 func (j formDeliveryJob) Handle(ctx context.Context) error {
@@ -138,6 +144,11 @@ func (j formDeliveryJob) Handle(ctx context.Context) error {
 	}
 	if err != nil {
 		return err
+	}
+	if j.Stored {
+		if skip, err := c.deliveryWithdrawn(ctx, sub); skip || err != nil {
+			return err
+		}
 	}
 	conn, d, err := c.PrepareDelivery(form, j.Connector, j.Connection, sub, attemptNumber(ctx))
 	if errors.Is(err, ErrConnectionGone) {
@@ -161,6 +172,28 @@ func (j formDeliveryJob) Handle(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// deliveryWithdrawn reports whether a stored submission that a job carries
+// is no longer to be delivered: it was deleted (by hand, or by the prune
+// past the form's retention_days) or marked as spam after it was queued.
+// The job carries the submission's values as they were sent, which it
+// delivers; only the stored submission's being there, and its status, are
+// read again.
+func (c *CMS) deliveryWithdrawn(ctx context.Context, sub *content.Submission) (bool, error) {
+	repo, err := c.SubmissionStore()
+	if err != nil {
+		return false, err
+	}
+	stored, err := repo.Find(ctx, sub.Form, sub.ID)
+	if errors.Is(err, storage.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	return stored.Spam(), nil
 }
 
 // Failed records a delivery that failed for good, naming the form, the
@@ -232,7 +265,7 @@ func (c *CMS) queueDelivery(ctx context.Context, form *content.Form, handle, id 
 	if err != nil {
 		return err
 	}
-	job := formDeliveryJob{Form: form.Handle, Connector: handle, Connection: id, Tries: connectorAttempts(conn), Submission: newDeliverySubmission(s)}
+	job := formDeliveryJob{Form: form.Handle, Connector: handle, Connection: id, Tries: connectorAttempts(conn), Stored: form.Stores(), Submission: newDeliverySubmission(s)}
 	defer func() {
 		// A context without an application has no queue: deliver at once.
 		if r := recover(); r != nil {
