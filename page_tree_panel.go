@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 type pageTreeRow struct {
@@ -58,6 +59,7 @@ func (c *CMS) pageTreeEdit(r *web.Request) *web.Response {
 	}
 	return c.render(r, &PanelPage{Component: "PageTrees/Edit", Props: inertia.Props{
 		"collection": collectionJSON(col), "items": rows(tree.Items), "can_edit": c.Can(r, EntryAbility(content.ActionEdit, col.Handle)),
+		"live_version": storage.PageTreeVersion(tree),
 	}})
 }
 
@@ -73,14 +75,18 @@ func (c *CMS) pageTreeSave(r *web.Request) *web.Response {
 		return c.PanelFailure(r, err)
 	}
 	var body struct {
-		Items []content.PageTreeItem `json:"items"`
+		Version string                 `json:"version"`
+		Items   []content.PageTreeItem `json:"items"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || body.Items == nil {
 		return web.Abortf(http.StatusBadRequest, "Send one page tree with an items array.")
 	}
-	if err := c.SavePageTree(r, &content.PageTree{Collection: col.Handle, Items: body.Items}); err != nil {
+	if err := c.SavePageTree(WithExpectedVersion(r, body.Version), &content.PageTree{Collection: col.Handle, Items: body.Items}); err != nil {
+		if errors.Is(err, ErrVersionConflict) {
+			return panelConflict(r)
+		}
 		if cfg, ok := errors.AsType[*content.ConfigError](err); ok {
 			var invalid validation.Errors
 			invalid.Add("items", strings.Join(cfg.Problems, " "))

@@ -19,10 +19,14 @@ func TestNavigationPanel(t *testing.T) {
 	client.PostBody(base, "application/json", jsonBody(t, m)).AssertRedirect(base + "/main/edit")
 	client.From(base+"/create").PostBody(base, "application/json", jsonBody(t, m)).AssertRedirectBackWithErrors("handle")
 	client.Get(base+"/main/edit").AssertOK().AssertInertia("Navigation/Edit").AssertProp("menu.items.0.children.0.entry", e.ID).AssertProp("entries.0.id", e.ID).AssertProp("entries.0.title", "Hello")
+	version := client.Get(base + "/main/edit").Prop[string]("live_version")
+	update := func() []byte {
+		return jsonBody(t, map[string]any{"version": version, "handle": m.Handle, "title": m.Title, "items": m.Items})
+	}
 	m.Items[0].URL = "javascript:void(0)"
-	client.From(base+"/main/edit").PutBody(base+"/main", "application/json", jsonBody(t, m)).AssertRedirectBackWithErrors("items")
+	client.From(base+"/main/edit").PutBody(base+"/main", "application/json", update()).AssertRedirectBackWithErrors("items")
 	m.Items[0].URL = "/updated"
-	client.PutBody(base+"/main", "application/json", jsonBody(t, m)).AssertRedirect(base + "/main/edit")
+	client.PutBody(base+"/main", "application/json", update()).AssertRedirect(base + "/main/edit")
 	got, err := s.cms.Navigation(s.ctx(), "main")
 	if err != nil || got.Items[0].URL != "/updated" {
 		t.Fatalf("updated menu = %v, %v", got, err)

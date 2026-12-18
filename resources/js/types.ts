@@ -351,6 +351,8 @@ export type Term = {
 };
 
 export type TermsEditProps = SharedProps & {
+    /** The term's version, sent back with a save; empty while creating. */
+    live_version: string;
     taxonomy: Taxonomy;
     blueprint: Blueprint;
     term: Term | null;
@@ -361,7 +363,7 @@ export type TermsEditProps = SharedProps & {
 };
 
 /** The JSON body of POST /taxonomies/{taxonomy} and PUT /taxonomies/{taxonomy}/{term}. */
-export type TermPayload = { slug?: string; title: string; data: Record<string, unknown> };
+export type TermPayload = { version?: string; slug?: string; title: string; data: Record<string, unknown> };
 
 /** A term as a terms field shows it. */
 export type TermOption = { slug: string; title: string; count?: number; stored?: boolean };

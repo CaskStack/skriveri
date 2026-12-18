@@ -2,6 +2,7 @@ import { useForm, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { entriesApi } from '../../lib/entries';
 import { Dialog } from '../../components/Dialog';
+import { VersionReview } from '../../components/VersionReview';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { useAutoSlug } from '../../fields/useAutoSlug';
@@ -13,6 +14,8 @@ import type { SharedProps } from '../../types';
 
 type EditProps = SharedProps & {
     menu: { handle: string; title: string; items: MenuItem[] };
+    /** The saved menu's version, sent back with a save; empty while creating. */
+    live_version: string;
     creating: boolean;
     can_edit: boolean;
     can_delete: boolean;
@@ -21,10 +24,16 @@ type EditProps = SharedProps & {
 
 export default function NavigationEdit() {
     const props = usePage<EditProps>().props;
-    return <Editor key={JSON.stringify(props.menu)} {...props} />;
+    // Keyed by menu only: after a version conflict the page keeps the
+    // editor's state while its props bring the newer menu to compare.
+    return <Editor key={(props.creating ? 'new:' : 'menu:') + props.menu.handle} {...props} />;
 }
 
-function Editor({ skriveri, nav, menu, creating, can_edit, can_delete, entries }: EditProps) {
+type MenuSnapshot = { data: { title: string; items: MenuItem[] } };
+
+const reviewLabels = { 'data.title': 'Title', 'data.items': 'Links' };
+
+function Editor({ skriveri, nav, menu, live_version: latest, creating, can_edit, can_delete, entries }: EditProps) {
     const base = skriveri.path;
     const indexUrl = cpUrl(base, 'navigation');
     const menuUrl = cpUrl(base, 'navigation', menu.handle);
@@ -46,6 +55,13 @@ function Editor({ skriveri, nav, menu, creating, can_edit, can_delete, entries }
     const [baseline, setBaseline] = useState(snapshot);
     const dirty = snapshot !== baseline;
     const editable = creating || can_edit;
+    // The menu as this editor started from it, to compare with a newer save.
+    // Both sides go through the rows, so the same link compares equal.
+    const saved: MenuSnapshot = { data: { title: menu.title, items: itemsFrom(rowsFrom(menu.items ?? []), true) } };
+    const [started, setStarted] = useState({ version: latest, menu: saved });
+    const reviewing = !creating && started.version !== latest;
+    const mine: MenuSnapshot = { data: { title: title.trim(), items: itemsFrom(rows, true) } };
+    const shown = Object.entries(errors).filter(([key]) => !reviewing || key !== 'version_conflict');
     const [picked, setPicked] = useState<Record<string, string>>({});
     const targets = new Map([...entries.map((entry) => [entry.id, entry.title || entry.slug] as const), ...Object.entries(picked)]);
     const name = (row: MenuRow) => row.label || (row.target === 'entry' ? targets.get(row.entry) : row.url) || 'New link';
@@ -58,7 +74,7 @@ function Editor({ skriveri, nav, menu, creating, can_edit, can_delete, entries }
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        if (!editable || form.processing) return;
+        if (!editable || form.processing || reviewing) return;
         setSubmitted(true);
         const invalid = rows.find(problem);
         if (invalid) {
@@ -66,7 +82,7 @@ function Editor({ skriveri, nav, menu, creating, can_edit, can_delete, entries }
             focus(invalid.id, 'error');
             return;
         }
-        form.transform(() => ({ handle, title: title.trim(), items: itemsFrom(rows) }));
+        form.transform(() => ({ ...(creating ? {} : { version: started.version }), handle, title: title.trim(), items: itemsFrom(rows) }));
         const options = {
             preserveState: 'errors' as const,
             onSuccess: () => setBaseline(snapshot),
@@ -111,15 +127,32 @@ function Editor({ skriveri, nav, menu, creating, can_edit, can_delete, entries }
             breadcrumbs={[{ label: 'Navigation', href: indexUrl }, { label: heading }]}
             meta={dirty && <span className="text-xs text-muted">Unsaved changes</span>}
             actions={editable && (
-                <button form="menu-editor" type="submit" className="sk-btn sk-btn-primary" disabled={form.processing}>
+                <button form="menu-editor" type="submit" className="sk-btn sk-btn-primary" disabled={form.processing || reviewing}>
                     {form.processing ? 'Saving…' : creating ? 'Create menu' : 'Save menu'}
                 </button>
             )}
         >
             <form id="menu-editor" onSubmit={submit}>
-                {Object.keys(errors).length > 0 && (
+                {reviewing && editable && (
+                    <VersionReview key={latest} original={started.menu} current={saved} mine={mine} labels={reviewLabels}
+                        onApply={(merged) => {
+                            setTitle(merged.data.title || menu.handle);
+                            // Keep the rows themselves where they are the editor's, so
+                            // nothing typed is reformatted.
+                            if (merged.data.items !== mine.data.items) {
+                                const next = rowsFrom(merged.data.items);
+                                nextId.current = next.length;
+                                setRows(next);
+                                setOpen(null);
+                            }
+                            setStarted({ version: latest, menu: saved });
+                            setBaseline(JSON.stringify([menu.title || menu.handle, handle, rowsFrom(saved.data.items)]));
+                            form.clearErrors();
+                        }} />
+                )}
+                {shown.length > 0 && (
                     <div ref={summary} role="alert" tabIndex={-1} className="mb-4 text-sm text-danger">
-                        {Object.entries(errors).map(([key, message]) => <p key={key}>{message}</p>)}
+                        {shown.map(([key, message]) => <p key={key}>{message}</p>)}
                     </div>
                 )}
                 <fieldset disabled={form.processing} className="min-w-0 space-y-6">
