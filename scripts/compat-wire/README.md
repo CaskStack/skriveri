@@ -7,7 +7,7 @@ Run `go test -race -count=1 -run '^TestWireCompatibility$' .` from the repositor
 - The CLI entry response gained an opaque `version`. Keep it with your edit.
 - Writable MCP schemas for `update_entry`, `patch_entry`, `update_global` and `patch_global` now require `if_version`. Fetch the current record first and reconcile conflicts before retrying. See [content integrity](../../docs/content-integrity.md).
 - `delete_entry`, `restore_revision`, `save_term`, `rename_term`, `delete_term`, `save_navigation`, `save_page_tree`, `move_page`, `save_form` and `set_asset_metadata` take an optional `if_version`, so their schema digests changed. Calls without it behave as before. The reads they pair with return a `version` (see [version preconditions](../../docs/agents.md#version-preconditions)).
-- The sampled HTTP responses and error envelopes are unchanged. Both releases expose 22 tools in read-only mode and 51 in writable mode. The read-only session also rejects a direct call to `create_entry`.
+- The sampled HTTP responses and error envelopes are unchanged. v0.12.0 exposes 22 tools in read-only mode and 51 in writable mode; the candidate adds the read tool `get_term` to both, so 23 and 52. `TaxonomyService` gains no method: `get_term` rides on the new optional `mcp.TermReader`. The read-only session also rejects a direct call to `create_entry`.
 
 The test normalizes generated IDs, timestamps and version tokens after validating them. It records SHA-256 of the Go JSON encoding of each tool’s input and output schema pair. Changes to descriptions inside a schema can change the digest. Review the schema before classifying a difference. Tool descriptions outside schemas and the server’s own release number are excluded.
 

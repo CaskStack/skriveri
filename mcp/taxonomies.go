@@ -17,6 +17,7 @@ import (
 const (
 	ToolListTaxonomies = "list_taxonomies"
 	ToolListTerms      = "list_terms"
+	ToolGetTerm        = "get_term"
 	ToolSaveTerm       = "save_term"
 	ToolRenameTerm     = "rename_term"
 	ToolDeleteTerm     = "delete_term"
@@ -67,6 +68,20 @@ type TaxonomyService interface {
 	DeleteTermJSON(ctx context.Context, taxonomy, slug string, removeFromEntries bool) (map[string]any, error)
 }
 
+// TermReader is the optional part of the service layer behind get_term.
+// It is a separate interface so that TaxonomyService, which others
+// implement, gains no method. When the Service given to [NewServer]
+// implements it as well as TaxonomyService, as (*skriveri.CMS).MCPService
+// does, the server has the tool get_term, in read-only mode too.
+type TermReader interface {
+	// GetTermJSON returns one term without saving it, in the shape of
+	// SaveTermJSON's result: {taxonomy, slug, title, data, count,
+	// created_at, updated_at, version}. A term that entries use but that
+	// has no stored data has empty data and null timestamps. A term with
+	// neither is an error matching storage.ErrNotFound, of kind "term".
+	GetTermJSON(ctx context.Context, taxonomy, slug string) (map[string]any, error)
+}
+
 // TermExistsError is the error of a rename onto a slug another term has.
 type TermExistsError struct {
 	Taxonomy, From, To string
@@ -102,6 +117,18 @@ func (t *tools) registerTaxonomies(add func(*sdk.Tool, handler), readOnly bool) 
 		}, "taxonomy"),
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no},
 	}, t.listTerms)
+	if _, ok := t.svc.(TermReader); ok {
+		add(&sdk.Tool{
+			Name:        ToolGetTerm,
+			Title:       "Get a term",
+			Description: "Read one term without changing it: slug, title, data (the fields of its taxonomy's blueprint), count (entries of every status that use it), created_at and updated_at (null when it has no stored data), and version, which if_version of save_term, rename_term, and delete_term takes. A term that entries use but that was never saved comes back with empty data. A slug nothing uses fails with term_not_found.",
+			InputSchema: objectSchema(map[string]any{
+				"taxonomy": prop("string", "The taxonomy's handle, such as \"tags\"; list_taxonomies lists them."),
+				"slug":     prop("string", "The term's slug, as list_terms gives it."),
+			}, "taxonomy", "slug"),
+			Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no},
+		}, t.getTerm)
+	}
 	if readOnly {
 		return
 	}
@@ -192,6 +219,28 @@ func (t *tools) listTerms(ctx context.Context, raw json.RawMessage) (*sdk.CallTo
 	terms, _ := out["terms"].([]map[string]any)
 
 	return success(fmt.Sprintf("%s of %v in taxonomy %q.", plural(len(terms), "term", "terms"), out["total"], args.Taxonomy), out), nil
+}
+
+func (t *tools) getTerm(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Taxonomy string `json:"taxonomy"`
+		Slug     string `json:"slug"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	if err := requireArg("taxonomy", args.Taxonomy, `"tags"`); err != nil {
+		return nil, err
+	}
+	if err := requireArg("slug", args.Slug, `"golang"`); err != nil {
+		return nil, err
+	}
+	term, err := t.svc.(TermReader).GetTermJSON(ctx, args.Taxonomy, args.Slug)
+	if err != nil {
+		return nil, err
+	}
+
+	return success(fmt.Sprintf("Term %q of taxonomy %q.", args.Slug, args.Taxonomy), map[string]any{"term": term}), nil
 }
 
 // intArg reads an integer argument from lo to hi (no upper bound when hi

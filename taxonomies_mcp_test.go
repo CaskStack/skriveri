@@ -185,3 +185,28 @@ func TestTheTaxonomyToolsFollowTheRoleAndReadOnly(t *testing.T) {
 		t.Errorf("read-only lacks the read tools: %s", res.Body)
 	}
 }
+
+// get_term reads one term without saving it: a stored one with its data
+// and version, an implicit one with its count, and none as an error.
+func TestGetTermReadsATermWithoutSavingIt(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := mcpTaxonomySite(t, "", append([]laraveltest.Option{laraveltest.Env(map[string]string{"SKRIVERI_MCP_READONLY": "true"})}, driver...)...)
+		s.tagged(t, "blog", "first", "", time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC), "golang")
+
+		got, isErr := mcpCall(t, s, "get_term", map[string]any{"taxonomy": "tags", "slug": "golang"})
+		term, _ := got["term"].(map[string]any)
+		if isErr || term["slug"] != "golang" || term["count"] != float64(1) || term["version"] == nil {
+			t.Fatalf("get_term = %v", got)
+		}
+		list, _ := mcpCall(t, s, "list_terms", map[string]any{"taxonomy": "tags"})
+		listed := list["terms"].([]any)[0].(map[string]any)
+		if listed["stored"] != false || listed["version"] != term["version"] {
+			t.Errorf("get_term stored the term or gave another version: %v, %v", listed, term)
+		}
+		got, isErr = mcpCall(t, s, "get_term", map[string]any{"taxonomy": "tags", "slug": "never-used"})
+		if !isErr || got["code"] != "term_not_found" {
+			t.Errorf("get_term of a missing term = %v", got)
+		}
+	})
+}
