@@ -78,6 +78,9 @@ jobs:
       SKRIVERI_TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:5432/skriveri_test
       SKRIVERI_TEST_MYSQL_URL: mysql://root@127.0.0.1:3306/skriveri_test
       SKRIVERI_TEST_MARIADB_URL: mariadb://root@127.0.0.1:3307/skriveri_test
+      # The form browser test fails, instead of skipping, without Playwright.
+      SKRIVERI_REQUIRE_BROWSER: "1"
+      NODE_PATH: ${{ github.workspace }}/.playwright/node_modules
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,6 +88,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium for the form browser test
+        run: |
+          npm install --prefix .playwright --no-save --no-package-lock playwright@1.63.0
+          .playwright/node_modules/.bin/playwright install --with-deps chromium
       - name: Go files are formatted
         run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - run: go vet ./...

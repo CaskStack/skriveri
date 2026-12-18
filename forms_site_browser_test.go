@@ -110,14 +110,19 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); }
 // TestTheFormWorksInARealBrowser loads rendered forms in Chromium, through
 // Playwright, and checks the script: conditions, the ranking, the stars, and
 // a submission, over a real HTTP server. It is skipped where Node or
-// Playwright is not installed.
+// Playwright is not installed, unless SKRIVERI_REQUIRE_BROWSER is set (CI sets
+// it), when that is a failure.
 func TestTheFormWorksInARealBrowser(t *testing.T) {
+	missing := t.Skipf
+	if os.Getenv("SKRIVERI_REQUIRE_BROWSER") != "" {
+		missing = t.Fatalf
+	}
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not installed")
+		missing("node is not installed")
 	}
 	if out, err := exec.Command(node, "-e", "require('playwright')").CombinedOutput(); err != nil {
-		t.Skipf("playwright is not installed: %s", bytes.TrimSpace(out))
+		missing("playwright is not installed: %s", bytes.TrimSpace(out))
 	}
 	s := newPageSite(t, formOptions{noContact: true, forms: map[string]string{"browser.yaml": browserYAML}})
 
