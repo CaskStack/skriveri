@@ -12,6 +12,7 @@ permissions:
 jobs:
   compatibility:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -35,6 +36,7 @@ jobs:
 
   go:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       # The database driver's tests run on PostgreSQL, MySQL, and MariaDB
       # as well as SQLite.
@@ -135,6 +137,7 @@ jobs:
 
   control-panel:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: resources
@@ -165,6 +168,7 @@ jobs:
 
   example:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: example
@@ -182,6 +186,7 @@ jobs:
 
   starter:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: starter
