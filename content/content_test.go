@@ -328,17 +328,17 @@ func TestJSONSchema(t *testing.T) {
 			t.Errorf("%s:\n got %s\nwant %s", field, b, want)
 		}
 	}
-	check("title", `{"description":"The headline. Must be a single line of text of at most 10 characters.","maxLength":10,"pattern":"^[^\\r\\n]*$","title":"Title","type":"string"}`)
+	check("title", `{"description":"The headline. Must be a single line of text of at most 10 characters.","maxLength":10,"minLength":1,"pattern":"^[^\\r\\n]*$","title":"Title","type":"string"}`)
 	check("body", `{"contentMediaType":"text/markdown","description":"Must be a Markdown string.","type":"string"}`)
 	check("featured", `{"description":"Must be true or false.","type":"boolean"}`)
-	check("category", `{"description":"Must be one of \"news\", \"tips\".","enum":["news","tips"],"type":"string"}`)
+	check("category", `{"description":"Must be one of \"news\", \"tips\".","enum":["news","tips"],"minLength":1,"type":"string"}`)
 	check("tags", `{"description":"Must be a list of distinct values, each one of \"a\", \"b\".","items":{"enum":["a","b"],"type":"string"},"maxItems":2,"type":"array","uniqueItems":true}`)
 	check("day", `{"description":"Must be a date in YYYY-MM-DD form, such as \"2024-05-01\".","format":"date","type":"string"}`)
 	check("at", `{"description":"Must be a date and time in RFC 3339 form, such as \"2024-05-01T14:30:00Z\".","format":"date-time","type":"string"}`)
 	check("count", `{"description":"Must be a whole number, such as 42, from 0 to 10.","maximum":10,"minimum":0,"type":"integer"}`)
 	check("handle", `{"description":"Must be a slug of lowercase letters and digits separated by single hyphens, such as \"my-first-post\".","maxLength":200,"pattern":"^[a-z0-9]+(?:-[a-z0-9]+)*$","type":"string"}`)
 	check("related", `{"description":"Must be a list of distinct entry IDs (26-character ULIDs such as \"01HZY3N7Q8V9W0X1Y2Z3A4B5C6\") from collection \"blog\".","items":{"pattern":"^[0-9A-HJKMNP-TV-Z]{26}$","type":"string"},"maxItems":2,"type":"array","uniqueItems":true}`)
-	check("images", `{"description":"Must be a list of distinct asset paths relative to the assets directory, such as [\"images/cover.jpg\"].","items":{"minLength":1,"type":"string"},"type":"array","uniqueItems":true}`)
+	check("images", `{"description":"Must be a list of distinct asset paths relative to the assets directory, such as [\"images/cover.jpg\"].","items":{"minLength":1,"pattern":"^(?:(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)/)*(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)$","type":"string"},"type":"array","uniqueItems":true}`)
 
 	empty := (&content.Blueprint{Handle: "e"}).JSONSchema(content.NewFieldTypes())
 	if b, _ := json.Marshal(empty); string(b) != `{"$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"properties":{},"required":[],"type":"object"}` {

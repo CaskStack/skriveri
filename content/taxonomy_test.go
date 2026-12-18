@@ -67,7 +67,7 @@ func TestTermsFieldSchemaAndConfig(t *testing.T) {
 	f := termsField(map[string]any{"taxonomy": "tags", "max_items": 3})
 	s := ft.Schema(f)
 	items, _ := s["items"].(map[string]any)
-	if s["type"] != "array" || items["type"] != "string" || items["pattern"] == nil || s["uniqueItems"] != true || s["maxItems"] != int64(3) {
+	if s["type"] != "array" || items["type"] != "string" || items["pattern"] != nil || s["uniqueItems"] != true || s["maxItems"] != int64(3) {
 		t.Errorf("Schema = %#v", s)
 	}
 	d := ft.Describe(f)

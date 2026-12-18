@@ -377,7 +377,7 @@ func (t termsType) Normalize(f Field, v any) (any, error) {
 func (termsType) Schema(f Field) map[string]any {
 	s := map[string]any{
 		"type":        "array",
-		"items":       map[string]any{"type": "string", "pattern": `^[a-z0-9]+(?:-[a-z0-9]+)*$`, "maxLength": 200},
+		"items":       map[string]any{"type": "string", "minLength": 1},
 		"uniqueItems": true,
 	}
 	if max, ok := configInt(f, "max_items"); ok {

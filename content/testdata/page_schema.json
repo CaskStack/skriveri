@@ -8,6 +8,7 @@
       "properties": {
         "city": {
           "description": "Must be a single line of text.",
+          "minLength": 1,
           "pattern": "^[^\\r\\n]*$",
           "type": "string"
         },
@@ -33,6 +34,7 @@
               "body": {
                 "contentMediaType": "text/markdown",
                 "description": "Must be a Markdown string.",
+                "minLength": 1,
                 "type": "string"
               },
               "enabled": {
@@ -67,6 +69,7 @@
                 "description": "Must be a list of distinct asset paths relative to the assets directory, such as [\"images/cover.jpg\"].",
                 "items": {
                   "minLength": 1,
+                  "pattern": "^(?:(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)/)*(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)$",
                   "type": "string"
                 },
                 "maxItems": 1,
@@ -119,6 +122,7 @@
         "properties": {
           "actor": {
             "description": "Must be a single line of text.",
+            "minLength": 1,
             "pattern": "^[^\\r\\n]*$",
             "type": "string"
           },
@@ -138,6 +142,7 @@
     },
     "title": {
       "description": "Must be a single line of text.",
+      "minLength": 1,
       "pattern": "^[^\\r\\n]*$",
       "type": "string"
     }
