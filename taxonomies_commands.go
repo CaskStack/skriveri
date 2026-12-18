@@ -200,7 +200,9 @@ func (cmd *termsCommand) run(ctx context.Context, con *console.Console) error {
 		return writeJSON(con, out)
 	}
 	if len(list) == 0 {
-		if cmd.search != "" {
+		if total > 0 {
+			con.Infof("No terms of %s are left past offset %d; it has %d.", con.Args[0], cmd.offset, total)
+		} else if cmd.search != "" {
 			con.Infof("No terms of %s match %q.", con.Args[0], cmd.search)
 		} else {
 			con.Infof("Taxonomy %s has no terms yet. Entries add terms as they use them.", con.Args[0])

@@ -146,6 +146,10 @@ func (cmd *entriesCommand) run(ctx context.Context, con *console.Console) error 
 		return writeJSON(con, list)
 	}
 	if len(entries) == 0 {
+		if total > 0 {
+			con.Infof("No entries are left past offset %d; %d match.", cmd.offset, total)
+			return nil
+		}
 		con.Info("No entries match.")
 		return nil
 	}

@@ -184,7 +184,8 @@ func (t *tools) listAssets(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 	}
 	folders, _ := out["folders"].([]map[string]any)
 	assets, _ := out["assets"].([]map[string]any)
-	out["total"] = len(assets)
+	total := len(assets)
+	out["total"] = total
 	offset = min(offset, len(assets))
 	assets = assets[offset:]
 	if limit > 0 && limit < len(assets) {
@@ -199,7 +200,12 @@ func (t *tools) listAssets(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 		where = fmt.Sprintf("folder %q", args.Dir)
 	}
 
-	return success(fmt.Sprintf("%s holds %s and %s.", strings.ToUpper(where[:1])+where[1:], plural(len(folders), "folder", "folders"), plural(len(assets), "file", "files")), out), nil
+	text := fmt.Sprintf("%s holds %s and %s.", strings.ToUpper(where[:1])+where[1:], plural(len(folders), "folder", "folders"), plural(total, "file", "files"))
+	if len(assets) < total {
+		text += fmt.Sprintf(" Showing %d from offset %d.", len(assets), offset)
+	}
+
+	return success(text, out), nil
 }
 
 func (t *tools) listAssetReferences(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {

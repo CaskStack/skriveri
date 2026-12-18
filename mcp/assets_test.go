@@ -172,6 +172,10 @@ func TestListAssetsPagesAFolder(t *testing.T) {
 	if out["total"] != float64(3) || len(out["assets"].([]any)) != 2 || out["limit"] != float64(2) || out["offset"] != float64(1) {
 		t.Fatalf("paged = %v", out)
 	}
+	res, _ := a.call(mcp.ToolListAssets, map[string]any{"limit": 2})
+	if !strings.Contains(text(res), "3 files") || !strings.Contains(text(res), "Showing 2 from offset 0") {
+		t.Errorf("paged text = %q", text(res))
+	}
 	out = a.ok(mcp.ToolListAssets, map[string]any{"offset": 9})
 	if len(out["assets"].([]any)) != 0 || out["total"] != float64(3) {
 		t.Fatalf("past the end = %v", out)

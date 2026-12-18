@@ -38,6 +38,7 @@ func TestTheTaxonomyCommands(t *testing.T) {
 	if pg, _ := tpage["pagination"].(map[string]any); pg["total"] != float64(3) || pg["offset"] != float64(2) || len(tpage["terms"].([]any)) != 1 {
 		t.Errorf("terms page = %v", tpage)
 	}
+	s.Command("skriveri:terms tags --offset=9").AssertSuccessful().AssertErrorOutputContains("left past offset 9")
 	s.Command("skriveri:terms tags --offset=-1").AssertExitCode(2)
 	terms = decode[[]map[string]any](t, s.Command("skriveri:terms tags --search=GO --limit=1 --json").AssertSuccessful())
 	if len(terms) != 1 || terms[0]["slug"] != "go" || terms[0]["title"] != "Go" || terms[0]["stored"] != true {
