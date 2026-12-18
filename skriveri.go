@@ -308,6 +308,10 @@ type CMS struct {
 	// pageTreeMu serialises tree edits with deletion of pages.
 	pageTreeMu sync.Mutex
 
+	// formMu serialises a form save's version check with its write, and
+	// with a form's deletion.
+	formMu sync.Mutex
+
 	// site is the public site's state; see site.go.
 	site *siteState
 

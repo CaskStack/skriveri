@@ -7,6 +7,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // Page tree tool names.
@@ -36,7 +37,7 @@ func (t *tools) registerPageTree(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolGetPageTree,
 		Title:       "Get a page tree",
-		Description: "Read the collection's ordered tree of entry IDs on this site. Each item has an entry and optional children.",
+		Description: "Read the collection's ordered tree of entry IDs on this site. Each item has an entry and optional children. Returns the tree and its version, which save_page_tree and move_page take as if_version.",
 		InputSchema: objectSchema(map[string]any{"collection": collection()}, "collection"),
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no},
 	}, func(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
@@ -53,7 +54,7 @@ func (t *tools) registerPageTree(add func(*sdk.Tool, handler), readOnly bool) {
 		if err != nil {
 			return nil, err
 		}
-		return success("Page tree for "+args.Collection+".", map[string]any{"tree": tree}), nil
+		return success("Page tree for "+args.Collection+".", map[string]any{"tree": tree, "version": storage.PageTreeVersion(tree)}), nil
 	})
 	if readOnly {
 		return
@@ -61,7 +62,7 @@ func (t *tools) registerPageTree(add func(*sdk.Tool, handler), readOnly bool) {
 	items := func() map[string]any {
 		return map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/page"}}
 	}
-	input := objectSchema(map[string]any{"collection": collection(), "items": items()}, "collection", "items")
+	input := objectSchema(map[string]any{"collection": collection(), "items": items(), "if_version": ifVersionProp("get_page_tree")}, "collection", "items")
 	input["$defs"] = map[string]any{"page": objectSchema(map[string]any{
 		"entry":    prop("string", "An entry ID on this site in the selected collection."),
 		"children": items(),
@@ -76,6 +77,7 @@ func (t *tools) registerPageTree(add func(*sdk.Tool, handler), readOnly bool) {
 		var args struct {
 			Collection string                 `json:"collection"`
 			Items      []content.PageTreeItem `json:"items"`
+			IfVersion  *string                `json:"if_version"`
 		}
 		if err := decode(raw, &args); err != nil {
 			return nil, err
@@ -86,11 +88,19 @@ func (t *tools) registerPageTree(add func(*sdk.Tool, handler), readOnly bool) {
 		if args.Items == nil {
 			return nil, invalidArgs("items", "Provide the complete items array from get_page_tree.")
 		}
+		ctx, err := withIfVersion(ctx, args.IfVersion, "get_page_tree")
+		if err != nil {
+			return nil, err
+		}
 		tree := &content.PageTree{Collection: args.Collection, Items: args.Items}
 		if err := svc.SavePageTree(ctx, tree); err != nil {
 			return nil, err
 		}
-		return success("Saved the page tree for "+args.Collection+".", map[string]any{"tree": tree}), nil
+		version, err := pageTreeVersion(storage.WithoutExpectedVersion(ctx), svc, args.Collection)
+		if err != nil {
+			return nil, err
+		}
+		return success("Saved the page tree for "+args.Collection+".", map[string]any{"tree": tree, "version": version}), nil
 	})
 	add(&sdk.Tool{
 		Name:        ToolMovePage,
@@ -101,14 +111,16 @@ func (t *tools) registerPageTree(add func(*sdk.Tool, handler), readOnly bool) {
 			"entry":      prop("string", "Entry ID of the page to move."),
 			"parent":     prop("string", "Entry ID of the new parent, or an empty string for the root."),
 			"index":      map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based position among siblings after removing the moving page."},
+			"if_version": ifVersionProp("get_page_tree or the move_page before it"),
 		}, "collection", "entry", "index"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 	}, func(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 		var args struct {
-			Collection string `json:"collection"`
-			Entry      string `json:"entry"`
-			Parent     string `json:"parent"`
-			Index      *int   `json:"index"`
+			Collection string  `json:"collection"`
+			Entry      string  `json:"entry"`
+			Parent     string  `json:"parent"`
+			Index      *int    `json:"index"`
+			IfVersion  *string `json:"if_version"`
 		}
 		if err := decode(raw, &args); err != nil {
 			return nil, err
@@ -122,9 +134,27 @@ func (t *tools) registerPageTree(add func(*sdk.Tool, handler), readOnly bool) {
 		if args.Index == nil || *args.Index < 0 {
 			return nil, invalidArgs("index", "Provide a nonnegative position starting at 0.")
 		}
+		ctx, err := withIfVersion(ctx, args.IfVersion, "get_page_tree")
+		if err != nil {
+			return nil, err
+		}
 		if err := svc.MovePage(ctx, args.Collection, args.Entry, args.Parent, *args.Index); err != nil {
 			return nil, err
 		}
-		return success("Moved page "+args.Entry+".", map[string]any{"moved": args.Entry}), nil
+		version, err := pageTreeVersion(storage.WithoutExpectedVersion(ctx), svc, args.Collection)
+		if err != nil {
+			return nil, err
+		}
+		return success("Moved page "+args.Entry+".", map[string]any{"moved": args.Entry, "version": version}), nil
 	})
+}
+
+// pageTreeVersion reads a tree again after a write, for the version of
+// what was saved, as get_page_tree gives it.
+func pageTreeVersion(ctx context.Context, svc PageTreeService, collection string) (string, error) {
+	tree, err := svc.PageTree(ctx, collection)
+	if err != nil {
+		return "", err
+	}
+	return storage.PageTreeVersion(tree), nil
 }

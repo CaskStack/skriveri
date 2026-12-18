@@ -106,8 +106,9 @@ func (t *tools) registerRevisions(add func(*sdk.Tool, handler), readOnly bool) {
 		Title:       "Restore a revision",
 		Description: "Make a revision the current version of its entry or global set again. It is saved as an edit is: validated with the current blueprint (validation_failed when it no longer fits), and needing the permissions that edit needs, including publish for a published entry. Values of fields the blueprint no longer has are dropped and listed in dropped. Restoring a deleted entry's revision creates the entry again with its ID; it fails with slug_taken when another entry has its slug now. The restore is itself recorded, so it can be undone. Restore only when you are asked to, and say why in message.",
 		InputSchema: objectSchema(map[string]any{
-			"id":      prop("string", "The revision's ID, from list_revisions."),
-			"message": prop("string", "Why you are restoring this version, for the history. Without it, the history names the revision restored."),
+			"id":         prop("string", "The revision's ID, from list_revisions."),
+			"if_version": ifVersionProp("get_entry or get_global, of the entry or global set as it is now (leave it out to restore a deleted entry)"),
+			"message":    prop("string", "Why you are restoring this version, for the history. Without it, the history names the revision restored."),
 		}, "id"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 	}, t.restoreRevision)
@@ -192,13 +193,18 @@ func (t *tools) getRevision(ctx context.Context, raw json.RawMessage) (*sdk.Call
 
 func (t *tools) restoreRevision(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		ID      string `json:"id"`
-		Message string `json:"message"`
+		ID        string  `json:"id"`
+		IfVersion *string `json:"if_version"`
+		Message   string  `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
 	}
 	if err := requireArg("id", args.ID, `"01JBX5Q1N7M3G6T2C8V4W9Y0Z1"`); err != nil {
+		return nil, err
+	}
+	ctx, err := withIfVersion(ctx, args.IfVersion, "get_entry or get_global")
+	if err != nil {
 		return nil, err
 	}
 	out, err := t.svc.(RevisionService).RestoreRevisionJSON(t.withMessage(ctx, args.Message), args.ID)

@@ -7,12 +7,16 @@ import (
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/mcp"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // The taxonomy tools' half of mcpService: it implements
 // mcp.TaxonomyService with the service layer's term methods.
 
-var _ mcp.TaxonomyService = mcpService{}
+var (
+	_ mcp.TaxonomyService = mcpService{}
+	_ mcp.TermReader      = mcpService{}
+)
 
 func (s mcpService) ListTaxonomiesJSON(ctx context.Context) ([]map[string]any, error) {
 	all, err := s.CMS.Taxonomies(ctx)
@@ -46,6 +50,7 @@ func (s mcpService) ListTermsJSON(ctx context.Context, taxonomy, search string, 
 	terms := make([]map[string]any, len(list))
 	for i, sum := range list {
 		terms[i] = termSummaryJSON(sum)
+		terms[i]["version"] = sum.Version
 	}
 
 	return map[string]any{"taxonomy": taxonomy, "total": total, "terms": terms}, nil
@@ -79,6 +84,21 @@ func (s mcpService) SaveTermJSON(ctx context.Context, taxonomy, slug string, tit
 	if err != nil {
 		return nil, err
 	}
+	return s.termJSON(ctx, taxonomy, saved)
+}
+
+// GetTermJSON returns a term without saving it.
+func (s mcpService) GetTermJSON(ctx context.Context, taxonomy, slug string) (map[string]any, error) {
+	term, err := s.CMS.Term(ctx, taxonomy, slug)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.termJSON(ctx, taxonomy, term)
+}
+
+// termJSON is a term as get_term and save_term return it.
+func (s mcpService) termJSON(ctx context.Context, taxonomy string, saved *content.Term) (map[string]any, error) {
 	bp, err := s.CMS.TaxonomyBlueprint(ctx, taxonomy)
 	if err != nil {
 		return nil, err
@@ -88,14 +108,21 @@ func (s mcpService) SaveTermJSON(ctx context.Context, taxonomy, slug string, tit
 		return nil, err
 	}
 
+	// A term with no stored data has the version list_terms gives it.
+	version := storage.TermVersion(saved)
+	if saved.CreatedAt.IsZero() {
+		version = storage.TermVersion(nil)
+	}
+
 	return map[string]any{
 		"taxonomy":   taxonomy,
 		"slug":       saved.Slug,
 		"title":      saved.Title,
 		"data":       dataJSON(saved.Data, bp),
 		"count":      n,
-		"created_at": saved.CreatedAt.UTC().Format(time.RFC3339),
-		"updated_at": saved.UpdatedAt.UTC().Format(time.RFC3339),
+		"created_at": termTime(saved.CreatedAt),
+		"updated_at": termTime(saved.UpdatedAt),
+		"version":    version,
 	}, nil
 }
 
@@ -124,4 +151,14 @@ func (s mcpService) DeleteTermJSON(ctx context.Context, taxonomy, slug string, r
 	}
 
 	return map[string]any{"taxonomy": taxonomy, "deleted": slug, "entries": n}, nil
+}
+
+// termTime formats a term's timestamp, or null for a term with no stored
+// data, whose timestamps are zero.
+func termTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+
+	return t.UTC().Format(time.RFC3339)
 }

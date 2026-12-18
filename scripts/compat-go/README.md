@@ -31,6 +31,19 @@ Six more records, all additive, for a total of 2,128. Existing repository interf
 - `storage.SlugTakenError` adds `File`, set when an unreadable flat-file entry holds the slug; `ID` is then empty.
 - The MCP package adds `ToolRedeliverSubmission` and the `FormService.RedeliverSubmissionJSON` method. A custom `FormService` must add it.
 
+## Reading a single term over MCP
+
+Three more records, all additive. Existing repository interfaces and `TaxonomyService` keep their method sets.
+
+- The MCP package adds `ToolGetTerm` and the optional `TermReader` interface with its `GetTermJSON` method. The server offers `get_term` only when the taxonomy service also implements `TermReader`, so a custom `TaxonomyService` needs no change; add the method to expose the tool.
+
+## Version preconditions on the remaining write tools
+
+Six more records, all additive, for a total of 2,137. Existing repository interfaces keep their method sets.
+
+- The root package adds `AssetVersion`, the version of an asset's metadata for `WithExpectedVersion`, and `TermSummary.Version`.
+- Storage adds `NavigationVersion`, `PageTreeVersion`, `FormVersion` and `AssetMetadataVersion`, the fingerprints the service layer checks under its lock. See [agents](../../docs/agents.md).
+
 ## Reviewing a change
 
 Run `go run scripts/compat-go/snapshot.go /tmp/candidate.sha256 > /tmp/candidate.api` to inspect the candidate. For a new comparison, build the same executable with `go build -o /tmp/snapshot scripts/compat-go/snapshot.go`, run it in the baseline module with a separate digest path and capture stdout. Review `diff -U0 -L v0.12.0 -L candidate /tmp/baseline.api /tmp/candidate.api` before changing the candidate digest and difference together. Preserve the v0.12.0 digest. Document changes and migration steps during review.

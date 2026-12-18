@@ -237,18 +237,20 @@ func (t *tools) registerAssetEdits(add func(*sdk.Tool, handler)) {
 	add(&sdk.Tool{
 		Name:        ToolSetAssetMetadata,
 		Title:       "Set asset metadata",
-		Description: "Replace the asset's alt text and caption. Read list_assets first to retain existing values. Empty strings clear fields.",
+		Description: "Replace the asset's alt text and caption. Read list_assets first to retain existing values, and pass the asset's version as if_version. Empty strings clear fields.",
 		InputSchema: objectSchema(map[string]any{
-			"path":    path(),
-			"alt":     prop("string", "Alternative text for screen readers."),
-			"caption": prop("string", "Caption for display with the asset."),
+			"path":       path(),
+			"alt":        prop("string", "Alternative text for screen readers."),
+			"caption":    prop("string", "Caption for display with the asset."),
+			"if_version": ifVersionProp("list_assets"),
 		}, "path", "alt", "caption"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
 	}, func(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 		var args struct {
-			Path    string  `json:"path"`
-			Alt     *string `json:"alt"`
-			Caption *string `json:"caption"`
+			Path      string  `json:"path"`
+			Alt       *string `json:"alt"`
+			Caption   *string `json:"caption"`
+			IfVersion *string `json:"if_version"`
 		}
 		if err := decode(raw, &args); err != nil {
 			return nil, err
@@ -261,6 +263,10 @@ func (t *tools) registerAssetEdits(add func(*sdk.Tool, handler)) {
 		}
 		if args.Caption == nil {
 			return nil, invalidArgs("caption", "Provide a caption or an empty string to clear it.")
+		}
+		ctx, err := withIfVersion(ctx, args.IfVersion, "list_assets")
+		if err != nil {
+			return nil, err
 		}
 		asset, err := svc.SetAssetMetadataJSON(ctx, args.Path, *args.Alt, *args.Caption)
 		if err != nil {

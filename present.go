@@ -346,6 +346,7 @@ func assetJSON(a *Asset) map[string]any {
 		"mime":        a.MIME,
 		"kind":        a.Kind,
 		"modified_at": a.ModifiedAt.UTC().Format(time.RFC3339),
+		"version":     AssetVersion(a),
 	}
 	if a.Width > 0 && a.Height > 0 {
 		out["width"] = a.Width

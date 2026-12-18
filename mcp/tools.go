@@ -198,8 +198,9 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 			Title:       "Delete an entry",
 			Description: "Delete an entry. When its collection has revisions on, it can be restored with restore_revision (list_revisions lists a deleted entry's history by its ID); otherwise it is gone, unless the content is in Git. Prefer update_entry with status \"draft\" to unpublish an entry.",
 			InputSchema: objectSchema(map[string]any{
-				"id":      prop("string", "The entry's ID, a 26-character ULID."),
-				"message": messageProp("entry"),
+				"id":         prop("string", "The entry's ID, a 26-character ULID."),
+				"if_version": ifVersionProp("get_entry"),
+				"message":    messageProp("entry"),
 			}, "id"),
 			Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 		}, t.deleteEntry)
@@ -236,6 +237,24 @@ func (t *tools) register(server *sdk.Server, readOnly bool) {
 
 func versionProp() map[string]any {
 	return prop("string", "Pass the exact version from get_entry or get_global. On version_conflict read again and review intervening changes before retrying.")
+}
+
+// ifVersionProp describes the optional if_version of a write tool whose
+// version comes from source, such as "get_navigation".
+func ifVersionProp(source string) map[string]any {
+	return prop("string", "Optional: the version from "+source+". Pass it to change only what you read: when someone changed it since, nothing is saved and the call fails with version_conflict, so read again, reconcile the changes, and retry with the new version.")
+}
+
+// withIfVersion limits the write to the version in an optional if_version
+// argument. An empty one is a mistake, not a version that never matches.
+func withIfVersion(ctx context.Context, version *string, source string) (context.Context, error) {
+	if version == nil {
+		return ctx, nil
+	}
+	if *version == "" {
+		return nil, invalidArgs("if_version", "The argument \"if_version\" is empty: pass the version from %s, or leave it out.", source)
+	}
+	return storage.WithExpectedVersion(ctx, *version), nil
 }
 
 // objectSchema returns the JSON Schema of an object with the given
@@ -794,13 +813,18 @@ func (t *tools) updateEntry(ctx context.Context, raw json.RawMessage) (*sdk.Call
 
 func (t *tools) deleteEntry(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		ID      string `json:"id"`
-		Message string `json:"message"`
+		ID        string  `json:"id"`
+		IfVersion *string `json:"if_version"`
+		Message   string  `json:"message"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
 	}
 	if err := requireArg("id", args.ID, `"01HZY3N7Q8V9W0X1Y2Z3A4B5C6"`); err != nil {
+		return nil, err
+	}
+	ctx, err := withIfVersion(ctx, args.IfVersion, "get_entry")
+	if err != nil {
 		return nil, err
 	}
 	e, err := t.svc.Entry(ctx, args.ID)

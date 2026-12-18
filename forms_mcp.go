@@ -143,6 +143,8 @@ func (s mcpService) FormJSON(ctx context.Context, handle string) (map[string]any
 		"schema":              schema,
 		"submissions":         counts,
 		"submit":              s.formSubmitJSON(f.Handle),
+		// version is what save_form takes as if_version.
+		"version": storage.FormVersion(f),
 	}, nil
 }
 
@@ -353,7 +355,7 @@ func (s mcpService) SaveFormJSON(ctx context.Context, handle string, def map[str
 		return nil, err
 	}
 
-	return map[string]any{"valid": true, "saved": true, "dry_run": false, "created": create, "form": handle, "definition": out}, nil
+	return map[string]any{"valid": true, "saved": true, "dry_run": false, "created": create, "form": handle, "definition": out, "version": storage.FormVersion(saved)}, nil
 }
 
 // formExists is the error of creating a form whose handle is taken.
