@@ -495,6 +495,19 @@ func (c *CMS) termUsage(ctx context.Context, s storage.Store, refs []termRef, sl
 	return n, nil
 }
 
+// allowEntryRewrites checks, before anything changes, that ctx may save
+// every entry a term rename or delete rewrites, as editing each would
+// need: the term permission alone does not reach other collections.
+func (c *CMS) allowEntryRewrites(ctx context.Context, using []*content.Entry) error {
+	for _, e := range using {
+		if err := c.allowEntryRewrite(ctx, e); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // refFor returns the reference of refs for a collection.
 func refFor(refs []termRef, collection string) termRef {
 	for _, r := range refs {
@@ -686,7 +699,10 @@ func (c *CMS) checkTerm(ctx context.Context, t *content.Term) (storage.Store, *c
 // entries it changed. Without removeFromEntries, a term that entries use
 // keeps existing, without its data. A term that has neither stored data
 // nor entries is an error matching [storage.ErrNotFound]. An actor in ctx
-// needs delete on the taxonomy's terms.
+// needs delete on the taxonomy's terms and, with removeFromEntries, the
+// right to save every entry that uses the term, as [CMS.RenameTerm]
+// checks it; a working copy current with an entry it changes gets the
+// same change and stays current.
 //
 // The entries, then the global sets whose values hold the term, then the
 // data of the terms that hold it in a terms field of their own taxonomy's
@@ -739,6 +755,11 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 	if !stored && len(using) == 0 {
 		return 0, &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + slug}
 	}
+	if removeFromEntries {
+		if err := c.allowEntryRewrites(ctx, using); err != nil {
+			return 0, err
+		}
+	}
 	changed := 0
 	if removeFromEntries {
 		rctx := termChange(ctx, slug, "")
@@ -786,7 +807,10 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 // existing term's data, and an entry holding both keeps the slug once. An
 // old slug no entry uses and without data is an error matching
 // [storage.ErrNotFound]. An actor in ctx needs edit on the taxonomy's
-// terms.
+// terms, and the right to save every entry that uses the old slug (view
+// and edit on its collection, publish where it is published, and its
+// site), checked before anything changes. A working copy current with an
+// entry it changes gets the same change and stays current.
 //
 // The destination data is written first, then entries change one by one, then the
 // global sets whose values hold the term, then the data of the terms that
@@ -841,6 +865,9 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	}
 	if old == nil && len(using) == 0 {
 		return 0, &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + from}
+	}
+	if err := c.allowEntryRewrites(ctx, using); err != nil {
+		return 0, err
 	}
 	target, err := terms.Find(ctx, taxonomy, to)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
