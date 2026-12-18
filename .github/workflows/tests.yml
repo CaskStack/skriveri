@@ -153,7 +153,15 @@ jobs:
       # Builds to the repository's dist/.
       - run: npm run build
       - name: The committed bundle matches the source
-        run: git diff --exit-code -- ../dist
+        # git diff ignores untracked files, so a build that emits a new file
+        # would pass; status lists those too.
+        run: |
+          changes=$(git status --porcelain --untracked-files=all -- ../dist)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            echo "dist/ does not match a fresh build; rebuild and commit it." >&2
+            exit 1
+          fi
 
   starter:
     runs-on: ubuntu-latest
