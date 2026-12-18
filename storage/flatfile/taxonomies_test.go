@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,5 +180,22 @@ func TestTermPathsStayInside(t *testing.T) {
 		if err := s.Terms().Save(t.Context(), &content.Term{Taxonomy: "tags", Slug: bad}); err == nil {
 			t.Errorf("saving term %q succeeded", bad)
 		}
+	}
+}
+
+func TestTermSaveDoesNotReplaceAnUnreadableFile(t *testing.T) {
+	dir := t.TempDir()
+	openTaxonomies(t, dir)
+	path := filepath.Join(dir, "taxonomies", "tags", "broken.md")
+	broken := "---\ntitle: [unclosed\n---\n\nHand-written work.\n"
+	write(t, path, broken)
+	s := openTaxonomies(t, dir)
+
+	err := s.Terms().Save(t.Context(), &content.Term{Taxonomy: "tags", Slug: "broken", Data: map[string]any{"summary": "New"}})
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "fix or remove") {
+		t.Errorf("saving over an unreadable term file: got %v, want an error naming %s and what to fix", err, path)
+	}
+	if got := read(t, path); got != broken {
+		t.Errorf("broken.md was changed:\n%s", got)
 	}
 }

@@ -54,12 +54,12 @@ func TestSubmissionContractDialects(t *testing.T) {
 // TestSubmissionsTable checks the table the migration creates.
 func TestSubmissionsTable(t *testing.T) {
 	dialects(t, func(t *testing.T, ctx context.Context, conn *db.DB) {
-		if has, err := schema.HasColumns(ctx, database.SubmissionsTable, "id", "form", "site", "status", "fake", "data", "created_at", "finalized_at"); err != nil || !has {
+		if has, err := schema.HasColumns(ctx, database.SubmissionsTable, "id", "form", "site", "status", "fake", "data", "created_at", "finalized_at", "dispatched"); err != nil || !has {
 			t.Fatalf("columns: %v, %v", has, err)
 		}
 		last := ""
 		for _, m := range migrations.All {
-			if strings.Contains(m.Name, "submissions") {
+			if strings.Contains(m.Name, "create_skriveri_submissions") {
 				last = m.Name
 			}
 		}
@@ -201,7 +201,9 @@ func TestFormLimitUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		repo := database.NewSubmissions()
-		if err := repo.Save(ctx, &content.Submission{Form: "contact"}); err != nil {
+		d := conn.Dialect()
+		if _, err := db.Exec(ctx, "insert into "+d.Quote(database.SubmissionsTable)+" ("+d.Quote("id")+", "+d.Quote("form")+", "+d.Quote("status")+", "+d.Quote("data")+", "+d.Quote("created_at")+") values (?, 'contact', 'submitted', ?, ?)",
+			content.NewID(), `{}`, time.Now().UTC().Truncate(time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		probe := newStore(t, ctx).Entries().(*database.Entries)

@@ -507,10 +507,23 @@ func testSubmissionReplace(t *testing.T, r storage.SubmissionRepository, ctx con
 	}
 	// Clearing FinalizedAt and the fake mark replaces them too.
 	again.FinalizedAt, again.Fake = nil, true
+	again.Dispatched = []string{"mail", "hook-2"}
 	saveSubmission(t, r, ctx, again)
 	last, _ := r.Find(ctx, "contact", s.ID)
 	if last.FinalizedAt != nil || !last.Fake {
 		t.Fatalf("after clearing FinalizedAt, Find = %+v", last)
+	}
+	// The connections already dispatched are kept in order, and cleared.
+	if !reflect.DeepEqual(last.Dispatched, []string{"mail", "hook-2"}) {
+		t.Fatalf("Find's Dispatched = %#v, want [mail hook-2]", last.Dispatched)
+	}
+	if untouched, _ := r.Find(ctx, "contact", other.ID); untouched == nil || len(untouched.Dispatched) != 0 {
+		t.Fatalf("saving Dispatched changed another submission: %+v", untouched)
+	}
+	last.Dispatched = nil
+	saveSubmission(t, r, ctx, last)
+	if cleared, _ := r.Find(ctx, "contact", s.ID); len(cleared.Dispatched) != 0 {
+		t.Fatalf("after clearing Dispatched, Find = %+v", cleared)
 	}
 }
 
@@ -728,38 +741,45 @@ func testSubmissionPagination(t *testing.T, r storage.SubmissionRepository, ctx 
 // filterFixture saves the submissions the filter tests select among and
 // returns their IDs by number. Number n was made n hours after subEpoch.
 //
-//	n  form     site     status     fake
-//	1  contact  default  submitted  no
-//	2  contact  default  spam       no
-//	3  contact  default  submitted  yes
-//	4  contact  no       submitted  no
-//	5  contact  no       spam       yes
-//	6  contact  sv       submitted  no
-//	7  contact  default  submitted  no
-//	8  contact  default  spam       yes
-//	9  other    default  submitted  no
+//	n  form     site     status     fake  finalized
+//	1  contact  default  submitted  no    yes
+//	2  contact  default  spam       no    no
+//	3  contact  default  submitted  yes   yes
+//	4  contact  no       submitted  no    no
+//	5  contact  no       spam       yes   no
+//	6  contact  sv       submitted  no    yes
+//	7  contact  default  submitted  no    no
+//	8  contact  default  spam       yes   no
+//	9  other    default  submitted  no    yes
 func filterFixture(t *testing.T, r storage.SubmissionRepository, ctx context.Context) {
 	t.Helper()
 	for _, row := range []struct {
-		n      int
-		form   string
-		site   string
-		status string
-		fake   bool
+		n         int
+		form      string
+		site      string
+		status    string
+		fake      bool
+		finalized bool
 	}{
-		{1, "contact", "", "submitted", false},
-		{2, "contact", "", "spam", false},
-		{3, "contact", "", "submitted", true},
-		{4, "contact", "no", "submitted", false},
-		{5, "contact", "no", "spam", true},
-		{6, "contact", "sv", "submitted", false},
-		{7, "contact", "", "submitted", false},
-		{8, "contact", "", "spam", true},
-		{9, "other", "", "submitted", false},
+		{1, "contact", "", "submitted", false, true},
+		{2, "contact", "", "spam", false, false},
+		{3, "contact", "", "submitted", true, true},
+		{4, "contact", "no", "submitted", false, false},
+		{5, "contact", "no", "spam", true, false},
+		{6, "contact", "sv", "submitted", false, true},
+		{7, "contact", "", "submitted", false, false},
+		{8, "contact", "", "spam", true, false},
+		{9, "other", "", "submitted", false, true},
 	} {
+		created := subEpoch.Add(time.Duration(row.n) * time.Hour)
+		var finalized *time.Time
+		if row.finalized {
+			at := created.Add(time.Minute)
+			finalized = &at
+		}
 		saveSubmission(t, r, ctx, &content.Submission{
 			ID: subID(row.n), Form: row.form, Site: row.site, Status: row.status, Fake: row.fake,
-			CreatedAt: subEpoch.Add(time.Duration(row.n) * time.Hour), Data: map[string]any{"n": int64(row.n)},
+			CreatedAt: created, FinalizedAt: finalized, Data: map[string]any{"n": int64(row.n)},
 		})
 	}
 }
@@ -805,6 +825,12 @@ func testSubmissionFilters(t *testing.T, r storage.SubmissionRepository, ctx con
 		{"filtered and paged", storage.SubmissionQuery{Form: "contact", Limit: 2, Offset: 1}, []int{7, 3}},
 		{"filtered by status and paged", storage.SubmissionQuery{Form: "contact", Site: all, Status: "submitted", Limit: 2, Offset: 2}, []int{4, 3}},
 		{"filtered by time and paged", storage.SubmissionQuery{Form: "contact", Site: all, Since: hour(2), Limit: 3, Offset: 5}, []int{3, 2}},
+		{"unfinalized", storage.SubmissionQuery{Form: "contact", Site: all, Unfinalized: true}, []int{8, 7, 5, 4, 2}},
+		{"unfinalized in the default site", storage.SubmissionQuery{Form: "contact", Unfinalized: true}, []int{8, 7, 2}},
+		{"unfinalized, every form", storage.SubmissionQuery{Site: all, Unfinalized: true}, []int{8, 7, 5, 4, 2}},
+		{"unfinalized real submissions before a time", storage.SubmissionQuery{Form: "contact", Site: all, Status: "submitted", Fake: ptr(false), Before: hour(7), Unfinalized: true}, []int{4}},
+		{"unfinalized and paged", storage.SubmissionQuery{Form: "contact", Site: all, Unfinalized: true, Limit: 2, Offset: 1}, []int{7, 5}},
+		{"unfinalized in another form", storage.SubmissionQuery{Form: "other", Unfinalized: true}, nil},
 	} {
 		var want []string
 		for _, n := range tc.want {
@@ -832,6 +858,27 @@ func testSubmissionFilters(t *testing.T, r storage.SubmissionRepository, ctx con
 	got := listSubmissions(t, r, ctx, storage.SubmissionQuery{Form: "contact", Site: "no", Status: "spam", Fake: ptr(true)})
 	if len(got) != 1 || got[0].Site != "no" || got[0].Status != "spam" || !got[0].Fake || !got[0].CreatedAt.Equal(hour(5)) || got[0].Data["n"] != int64(5) {
 		t.Errorf("the filtered submission = %+v", got)
+	}
+	// A submission that is finalized no more is selected by Unfinalized
+	// at once, and one finalized since is not, after a query that saw
+	// them the other way round.
+	unfinalized := storage.SubmissionQuery{Form: "contact", Unfinalized: true}
+	listSubmissions(t, r, ctx, unfinalized)
+	first, err := r.Find(ctx, "contact", subID(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.FinalizedAt = nil
+	saveSubmission(t, r, ctx, first)
+	seventh, err := r.Find(ctx, "contact", subID(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := hour(8)
+	seventh.FinalizedAt = &done
+	saveSubmission(t, r, ctx, seventh)
+	if ids, want := submissionIDs(listSubmissions(t, r, ctx, unfinalized)), []string{subID(8), subID(2), subID(1)}; !slices.Equal(ids, want) {
+		t.Errorf("after finalizing 7 and unfinalizing 1, Unfinalized lists %v, want %v", ids, want)
 	}
 }
 

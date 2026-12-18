@@ -41,6 +41,12 @@ func (r *Entries) CheckSchema(ctx context.Context) error {
 		return fmt.Errorf("skriveri: missing or incomplete %s required for form submission limits", formLocksTable)
 	}
 
+	if ok, err := schema.HasColumns(ctx, SubmissionsTable, "dispatched"); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("skriveri: missing %s.dispatched required for redelivering form submissions: run migrate", SubmissionsTable)
+	}
+
 	// Detect a partially applied full-text migration, even if the column exists.
 	var ready bool
 	switch d.Dialect {

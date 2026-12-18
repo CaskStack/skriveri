@@ -31,3 +31,19 @@ func UploadsPath(c *CMS, form, id string) string {
 
 	return p
 }
+
+// ForgetFormFailuresInMemory empties the failures this process met, as a
+// process that did not meet them has none.
+func ForgetFormFailuresInMemory(c *CMS) {
+	c.forms.mu.Lock()
+	c.forms.failures = nil
+	c.forms.mu.Unlock()
+}
+
+// RecordFormFailureInMemory keeps a failure in this process's memory only,
+// as one recorded while the cache did not answer is.
+func RecordFormFailureInMemory(c *CMS, p Problem) {
+	c.forms.mu.Lock()
+	c.forms.failures = append(c.forms.failures, p)
+	c.forms.mu.Unlock()
+}

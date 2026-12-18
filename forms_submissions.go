@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"math/rand/v2"
 	"slices"
+	"sync"
 	"time"
 
 	"go.laravel.com/config"
@@ -165,8 +166,12 @@ func (c *CMS) DeleteSubmission(ctx context.Context, form, id string) error {
 // SubmitForm would if it was never finalized (its connections are
 // dispatched and the listeners run, once); one that was flagged after it
 // was finalized only has its flag cleared. Spam triggers nothing. Marking
-// a submission as what it already is changes nothing. An actor in ctx needs
-// edit on the form's submissions.
+// a submission as what it already is changes nothing. The submission is
+// claimed, and read again, before it is changed, as a delivery claims it,
+// so a change never undoes a delivery's record of what it sent: one that is
+// being delivered by another call is refused with a *FormDeliveryError,
+// and can be marked once that call is done. An actor in ctx needs edit on
+// the form's submissions.
 func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*content.Submission, error) {
 	if err := c.allowSubmissions(ctx, content.ActionEdit, form); err != nil {
 		return nil, err
@@ -178,28 +183,32 @@ func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*
 	if sub.Spam() == spam {
 		return sub, nil
 	}
+	unlock, err := c.lockSubmission(ctx, sub.Form, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+	release := sync.OnceFunc(unlock)
+	defer release()
 	repo, err := c.SubmissionStore()
 	if err != nil {
 		return nil, err
 	}
-	if spam {
-		sub.Status = content.SubmissionSpam
-		if err := repo.Save(ctx, sub); err != nil {
-			return nil, err
-		}
-
+	if sub, err = repo.Find(ctx, sub.Form, sub.ID); err != nil {
+		return nil, err
+	}
+	if sub.Spam() == spam {
 		return sub, nil
 	}
-	sub.Status = content.SubmissionSubmitted
-	if sub.FinalizedAt != nil {
-		if err := repo.Save(ctx, sub); err != nil {
-			return nil, err
-		}
-
-		return sub, nil
+	if spam {
+		sub.Status = content.SubmissionSpam
+	} else {
+		sub.Status = content.SubmissionSubmitted
 	}
 	if err := repo.Save(ctx, sub); err != nil {
 		return nil, err
+	}
+	if spam || sub.FinalizedAt != nil {
+		return sub, nil
 	}
 	def, err := c.findForm(ctx, form)
 	if err != nil {
@@ -209,7 +218,47 @@ func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*
 		}
 		return nil, err
 	}
-	c.finalizeSubmission(c.siteContext(ctx, sub.Site), def, sub)
+	// A failed dispatch is recorded, and RedeliverSubmission tries again;
+	// the submission is marked as not spam all the same.
+	sctx := c.siteContext(ctx, sub.Site)
+	if err := c.deliverClaimed(sctx, def, sub); err == nil {
+		release()
+		c.runListeners(sctx, def, sub)
+	}
+
+	return sub, nil
+}
+
+// RedeliverSubmission dispatches a stored submission's connections again
+// and returns it as it is stored. It is for a submission whose dispatch
+// failed, which SubmitForm keeps without a finalized time: the connections
+// that were not dispatched are, and when every one is, the submission is
+// finalized and the listeners run. A connection already dispatched is not
+// dispatched again, and the submission is claimed while it is delivered (as
+// SubmitForm claims it for its first dispatch, and MarkSubmission while it
+// changes it), so two calls never both send a connection. A submission that
+// is spam, already finalized, or being delivered by another call is refused
+// with a *FormDeliveryError; the last can be redelivered once that call is
+// done. A connection still failing returns one too, the submission keeps
+// what was dispatched, and a later call sends only the rest. An actor in
+// ctx needs edit on the form's submissions.
+func (c *CMS) RedeliverSubmission(ctx context.Context, form, id string) (*content.Submission, error) {
+	if err := c.allowSubmissions(ctx, content.ActionEdit, form); err != nil {
+		return nil, err
+	}
+	sub, err := c.findSubmission(ctx, form, id)
+	if err != nil {
+		return nil, err
+	}
+	def, err := c.findForm(ctx, form)
+	if err != nil {
+		return nil, err
+	}
+	// finalizeSubmission claims the submission and reads it again, and
+	// refuses one that is spam or finalized by then.
+	if err := c.finalizeSubmission(c.siteContext(ctx, sub.Site), def, sub); err != nil {
+		return nil, err
+	}
 
 	return sub, nil
 }
@@ -230,7 +279,8 @@ type PruneResult struct {
 // PruneSubmissions deletes the submissions that are due to go: those older
 // than their form's retention_days, spam older than
 // [Config.FormsSpamDays] (SKRIVERI_FORMS_SPAM_DAYS), in every site, and
-// the temporary files of uploads that are older than a day. An empty form
+// the temporary files of uploads that are older than a day, except those
+// of a stored submission that is not finalized. An empty form
 // prunes every form. The application runs it daily. An actor in ctx needs
 // delete on the submissions of each form pruned.
 func (c *CMS) PruneSubmissions(ctx context.Context, form string) (PruneResult, error) {
@@ -316,7 +366,14 @@ func (c *CMS) prune(ctx context.Context, forms []*content.Form, site string) (Pr
 				return res, err
 			}
 		}
-		n, err := c.forms.uploads.expire(ctx, f.Handle, now.Add(-uploadsKeepTime))
+		// The files of a submission that is not finalized are kept
+		// whatever their age: a redelivery moves those that say store:
+		// true into the assets, and hands the others to the connections.
+		keep, err := unfinalizedIDs(ctx, repo, f.Handle)
+		if err != nil {
+			return res, err
+		}
+		n, err := c.forms.uploads.expire(ctx, f.Handle, now.Add(-uploadsKeepTime), keep)
 		res.Uploads += n
 		if err != nil {
 			return res, err
@@ -324,6 +381,21 @@ func (c *CMS) prune(ctx context.Context, forms []*content.Form, site string) (Pr
 	}
 
 	return res, nil
+}
+
+// unfinalizedIDs returns the IDs of a form's stored submissions, in every
+// site, that are not finalized.
+func unfinalizedIDs(ctx context.Context, repo storage.SubmissionRepository, form string) (map[string]bool, error) {
+	list, err := repo.List(ctx, storage.SubmissionQuery{Form: form, Site: content.AllSites, Unfinalized: true})
+	if err != nil {
+		return nil, err
+	}
+	keep := make(map[string]bool, len(list))
+	for _, s := range list {
+		keep[s.ID] = true
+	}
+
+	return keep, nil
 }
 
 // pruneSubmissionsJob is the scheduled job that prunes every form's

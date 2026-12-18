@@ -206,12 +206,24 @@ type SlugTakenError struct {
 	Site string
 	// Slug is the slug that is taken.
 	Slug string
-	// ID is the ID of the entry that has the slug.
+	// ID is the ID of the entry that has the slug, or empty when File is
+	// set.
 	ID string
+	// File, when set, is a file that holds the slug but that the store
+	// could not read as an entry (the flat-file driver reports why in its
+	// problems), so no entry has the slug. Saving there would replace it.
+	File string
 }
 
 // Error implements error.
 func (e *SlugTakenError) Error() string {
+	if e.File != "" {
+		where := fmt.Sprintf("collection %q", e.Collection)
+		if e.Site != "" {
+			where += fmt.Sprintf(" in site %q", e.Site)
+		}
+		return fmt.Sprintf("skriveri: slug %q in %s is held by %s, a file that could not be read as an entry (skriveri:doctor says why); fix or remove that file, or choose another slug", e.Slug, where, e.File)
+	}
 	if e.Site != "" {
 		return fmt.Sprintf("skriveri: slug %q is already used in collection %q in site %q by entry %s; choose another slug", e.Slug, e.Collection, e.Site, e.ID)
 	}

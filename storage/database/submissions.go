@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -19,8 +20,9 @@ import (
 // one row per submission, with columns id (ULID, primary key), form (the
 // form's handle), site (empty for the default site), status (submitted or
 // spam), fake, data (the values as a JSON object, jsonb on PostgreSQL),
-// created_at, and finalized_at (null until the submission's connections
-// were dispatched). One index, on form, site, status, and id, serves
+// created_at, finalized_at (null until the submission's connections were
+// dispatched), and dispatched (null, or a JSON list of the IDs of the
+// connections dispatched before it was finalized). One index, on form, site, status, and id, serves
 // listing a form's submissions newest first.
 const SubmissionsTable = "skriveri_submissions"
 
@@ -67,10 +69,11 @@ type submissionRow struct {
 	Data        string     `db:"data"`
 	CreatedAt   time.Time  `db:"created_at"`
 	FinalizedAt *time.Time `db:"finalized_at"`
+	Dispatched  *string    `db:"dispatched"`
 }
 
 func submissionColumns(d sqlDialect) string {
-	names := []string{"id", "form", "site", "status", "fake", "data", "created_at", "finalized_at"}
+	names := []string{"id", "form", "site", "status", "fake", "data", "created_at", "finalized_at", "dispatched"}
 	for i, n := range names {
 		names[i] = d.q(n)
 	}
@@ -99,6 +102,11 @@ func (rw submissionRow) submission() (*content.Submission, error) {
 	if rw.FinalizedAt != nil {
 		t := rw.FinalizedAt.UTC()
 		sub.FinalizedAt = &t
+	}
+	if rw.Dispatched != nil && *rw.Dispatched != "" {
+		if err := json.Unmarshal([]byte(*rw.Dispatched), &sub.Dispatched); err != nil {
+			return nil, bad("its dispatched connections are not a JSON list of IDs: %v", err)
+		}
 	}
 	for k, v := range data {
 		sub.Data[k] = content.PlainValue(v)
@@ -202,6 +210,15 @@ func (r *Submissions) save(ctx context.Context, d sqlDialect, s *content.Submiss
 	if err != nil {
 		return fmt.Errorf("skriveri: the data of submission %s to form %q cannot be stored as JSON: %w", c.ID, c.Form, err)
 	}
+	var dispatched *string
+	if len(c.Dispatched) > 0 {
+		raw, err := json.Marshal(c.Dispatched)
+		if err != nil {
+			return err
+		}
+		text := string(raw)
+		dispatched = &text
+	}
 	table := d.q(SubmissionsTable)
 	var conflict error
 	write := func(ctx context.Context) error {
@@ -210,16 +227,16 @@ func (r *Submissions) save(ctx context.Context, d sqlDialect, s *content.Submiss
 			return err
 		}
 		if len(existing) == 0 {
-			_, err := db.Exec(ctx, "insert into "+table+" ("+submissionColumns(d)+") values (?, ?, ?, ?, ?, ?, ?, ?)",
-				c.ID, c.Form, c.Site, c.Status, c.Fake, data, c.CreatedAt, finalized)
+			_, err := db.Exec(ctx, "insert into "+table+" ("+submissionColumns(d)+") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				c.ID, c.Form, c.Site, c.Status, c.Fake, data, c.CreatedAt, finalized, dispatched)
 			return err
 		}
 		if existing[0] != c.Form {
 			conflict = fmt.Errorf("skriveri: submission ID %s is already used by a submission to form %q, so it cannot be saved to form %q: leave the ID empty to have a new one assigned", c.ID, existing[0], c.Form)
 			return conflict
 		}
-		_, err = db.Exec(ctx, "update "+table+" set "+d.q("site")+" = ?, "+d.q("status")+" = ?, "+d.q("fake")+" = ?, "+d.q("data")+" = ?, "+d.q("created_at")+" = ?, "+d.q("finalized_at")+" = ? where "+d.q("id")+" = ?",
-			c.Site, c.Status, c.Fake, data, c.CreatedAt, finalized, c.ID)
+		_, err = db.Exec(ctx, "update "+table+" set "+d.q("site")+" = ?, "+d.q("status")+" = ?, "+d.q("fake")+" = ?, "+d.q("data")+" = ?, "+d.q("created_at")+" = ?, "+d.q("finalized_at")+" = ?, "+d.q("dispatched")+" = ? where "+d.q("id")+" = ?",
+			c.Site, c.Status, c.Fake, data, c.CreatedAt, finalized, dispatched, c.ID)
 		return err
 	}
 	for attempt := 0; ; attempt++ {
@@ -279,6 +296,9 @@ func (r *Submissions) where(d sqlDialect, q storage.SubmissionQuery) (string, []
 	}
 	if !q.Before.IsZero() {
 		add(d.q("created_at")+" < ?", ceilSecond(q.Before))
+	}
+	if q.Unfinalized {
+		conds = append(conds, d.q("finalized_at")+" is null")
 	}
 	if len(conds) == 0 {
 		return "", nil

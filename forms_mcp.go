@@ -869,6 +869,19 @@ func (s mcpService) MarkSubmissionJSON(ctx context.Context, form, id string, spa
 	return out, nil
 }
 
+// RedeliverSubmissionJSON dispatches a stored submission's connections
+// again and returns it without its values.
+func (s mcpService) RedeliverSubmissionJSON(ctx context.Context, form, id string) (map[string]any, error) {
+	sub, err := s.RedeliverSubmission(ctx, form, id)
+	if err != nil {
+		return nil, err
+	}
+	out := mcpSubmissionJSON(sub)
+	delete(out, "data")
+
+	return out, nil
+}
+
 // DeleteSubmissionJSON deletes a submission.
 func (s mcpService) DeleteSubmissionJSON(ctx context.Context, form, id string) error {
 	return s.DeleteSubmission(ctx, form, id)

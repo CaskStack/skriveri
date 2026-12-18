@@ -53,3 +53,12 @@ func createSkriveriFormLocksTable(ctx context.Context) error {
 		table.String("handle").Length(64).Primary()
 	})
 }
+
+// addDispatchedToSkriveriSubmissionsTable adds the column that holds the IDs
+// of the connections already dispatched, as a JSON list, for a submission
+// that is not finalized.
+func addDispatchedToSkriveriSubmissionsTable(ctx context.Context) error {
+	return schema.Alter(ctx, "skriveri_submissions", func(table *schema.Blueprint) {
+		table.Text("dispatched").Nullable()
+	})
+}

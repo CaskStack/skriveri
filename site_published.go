@@ -69,39 +69,67 @@ func (c *CMS) published(ctx context.Context, q content.EntryQuery, includeFuture
 	q = q.WithStatus(content.StatusPublished)
 	all := q.WithLimit(0).WithOffset(0)
 	now := clockNow(ctx)
-	future := 0
 	if !includeFuture {
-		// Scheduled entries are few, so count them first: when there are
-		// none, which is usual, the store pages the query itself.
-		n, err := c.CountEntries(ctx, all.Where(content.AttrDate, content.Gt, now))
+		// Scheduled entries are few, so read them first and leave them out
+		// of the query by ID: the store then pages the query itself rather
+		// than the whole collection being read to drop a handful.
+		scheduled, err := c.Entries(ctx, all.Where(content.AttrDate, content.Gt, now).WithLimit(maxExcludedScheduled+1))
 		if err != nil {
 			return nil, 0, err
 		}
-		future = n
-	}
-	if future == 0 {
-		total, err := c.CountEntries(ctx, all)
-		if err != nil {
-			return nil, 0, err
-		}
-		entries, err := c.Entries(ctx, q)
-		if err != nil {
-			return nil, 0, err
-		}
-		if !includeFuture {
-			// An entry saved since the count must not slip through.
+		excluded, ok := excludeEntries(all, scheduled)
+		if !ok {
+			entries, err := c.Entries(ctx, all)
+			if err != nil {
+				return nil, 0, err
+			}
 			entries = visibleOnly(ctx, entries, now)
-		}
 
-		return entries, total, nil
+			return q.Paginate(entries), len(entries), nil
+		}
+		for _, e := range scheduled {
+			public(ctx, e, now, false) // sets a static page's expiry
+		}
+		all = excluded
+		q = excluded.WithLimit(q.Limit).WithOffset(q.Offset)
 	}
-	entries, err := c.Entries(ctx, all)
+	total, err := c.CountEntries(ctx, all)
 	if err != nil {
 		return nil, 0, err
 	}
-	entries = visibleOnly(ctx, entries, now)
+	entries, err := c.Entries(ctx, q)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !includeFuture {
+		// An entry saved since the scheduled ones were read must not slip
+		// through.
+		entries = visibleOnly(ctx, entries, now)
+	}
 
-	return q.Paginate(entries), len(entries), nil
+	return entries, total, nil
+}
+
+// maxExcludedScheduled is how many scheduled entries [CMS.Published] leaves
+// out of a query by ID. With more, it reads the collection whole and filters
+// it, so a query never carries an unbounded number of conditions.
+const maxExcludedScheduled = 200
+
+// excludeEntries returns q with a condition that leaves out each of the
+// entries, and false when that cannot be done: there are more than
+// [maxExcludedScheduled] of them, or one has no ID.
+func excludeEntries(q content.EntryQuery, entries []*content.Entry) (content.EntryQuery, bool) {
+	if len(entries) > maxExcludedScheduled {
+		return q, false
+	}
+	for _, e := range entries {
+		if e.ID == "" {
+			return q, false
+		}
+		q = q.Where(content.AttrID, content.Ne, e.ID)
+	}
+
+	return q, true
 }
 
 // publishedAll returns every entry q selects that the public site shows,

@@ -16,15 +16,16 @@ import (
 
 // The forms tools' names.
 const (
-	ToolListForms          = "list_forms"
-	ToolGetForm            = "get_form"
-	ToolListFormFieldTypes = "list_form_field_types"
-	ToolSaveForm           = "save_form"
-	ToolDeleteForm         = "delete_form"
-	ToolListSubmissions    = "list_submissions"
-	ToolGetSubmission      = "get_submission"
-	ToolMarkSubmission     = "mark_submission"
-	ToolDeleteSubmission   = "delete_submission"
+	ToolListForms           = "list_forms"
+	ToolGetForm             = "get_form"
+	ToolListFormFieldTypes  = "list_form_field_types"
+	ToolSaveForm            = "save_form"
+	ToolDeleteForm          = "delete_form"
+	ToolListSubmissions     = "list_submissions"
+	ToolGetSubmission       = "get_submission"
+	ToolMarkSubmission      = "mark_submission"
+	ToolRedeliverSubmission = "redeliver_submission"
+	ToolDeleteSubmission    = "delete_submission"
 )
 
 // Codes of the forms tools' failed calls, besides validation_failed and
@@ -100,6 +101,10 @@ type FormService interface {
 	// MarkSubmissionJSON marks a submission as spam or as not spam and
 	// returns it without its values (no data).
 	MarkSubmissionJSON(ctx context.Context, form, id string, spam bool) (map[string]any, error)
+	// RedeliverSubmissionJSON sends a stored submission through its form's
+	// connections again, when its first dispatch failed and it is not
+	// finalized, and returns it without its values (no data).
+	RedeliverSubmissionJSON(ctx context.Context, form, id string) (map[string]any, error)
 	// DeleteSubmissionJSON deletes a submission.
 	DeleteSubmissionJSON(ctx context.Context, form, id string) error
 }
@@ -192,7 +197,7 @@ func (t *tools) registerForms(add func(*sdk.Tool, handler), readOnly bool) {
 	add(&sdk.Tool{
 		Name:        ToolMarkSubmission,
 		Title:       "Mark a submission as spam",
-		Description: "Mark a submission as spam (spam true) or as not spam (spam false), and return it without its values. Spam does not count towards a form's limit and triggers nothing. Marking one as not spam that was never sent on (such as one caught by the honeypot) sends it through the form's connections, once, as a new submission is." + untrustedDescription,
+		Description: "Mark a submission as spam (spam true) or as not spam (spam false), and return it without its values. Spam does not count towards a form's limit and triggers nothing. Marking one as not spam that was never sent on (such as one caught by the honeypot) sends it through the form's connections, once, as a new submission is. A submission that is being delivered (its first dispatch, or a redelivery) is refused with form_delivery_failed: mark it once that is done." + untrustedDescription,
 		InputSchema: objectSchema(map[string]any{
 			"form": prop("string", "The form's handle, such as \"contact\"."),
 			"id":   prop("string", "The submission's ID, a 26-character ULID."),
@@ -200,6 +205,16 @@ func (t *tools) registerForms(add func(*sdk.Tool, handler), readOnly bool) {
 		}, "form", "id", "spam"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, IdempotentHint: true, OpenWorldHint: &no},
 	}, t.markSubmission)
+	add(&sdk.Tool{
+		Name:        ToolRedeliverSubmission,
+		Title:       "Redeliver a submission",
+		Description: "Send a stored submission through its form's connections again. Use it for a submission whose delivery failed: its finalized_at is null, and skriveri:doctor (the problems tool) lists the failure. A spam or already finalized submission is refused, and so is one being delivered by another call (its first dispatch, a redelivery, or a change of its status): try again once that call is done. If a connection still fails, the call fails with form_delivery_failed and the submission stays as it is." + untrustedDescription,
+		InputSchema: objectSchema(map[string]any{
+			"form": prop("string", "The form's handle, such as \"contact\"."),
+			"id":   prop("string", "The submission's ID, a 26-character ULID."),
+		}, "form", "id"),
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &yes},
+	}, t.redeliverSubmission)
 	add(&sdk.Tool{
 		Name:        ToolDeleteSubmission,
 		Title:       "Delete a submission",
@@ -405,6 +420,28 @@ func (t *tools) markSubmission(ctx context.Context, raw json.RawMessage) (*sdk.C
 	}
 
 	return success(fmt.Sprintf("Submission %s to form %s is marked as %s.", args.ID, args.Form, what), map[string]any{"submission": sub}), nil
+}
+
+func (t *tools) redeliverSubmission(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Form string `json:"form"`
+		ID   string `json:"id"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	if err := requireArg("form", args.Form, `"contact"`); err != nil {
+		return nil, err
+	}
+	if err := requireArg("id", args.ID, `"01HZY3N7Q8V9W0X1Y2Z3A4B5C6"`); err != nil {
+		return nil, err
+	}
+	sub, err := t.svc.(FormService).RedeliverSubmissionJSON(ctx, args.Form, args.ID)
+	if err != nil {
+		return nil, t.submissionFailure(ctx, err, args.Form, args.ID)
+	}
+
+	return success(fmt.Sprintf("Submission %s to form %s was delivered.", args.ID, args.Form), map[string]any{"submission": sub}), nil
 }
 
 func (t *tools) deleteSubmission(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {

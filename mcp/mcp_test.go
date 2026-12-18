@@ -37,7 +37,14 @@ type agent struct {
 // (dated, with every built-in field type) and pages collections.
 func newCMS(t *testing.T, with ...laraveltest.Option) (*skriveri.CMS, context.Context) {
 	t.Helper()
-	dir := t.TempDir()
+
+	return newCMSIn(t, t.TempDir(), with...)
+}
+
+// newCMSIn is newCMS with the content directory dir, which may already
+// hold content files.
+func newCMSIn(t *testing.T, dir string, with ...laraveltest.Option) (*skriveri.CMS, context.Context) {
+	t.Helper()
 	for _, bp := range []*content.Blueprint{storagetest.BlogBlueprint(), storagetest.PageBlueprint()} {
 		if err := content.SaveBlueprint(filepath.Join(dir, "blueprints", bp.Handle+".yaml"), bp); err != nil {
 			t.Fatal(err)
@@ -207,7 +214,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	a := connect(t, mcp.Options{Version: "test"})
 
 	got := toolNames(t, a)
-	want := []string{"asset_variant", "content_problems", "create_entry", "delete_asset", "delete_entry", "delete_form", "delete_navigation", "delete_submission", "delete_term", "discard_working_copy", "end_preview", "get_collection", "get_entry", "get_form", "get_global", "get_navigation", "get_page_tree", "get_revision", "get_structure", "get_submission", "get_working_copy", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_navigations", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "move_asset", "move_page", "patch_entry", "patch_global", "preview_entry", "publish_working_copy", "rename_term", "restore_revision", "save_form", "save_navigation", "save_page_tree", "save_structure", "save_term", "save_working_copy", "set_asset_metadata", "update_entry", "update_global", "upload_asset"}
+	want := []string{"asset_variant", "content_problems", "create_entry", "delete_asset", "delete_entry", "delete_form", "delete_navigation", "delete_submission", "delete_term", "discard_working_copy", "end_preview", "get_collection", "get_entry", "get_form", "get_global", "get_navigation", "get_page_tree", "get_revision", "get_structure", "get_submission", "get_working_copy", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_navigations", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "move_asset", "move_page", "patch_entry", "patch_global", "preview_entry", "publish_working_copy", "redeliver_submission", "rename_term", "restore_revision", "save_form", "save_navigation", "save_page_tree", "save_structure", "save_term", "save_working_copy", "set_asset_metadata", "update_entry", "update_global", "upload_asset"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -474,6 +481,43 @@ func titles(out map[string]any) []string {
 	}
 
 	return got
+}
+
+func TestASlugHeldByAnUnreadableFileNamesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "collections", "pages", "broken.md")
+	broken := "---\ntitle: [unclosed\n---\n\nHand-written work.\n"
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cms, ctx := newCMSIn(t, dir)
+	a := connectTo(t, cms, ctx, mcp.Options{})
+
+	check := func(out map[string]any) {
+		t.Helper()
+		if out["file"] != file || out["slug"] != "broken" || out["collection"] != "pages" {
+			t.Fatalf("details = %v", out)
+		}
+		if _, ok := out["id"]; ok {
+			t.Fatalf("details name an entry: %v", out)
+		}
+		msg, _ := out["message"].(string)
+		if !strings.Contains(msg, file) || !strings.Contains(msg, "Fix or remove that file") || strings.Contains(msg, "update that entry") {
+			t.Fatalf("message = %q", msg)
+		}
+	}
+	check(a.fail("create_entry", map[string]any{"collection": "pages", "slug": "broken", "data": map[string]any{"title": "New"}}, mcp.CodeSlugTaken))
+
+	// Renaming an entry onto the file fails the same way.
+	entry := a.ok("create_entry", map[string]any{"collection": "pages", "slug": "fine", "data": map[string]any{"title": "Fine"}})["entry"].(map[string]any)
+	check(a.fail("update_entry", map[string]any{"id": entry["id"], "if_version": entry["version"], "slug": "broken"}, mcp.CodeSlugTaken))
+
+	if got, err := os.ReadFile(file); err != nil || string(got) != broken {
+		t.Fatalf("broken.md = %q, %v", got, err)
+	}
 }
 
 func TestArgumentErrorsNameTheArgument(t *testing.T) {

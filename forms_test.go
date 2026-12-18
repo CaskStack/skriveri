@@ -25,6 +25,8 @@ type fakeConnector struct {
 	settings []content.Field
 	// fail is returned by Deliver when set.
 	fail error
+	// block, when set, is called by Deliver before it records anything.
+	block func()
 
 	mu        sync.Mutex
 	delivered []skriveri.FormDelivery
@@ -41,6 +43,9 @@ func (f *fakeConnector) Description() string { return "Records deliveries." }
 func (f *fakeConnector) Settings(*content.Form) []content.Field { return f.settings }
 
 func (f *fakeConnector) Deliver(_ context.Context, d skriveri.FormDelivery) error {
+	if f.block != nil {
+		f.block()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail != nil {

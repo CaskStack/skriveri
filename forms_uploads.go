@@ -228,7 +228,10 @@ func itemName(item map[string]any) string {
 // finalize copies the files of the fields that say store: true into the
 // assets, below the field's folder (forms/<form> unless it says), and
 // returns those fields' values with the assets' paths. The files stay on
-// the uploads disk, for the connections, until they are a day old.
+// the uploads disk, for the connections, until they are a day old. When a
+// field's files cannot be stored, the values of the fields stored before it
+// are returned with the error, so their paths are kept and a second
+// finalize does not copy them again.
 func (u *diskUploads) finalize(ctx context.Context, form *content.Form, s *content.Submission) (map[string][]map[string]any, error) {
 	dir, err := u.dir(form.Handle, s.ID)
 	if err != nil {
@@ -252,12 +255,12 @@ func (u *diskUploads) finalize(ctx context.Context, form *content.Form, s *conte
 		}
 		if disk == nil {
 			if disk, err = u.disk(ctx); err != nil {
-				return nil, err
+				return out, err
 			}
 		}
 		stored, err := u.storeField(ctx, disk, dir, form, ff, todo)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		out[ff.Handle] = stored
 	}
@@ -408,8 +411,9 @@ func (u *diskUploads) discardForm(ctx context.Context, form string) error {
 }
 
 // expire deletes the files of the form's submissions made before cutoff, as
-// their IDs say, and returns how many files it deleted.
-func (u *diskUploads) expire(ctx context.Context, form string, cutoff time.Time) (int, error) {
+// their IDs say, except those of the submissions in keep, and returns how
+// many files it deleted.
+func (u *diskUploads) expire(ctx context.Context, form string, cutoff time.Time, keep map[string]bool) (int, error) {
 	dir, err := u.dir(form, "")
 	if err != nil {
 		return 0, err
@@ -428,7 +432,7 @@ func (u *diskUploads) expire(ctx context.Context, form string, cutoff time.Time)
 			return 0, err
 		}
 		id := path.Base(d)
-		if !content.ValidID(id) {
+		if !content.ValidID(id) || keep[id] {
 			continue
 		}
 		parsed, err := ulid.ParseStrict(id)
@@ -481,7 +485,7 @@ func (u *diskUploads) expireOrphans(ctx context.Context, live []string, cutoff t
 	}
 	deleted := 0
 	for _, handle := range orphans {
-		n, err := u.expire(ctx, handle, cutoff)
+		n, err := u.expire(ctx, handle, cutoff, nil)
 		deleted += n
 		if err != nil {
 			return deleted, err

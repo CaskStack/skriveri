@@ -55,6 +55,7 @@ func (c *CMS) formCommands() []laravel.Command {
 		&submissionCommand{cms: c},
 		&submissionDeleteCommand{cms: c},
 		&submissionSpamCommand{cms: c},
+		&submissionRedeliverCommand{cms: c},
 		&submissionsExportCommand{cms: c},
 		&submissionsPruneCommand{cms: c},
 		&submissionsFakeCommand{cms: c},
@@ -1110,6 +1111,58 @@ func (cmd *submissionSpamCommand) run(ctx context.Context, con *console.Console)
 	} else {
 		con.Successf("Marked submission %s of form %q as spam.", id, handle)
 	}
+
+	return nil
+}
+
+// --- skriveri:submission:redeliver ---
+
+// submissionRedeliverCommand dispatches a submission's connections again.
+type submissionRedeliverCommand struct {
+	cms  *CMS
+	json bool
+}
+
+func (*submissionRedeliverCommand) Name() string { return "skriveri:submission:redeliver" }
+func (*submissionRedeliverCommand) Description() string {
+	return "Send a stored submission through the form's connections again, when its first dispatch failed and it has no finalized time (--json for machine-readable output)"
+}
+
+func (cmd *submissionRedeliverCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.json, "json", false, `Print the submission as {id, form, site, status, fake, received_at, finalized_at, data}, after the delivery`)
+}
+
+func (*submissionRedeliverCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{
+		{Name: "form", Description: "The form's handle, such as contact (required)"},
+		{Name: "id", Description: "The submission's ID (required)"},
+	}
+}
+
+func (cmd *submissionRedeliverCommand) Run(ctx context.Context, con *console.Console) error {
+	form := ""
+	if len(con.Args) > 0 {
+		form = con.Args[0]
+	}
+	return cmd.cms.finishForm(ctx, con, cmd.json, form, cmd.run(ctx, con))
+}
+
+func (cmd *submissionRedeliverCommand) run(ctx context.Context, con *console.Console) error {
+	handle, id, err := formAndID(con, "skriveri:submission:redeliver contact 01J...")
+	if err != nil {
+		return err
+	}
+	if _, err := cmd.cms.requireForm(ctx, handle); err != nil {
+		return err
+	}
+	s, err := cmd.cms.RedeliverSubmission(ctx, handle, id)
+	if err != nil {
+		return err
+	}
+	if cmd.json {
+		return writeJSON(con, submissionJSON(s))
+	}
+	con.Successf("Delivered submission %s of form %q.", id, handle)
 
 	return nil
 }

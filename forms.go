@@ -12,9 +12,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/cache"
 	"go.laravel.com/schedule"
 
 	"github.com/caskstack/skriveri/content"
@@ -62,10 +64,13 @@ const maxFormFailures = 10
 // formState is what the forms feature keeps on the CMS. Register replaces
 // it, so registering twice leaves nothing of the first behind.
 type formState struct {
-	// mu guards repo and failures.
+	// mu guards repo, failures, and delivering.
 	mu       sync.Mutex
 	repo     storage.SubmissionRepository
 	failures []Problem
+	// delivering holds the IDs of the submissions this process is
+	// delivering; see lockSubmission.
+	delivering map[string]struct{}
 	// limits caches the submission counts access limits are checked
 	// against; see forms_limit.go. It is safe for concurrent use.
 	limits limitCounts
@@ -718,17 +723,71 @@ func (c *CMS) formFailedDetail(ctx context.Context, form, msg string, err error)
 		problem += ": " + failureKind(err) + " (the details are in the application log)"
 		logged += ": " + err.Error()
 	}
-	c.forms.mu.Lock()
-	c.forms.failures = append(c.forms.failures, Problem{Path: c.relPath(c.formPath(form)), Kind: ProblemUnreadable, Message: problem})
-	if len(c.forms.failures) > maxFormFailures {
-		c.forms.failures = c.forms.failures[len(c.forms.failures)-maxFormFailures:]
-	}
-	c.forms.mu.Unlock()
+	c.recordFormFailure(ctx, Problem{Path: c.relPath(c.formPath(form)), Kind: ProblemUnreadable, Message: problem})
 	if c.warn != nil {
 		c.warn(logged)
 		return
 	}
 	logFormFailure(ctx, logged, form)
+}
+
+// formFailuresKey is the cache key of the recorded failures, shared by the
+// processes of an application: a queue worker's failure reaches the
+// skriveri:doctor command another process runs.
+const formFailuresKey = "skriveri:forms:failures"
+
+// formFailuresTTL is how long a recorded failure stays in the cache.
+const formFailuresTTL = 30 * 24 * time.Hour
+
+// recordFormFailure keeps p for [CMS.Problems]: in memory, and in the
+// application's cache when ctx carries it, so a failure on a queue worker
+// is seen by every process. Only the last [maxFormFailures] are kept. Two
+// processes failing at the same moment can lose one of the two.
+func (c *CMS) recordFormFailure(ctx context.Context, p Problem) {
+	c.forms.mu.Lock()
+	c.forms.failures = append(c.forms.failures, p)
+	if len(c.forms.failures) > maxFormFailures {
+		c.forms.failures = c.forms.failures[len(c.forms.failures)-maxFormFailures:]
+	}
+	c.forms.mu.Unlock()
+	_ = withCache(func() error {
+		list, _, err := cache.Get[[]Problem](ctx, formFailuresKey)
+		if err != nil {
+			list = nil
+		}
+		list = append(list, p)
+		if len(list) > maxFormFailures {
+			list = list[len(list)-maxFormFailures:]
+		}
+
+		return cache.Put(ctx, formFailuresKey, list, formFailuresTTL)
+	})
+}
+
+// recordedFormFailures returns the failures to list: those in the
+// application's cache, then those this process met that the cache does not
+// hold (it did not answer when they were recorded, say).
+func (c *CMS) recordedFormFailures(ctx context.Context) []Problem {
+	var shared []Problem
+	_ = withCache(func() error {
+		var err error
+		shared, _, err = cache.Get[[]Problem](ctx, formFailuresKey)
+		if err != nil {
+			shared = nil
+		}
+
+		return nil
+	})
+	c.forms.mu.Lock()
+	defer c.forms.mu.Unlock()
+	out := slices.Clone(shared)
+	for _, p := range c.forms.failures {
+		if !slices.Contains(shared, p) {
+			out = append(out, p)
+		}
+	}
+
+	return out
 }
 
 // failureKind says what kind of failure err is, in words that hold nothing

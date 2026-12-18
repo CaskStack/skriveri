@@ -609,7 +609,7 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 	saved, recorded, err := c.saveEntry(ctx, e)
 	if err != nil {
 		var taken *storage.SlugTakenError
-		if res.Recreated && errors.As(err, &taken) {
+		if res.Recreated && errors.As(err, &taken) && taken.File == "" {
 			holder, _ := s.Entries().Find(ctx, taken.ID)
 			conflict := &RestoreConflictError{Revision: rev.ID, Collection: e.Collection, Entry: e.ID, Slug: e.Slug, HeldBy: taken.ID}
 			if holder != nil {
@@ -620,6 +620,9 @@ func (c *CMS) RestoreRevision(ctx context.Context, id string) (*RestoreResult, e
 		return nil, err
 	}
 	res.Entry, res.Recorded = saved, recorded
+	if res.Recreated {
+		c.repairRestoredPage(ctx, s, saved)
+	}
 
 	return res, nil
 }

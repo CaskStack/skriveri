@@ -47,7 +47,8 @@ type SubmissionRepository interface {
 	// all written back to s; times are stored in UTC, truncated to the
 	// second. s.Data is stored in plain form (content.PlainData). A
 	// submission whose ID is already stored replaces the stored one, which
-	// is how its status changes and its FinalizedAt is set. An invalid
+	// is how its status changes and its FinalizedAt is set; its Dispatched
+	// list is stored and replaced the same way. An invalid
 	// submission is an error (content.Submission.Check).
 	Save(ctx context.Context, s *content.Submission) error
 	// Find returns the submission with the given ID in a form, in any
@@ -104,6 +105,9 @@ type SubmissionQuery struct {
 	// Before selects submissions created before it; zero for no upper
 	// bound.
 	Before time.Time
+	// Unfinalized selects only the submissions whose FinalizedAt is nil:
+	// those whose connections have not all been dispatched.
+	Unfinalized bool
 	// Limit is the most submissions List returns; 0 returns them all.
 	Limit int
 	// Offset is how many of the newest List skips.
@@ -158,6 +162,9 @@ func (q SubmissionQuery) Matches(s *content.Submission) bool {
 		return false
 	}
 	if !q.Before.IsZero() && !s.CreatedAt.Before(q.Before) {
+		return false
+	}
+	if q.Unfinalized && s.FinalizedAt != nil {
 		return false
 	}
 

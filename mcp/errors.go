@@ -172,6 +172,14 @@ func (t *tools) fail(ctx context.Context, err error) *toolError {
 			Details: details,
 			Lines:   lines,
 		}
+	case errors.As(err, &taken) && taken.File != "":
+		// No entry has the slug: a file the store could not read holds it,
+		// and saving would replace that file.
+		return &toolError{
+			Code:    CodeSlugTaken,
+			Message: fmt.Sprintf("The slug %q in collection %q is held by the file %s, which could not be read as an entry, so saving would replace it. Fix or remove that file (content_problems says why it could not be read), or choose another slug.", taken.Slug, taken.Collection, taken.File),
+			Details: map[string]any{"collection": taken.Collection, "slug": taken.Slug, "file": taken.File},
+		}
 	case errors.As(err, &taken):
 		return &toolError{
 			Code:    CodeSlugTaken,

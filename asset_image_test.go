@@ -1,9 +1,13 @@
 package skriveri_test
 
 import (
+	"context"
+	"time"
+
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/caskstack/skriveri"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -159,5 +163,42 @@ func TestAssetVariantLimitsAndPermissions(t *testing.T) {
 		if !errors.As(err, &ae) || !strings.Contains(ae.Message, tc.want) {
 			t.Errorf("%+v: got %v", tc, err)
 		}
+	}
+}
+
+func TestAssetVariantCacheHitDoesNotWaitForTransforms(t *testing.T) {
+	t.Parallel()
+	s := assetSite(t)
+	ctx := s.ctx()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewNRGBA(image.Rect(0, 0, 800, 400))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.cms.StoreAsset(ctx, "", "cover.png", &b); err != nil {
+		t.Fatal(err)
+	}
+	want, err := s.cms.AssetThumbnail(ctx, "cover.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := skriveri.HoldImageTransforms(s.cms)
+	defer release()
+	done := make(chan string, 1)
+	go func() {
+		got, _ := s.cms.AssetThumbnail(ctx, "cover.png")
+		done <- got
+	}()
+	select {
+	case got := <-done:
+		if got != want {
+			t.Fatalf("got %q, wanted %q", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a request for an existing variant waited for image transforms in progress")
+	}
+	cold, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if _, err := s.cms.AssetVariant(cold, "cover.png", 100, 0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a cold variant with every slot busy should stop at the context's deadline, got %v", err)
 	}
 }
