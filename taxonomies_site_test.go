@@ -300,3 +300,52 @@ func TestTermCountsHonorPageTreeVisibility(t *testing.T) {
 		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (1)</li></ul>`)
 	})
 }
+
+const twoFieldsBlogYAML = `title: Blog
+fields:
+  - {handle: title, type: text}
+  - {handle: topics, type: terms, config: {taxonomy: tags}}
+  - {handle: extra, type: terms, config: {taxonomy: tags}}
+`
+
+// An entry holding a slug in several top-level terms fields counts once:
+// in the panel's lists, which agree with TermUsage, and on the public site,
+// where a scheduled entry is not counted at all.
+func TestTermCountsCountAnEntryOnceAcrossTermsFields(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		dir := t.TempDir()
+		writeConfig(t, dir)
+		writeTaxonomyConfig(t, dir)
+		writeFile(t, dir, "blueprints/blog.yaml", twoFieldsBlogYAML)
+		s := termSiteIn(t, dir, func(route *routing.Router, cms *skriveri.CMS) { cms.Routes(route) }, driver...)
+		s.TravelTo(day)
+		past := day.AddDate(0, 0, -1)
+		s.save(t, &content.Entry{Collection: "blog", Slug: "both", Date: past, Data: obj{
+			"title": "Both", "topics": []any{"go"}, "extra": []any{"go"},
+		}})
+		s.save(t, &content.Entry{Collection: "blog", Slug: "one", Date: past, Data: obj{
+			"title": "One", "extra": []any{"go"},
+		}})
+		s.save(t, &content.Entry{Collection: "blog", Slug: "soon", Date: day.AddDate(0, 0, 1), Data: obj{
+			"title": "Soon", "topics": []any{"go"}, "extra": []any{"go"},
+		}})
+
+		// The panel counts every entry once: both, one, and soon.
+		ctx := s.ctx()
+		list, _, err := s.cms.Terms(ctx, "tags", skriveri.TermsOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := summaries(list); got != "go=3" {
+			t.Errorf("Terms = %s, want go=3", got)
+		}
+		if n, err := s.cms.TermUsage(ctx, "tags", "go"); err != nil || n != 3 {
+			t.Errorf("TermUsage(go) = %d, %v; want 3", n, err)
+		}
+
+		// The public site leaves out the scheduled entry, once per entry.
+		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 2)
+		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (2)</li></ul>`)
+	})
+}
