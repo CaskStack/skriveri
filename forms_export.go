@@ -60,7 +60,10 @@ type ExportColumn struct {
 	// Label is the column's name for people: "ID", "Date", or the field's
 	// display name.
 	Label string
-	// Field is the form's field, or nil for "id" and "date".
+	// Field is the form's field. It is nil for "id" and "date", and for a
+	// column [ExportOptions.IncludeRemoved] adds for a handle the form no
+	// longer has: a column whose Handle is neither "id" nor "date" and whose
+	// Field is nil is such a removed column, and its Label is its handle.
 	Field *content.FormField
 }
 
@@ -242,14 +245,12 @@ func (c *CMS) ExportSubmissions(ctx context.Context, form string, o ExportOption
 }
 
 // submissionPages yields the submissions q selects, newest first, q.Limit at
-// a time. It pages by the date of the last submission read, not by offset
-// from the newest, so a submission saved or deleted while it runs does not
-// repeat or hide another; the offset only steps over those with the same
-// date as the last.
+// a time. It pages by the ID of the last submission read, the order the
+// repositories list in, not by offset, so a submission saved or deleted
+// while it runs does not repeat or hide another, whatever dates the
+// submissions have.
 func submissionPages(ctx context.Context, repo storage.SubmissionRepository, q storage.SubmissionQuery) iter.Seq2[*content.Submission, error] {
 	return func(yield func(*content.Submission, error) bool) {
-		var edge time.Time
-		same := 0
 		for {
 			list, err := repo.List(ctx, q)
 			if err != nil {
@@ -260,18 +261,11 @@ func submissionPages(ctx context.Context, repo storage.SubmissionRepository, q s
 				if !yield(sub, nil) {
 					return
 				}
-				if sub.CreatedAt.Equal(edge) {
-					same++
-				} else {
-					edge, same = sub.CreatedAt, 1
-				}
 			}
 			if len(list) < q.Limit || len(list) == 0 {
 				return
 			}
-			// Before is exclusive, so reach one tick past the edge and
-			// skip the submissions at the edge already read.
-			q.Before, q.Offset = edge.Add(time.Nanosecond), same
+			q.BeforeID, q.Offset = list[len(list)-1].ID, 0
 		}
 	}
 }

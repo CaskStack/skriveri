@@ -297,6 +297,9 @@ func (r *Submissions) where(d sqlDialect, q storage.SubmissionQuery) (string, []
 	if !q.Before.IsZero() {
 		add(d.q("created_at")+" < ?", ceilSecond(q.Before))
 	}
+	if q.BeforeID != "" {
+		add(d.q("id")+" < ?", q.BeforeID)
+	}
 	if q.Unfinalized {
 		conds = append(conds, d.q("finalized_at")+" is null")
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -347,5 +348,71 @@ func TestAnExportCanIncludeRemovedFields(t *testing.T) {
 	last := len(rows[0]) - 1
 	if rows[0][last] != "old_field" || rows[1][last] != "kept" {
 		t.Errorf("header %v, newest row %v: want old_field last, holding kept", rows[0], rows[1])
+	}
+}
+
+// A submission's ID and its date may disagree (an imported one keeps its
+// own date), so the export must page on the ID the repositories order by.
+func TestAnExportEndsWhenDatesDisagreeWithIDs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		driver []laraveltest.Option
+		repo   func(t *testing.T) storage.SubmissionRepository
+	}{
+		"flatfile": {nil, func(t *testing.T) storage.SubmissionRepository { return flatfile.NewSubmissions(t.TempDir()) }},
+		"database": {onDatabase(), func(*testing.T) storage.SubmissionRepository { return database.NewSubmissions() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newFormSite(t, tc.driver, formOptions{configure: func(cfg *skriveri.Config) { cfg.Submissions = tc.repo(t) }})
+			skriveri.SetExportPageSize(s.cms, 2)
+			repo, err := s.cms.SubmissionStore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := time.Date(2027, 3, 10, 10, 0, 0, 0, time.UTC)
+			// By ID, newest first: 5, 4, 3, 2, 1, with these minutes.
+			minutes := map[int]int{5: 50, 4: 40, 3: 30, 2: 40, 1: 10}
+			var want []string
+			for n := 5; n >= 1; n-- {
+				id := fmt.Sprintf("01K%023d", n)
+				want = append(want, id)
+				sub := &content.Submission{ID: id, Form: "contact", Status: content.SubmissionSubmitted, CreatedAt: base.Add(time.Duration(minutes[n]) * time.Minute), Data: map[string]any{"name": "N"}}
+				if err := repo.Save(s.ctx(), sub); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows := readCSV(t, export(t, s, skriveri.ExportOptions{Columns: []string{"id"}}), ',')
+			var got []string
+			for _, r := range rows[1:] {
+				got = append(got, r[0])
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("exported %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// Rows that share a second are not skipped when one already read is deleted.
+func TestAnExportSurvivesDeletionWithinOneSecond(t *testing.T) {
+	t.Parallel()
+	repo := &deletingRepo{SubmissionRepository: flatfile.NewSubmissions(t.TempDir())}
+	s := newFormSite(t, nil, formOptions{configure: func(cfg *skriveri.Config) { cfg.Submissions = repo }})
+	skriveri.SetExportPageSize(s.cms, 2)
+	s.TravelTo(time.Date(2027, 3, 10, 9, 0, 0, 0, time.UTC))
+	var ids []string
+	for range 5 {
+		ids = append(ids, s.submit(t, validContact()).ID)
+	}
+	slices.Sort(ids)
+	repo.delete = ids[4]
+	rows := readCSV(t, export(t, s, skriveri.ExportOptions{Columns: []string{"id"}}), ',')
+	var got []string
+	for _, r := range rows[1:] {
+		got = append(got, r[0])
+	}
+	want := []string{ids[4], ids[3], ids[2], ids[1], ids[0]}
+	if !slices.Equal(got, want) {
+		t.Errorf("exported %v, want %v: none skipped", got, want)
 	}
 }
