@@ -5,7 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -211,14 +211,21 @@ func TestFormAndAssetWriteToolsTakeAVersion(t *testing.T) {
 	})
 }
 
-// racingFormDelete deletes the form, from another goroutine, while a save
-// is between its version check and its write, and waits for the delete to
-// reach the store unless something holds it back.
+// parkSave marks the context of the save that racingFormRepo parks: only
+// that save's Find waits, never the delete's.
+type parkSave struct{}
+
+// racingFormDelete parks the save marked with parkSave between its version
+// check and its write, starts a delete from another goroutine there, and
+// records whether that delete reached the store's Delete while the save
+// was parked.
 type racingFormDelete struct {
 	storage.Store
-	once    sync.Once
-	start   func()
-	deleted chan struct{}
+	start func()
+	// reached is closed when the delete reaches the store's Delete.
+	reached chan struct{}
+	// raced says the delete reached the store while the save was parked.
+	raced atomic.Bool
 }
 
 func (s *racingFormDelete) Forms() storage.FormRepository {
@@ -232,20 +239,23 @@ type racingFormRepo struct {
 
 func (r racingFormRepo) Find(ctx context.Context, handle string) (*content.Form, error) {
 	f, err := r.FormRepository.Find(ctx, handle)
-	r.s.once.Do(func() {
-		r.s.start()
-		select {
-		case <-r.s.deleted:
-		case <-time.After(200 * time.Millisecond):
-		}
-	})
+	if ctx.Value(parkSave{}) == nil {
+		return f, err
+	}
+	r.s.start()
+	// A delete that does not wait for the save gets to the store well
+	// within this; one that waits never does while the save is parked.
+	select {
+	case <-r.s.reached:
+		r.s.raced.Store(true)
+	case <-time.After(time.Second):
+	}
 	return f, err
 }
 
 func (r racingFormRepo) Delete(ctx context.Context, handle string) error {
-	err := r.FormRepository.Delete(ctx, handle)
-	close(r.s.deleted)
-	return err
+	close(r.s.reached)
+	return r.FormRepository.Delete(ctx, handle)
 }
 
 // A delete that starts while a versioned save holds the form waits for the
@@ -261,7 +271,7 @@ func TestFormSaveDoesNotUndoAConcurrentDelete(t *testing.T) {
 		}
 		version := storage.FormVersion(form)
 		done := make(chan error, 1)
-		race := &racingFormDelete{deleted: make(chan struct{}), start: func() {
+		race := &racingFormDelete{reached: make(chan struct{}), start: func() {
 			go func() { done <- s.cms.DeleteForm(ctx, "contact", true) }()
 		}}
 		if err := skriveri.WrapStore(s.cms, func(st storage.Store) storage.Store {
@@ -271,11 +281,15 @@ func TestFormSaveDoesNotUndoAConcurrentDelete(t *testing.T) {
 			t.Fatal(err)
 		}
 		form.Title = "Mine"
-		if err := s.cms.SaveForm(storage.WithExpectedVersion(ctx, version), form, false); err != nil {
+		saveCtx := context.WithValue(storage.WithExpectedVersion(ctx, version), parkSave{}, true)
+		if err := s.cms.SaveForm(saveCtx, form, false); err != nil {
 			t.Fatal(err)
 		}
 		if err := <-done; err != nil {
 			t.Fatal(err)
+		}
+		if race.raced.Load() {
+			t.Error("the delete reached the store while the save held the form")
 		}
 		if _, err := s.cms.Form(ctx, "contact"); !errors.Is(err, storage.ErrNotFound) {
 			t.Fatalf("the save wrote back a deleted form: %v", err)
