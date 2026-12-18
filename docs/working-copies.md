@@ -36,6 +36,18 @@ Run `skriveri:doctor --json` to repeat the scan without publishing. Check storag
 
 With access controls installed, viewing a copy requires view and edit access to its entry and site. Publishing, scheduling and changing or discarding an already scheduled copy also require publish access. The scheduler runs as the application and records the scheduling actor when available. It does not look up that person's current roles. Cancel outstanding schedules when withdrawing approval.
 
+## Go API
+
+Call these on the `*skriveri.CMS` with the request context. Each one checks the same permissions as the control panel.
+
+- `cms.WorkingCopy(ctx, id)` returns the shared draft for an entry, or `nil` when there is none. It needs view and edit access to the entry and its site.
+- `cms.WorkingCopyBase(live)` fingerprints the published entry. Pass it as the version when you create the first draft, so a draft made from a stale page is rejected.
+- `cms.SaveWorkingCopy(ctx, entry, version, publishAt)` saves the draft. Pass the `Version` of the draft you read on each later edit. A zero `publishAt` leaves the draft unscheduled. Setting or changing a time needs publish access. The entry must be published and its date not in the future.
+- `cms.PublishWorkingCopy(ctx, id, version)` promotes the draft now and returns the saved entry. It rechecks the base, so a changed live entry leaves the draft in place.
+- `cms.DiscardWorkingCopy(ctx, id, version)` removes the draft and its schedule. Discarding a scheduled draft needs publish access.
+
+A version that no longer matches returns `storage.ErrWorkingCopyConflict`. Reload the draft and retry with its current version. Save calls on the same entry are serialised within one process. Flat-file content still needs one writer, as described above.
+
 ## Compare revisions
 
 Enable `revisions: true` on the collection and publish two changes. In **History**, select the checkboxes for two saved revisions to compare their values. Saving a working copy creates no revision. Publishing follows the collection's usual history settings.

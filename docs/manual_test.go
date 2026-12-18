@@ -114,3 +114,24 @@ func TestInstallPinsMatchRelease(t *testing.T) {
 		}
 	}
 }
+
+// TestGoWriteAPIsDocumented checks that each Go write API for working copies,
+// page trees and menu deletion appears in the guide that covers it.
+func TestGoWriteAPIsDocumented(t *testing.T) {
+	want := map[string][]string{
+		"working-copies.md": {"WorkingCopy", "WorkingCopyBase", "SaveWorkingCopy", "DiscardWorkingCopy", "PublishWorkingCopy"},
+		"page-trees.md":     {"PageTree", "SavePageTree", "MovePage"},
+		"navigation.md":     {"DeleteNavigation"},
+	}
+	for file, names := range want {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			if !strings.Contains(string(body), "cms."+name) {
+				t.Errorf("%s does not document cms.%s", file, name)
+			}
+		}
+	}
+}
