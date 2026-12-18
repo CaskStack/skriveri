@@ -155,6 +155,9 @@ func (s *Store) watchLoop() {
 	// set when an event can't be judged by a path.
 	dirty := map[string]bool{}
 	force := false
+	// recheck is set while an unexplained batch waits one more quiet
+	// period for its writer to note it.
+	recheck := false
 	for {
 		select {
 		case <-s.stop:
@@ -200,10 +203,20 @@ func (s *Store) watchLoop() {
 			if !force && s.explained(dirty, own) {
 				// Only the store's own writes, which updated the index.
 				clear(dirty)
+				recheck = false
+				continue
+			}
+			if !force && !recheck {
+				// A writer notes its file just after writing it, so on a
+				// busy machine the event can come first: look once more
+				// after another quiet period before reloading.
+				recheck = true
+				timer.Reset(s.debounce)
 				continue
 			}
 			clear(dirty)
 			force = false
+			recheck = false
 			if err := s.Reload(); err != nil {
 				s.reportRootProblem(err)
 			}
@@ -225,7 +238,15 @@ type ownState struct {
 	exists bool
 	size   int64
 	mtime  time.Time
+	// noted is when the store noted the path.
+	noted time.Time
 }
+
+// ownKeep is how long a noted path explains its events. A path is not
+// forgotten when the watch loop first looks: its events can be split over
+// several quiet periods on a busy machine, and each event is still checked
+// against the file's current state, so an external edit is seen.
+const ownKeep = 5 * time.Second
 
 // noteOwn records the state of paths the store has just written or removed,
 // so the watch loop can tell the events they cause from external changes.
@@ -247,7 +268,9 @@ func (s *Store) noteOwn(paths ...string) {
 			continue
 		}
 		path := filepath.Join(s.root, rel)
-		s.own[path] = statOwn(path)
+		st := statOwn(path)
+		st.noted = time.Now()
+		s.own[path] = st
 	}
 }
 
@@ -259,11 +282,20 @@ func statOwn(path string) ownState {
 	return ownState{exists: true, size: fi.Size(), mtime: fi.ModTime()}
 }
 
+// takeOwn returns the paths the store noted in the last ownKeep, and
+// forgets those noted before.
 func (s *Store) takeOwn() map[string]ownState {
 	s.ownMu.Lock()
 	defer s.ownMu.Unlock()
-	own := s.own
-	s.own = nil
+	now := time.Now()
+	own := make(map[string]ownState, len(s.own))
+	for path, st := range s.own {
+		if now.Sub(st.noted) > ownKeep {
+			delete(s.own, path)
+			continue
+		}
+		own[path] = st
+	}
 	return own
 }
 

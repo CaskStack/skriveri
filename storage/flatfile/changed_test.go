@@ -95,3 +95,33 @@ func TestOwnWritesDoNotTriggerReload(t *testing.T) {
 		return err == nil && col.Title == "Changed"
 	})
 }
+
+// An own write's events can be split over several quiet periods on a busy
+// machine, so a path still explains its events after the watch loop has
+// looked once, until the file changes under it.
+func TestOwnWritesExplainLateEvents(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "content")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, err := flatfile.Open(dir, flatfile.WithDebounce(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Collections().Save(t.Context(), &content.Collection{Handle: "pages", Title: "Pages"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "collections", "pages.yaml")
+	if !flatfile.ExplainsOwnEvent(s, path) {
+		t.Fatal("the store's own write was not explained")
+	}
+	if !flatfile.ExplainsOwnEvent(s, path) {
+		t.Fatal("a late event for the store's own write was not explained once the watch loop had looked")
+	}
+	// Change the size, so the edit shows whatever the clock's resolution.
+	write(t, path, "title: Changed by hand\n")
+	if flatfile.ExplainsOwnEvent(s, path) {
+		t.Fatal("an external edit after the store's write was taken for the store's own")
+	}
+}

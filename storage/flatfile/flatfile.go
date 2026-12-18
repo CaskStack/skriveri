@@ -205,8 +205,8 @@ type Store struct {
 	idx *index
 
 	watcher *fsnotify.Watcher
-	// own holds the files the store wrote or removed since the watch loop
-	// last looked, so their events do not cause a reload.
+	// own holds the files the store wrote or removed in the last ownKeep,
+	// so their events do not cause a reload.
 	ownMu sync.Mutex
 	own   map[string]ownState
 	// above holds the directories above the root that are watched while
