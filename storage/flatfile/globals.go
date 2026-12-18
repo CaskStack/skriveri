@@ -36,6 +36,7 @@ var errNoGlobals = errors.New("skriveri: this flat-file store was opened Without
 type globalRecord struct {
 	values *content.GlobalValues
 	path   string
+	raw    []byte // the file as the index read or wrote it
 	// kept are the sets kept as stored the file holds (see keptSet).
 	kept keptSets
 }
@@ -154,7 +155,7 @@ func (s *Store) scanGlobalValues(idx *index, handle, site, path string) {
 	if fi, err := os.Stat(path); err == nil {
 		values.UpdatedAt = fi.ModTime().UTC().Truncate(time.Second)
 	}
-	idx.globals[globalKey(g.Handle, site)] = &globalRecord{values: values, path: path, kept: kept}
+	idx.globals[globalKey(g.Handle, site)] = &globalRecord{values: values, path: path, raw: raw, kept: kept}
 }
 
 // renderGlobals writes a global set's values as a YAML mapping: fields in
@@ -399,7 +400,20 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 		was = existing.values
 	}
 	if _, guarded := storage.ExpectedVersion(ctx); guarded {
-		if err := storage.CheckVersion(ctx, storage.GlobalVersion(was)); err != nil {
+		// Check the file as it is now: one another process changed or
+		// removed since the index read it is a conflict, reported with an
+		// empty current version until the store reads it again.
+		current := was
+		if existing != nil {
+			same, err := fileUnchanged(existing.path, existing.raw)
+			if err != nil {
+				return err
+			}
+			if !same {
+				current = nil
+			}
+		}
+		if err := storage.CheckVersion(ctx, storage.GlobalVersion(current)); err != nil {
 			return err
 		}
 	}
@@ -438,7 +452,7 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	stored.UpdatedAt = now
 	stored.Site = values.Site
 	s.mu.Lock()
-	idx.globals[globalKey(values.Handle, values.Site)] = &globalRecord{values: stored, path: path, kept: storedKept}
+	idx.globals[globalKey(values.Handle, values.Site)] = &globalRecord{values: stored, path: path, raw: raw, kept: storedKept}
 	delete(idx.problems, path)
 	s.mu.Unlock()
 	g.UpdatedAt = now

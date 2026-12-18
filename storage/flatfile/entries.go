@@ -182,7 +182,7 @@ func (r entryRepo) Save(ctx context.Context, e *content.Entry) error {
 			kept = existing.kept
 		}
 	}
-	if err := checkEntryVersion(ctx, existing); err != nil {
+	if err := s.checkEntryVersion(ctx, existing); err != nil {
 		return err
 	}
 	if id, taken := idx.slugOwner(ent.Collection, ent.Site, ent.Slug); taken && id != ent.ID {
@@ -279,6 +279,19 @@ func fileExists(path string) (bool, error) {
 	return err == nil, err
 }
 
+// fileUnchanged reports whether the file at path still holds raw, the
+// bytes the index read or wrote there. A file that is gone has changed.
+func fileUnchanged(path string, raw []byte) (bool, error) {
+	now, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("skriveri: cannot read %s to check its version: %w", path, err)
+	}
+	return bytes.Equal(now, raw), nil
+}
+
 // writeBack copies the attributes Save assigns to the caller's entry.
 func writeBack(dst, src *content.Entry) {
 	dst.ID = src.ID
@@ -299,7 +312,7 @@ func (r entryRepo) Delete(ctx context.Context, id string) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	rec, ok := s.idx.entries[id]
-	if err := checkEntryVersion(ctx, rec); err != nil {
+	if err := s.checkEntryVersion(ctx, rec); err != nil {
 		return err
 	}
 	if !ok {
@@ -317,16 +330,48 @@ func (r entryRepo) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// The index and its records are stable while the writer holds writeMu.
-func checkEntryVersion(ctx context.Context, rec *record) error {
+// checkEntryVersion checks a protected write against the entry as its
+// file now holds it, not only as the index last read it, so a change
+// another process made since the last scan is a conflict rather than
+// silently replaced. The index and its records are stable while the
+// writer holds writeMu.
+func (s *Store) checkEntryVersion(ctx context.Context, rec *record) error {
 	if _, guarded := storage.ExpectedVersion(ctx); !guarded {
 		return nil
 	}
 	var current *content.Entry
 	if rec != nil {
-		current = rec.entry
+		var err error
+		if current, err = s.entryOnDisk(rec); err != nil {
+			return err
+		}
 	}
 	return storage.CheckVersion(ctx, storage.EntryVersion(current))
+}
+
+// entryOnDisk returns the entry rec's file holds now: rec's own entry
+// while the file is as the index read or wrote it, nil once the file is
+// gone or no longer holds that entry, and otherwise the file read again.
+func (s *Store) entryOnDisk(rec *record) (*content.Entry, error) {
+	raw, err := os.ReadFile(rec.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("skriveri: cannot read entry %s at %s to check its version: %w", rec.entry.ID, rec.path, err)
+	}
+	if bytes.Equal(raw, rec.raw) {
+		return rec.entry, nil
+	}
+	c, ok := s.idx.collections[rec.entry.Collection]
+	if !ok {
+		return nil, nil
+	}
+	p, err := parse(raw, rec.entry.Collection, rec.entry.Site, rec.entry.Slug, s.idx.blueprintFor(c), s.types)
+	if err != nil || p.entry.ID != rec.entry.ID {
+		return nil, nil
+	}
+	return p.entry, nil
 }
 
 // SupportsVersionedWrites reports atomic version checks within one store.
