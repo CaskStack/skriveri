@@ -22,6 +22,15 @@ The RC.1 snapshot matched v0.19.0. RC.2 adds six records for a total of 2,122. E
 - Use `storage.TermVersion` for conditional term saves and deletes, including the create-only token for a missing term. The built-in database term repository now advertises `SupportsVersionedWrites`. See [reference changes](../../docs/content-integrity.md#review-interrupted-reference-changes).
 - Both built-in submission repositories implement the optional `storage.LimitedSubmissionRepository` interface. Its `SaveWithinLimit` method checks and stores a real response under the same lock. Custom stores without this capability coordinate admissions only within a single CMS instance. See the [migration instructions](../../docs/rc2.md).
 
+## Form redelivery and unreadable files
+
+Six more records, all additive, for a total of 2,128. Existing repository interfaces keep their method sets.
+
+- The root package adds `CMS.RedeliverSubmission`, and `content.Submission` adds `Dispatched`, the connections already sent. See [forms](../../docs/forms.md).
+- `storage.SubmissionQuery` adds `Unfinalized`. A custom submission store that ignores it lists every submission where only those not finalized were asked for.
+- `storage.SlugTakenError` adds `File`, set when an unreadable flat-file entry holds the slug; `ID` is then empty.
+- The MCP package adds `ToolRedeliverSubmission` and the `FormService.RedeliverSubmissionJSON` method. A custom `FormService` must add it.
+
 ## Reviewing a change
 
 Run `go run scripts/compat-go/snapshot.go /tmp/candidate.sha256 > /tmp/candidate.api` to inspect the candidate. For a new comparison, build the same executable with `go build -o /tmp/snapshot scripts/compat-go/snapshot.go`, run it in the baseline module with a separate digest path and capture stdout. Review `diff -U0 -L v0.12.0 -L candidate /tmp/baseline.api /tmp/candidate.api` before changing the candidate digest and difference together. Preserve the v0.12.0 digest. Document changes and migration steps during review.
