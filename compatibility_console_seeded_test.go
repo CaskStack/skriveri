@@ -28,6 +28,9 @@ type consoleStep struct {
 	set  func(out map[string]any, vars map[string]string)
 	// prep changes the fixture before the step runs.
 	prep func(t *testing.T, f *consoleFixture)
+	// random names the shape prefixes below which a step prints made-up
+	// values: their keys vary from run to run, so they are not pinned.
+	random []string
 }
 
 // consoleSteps lists, for every command, a call with valid arguments and,
@@ -37,6 +40,11 @@ type consoleStep struct {
 // no step here.
 func consoleSteps() []consoleStep {
 	step := func(args ...string) consoleStep { return consoleStep{args: args} }
+	random := func(st consoleStep, prefixes ...string) consoleStep {
+		st.random = prefixes
+
+		return st
+	}
 	keep := func(name, key string, args ...string) consoleStep {
 		return consoleStep{args: args, set: func(out map[string]any, vars map[string]string) {
 			if v, ok := out[key].(string); ok {
@@ -123,7 +131,7 @@ func consoleSteps() []consoleStep {
 		keep("wc-version", "version", "skriveri:working-copy", "{hello}"),
 		step("skriveri:working-copy:publish", "{hello}", "--version={wc-version}"),
 		step("skriveri:form:submit", "contact", "name=Bo", "email=bo@example.com", "message=Yo"),
-		step("skriveri:submissions:fake", "contact", "--count=2"),
+		random(step("skriveri:submissions:fake", "contact", "--count=2"), "submissions[].data."),
 		step("skriveri:submissions:fake", "contact", "--delete"),
 		step("skriveri:submission:redeliver", "contact", "{sub}"),
 		step("skriveri:submission:redeliver", "contact", "{sub-down}"),
@@ -269,6 +277,13 @@ func TestConsoleContractWithContent(t *testing.T) {
 		out, ok := pinOf(t, key, res.Code, res.Stdout, got)
 		if !ok {
 			continue
+		}
+		if len(st.random) > 0 {
+			pin := got[key]
+			pin.Shape = slices.DeleteFunc(pin.Shape, func(s string) bool {
+				return slices.ContainsFunc(st.random, func(p string) bool { return strings.HasPrefix(s, p) })
+			})
+			got[key] = pin
 		}
 		if st.set != nil {
 			if obj, ok := out.(map[string]any); ok {

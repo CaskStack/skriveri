@@ -1297,11 +1297,6 @@
     "shape": [
       ":object",
       "submissions:array",
-      "submissions[].data.company:string",
-      "submissions[].data.email:string",
-      "submissions[].data.message:string",
-      "submissions[].data.name:string",
-      "submissions[].data.topic:string",
       "submissions[].data:object",
       "submissions[].fake:bool",
       "submissions[].finalized_at:null",
