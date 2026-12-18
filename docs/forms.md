@@ -386,7 +386,7 @@ Every command that prints data takes `--json`.
 
 | Command | What it does |
 | --- | --- |
-| `skriveri:forms` | Lists the forms. With `--json`: `[{handle, title, stores, fields, connections, submissions: {submitted, spam, fake, latest_at}}]`. |
+| `skriveri:forms` | Lists the forms. With `--json`: `[{handle, title, stores, fields, connections, submissions, spam, fake, latest, counts: {submitted, spam, fake, latest_at}}]`. |
 | `skriveri:form [form]` | Shows a form: its definition and the JSON Schema of a submission. With `--json`: `{form, definition, definition_complete, schema}`; the definition leaves out `connections` and `config`, and `definition_complete` is false, for an actor who may not configure the form. |
 | `skriveri:form:fieldtypes` | Lists the field types with what they take: `{name, input, description, config_keys}`. |
 | `skriveri:make:form [handle]` | Writes a form file. `--fields HANDLE:TYPE,...` (name, email, and message unless set), `--title`, `--to ADDRESS` (adds an email connection with `reply_to: field:email`). It never overwrites a file. With `--json`: `{form, definition, path, paste, submissions, connection}`. |

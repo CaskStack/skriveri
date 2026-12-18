@@ -51,14 +51,15 @@ func TestTheFormsAndFormCommands(t *testing.T) {
 			t.Fatalf("forms = %v", list)
 		}
 		c := list[0]
-		if c["title"] != "Contact" || c["fields"] != float64(5) || c["stores"] != true || c["connections"].(map[string]any)["fake"] != float64(1) {
+		if c["title"] != "Contact" || c["submissions"] != float64(3) || c["spam"] != float64(1) || c["fake"] != float64(2) ||
+			c["fields"] != float64(5) || c["stores"] != true || c["latest"] == nil || c["connections"].(map[string]any)["fake"] != float64(1) {
 			t.Errorf("contact = %v", c)
 		}
-		// The counts have the shape list_forms has over MCP, with fake added.
-		if n, _ := c["submissions"].(map[string]any); n["submitted"] != float64(3) || n["spam"] != float64(1) || n["fake"] != float64(2) || n["latest_at"] == nil {
-			t.Errorf("contact submissions = %v", c["submissions"])
+		// counts repeats them in the shape list_forms has over MCP, with fake added.
+		if n, _ := c["counts"].(map[string]any); n["submitted"] != float64(3) || n["spam"] != float64(1) || n["fake"] != float64(2) || n["latest_at"] == nil {
+			t.Errorf("contact counts = %v", c["counts"])
 		}
-		if e := list[1]; e["stores"] != false || e["submissions"].(map[string]any)["submitted"] != float64(0) || e["submissions"].(map[string]any)["latest_at"] != nil {
+		if e := list[1]; e["stores"] != false || e["submissions"] != float64(0) || e["latest"] != nil || e["counts"].(map[string]any)["submitted"] != float64(0) || e["counts"].(map[string]any)["latest_at"] != nil {
 			t.Errorf("empty = %v", e)
 		}
 		s.Command("skriveri:forms").AssertSuccessful().AssertOutputContains("Contact").AssertOutputContains("not kept").AssertOutputContains("fake 1")

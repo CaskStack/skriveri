@@ -765,6 +765,6 @@ server := skriverimcp.NewServer(skriveri.From(ctx).MCPService(), skriverimcp.Opt
 
 ## Paging the console's lists
 
-Over MCP, `list_entries`, `list_submissions` and `list_assets` (when paged) also carry the same `pagination: {total, limit, offset}` object beside their flat `total`, `limit` and `offset`. `skriveri:forms --json` lists each form's counts as `submissions: {submitted, spam, fake, latest_at}`, the shape `list_forms` has (which leaves out `fake`).
+Over MCP, `list_entries`, `list_submissions` and `list_assets` (when paged) also carry the same `pagination: {total, limit, offset}` object beside their flat `total`, `limit` and `offset`. `skriveri:forms --json` keeps each form's flat `submissions`, `spam`, `fake` and `latest` and adds `counts: {submitted, spam, fake, latest_at}`, the shape of `list_forms`' `submissions` object (which leaves out `fake`).
 
 `skriveri:entries` and `skriveri:terms` list everything unless `--limit` is set, and `--offset` skips that many first. Their `--json` output stays a bare array; add `--with-total` to get `{entries|terms, pagination: {total, limit, offset}}` instead, so a page says how many items match.
