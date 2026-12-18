@@ -50,6 +50,12 @@ Eleven more records, all additive, for a total of 2,148. Existing service interf
 
 - The MCP package adds `ToolListDeletedEntries`, `ToolListAssetReferences`, `ToolCreateAssetFolder` and `ToolDeleteAssetFolder`, and the optional interfaces `DeletedEntryReader`, `AssetReferenceReader` and `AssetFolderService`. The server offers each tool only when the service implements its interface, so a custom `RevisionService` or `AssetService` needs no change; add the methods to expose the tools.
 
+## Reading page trees once
+
+Two more records, all additive, for a total of 2,150. Existing repository interfaces keep their method sets.
+
+- The root package adds `CMS.EntryURLs` and `CMS.BreadcrumbTrails`. Each reads the page tree once for a whole slice of entries, in place of one `EntryURL` or breadcrumb call per entry.
+
 ## Reviewing a change
 
 Run `go run scripts/compat-go/snapshot.go /tmp/candidate.sha256 > /tmp/candidate.api` to inspect the candidate. For a new comparison, build the same executable with `go build -o /tmp/snapshot scripts/compat-go/snapshot.go`, run it in the baseline module with a separate digest path and capture stdout. Review `diff -U0 -L v0.12.0 -L candidate /tmp/baseline.api /tmp/candidate.api` before changing the candidate digest and difference together. Preserve the v0.12.0 digest. Document changes and migration steps during review.
