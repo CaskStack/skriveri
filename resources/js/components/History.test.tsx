@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FieldChange, RevisionShow } from '../types';
 import { HistoryPanel, RevisionDialog } from './History';
 
-vi.mock('../lib/revisions', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/revisions')>()), fetchRevision: vi.fn(), fetchHistory: vi.fn() }));
-import { fetchHistory, fetchRevision } from '../lib/revisions';
+vi.mock('../lib/revisions', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/revisions')>()), fetchRevision: vi.fn(), fetchHistory: vi.fn(), restoreRevision: vi.fn() }));
+import { fetchHistory, fetchRevision, restoreRevision } from '../lib/revisions';
 
 const revision = { id: 'r1', subject: { type: 'entry', collection: 'pages', id: 'e1' }, action: 'updated', created_at: '2026-03-01T10:00:00Z', actor: { id: 'u1', name: 'Ann' }, message: null, title: 'Home' };
 
@@ -146,4 +146,14 @@ it('compares two selected revisions across history pages', async () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /Edit 2/ }));
     expect(await screen.findByText('The selected versions have the same values.')).toBeInTheDocument();
     expect(fetchRevision).toHaveBeenCalledWith('/cp', 'r2', 'r1', expect.any(AbortSignal));
+});
+
+it('restores against the version the revision was compared with', async () => {
+    const data = { ...show([]), can_restore: true, current_version: 'v-seen' };
+    vi.mocked(fetchRevision).mockResolvedValue(data);
+    vi.mocked(restoreRevision).mockReturnValue(new Promise(() => {}));
+    render(<RevisionDialog base="/cp" id="r1" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore this version' }));
+    expect(restoreRevision).toHaveBeenCalledWith('/cp', 'r1', '', 'v-seen');
 });

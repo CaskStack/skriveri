@@ -3,7 +3,10 @@ package skriveri
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -35,7 +39,11 @@ const (
 )
 
 // webhookConnector is the built-in "webhook" connector.
-type webhookConnector struct{}
+type webhookConnector struct {
+	// secret signs each request when it is not empty
+	// ([Config.FormsWebhookSecret]).
+	secret string
+}
 
 func (webhookConnector) Handle() string { return "webhook" }
 
@@ -57,10 +65,11 @@ func (webhookConnector) Settings(*content.Form) []content.Field {
 	}
 }
 
-// Deliver POSTs the submission. A redirect, a refused address, and any
-// answer that is not 2xx fail the delivery; the first two cannot succeed
-// on a retry, the last may.
-func (webhookConnector) Deliver(ctx context.Context, d FormDelivery) error {
+// Deliver POSTs the submission, signed when the connector has a secret. A
+// redirect, a refused address, and any answer that is not 2xx fail the
+// delivery; the first two cannot succeed on a retry, so they fail it
+// permanently, and the last may.
+func (w webhookConnector) Deliver(ctx context.Context, d FormDelivery) error {
 	where := fmt.Sprintf("the webhook connection %q of form %q", d.ConnectionID, d.Form.Handle)
 	raw := settingString(d.Settings["url"])
 	u, err := url.Parse(raw)
@@ -93,6 +102,11 @@ func (webhookConnector) Deliver(ctx context.Context, d FormDelivery) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Skriveri")
+	if w.secret != "" {
+		ts := strconv.FormatInt(time.Now().Unix(), 10)
+		req.Header.Set("X-Skriveri-Timestamp", ts)
+		req.Header.Set("X-Skriveri-Signature", webhookSignature(w.secret, ts, body))
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		// The URL may carry a secret, so only the host is named.
@@ -114,10 +128,22 @@ func (webhookConnector) Deliver(ctx context.Context, d FormDelivery) error {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		return nil
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
-		return fmt.Errorf("skriveri: %s answered %d, a redirect, which is not followed: set its url to the address that takes the request", where, resp.StatusCode)
+		return PermanentDelivery(fmt.Errorf("skriveri: %s answered %d, a redirect, which is not followed: set its url to the address that takes the request", where, resp.StatusCode))
 	}
 
 	return fmt.Errorf("skriveri: %s answered %d, not a success", where, resp.StatusCode)
+}
+
+// webhookSignature returns the X-Skriveri-Signature of a request: "sha256="
+// and the hex HMAC-SHA256, keyed by secret, of the timestamp, a dot, and
+// the body.
+func webhookSignature(secret, timestamp string, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(timestamp))
+	mac.Write([]byte("."))
+	mac.Write(body)
+
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
 // webhookClient returns a client for one delivery. Redirects are not

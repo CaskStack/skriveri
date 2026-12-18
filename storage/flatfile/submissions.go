@@ -375,6 +375,9 @@ func (r *Submissions) matching(q storage.SubmissionQuery) ([]ref, error) {
 		return nil, err
 	}
 	refs, err := r.refs(q)
+	if err == nil && q.BeforeID != "" {
+		refs = slices.DeleteFunc(refs, func(x ref) bool { return x.id >= q.BeforeID })
+	}
 	if err != nil || !readsFiles(q) {
 		return refs, err
 	}

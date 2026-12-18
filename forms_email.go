@@ -31,12 +31,24 @@ const maxAttachmentBytes = 20 << 20
 // emailConnector is the built-in "email" connector.
 type emailConnector struct {
 	md *markdown.Renderer
+	// views, mailers, and senders limit what a connection may name; empty
+	// allows any.
+	views, mailers, senders []string
+	// fixedRecipients refuses field:<handle> in to, cc, and bcc.
+	fixedRecipients bool
 }
 
-func newEmailConnector() emailConnector {
+func newEmailConnector(cfg *Config) emailConnector {
 	// Raw HTML in a body is left out, so what a visitor writes cannot
 	// become markup.
-	return emailConnector{md: markdown.New(false)}
+	return emailConnector{
+		md:      markdown.New(false),
+		views:   slices.Clone(cfg.FormEmailViews),
+		mailers: slices.Clone(cfg.FormEmailMailers),
+		senders: slices.Clone(cfg.FormEmailSenders),
+
+		fixedRecipients: cfg.FormEmailFixedRecipients,
+	}
 }
 
 func (emailConnector) Handle() string { return "email" }
@@ -48,7 +60,7 @@ func (emailConnector) Description() string {
 }
 
 // Settings describes a connection: who it mails, and what the email says.
-func (emailConnector) Settings(form *content.Form) []content.Field {
+func (e emailConnector) Settings(form *content.Form) []content.Field {
 	var emails []string
 	for _, ff := range form.AllFields() {
 		if ff.Type == "email" {
@@ -67,19 +79,81 @@ func (emailConnector) Settings(form *content.Form) []content.Field {
 		return content.Field{Handle: handle, Type: "form_addresses", Display: display, Instructions: instructions, Required: required, Config: cfg}
 	}
 
+	// limited makes a setting a choice among what the application allows.
+	limited := func(handle, display, instructions string, allowed []string) content.Field {
+		if len(allowed) == 0 {
+			return content.Field{Handle: handle, Type: "text", Display: display, Instructions: instructions}
+		}
+		opts := make([]any, len(allowed))
+		for i, a := range allowed {
+			opts[i] = a
+		}
+
+		return content.Field{Handle: handle, Type: "select", Display: display, Instructions: instructions, Config: map[string]any{"options": opts}}
+	}
+
+	to := `Who receives the email: addresses, or field:<handle> for an email field of the form.`
+	if e.fixedRecipients {
+		to = "Who receives the email: fixed addresses. The application refuses field:<handle> here (Config.FormEmailFixedRecipients)."
+	}
+
 	return []content.Field{
-		addresses("to", "To", `Who receives the email: addresses, or field:<handle> for an email field of the form.`, true, 0),
+		addresses("to", "To", to, true, 0),
 		addresses("cc", "Cc", "Addresses that receive a copy.", false, 0),
 		addresses("bcc", "Bcc", "Addresses that receive a hidden copy.", false, 0),
-		addresses("from", "From", "Who the email comes from, instead of the application's sender.", false, 1),
+		addresses("from", "From", "Who the email comes from, instead of the application's sender. A fixed address must be one of Config.FormEmailSenders when that is set.", false, 1),
 		addresses("reply_to", "Reply to", `Where replies go, such as field:email so that a reply reaches the visitor.`, false, 0),
 		{Handle: "subject", Type: "form_template", Display: "Subject", Instructions: "The subject, with {{handle}} for a field's value. Default: New submission: <form title>."},
 		{Handle: "body", Type: "form_template", Display: "Body", Instructions: "The message, in Markdown, with {{handle}} for a field's value. Without it the email lists every field.", Config: map[string]any{"markdown": true}},
-		{Handle: "html_view", Type: "text", Display: "HTML view", Instructions: "The name of a mail view to draw the email with, instead of " + defaultEmailView + "."},
-		{Handle: "text_view", Type: "text", Display: "Text view", Instructions: "The name of a .txt view for the plain text version, instead of one made from the HTML."},
+		limited("html_view", "HTML view", "The name of a mail view to draw the email with, instead of "+defaultEmailView+".", e.views),
+		limited("text_view", "Text view", "The name of a .txt view for the plain text version, instead of one made from the HTML.", e.views),
 		{Handle: "attachments", Type: "toggle", Display: "Attach uploaded files", Instructions: "Attach the files visitors uploaded."},
-		{Handle: "mailer", Type: "text", Display: "Mailer", Instructions: "The name of the mailer to send through, instead of the application's default."},
+		limited("mailer", "Mailer", "The name of the mailer to send through, instead of the application's default.", e.mailers),
 	}
+}
+
+// checkConnection refuses a fixed from address that Config.FormEmailSenders
+// does not allow, and a field:<handle> recipient when
+// Config.FormEmailFixedRecipients is set. A field:<handle> from address is
+// only known at delivery, where the same limit applies.
+func (e emailConnector) checkConnection(settings map[string]any) []content.FieldError {
+	var errs []content.FieldError
+	if e.fixedRecipients {
+		for _, name := range []string{"to", "cc", "bcc"} {
+			if ref := fieldRecipient(settings[name]); ref != "" {
+				errs = append(errs, content.FieldError{Field: name, Rule: "fixed_recipients", Message: fmt.Sprintf("names %s, an address a visitor types, which Config.FormEmailFixedRecipients does not allow: use fixed addresses, and %s in reply_to to answer the visitor", ref, ref)})
+			}
+		}
+	}
+	if len(e.senders) == 0 {
+		return errs
+	}
+	for _, item := range settingStrings(settings["from"]) {
+		if strings.HasPrefix(item, "field:") {
+			continue
+		}
+		if a, ok := parseAddress(item); ok && !e.senderAllowed(a.Address) {
+			errs = append(errs, content.FieldError{Field: "from", Rule: "allowed", Message: fmt.Sprintf("is %s, which Config.FormEmailSenders does not allow: use one of %s", a.Address, strings.Join(e.senders, ", "))})
+		}
+	}
+
+	return errs
+}
+
+// fieldRecipient returns the first field:<handle> of an address setting, or
+// empty.
+func fieldRecipient(v any) string {
+	for _, item := range settingStrings(v) {
+		if strings.HasPrefix(item, "field:") {
+			return item
+		}
+	}
+
+	return ""
+}
+
+func (e emailConnector) senderAllowed(addr string) bool {
+	return slices.ContainsFunc(e.senders, func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), addr) })
 }
 
 // EmailView is what the email's views receive, as .Form, .Submission,
@@ -109,6 +183,15 @@ type emailSection struct {
 func (e emailConnector) Deliver(ctx context.Context, d FormDelivery) error {
 	where := fmt.Sprintf("the email connection %q of form %q", d.ConnectionID, d.Form.Handle)
 	set := d.Settings
+	// FormConnectionSettings refuses these first; this holds for a caller
+	// that delivers without it.
+	if e.fixedRecipients {
+		for _, name := range []string{"to", "cc", "bcc"} {
+			if ref := fieldRecipient(set[name]); ref != "" {
+				return PermanentDelivery(fmt.Errorf("skriveri: %s sends %s to %s, an address a visitor typed, which Config.FormEmailFixedRecipients does not allow: use fixed addresses, and %s in reply_to to answer the visitor", where, name, ref, ref))
+			}
+		}
+	}
 	to := resolveAddresses(settingStrings(set["to"]), d.Fields)
 	if len(to) == 0 {
 		return PermanentDelivery(fmt.Errorf("skriveri: %s has no one to send to: its addresses are empty, or name email fields the visitor left empty (or gave an address that does not parse): give the connection an address that is always there, such as a fixed one in to", where))
@@ -155,6 +238,15 @@ func (e emailConnector) Deliver(ctx context.Context, d FormDelivery) error {
 	}
 	if from := resolveAddresses(settingStrings(set["from"]), d.Fields); len(from) > 0 {
 		msg.From = from[0]
+		if len(e.senders) > 0 && !e.senderAllowed(from[0].Email) {
+			return PermanentDelivery(fmt.Errorf("skriveri: %s sends from %s, which Config.FormEmailSenders does not allow: use one of %s, or remove from", where, from[0].Email, strings.Join(e.senders, ", ")))
+		}
+	}
+	// The same limits hold for a connection saved before they were set.
+	for name, allowed := range map[string][]string{"html_view": e.views, "text_view": e.views, "mailer": e.mailers} {
+		if v := settingString(set[name]); v != "" && len(allowed) > 0 && !slices.Contains(allowed, v) {
+			return PermanentDelivery(fmt.Errorf("skriveri: %s sets %s to %q, which the application does not allow: use one of %s, or remove it", where, name, v, strings.Join(allowed, ", ")))
+		}
 	}
 	if on, _ := set["attachments"].(bool); on {
 		att, err := attachFiles(d.Files)

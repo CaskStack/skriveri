@@ -230,6 +230,34 @@ type Config struct {
 	// "handle" (the fields' handles) or "display" (their labels).
 	// SKRIVERI_FORMS_CSV_HEADERS sets it, and it is "handle" unless set.
 	FormsCSVHeaders string
+	// FormsWebhookSecret signs every request the webhook connector sends:
+	// when it is not empty, each carries X-Skriveri-Timestamp (Unix
+	// seconds) and X-Skriveri-Signature ("sha256=" and the hex
+	// HMAC-SHA256 of the timestamp, a dot, and the body, keyed by it).
+	// SKRIVERI_FORMS_WEBHOOK_SECRET sets it, and it is empty unless set,
+	// so requests are not signed.
+	FormsWebhookSecret string
+	// FormEmailViews limits the views a form's email connections may name
+	// as html_view or text_view. Empty (the default) allows any view of
+	// the application, so whoever edits a form's connections can mail
+	// themselves any view: set it where that is a delegated role.
+	// SKRIVERI_FORMS_EMAIL_VIEWS sets it, as a comma-separated list.
+	FormEmailViews []string
+	// FormEmailMailers limits the mailers email connections may name.
+	// Empty allows any. SKRIVERI_FORMS_EMAIL_MAILERS sets it.
+	FormEmailMailers []string
+	// FormEmailSenders limits the addresses email connections may use as
+	// from (compared without the name, ignoring case). Empty allows any.
+	// SKRIVERI_FORMS_EMAIL_SENDERS sets it.
+	FormEmailSenders []string
+	// FormEmailFixedRecipients, when true, refuses field:<handle> in an
+	// email connection's to, cc, and bcc, so a form never mails an address
+	// a visitor typed; reply_to and from may still name a field. False
+	// (the default) allows it: a visitor can then have the form's email,
+	// with their text in it, sent to any address, limited only by the
+	// submit route's rate limit. SKRIVERI_FORMS_EMAIL_FIXED_RECIPIENTS
+	// sets it.
+	FormEmailFixedRecipients bool
 	// FormFieldTypes are form field types to register alongside the
 	// built-in ones. A type with the name of a built-in type replaces it.
 	FormFieldTypes []content.FormFieldType
@@ -382,6 +410,12 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		FormsUploadMaxSize: int64(env.Int("SKRIVERI_FORMS_UPLOAD_MAX_SIZE", defaultFormsUploadMaxSize)),
 		FormsCSVDelimiter:  env.String("SKRIVERI_FORMS_CSV_DELIMITER", ","),
 		FormsCSVHeaders:    env.String("SKRIVERI_FORMS_CSV_HEADERS", "handle"),
+		FormsWebhookSecret: env.String("SKRIVERI_FORMS_WEBHOOK_SECRET", ""),
+		FormEmailViews:     envList(env.String("SKRIVERI_FORMS_EMAIL_VIEWS", "")),
+		FormEmailMailers:   envList(env.String("SKRIVERI_FORMS_EMAIL_MAILERS", "")),
+		FormEmailSenders:   envList(env.String("SKRIVERI_FORMS_EMAIL_SENDERS", "")),
+
+		FormEmailFixedRecipients: env.Bool("SKRIVERI_FORMS_EMAIL_FIXED_RECIPIENTS", false),
 
 		UnsafeMarkdownHTML: env.Bool("SKRIVERI_MARKDOWN_UNSAFE_HTML", false),
 
@@ -548,4 +582,17 @@ func fieldTypes(extra []content.FieldType) (*content.FieldTypes, error) {
 	}
 
 	return types, nil
+}
+
+// envList splits a comma-separated setting into its trimmed, non-empty
+// items.
+func envList(v string) []string {
+	var out []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+
+	return out
 }

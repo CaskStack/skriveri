@@ -1181,6 +1181,7 @@ type submissionsExportCommand struct {
 	status  string
 	output  string
 	force   bool
+	removed bool
 }
 
 func (*submissionsExportCommand) Name() string { return "skriveri:submissions:export" }
@@ -1194,6 +1195,7 @@ func (cmd *submissionsExportCommand) Flags(flags *flag.FlagSet) {
 	flags.StringVar(&cmd.columns, "columns", "", "The `columns` to export, such as id,date,name,email; all of them when unset")
 	flags.StringVar(&cmd.status, "status", "", "Export the submissions with this `status`: submitted (the default) or spam")
 	flags.StringVar(&cmd.output, "output", "", "Write the export to this `file` instead of standard output")
+	flags.BoolVar(&cmd.removed, "include-removed", false, "Add a column for values under handles the form no longer has (ignored with --columns)")
 	flags.BoolVar(&cmd.force, "force", false, "Replace the --output file when it exists")
 }
 
@@ -1243,7 +1245,7 @@ func (cmd *submissionsExportCommand) run(ctx context.Context, con *console.Conso
 			columns = append(columns, h)
 		}
 	}
-	opts := ExportOptions{Format: cmd.format, Columns: columns, Status: cmd.status}
+	opts := ExportOptions{Format: cmd.format, Columns: columns, Status: cmd.status, IncludeRemoved: cmd.removed}
 	if cmd.output == "" {
 		return cmd.cms.ExportSubmissions(ctx, f.Handle, opts, con.Stdout())
 	}

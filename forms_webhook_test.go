@@ -1,7 +1,11 @@
 package skriveri_test
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -149,6 +153,72 @@ func TestAWebhookRedirectIsNotFollowed(t *testing.T) {
 	}
 	if all := strings.Join(*warnings, "\n"); !strings.Contains(all, "a redirect, which is not followed") {
 		t.Errorf("warnings = %q", all)
+	}
+}
+
+// deliverHook delivers a submission to s's webhook connection once, and
+// returns the connector's error.
+func deliverHook(t *testing.T, s *formSite) error {
+	t.Helper()
+	sub, err := s.cms.SubmitForm(s.ctx(), "hook", skriveri.FormInput{Data: map[string]any{"name": "Ada", "message": "Hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	form, err := s.cms.Form(s.ctx(), "hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, d, err := s.cms.PrepareDelivery(form, "webhook", "hook", sub, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return conn.Deliver(s.ctx(), d)
+}
+
+func TestAWebhookRedirectIsAPermanentFailure(t *testing.T) {
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://example.com/elsewhere", http.StatusMovedPermanently)
+	}))
+	t.Cleanup(redirector.Close)
+	s, _ := newHookSite(t, redirector.URL, nil, "")
+	var perm *skriveri.PermanentDeliveryError
+	if err := deliverHook(t, s); !errors.As(err, &perm) {
+		t.Errorf("a redirect: err = %v, want a permanent failure, as a retry gets the same redirect", err)
+	}
+
+	srv := newHookServer(t, false, 503)
+	s2, _ := newHookSite(t, srv.URL, nil, "")
+	if err := deliverHook(t, s2); err == nil || errors.As(err, &perm) {
+		t.Errorf("a 503: err = %v, want a failure worth retrying", err)
+	}
+}
+
+func TestAWebhookIsSignedWhenASecretIsSet(t *testing.T) {
+	srv := newHookServer(t, false, 200)
+	s, _ := newHookSite(t, srv.URL, nil, "")
+	if err := deliverHook(t, s); err != nil {
+		t.Fatal(err)
+	}
+	if h := srv.heads[len(srv.heads)-1]; h.Get("X-Skriveri-Signature") != "" || h.Get("X-Skriveri-Timestamp") != "" {
+		t.Errorf("an unsigned webhook carries a signature: %v", h)
+	}
+
+	s2, _ := newHookSite(t, srv.URL, map[string]string{"SKRIVERI_FORMS_WEBHOOK_SECRET": "shh"}, "")
+	if err := deliverHook(t, s2); err != nil {
+		t.Fatal(err)
+	}
+	srv.mu.Lock()
+	h, body := srv.heads[len(srv.heads)-1], srv.bodies[len(srv.bodies)-1]
+	srv.mu.Unlock()
+	ts := h.Get("X-Skriveri-Timestamp")
+	if ts == "" {
+		t.Fatalf("no X-Skriveri-Timestamp: %v", h)
+	}
+	mac := hmac.New(sha256.New, []byte("shh"))
+	mac.Write([]byte(ts + "." + body))
+	if want := "sha256=" + hex.EncodeToString(mac.Sum(nil)); h.Get("X-Skriveri-Signature") != want {
+		t.Errorf("X-Skriveri-Signature = %q, want %q", h.Get("X-Skriveri-Signature"), want)
 	}
 }
 

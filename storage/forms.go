@@ -105,6 +105,11 @@ type SubmissionQuery struct {
 	// Before selects submissions created before it; zero for no upper
 	// bound.
 	Before time.Time
+	// BeforeID selects submissions whose ID sorts before it, the order
+	// List returns them in (newest ID first): a cursor that pages without
+	// an offset, so a submission saved or deleted between two pages does
+	// not repeat or hide another. Empty for no bound.
+	BeforeID string
 	// Unfinalized selects only the submissions whose FinalizedAt is nil:
 	// those whose connections have not all been dispatched.
 	Unfinalized bool
@@ -162,6 +167,9 @@ func (q SubmissionQuery) Matches(s *content.Submission) bool {
 		return false
 	}
 	if !q.Before.IsZero() && !s.CreatedAt.Before(q.Before) {
+		return false
+	}
+	if q.BeforeID != "" && s.ID >= q.BeforeID {
 		return false
 	}
 	if q.Unfinalized && s.FinalizedAt != nil {

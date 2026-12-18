@@ -398,15 +398,43 @@ func (c *CMS) subjectBlueprint(ctx context.Context, subject content.RevisionSubj
 	if err != nil {
 		return nil, err
 	}
-	if s, err := c.Store(); err == nil {
-		if e, err := s.Entries().Find(ctx, subject.Entry); err == nil {
-			if err := c.checkSite(ctx, e.Site); err != nil {
-				return nil, err
-			}
+	site, known, err := c.entrySubjectSite(ctx, subject)
+	if err != nil {
+		return nil, err
+	}
+	if known {
+		if err := c.checkSite(ctx, site); err != nil {
+			return nil, err
 		}
 	}
 
 	return bp, nil
+}
+
+// entrySubjectSite returns the site of the entry whose revisions subject
+// names: the entry's own while it exists, otherwise the site in its newest
+// revision's snapshot, so the history of a deleted entry stays in its site.
+// An entry's site never changes, so every revision of it holds the same.
+// known is false when neither exists: there is nothing to show.
+func (c *CMS) entrySubjectSite(ctx context.Context, subject content.RevisionSubject) (site string, known bool, err error) {
+	if s, err := c.Store(); err == nil {
+		if e, err := s.Entries().Find(ctx, subject.Entry); err == nil {
+			return e.Site, true, nil
+		}
+	}
+	repo, err := c.RevisionStore()
+	if err != nil {
+		return "", false, err
+	}
+	list, err := repo.List(ctx, subject, storage.RevisionPage{Limit: 1})
+	if err != nil {
+		return "", false, err
+	}
+	if len(list) == 0 {
+		return "", false, nil
+	}
+
+	return list[0].Site, true, nil
 }
 
 // normaliseRevision passes a revision's values of the blueprint's fields

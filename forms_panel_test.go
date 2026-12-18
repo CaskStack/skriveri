@@ -466,6 +466,17 @@ func TestExportingSubmissions(t *testing.T) {
 		api.Get("/cp/forms/contact/export?format=xml").AssertUnprocessable().AssertJSONPath("code", "invalid_arguments").
 			AssertJSONPath("errors.format.0", "Choose one of the formats listed.")
 		api.Get("/cp/forms/contact/export?columns[]=nope").AssertUnprocessable().AssertJSONPath("errors.columns.0", `The form has no column "nope" to export.`)
+		repo, err := s.cms.SubmissionStore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		made[0].Data["old_field"] = "kept"
+		if err := repo.Save(s.ctx(), made[0]); err != nil {
+			t.Fatal(err)
+		}
+		api.Get("/cp/forms/contact/export").AssertOK().AssertDontSee("old_field")
+		api.Get("/cp/forms/contact/export?include_removed=1").AssertOK().AssertSee("old_field").AssertSee("kept")
+		api.Get("/cp/forms/contact/export?include_removed=maybe").AssertUnprocessable().AssertJSONPath("errors.include_removed.0", "Use 1 or 0.")
 		api.Get("/cp/forms/contact/export?status=deleted").AssertUnprocessable().AssertJSONPath("errors.status.0", "Choose submitted or spam.")
 		asJSON(s.with("nobody")).Get("/cp/forms/contact/export").AssertForbidden().AssertJSONPath("code", "forbidden")
 		asJSON(s.with("super")).Get("/cp/forms/nowhere/export").AssertNotFound().AssertJSONPath("code", "form_not_found")

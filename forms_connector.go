@@ -140,8 +140,8 @@ type dispatchFunc func(ctx context.Context, form *content.Form, connector, conne
 // form_template) in settingsTypes.
 //
 // This is where the email and webhook connectors are added.
-func builtinFormConnectors(settingsTypes *content.FieldTypes) []FormConnector {
-	return builtinConnectors(settingsTypes)
+func builtinFormConnectors(cfg *Config, settingsTypes *content.FieldTypes) []FormConnector {
+	return builtinConnectors(cfg, settingsTypes)
 }
 
 // installFormBuiltins sets how a connection is dispatched and where files
@@ -279,8 +279,19 @@ func (c *CMS) FormConnectionSettings(form *content.Form, conn FormConnector, con
 
 		return nil, err
 	}
+	if cc, ok := conn.(connectionChecker); ok {
+		if errs := cc.checkConnection(clean); len(errs) > 0 {
+			return nil, &content.ValidationError{Form: form.Handle, Blueprint: conn.Handle(), Errors: errs}
+		}
+	}
 
 	return clean, nil
+}
+
+// connectionChecker is implemented by a built-in connector that has rules
+// on a connection's values beyond what its setting fields can say.
+type connectionChecker interface {
+	checkConnection(settings map[string]any) []content.FieldError
 }
 
 // connectionWhere names a connection in a message.
