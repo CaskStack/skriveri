@@ -20,8 +20,13 @@ export function fetchRevision(base: string, id: string, against: string, signal?
     return requestJson<RevisionShow>(withQuery(cpUrl(base, 'revisions', id), { against: against === 'current' ? undefined : against }), { signal });
 }
 
-export function restoreRevision(base: string, id: string, message: string): Promise<RestoreResult> {
-    return requestJson<RestoreResult>(cpUrl(base, 'revisions', id, 'restore'), { method: 'POST', json: { message } });
+/**
+ * Restores a revision. `version` is the `current_version` the revision's page
+ * showed: the restore is refused with 409 `version_conflict` when the entry or
+ * set changed since. Leave it empty for a deleted entry.
+ */
+export function restoreRevision(base: string, id: string, message: string, version = ''): Promise<RestoreResult> {
+    return requestJson<RestoreResult>(cpUrl(base, 'revisions', id, 'restore'), { method: 'POST', json: version ? { message, version } : { message } });
 }
 
 /** How a revision's action reads in the history. */

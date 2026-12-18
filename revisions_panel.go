@@ -150,7 +150,32 @@ func (c *CMS) revisionsShow(r *web.Request) *web.Response {
 		"diff":        revisionDiffJSON(c.FieldTypes(), d, title),
 		"can_restore": c.canRestore(r, d.Revision),
 		"edit_url":    c.subjectURL(d.Revision.Subject),
+		// The version a restore sent back as "version" is checked against.
+		"current_version": c.subjectVersion(r, d.Revision),
 	})
+}
+
+// subjectVersion returns the version token of the entry or global set a
+// revision belongs to as it is now, or "" when it is gone (a deleted entry
+// restores without a precondition) or cannot be read.
+func (c *CMS) subjectVersion(ctx context.Context, rev *content.Revision) string {
+	if rev.Subject.Kind == content.SubjectGlobal {
+		g, err := c.Global(c.siteContext(ctx, rev.Subject.Site), rev.Subject.Handle)
+		if err != nil {
+			return ""
+		}
+		return GlobalVersion(g)
+	}
+	s, err := c.Store()
+	if err != nil {
+		return ""
+	}
+	e, err := s.Entries().Find(ctx, rev.Subject.Entry)
+	if err != nil {
+		return ""
+	}
+
+	return storage.EntryVersion(e)
 }
 
 // revisionSubjectTitle returns the title to show for a revision.
@@ -189,6 +214,10 @@ func (c *CMS) canRestore(ctx context.Context, rev *content.Revision) bool {
 // restorePayload is the JSON body of POST /revisions/{revision}/restore.
 type restorePayload struct {
 	Message string `json:"message"`
+	// Version is the current_version the revision's page showed. When it
+	// is set and the entry or set has changed since, the restore fails
+	// with 409 version_conflict. Without it the restore is unconditional.
+	Version string `json:"version"`
 }
 
 // revisionsRestore answers POST /revisions/{revision}/restore with what
@@ -207,8 +236,15 @@ func (c *CMS) revisionsRestore(r *web.Request) *web.Response {
 			return assetJSONError(http.StatusBadRequest, codeInvalidArgumentsJSON, msg, nil)
 		}
 	}
-	res, err := c.RestoreRevision(c.panelChange(r, p.Message), r.PathValue("revision"))
+	ctx := c.panelChange(r, p.Message)
+	if p.Version != "" {
+		ctx = WithExpectedVersion(ctx, p.Version)
+	}
+	res, err := c.RestoreRevision(ctx, r.PathValue("revision"))
 	if err != nil {
+		if errors.Is(err, storage.ErrVersionConflict) {
+			return assetJSONError(http.StatusConflict, "version_conflict", "This changed after you opened this version. Close it and open it again to compare with what is there now before restoring.", nil)
+		}
 		return c.restoreFailure(r, r.PathValue("revision"), err)
 	}
 	title := c.revisionSubjectTitle(r, res.Revision)

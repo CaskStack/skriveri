@@ -608,7 +608,7 @@ export type RevisionDiff = {
 export type RevisionPage = { revisions: Revision[]; pagination: Pagination };
 
 /** GET {cp}/revisions/{revision}?against=. */
-export type RevisionShow = { revision: RevisionDetail; diff: RevisionDiff; can_restore: boolean; edit_url: string };
+export type RevisionShow = { revision: RevisionDetail; diff: RevisionDiff; can_restore: boolean; edit_url: string; current_version: string };
 
 /** POST {cp}/revisions/{revision}/restore. */
 export type RestoreResult = {
