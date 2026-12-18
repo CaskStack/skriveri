@@ -87,7 +87,13 @@ func CopyRevisions(ctx context.Context, dst, src RevisionRepository) (int, error
 	}
 	n := 0
 	for _, subject := range subjects {
-		for offset := 0; ; offset += copyPage {
+		// A page can come back short when a driver skips a revision it
+		// cannot read, so page to the count, not to the first short page.
+		total, err := src.Count(ctx, subject)
+		if err != nil {
+			return n, fmt.Errorf("skriveri: copy: cannot count the revisions of %s: %w", subject, err)
+		}
+		for offset := 0; offset < total; offset += copyPage {
 			page, err := src.List(ctx, subject, RevisionPage{Limit: copyPage, Offset: offset})
 			if err != nil {
 				return n, fmt.Errorf("skriveri: copy: cannot read the revisions of %s: %w", subject, err)
@@ -97,9 +103,6 @@ func CopyRevisions(ctx context.Context, dst, src RevisionRepository) (int, error
 					return n, fmt.Errorf("skriveri: copy: cannot save revision %s of %s: %w", r.ID, subject, err)
 				}
 				n++
-			}
-			if len(page) < copyPage {
-				break
 			}
 		}
 	}

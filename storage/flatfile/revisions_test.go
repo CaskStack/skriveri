@@ -189,3 +189,48 @@ func TestRevisionCheck(t *testing.T) {
 		t.Fatal("Add under a file: no error")
 	}
 }
+
+// TestCopyRevisionsPastUnreadableFile checks that one unreadable file in a
+// page, which List skips and so returns short, does not end the copy of
+// the older revisions.
+func TestCopyRevisionsPastUnreadableFile(t *testing.T) {
+	ctx := t.Context()
+	srcDir := filepath.Join(t.TempDir(), "src")
+	src := flatfile.NewRevisions(srcDir)
+	subject := content.EntrySubject("blog", "01JABCDEFGHJKMNPQRSTVWXYZ0")
+	const total = 700
+	for i := range total {
+		rev := &content.Revision{
+			Subject: subject,
+			Action:  content.RevisionUpdated,
+			Slug:    "post",
+			Status:  content.StatusDraft,
+			Data:    map[string]any{"title": "v" + strings.Repeat("x", i%3)},
+		}
+		if err := src.Add(ctx, rev); err != nil {
+			t.Fatalf("Add %d: %v", i, err)
+		}
+	}
+	var newest string
+	err := filepath.WalkDir(srcDir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".yaml") && p > newest {
+			newest = p
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newest, []byte("id: [not\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dst := flatfile.NewRevisions(filepath.Join(t.TempDir(), "dst"))
+	n, err := storage.CopyRevisions(ctx, dst, src)
+	if err != nil {
+		t.Fatalf("CopyRevisions: %v", err)
+	}
+	if n != total-1 {
+		t.Fatalf("CopyRevisions copied %d revisions, want %d", n, total-1)
+	}
+}
