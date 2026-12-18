@@ -309,7 +309,9 @@ It posts JSON with `Content-Type: application/json` and `User-Agent: Skriveri`:
 }
 ```
 
-Outside the `local` environment the host must resolve to public addresses, which is checked when the connection is made, so a DNS answer that changes can't reach inside: loopback, private, link-local, shared (CGNAT), documentation, reserved, and multicast addresses are refused, including as IPv4 inside IPv6. The connector uses no proxy and follows no redirect (a `3xx` fails), waits 5 seconds to connect and 30 in all, and counts any status but `2xx` as a failure. A refused address is a permanent failure.
+Outside the `local` environment the host must resolve to public addresses, which is checked when the connection is made, so a DNS answer that changes can't reach inside: loopback, private, link-local, shared (CGNAT), documentation, reserved, and multicast addresses are refused, including as IPv4 inside IPv6. The connector uses no proxy and follows no redirect, waits 5 seconds to connect and 30 in all, and counts any status but `2xx` as a failure. A refused address and a `3xx` are permanent failures, since a retry meets the same answer: set the url to the address the redirect names.
+
+Requests are not signed unless `SKRIVERI_FORMS_WEBHOOK_SECRET` is set. With it, every webhook request carries `X-Skriveri-Timestamp` (the time it was sent, in Unix seconds) and `X-Skriveri-Signature`: `sha256=` and the hex HMAC-SHA256, keyed by the secret, of the timestamp, a dot, and the raw body. The receiver computes the same over what it got, compares the two in constant time, and refuses a timestamp more than a few minutes old so a captured request can't be replayed. The secret is one for all webhooks and lives in the environment, never in a form file. Retries are signed afresh, so a retry has a new timestamp.
 
 ## Uploads
 
@@ -379,8 +381,9 @@ In the `local` environment, `skriveri:submissions:fake` makes plausible submissi
 | `SKRIVERI_FORMS_UPLOAD_MAX_SIZE` | 10 MiB | The most bytes one uploaded file may have. |
 | `SKRIVERI_FORMS_CSV_DELIMITER` | `,` | The CSV export's separator: one character, or `tab`. |
 | `SKRIVERI_FORMS_CSV_HEADERS` | `handle` | The CSV export's first row: `handle` or `display`. |
+| `SKRIVERI_FORMS_WEBHOOK_SECRET` | empty | Signs every webhook request (see [the webhook connector](#the-webhook-connector)); empty sends them unsigned. |
 
-Each has a field in `skriveri.Config` (`FormsEnabled`, `FormsPath`, `FormsRateLimit`, `SubmissionsPath`, `FormsSpamDays`, `FormsUploadsDisk`, `FormsUploadsPath`, `FormsUploadMaxSize`, `FormsCSVDelimiter`, `FormsCSVHeaders`), and so do the things only code can give: `Submissions` (a `storage.SubmissionRepository`), `FormFieldTypes`, `FormConnectors`, and `FormExporters`. `Register` checks each setting and names the variable that is wrong.
+Each has a field in `skriveri.Config` (`FormsEnabled`, `FormsPath`, `FormsRateLimit`, `SubmissionsPath`, `FormsSpamDays`, `FormsUploadsDisk`, `FormsUploadsPath`, `FormsUploadMaxSize`, `FormsCSVDelimiter`, `FormsCSVHeaders`, `FormsWebhookSecret`), and so do the things only code can give: `Submissions` (a `storage.SubmissionRepository`), `FormFieldTypes`, `FormConnectors`, and `FormExporters`. `Register` checks each setting and names the variable that is wrong.
 
 ## Console commands
 

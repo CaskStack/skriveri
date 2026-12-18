@@ -230,6 +230,13 @@ type Config struct {
 	// "handle" (the fields' handles) or "display" (their labels).
 	// SKRIVERI_FORMS_CSV_HEADERS sets it, and it is "handle" unless set.
 	FormsCSVHeaders string
+	// FormsWebhookSecret signs every request the webhook connector sends:
+	// when it is not empty, each carries X-Skriveri-Timestamp (Unix
+	// seconds) and X-Skriveri-Signature ("sha256=" and the hex
+	// HMAC-SHA256 of the timestamp, a dot, and the body, keyed by it).
+	// SKRIVERI_FORMS_WEBHOOK_SECRET sets it, and it is empty unless set,
+	// so requests are not signed.
+	FormsWebhookSecret string
 	// FormFieldTypes are form field types to register alongside the
 	// built-in ones. A type with the name of a built-in type replaces it.
 	FormFieldTypes []content.FormFieldType
@@ -379,6 +386,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		FormsUploadMaxSize: int64(env.Int("SKRIVERI_FORMS_UPLOAD_MAX_SIZE", defaultFormsUploadMaxSize)),
 		FormsCSVDelimiter:  env.String("SKRIVERI_FORMS_CSV_DELIMITER", ","),
 		FormsCSVHeaders:    env.String("SKRIVERI_FORMS_CSV_HEADERS", "handle"),
+		FormsWebhookSecret: env.String("SKRIVERI_FORMS_WEBHOOK_SECRET", ""),
 
 		UnsafeMarkdownHTML: env.Bool("SKRIVERI_MARKDOWN_UNSAFE_HTML", false),
 

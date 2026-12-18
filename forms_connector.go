@@ -140,8 +140,8 @@ type dispatchFunc func(ctx context.Context, form *content.Form, connector, conne
 // form_template) in settingsTypes.
 //
 // This is where the email and webhook connectors are added.
-func builtinFormConnectors(settingsTypes *content.FieldTypes) []FormConnector {
-	return builtinConnectors(settingsTypes)
+func builtinFormConnectors(cfg *Config, settingsTypes *content.FieldTypes) []FormConnector {
+	return builtinConnectors(cfg, settingsTypes)
 }
 
 // installFormBuiltins sets how a connection is dispatched and where files

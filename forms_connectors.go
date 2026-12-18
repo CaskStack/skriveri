@@ -24,12 +24,12 @@ import (
 
 // builtinConnectors returns the email and webhook connectors, and registers
 // the settings-only field types they use in settingsTypes.
-func builtinConnectors(settingsTypes *content.FieldTypes) []FormConnector {
+func builtinConnectors(cfg *Config, settingsTypes *content.FieldTypes) []FormConnector {
 	settingsTypes.Register(formAddressesType{})
 	settingsTypes.Register(formTemplateType{})
 	settingsTypes.Register(formURLType{})
 
-	return []FormConnector{newEmailConnector(), webhookConnector{}}
+	return []FormConnector{newEmailConnector(), webhookConnector{secret: cfg.FormsWebhookSecret}}
 }
 
 // --- permanent failures ---
