@@ -56,7 +56,7 @@ The same fields work with [agent patches](agents.md#patching-values). A duplicat
 - Use exact, case-sensitive local paths starting with one slash. Segments accept ASCII letters, digits, dots, underscores, hyphens and tildes. Avoid empty segments, dot segments, trailing slashes except the root, encoded characters, queries and fragments. Destinations are not checked for existence.
 - Only GET and HEAD requests matching routes mounted by `cms.Routes` are checked. A rule takes precedence over an existing page and the HTML cache. The incoming query is discarded. Requests carrying `skriveri_preview` bypass redirects.
 - A rule does not register a route. For an old URL outside the current route patterns, attach `route.Middleware(cms.RedirectMiddleware()).Get("/legacy/about", handler)` to a public fallback handler after site selection. Keep login, control panel and other private routes separate.
-- Each eligible request reads the current site's global set. If the set is inaccessible or invalid, the original handler runs. Inspect `cms.Redirects(ctx)` for errors and verify the caller can view the set. Disable the setting and restart to turn off all rules without deleting them.
+- Each eligible request reads the current site's global set. If the set is inaccessible or invalid, the original handler runs.  An invalid set logs a warning on each such request that names the failing rules. Inspect `cms.Redirects(ctx)` for errors and verify the caller can view the set. Disable the setting and restart to turn off all rules without deleting them.
 
 ## Set search and sharing metadata
 

@@ -143,10 +143,17 @@ func available(dest string) error {
 	return nil
 }
 
+// A file to install: its bytes, and whether the source is executable, as the
+// agent skills run docs-path.sh directly.
+type file struct {
+	Data []byte
+	Exec bool
+}
+
 // Verify the same bytes that will be written, including the other kits'
 // presets for switching styles. Entries in the manifest never overlap.
-func load(src fs.FS, kit string) (map[string][]byte, error) {
-	files := map[string][]byte{}
+func load(src fs.FS, kit string) (map[string]file, error) {
+	files := map[string]file{}
 	for line := range strings.Lines(manifest) {
 		sum, path, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "  ")
 		if !ok || !fs.ValidPath(path) {
@@ -160,7 +167,7 @@ func load(src fs.FS, kit string) (map[string][]byte, error) {
 			}
 			name = rel
 		}
-		if !filepath.IsLocal(name) || files[name] != nil {
+		if !filepath.IsLocal(name) || files[name].Data != nil {
 			return nil, fmt.Errorf("invalid kit path %q", name)
 		}
 		info, err := fs.Lstat(src, path)
@@ -177,30 +184,38 @@ func load(src fs.FS, kit string) (map[string][]byte, error) {
 		if fmt.Sprintf("%x", sha256.Sum256(b)) != sum {
 			return nil, fmt.Errorf("%s changed, use a clean checkout", path)
 		}
-		files[name] = b
+		files[name] = file{Data: b, Exec: info.Mode()&0111 != 0}
 	}
 	return files, nil
 }
 
 // Stage beside the destination so a failed copy leaves no partial site.
 // A killed process can leave a private temporary sibling, never reused.
-func install(dest string, files map[string][]byte) error {
+func install(dest string, files map[string]file) error {
 	dir, err := os.MkdirTemp(filepath.Dir(dest), ".skriveri-kit-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	for name, data := range files {
+	for name, src := range files {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			return err
 		}
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		perm := os.FileMode(0644)
+		if src.Exec {
+			perm = 0755
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
 		if err != nil {
 			return err
 		}
-		_, err = f.Write(data)
+		_, err = f.Write(src.Data)
 		if err := errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+		// The process umask may have cleared the execute bit.
+		if err := os.Chmod(path, perm); err != nil {
 			return err
 		}
 	}

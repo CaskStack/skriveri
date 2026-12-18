@@ -5,6 +5,7 @@ import (
 	"container/list"
 	"context"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -195,7 +196,7 @@ func (c *CMS) staticLookup(r *web.Request, ttl time.Duration) (*web.Response, fu
 	if err != nil || c.checkSite(r, site) != nil {
 		return nil, nil
 	}
-	key := pageKey{secure: r.IsSecure(), host: r.Host, site: site, route: r.Route().Name, path: r.URL.EscapedPath(), query: r.URL.RawQuery, language: r.Header.Get("Accept-Language"), ttl: ttl}
+	key := pageKey{secure: r.IsSecure(), host: r.Host, site: site, route: r.Route().Name, path: r.URL.EscapedPath(), query: r.URL.RawQuery, language: normalizeLanguage(r.Header.Values("Accept-Language")), ttl: ttl}
 	if len(key.host)+len(key.site)+len(key.route)+len(key.path)+len(key.language)+len(key.query) > 8192 {
 		return nil, nil
 	}
@@ -219,4 +220,50 @@ func (c *CMS) staticLookup(r *web.Request, ttl time.Duration) (*web.Response, fu
 			return nil
 		})
 	}
+}
+
+// normalizeLanguage reduces Accept-Language to its meaning: lower-case tags
+// without whitespace, ordered by weight (ties keep header order), with
+// default weights and trailing zeros dropped, so equivalent spellings from
+// different browsers share a cached page. Anything it cannot parse is kept
+// verbatim, which only costs a cache hit, never a wrong page.
+func normalizeLanguage(values []string) string {
+	raw := strings.Join(values, ",")
+	if raw == "" {
+		return ""
+	}
+	type item struct {
+		tag string
+		q   float64
+	}
+	var items []item
+	for part := range strings.SplitSeq(raw, ",") {
+		tag, params, _ := strings.Cut(part, ";")
+		tag = strings.ToLower(strings.TrimSpace(tag))
+		if tag == "" {
+			continue
+		}
+		q := 1.0
+		if params = strings.ReplaceAll(strings.ToLower(params), " ", ""); params != "" {
+			v, ok := strings.CutPrefix(params, "q=")
+			f, err := strconv.ParseFloat(v, 64)
+			if !ok || err != nil || f < 0 || f > 1 {
+				return raw
+			}
+			q = f
+		}
+		items = append(items, item{tag, q})
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].q > items[j].q })
+	var b strings.Builder
+	for i, it := range items {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(it.tag)
+		if it.q != 1 {
+			b.WriteString(";q=" + strconv.FormatFloat(it.q, 'f', -1, 64))
+		}
+	}
+	return b.String()
 }

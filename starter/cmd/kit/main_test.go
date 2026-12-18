@@ -90,7 +90,7 @@ func TestInterruptedInstallAndRetry(t *testing.T) {
 	parent := t.TempDir()
 	dest := filepath.Join(parent, "site")
 	// A file/directory conflict fails during staging regardless of iteration order.
-	files := map[string][]byte{"content": []byte("file"), "content/page.md": []byte("page")}
+	files := map[string]file{"content": {Data: []byte("file")}, "content/page.md": {Data: []byte("page")}}
 	if err := install(dest, files); err == nil {
 		t.Fatal("expected staging error")
 	}
@@ -101,7 +101,7 @@ func TestInterruptedInstallAndRetry(t *testing.T) {
 	if err := install(dest, files); err != nil {
 		t.Fatal(err)
 	}
-	if err := install(dest, map[string][]byte{}); err == nil {
+	if err := install(dest, map[string]file{}); err == nil {
 		t.Fatal("replaced site")
 	}
 	if data, err := os.ReadFile(filepath.Join(dest, "content/page.md")); err != nil || string(data) != "page" {

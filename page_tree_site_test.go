@@ -1,9 +1,13 @@
 package skriveri_test
 
 import (
+	"context"
 	"errors"
+	"github.com/caskstack/skriveri/storage/flatfile"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -136,4 +140,78 @@ func TestTreePreviewUsesNestedUnsavedSlug(t *testing.T) {
 	assertPreviewed(t, "nested draft", cp.Get(*a.URL).AssertOK().AssertSee("[Changed:/blog/guide/changed]"))
 	cp.Get(strings.Replace(*a.URL, "/guide/", "/other/", 1)).AssertNotFound()
 	s.Get(*a.URL).AssertNotFound()
+}
+
+// pageTreeReads counts the page-tree reads of a store.
+type pageTreeReads struct {
+	storage.Store
+	n *atomic.Int32
+}
+
+func (s pageTreeReads) PageTrees() storage.PageTreeRepository {
+	return countedTrees{s.Store.PageTrees(), s.n}
+}
+
+type countedTrees struct {
+	storage.PageTreeRepository
+	n *atomic.Int32
+}
+
+func (c countedTrees) Find(ctx context.Context, collection, site string) (*content.PageTree, error) {
+	c.n.Add(1)
+	return c.PageTreeRepository.Find(ctx, collection, site)
+}
+
+func TestBatchURLsAndTrailsReadThePageTreeOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeConfig(t, dir)
+	col := &content.Collection{Handle: "blog", Title: "Blog", Tree: true, Dated: true, Route: "/blog/{slug}"}
+	if err := content.SaveCollection(filepath.Join(dir, "collections", "blog.yaml"), col); err != nil {
+		t.Fatal(err)
+	}
+	ff, err := flatfile.Open(dir, flatfile.WithoutWatching())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ff.Close() })
+	reads := &atomic.Int32{}
+	client, cms := newCMS(t, "/nonexistent/never/opened", func(cfg *skriveri.Config) { cfg.Store = pageTreeReads{ff, reads} }, local)
+	s := &site{Client: client, cms: cms, dir: dir}
+	root := s.post(t, "guide", "Guide", content.StatusPublished)
+	var entries []*content.Entry
+	var items []content.PageTreeItem
+	for _, slug := range []string{"a", "b", "c", "d"} {
+		e := s.post(t, slug, slug, content.StatusPublished)
+		entries = append(entries, e)
+		items = append(items, content.PageTreeItem{Entry: e.ID})
+	}
+	wantAllowed(t, "save tree", cms.SavePageTree(s.ctx(), &content.PageTree{Collection: "blog", Items: []content.PageTreeItem{{Entry: root.ID, Children: items}}}))
+
+	reads.Store(0)
+	for _, e := range entries {
+		if _, err := cms.EntryURL(s.ctx(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := reads.Load(); got < 4 {
+		t.Fatalf("control: per-entry EntryURL read the tree %d times, the count is not measuring", got)
+	}
+
+	reads.Store(0)
+	urls, err := cms.EntryURLs(s.ctx(), entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/blog/guide/a", "/blog/guide/b", "/blog/guide/c", "/blog/guide/d"}; !slices.Equal(urls, want) {
+		t.Fatalf("urls = %v, want %v", urls, want)
+	}
+	trails, err := cms.BreadcrumbTrails(s.ctx(), entries)
+	if err != nil || len(trails) != 4 || len(trails[3]) != 2 || trails[3][1].URL != "/blog/guide/d" {
+		t.Fatalf("trails = %v, %v", trails, err)
+	}
+	// One read for the URLs, one for the trails.
+	if got := reads.Load(); got > 2 {
+		t.Fatalf("page tree read %d times for 8 lookups, want at most 2", got)
+	}
 }

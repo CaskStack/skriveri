@@ -126,9 +126,9 @@ func termsSite(t *testing.T, s *site) (a, b, c, d *content.Entry) {
 	return a, b, c, d
 }
 
-// Counts and usage see terms at every depth: an entry counts once in each
-// terms field that holds the slug (so five times for "go" in a), a
-// disabled set still holds its terms, and TermUsage counts an entry once.
+// Counts and usage see terms at every depth: an entry counts once,
+// however many terms fields hold the slug, a disabled set still holds its
+// terms, and Terms and TermUsage agree.
 func TestTermCountsAndUsageSeeNestedTerms(t *testing.T) {
 	t.Parallel()
 	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
@@ -140,12 +140,16 @@ func TestTermCountsAndUsageSeeNestedTerms(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// go: a in five fields, c, and d. cms: a in two, b in one. zig:
-		// a's disabled set.
-		if got := summaries(list); total != 3 || got != "cms=3 go=7 zig=1" {
-			t.Errorf("Terms = %s (%d), want cms=3 go=7 zig=1", got, total)
+		// go: a, c, and d. cms: a and b. zig: a's disabled set.
+		if got := summaries(list); total != 3 || got != "cms=2 go=3 zig=1" {
+			t.Errorf("Terms = %s (%d), want cms=2 go=3 zig=1", got, total)
 		}
 		for slug, want := range map[string]int{"go": 3, "cms": 2, "zig": 1, "rust": 0} {
+			for _, sum := range list {
+				if sum.Slug == slug && sum.Count != want {
+					t.Errorf("Terms count of %s = %d, want %d", slug, sum.Count, want)
+				}
+			}
 			if n, err := s.cms.TermUsage(ctx, "tags", slug); err != nil || n != want {
 				t.Errorf("TermUsage(%s) = %d, %v; want %d", slug, n, err, want)
 			}

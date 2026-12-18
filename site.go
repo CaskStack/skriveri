@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -246,7 +247,17 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 		}
 		found = entries[0]
 	}
-	for _, name := range []string{content.AttrID, "year", "month", "day"} {
+	_, bp, err := p.collection(collection)
+	if err != nil {
+		return nil, nil, nil, web.Fail(err)
+	}
+	// Every route parameter that names something on the entry must match
+	// it, so a route such as /blog/{category}/{slug} has one URL per entry.
+	// Other wildcards, such as a router prefix's {lang}, are not checked.
+	for _, name := range routeParams(r) {
+		if !checkedParam(bp, name) {
+			continue
+		}
 		if got := r.PathValue(name); got != "" {
 			if want, _ := paramValue(found, name); got != want {
 				return nil, nil, nil, notFound(r)
@@ -276,6 +287,35 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 	}
 
 	return e, col, extra, nil
+}
+
+// checkedParam reports whether Show compares a route parameter with the
+// entry: the id, the date parts, or a field the blueprint defines.
+func checkedParam(bp *content.Blueprint, name string) bool {
+	switch name {
+	case content.AttrSlug:
+		return false
+	case content.AttrID, "year", "month", "day":
+		return true
+	}
+	_, ok := bp.Field(name)
+
+	return ok
+}
+
+// routeParamPattern finds the wildcards in a route pattern: {name},
+// {name?}, and {name...}.
+var routeParamPattern = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)(?:\?|\.\.\.)?\}`)
+
+// routeParams returns the names of the wildcards in the pattern that
+// matched the request.
+func routeParams(r *web.Request) []string {
+	var names []string
+	for _, m := range routeParamPattern.FindAllStringSubmatch(r.Pattern, -1) {
+		names = append(names, m[1])
+	}
+
+	return names
 }
 
 // notFound answers a Show route that names no public entry. The
