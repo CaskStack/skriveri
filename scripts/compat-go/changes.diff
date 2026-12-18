@@ -23,7 +23,7 @@
 @@ -931,0 +945 @@
 +skriveri.WithExpectedVersion func skriveri.WithExpectedVersion(ctx context.Context, version string) context.Context
 @@ -1470,0 +1485 @@
-+skriveri/content.Submission field Dispatched []string embedded=false ""
++skriveri/content.Submission field Dispatched []string embedded=false "json:\",omitempty\""
 @@ -1613,0 +1629 @@
 +skriveri/mcp.FormService RedeliverSubmissionJSON func(ctx context.Context, form string, id string) (map[string]any, error)
 @@ -1767,0 +1784 @@

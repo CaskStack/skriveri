@@ -985,7 +985,7 @@ type Submission struct {
 	// Dispatched holds the IDs of the connections already dispatched, in
 	// the order they were. A submission that is not finalized keeps them,
 	// so that dispatching it again sends only the connections that failed.
-	Dispatched []string
+	Dispatched []string `json:",omitempty"`
 	// Data holds the values, by field handle, in plain form (see
 	// [PlainData]).
 	Data map[string]any
