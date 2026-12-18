@@ -29,7 +29,7 @@ func builtinConnectors(cfg *Config, settingsTypes *content.FieldTypes) []FormCon
 	settingsTypes.Register(formTemplateType{})
 	settingsTypes.Register(formURLType{})
 
-	return []FormConnector{newEmailConnector(), webhookConnector{secret: cfg.FormsWebhookSecret}}
+	return []FormConnector{newEmailConnector(cfg), webhookConnector{secret: cfg.FormsWebhookSecret}}
 }
 
 // --- permanent failures ---

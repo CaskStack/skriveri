@@ -297,3 +297,52 @@ func TestTheSettingsTypesDescribeThemselvesAndHaveSchemas(t *testing.T) {
 		t.Error("a template over 10,000 characters was accepted")
 	}
 }
+
+func TestEmailViewsMailersAndSendersCanBeLimited(t *testing.T) {
+	s := newFormSite(t, nil, formOptions{noContact: true, configure: func(cfg *skriveri.Config) {
+		cfg.FormEmailViews = []string{"mail.enquiry"}
+		cfg.FormEmailMailers = []string{"smtp"}
+		cfg.FormEmailSenders = []string{"forms@example.com"}
+	}})
+	emails := mailtest.New(s.Client)
+	var warnings []string
+	skriveri.SetWarn(s.cms, func(msg string) { warnings = append(warnings, msg) })
+	form := parseForm(t, "enquiry", emailFormYAML)
+	email, _ := s.cms.FormConnector("email")
+	check := func(conn map[string]any) error {
+		_, err := s.cms.FormConnectionSettings(form, email, conn)
+
+		return err
+	}
+	if err := check(map[string]any{"to": "a@example.com", "html_view": "mail.enquiry", "text_view": "mail.enquiry", "mailer": "smtp"}); err != nil {
+		t.Fatalf("allowed settings refused: %v", err)
+	}
+	for name, conn := range map[string]map[string]any{
+		"html_view": {"to": "a@example.com", "html_view": "mail.payroll"},
+		"text_view": {"to": "a@example.com", "text_view": "mail.payroll"},
+		"mailer":    {"to": "a@example.com", "mailer": "internal"},
+	} {
+		if err := check(conn); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: err = %v, want a refusal naming it", name, err)
+		}
+	}
+
+	// A sender outside the list fails the delivery for good.
+	yaml := strings.Replace(emailFormYAML, "      reply_to: field:email\n", "      from: ceo@example.com\n", 1)
+	s.saveForm(t, "enquiry", yaml)
+	if err := enquire(s, map[string]any{"name": "Ada", "message": "Hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(emails.Emails()) != 0 || len(warnings) == 0 || !strings.Contains(warnings[0], "ceo@example.com") {
+		t.Errorf("sent %d, warnings = %q", len(emails.Emails()), warnings)
+	}
+}
+
+func TestEmailSettingsAreNotLimitedUnlessConfigured(t *testing.T) {
+	s, _, _ := newEmailSite(t, nil, emailFormYAML)
+	form := parseForm(t, "enquiry", emailFormYAML)
+	email, _ := s.cms.FormConnector("email")
+	if _, err := s.cms.FormConnectionSettings(form, email, map[string]any{"to": "a@example.com", "html_view": "anything", "mailer": "any"}); err != nil {
+		t.Fatal(err)
+	}
+}

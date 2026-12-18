@@ -283,6 +283,8 @@ With the `database` queue connection, run `laravel queue:work` so jobs run; with
 | `attachments` | Attach uploaded files, up to 20 MiB together. |
 | `mailer` | The application's mailer to send through. |
 
+By default `html_view`, `text_view`, `mailer`, and `from` take any value, so whoever may edit a form's connections can mail themselves any view of the application, through any mailer, from any sender. Where that is a delegated role, limit them: `FormEmailViews` (`SKRIVERI_FORMS_EMAIL_VIEWS`, for both views), `FormEmailMailers` (`SKRIVERI_FORMS_EMAIL_MAILERS`), and `FormEmailSenders` (`SKRIVERI_FORMS_EMAIL_SENDERS`) are comma-separated lists, empty (no limit) unless set. With a list, the panel offers those values, saving a connection with another is refused, and a connection already saved with one fails its delivery for good, naming the setting.
+
 An address in a form file is fixed: `to` doesn't read your `.env`, so a form file in Git names its recipient. A `field:<handle>` recipient is only the form's email fields.
 
 A template writes a field's value as `{{handle}}`. A value is escaped before it is put in the Markdown, a value in the subject is cut to 200 characters, and raw HTML in a body is never rendered. A token naming a field the form doesn't have is a problem `skriveri:doctor` reports. The view data is `.Form`, `.Submission`, `.Fields`, `.Sections`, `.Body`, `.Connection`, and `.Config`.
@@ -382,8 +384,9 @@ In the `local` environment, `skriveri:submissions:fake` makes plausible submissi
 | `SKRIVERI_FORMS_CSV_DELIMITER` | `,` | The CSV export's separator: one character, or `tab`. |
 | `SKRIVERI_FORMS_CSV_HEADERS` | `handle` | The CSV export's first row: `handle` or `display`. |
 | `SKRIVERI_FORMS_WEBHOOK_SECRET` | empty | Signs every webhook request (see [the webhook connector](#the-webhook-connector)); empty sends them unsigned. |
+| `SKRIVERI_FORMS_EMAIL_VIEWS`, `SKRIVERI_FORMS_EMAIL_MAILERS`, `SKRIVERI_FORMS_EMAIL_SENDERS` | empty | Comma-separated lists that limit the email connector's views, mailers, and `from` addresses (see [the email connector](#the-email-connector)); empty allows any. |
 
-Each has a field in `skriveri.Config` (`FormsEnabled`, `FormsPath`, `FormsRateLimit`, `SubmissionsPath`, `FormsSpamDays`, `FormsUploadsDisk`, `FormsUploadsPath`, `FormsUploadMaxSize`, `FormsCSVDelimiter`, `FormsCSVHeaders`, `FormsWebhookSecret`), and so do the things only code can give: `Submissions` (a `storage.SubmissionRepository`), `FormFieldTypes`, `FormConnectors`, and `FormExporters`. `Register` checks each setting and names the variable that is wrong.
+Each has a field in `skriveri.Config` (`FormsEnabled`, `FormsPath`, `FormsRateLimit`, `SubmissionsPath`, `FormsSpamDays`, `FormsUploadsDisk`, `FormsUploadsPath`, `FormsUploadMaxSize`, `FormsCSVDelimiter`, `FormsCSVHeaders`, `FormsWebhookSecret`, `FormEmailViews`, `FormEmailMailers`, `FormEmailSenders`), and so do the things only code can give: `Submissions` (a `storage.SubmissionRepository`), `FormFieldTypes`, `FormConnectors`, and `FormExporters`. `Register` checks each setting and names the variable that is wrong.
 
 ## Console commands
 
