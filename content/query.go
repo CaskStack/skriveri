@@ -333,7 +333,7 @@ func (q EntryQuery) Validate() error {
 	return nil
 }
 
-var holds = map[string]string{"string": "text", "date": `dates (a string such as "2026-01-31", or a time)`, "number": "numbers", "bool": "true or false"}
+var holds = map[string]string{"string": "text", "date": `dates (a string such as "2026-01-31", or a time)`, "number": "numbers", "bool": "true or false", "strings": "a list of text values"}
 
 // CheckBlueprint checks q's conditions against the blueprint that defines
 // the collection's fields, and returns a *QueryError for the first
@@ -362,7 +362,12 @@ func (q EntryQuery) CheckBlueprint(bp *Blueprint) error {
 				return fail("the collection has no field %q: use a built-in attribute (id, slug, status, date, created_at, updated_at, origin) or one of its fields (%s)", c.Field, bp.fieldHandles())
 			}
 			switch f.Type {
-			case "text", "textarea", "email", "markdown", "slug", "select":
+			case "select":
+				want = "string"
+				if configBool(f, "multiple") {
+					want = "strings"
+				}
+			case "text", "textarea", "email", "markdown", "slug":
 				want = "string"
 			case "date":
 				want = "date"
@@ -374,6 +379,30 @@ func (q EntryQuery) CheckBlueprint(bp *Blueprint) error {
 		}
 		if want == "" || c.Value == nil || c.Op == Contains {
 			continue
+		}
+		if want == "strings" {
+			// A multiple select holds a list of strings: eq and ne compare
+			// it with a list of strings, in with items that are strings.
+			// The ordering operators never match a list.
+			switch c.Op {
+			case Eq, Ne:
+				if toVal(c.Value).k != kList {
+					return fail("field %q holds %s; got %s", c.Field, holds[want], got(c.Value))
+				}
+			case In:
+			default:
+				continue
+			}
+			want = "string"
+			if c.Op == Eq || c.Op == Ne {
+				rv := reflect.ValueOf(c.Value)
+				for i := 0; i < rv.Len(); i++ {
+					if v := toVal(rv.Index(i).Interface()); v.k != kString {
+						return fail("field %q holds %s; item %d is %s", c.Field, holds["strings"], i, got(rv.Index(i).Interface()))
+					}
+				}
+				continue
+			}
 		}
 		raws := []any{c.Value}
 		if c.Op == In {
