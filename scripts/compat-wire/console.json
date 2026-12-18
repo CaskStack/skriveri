@@ -1,0 +1,753 @@
+{
+  "skriveri:asset:add": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "file",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:asset:delete": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "path",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:asset:folder:create": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "name",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:asset:folder:delete": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "path",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:asset:metadata": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "path",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:asset:move": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "path",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:asset:references": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "path",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:asset:variant": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "path",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:assets": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "assets:array",
+      "dir:string",
+      "folders:array"
+    ]
+  },
+  "skriveri:collections": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].blueprint:string",
+      "[].count:number",
+      "[].dated:bool",
+      "[].handle:string",
+      "[].revisions:bool",
+      "[].route:null",
+      "[].route:string",
+      "[].title:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:doctor": {
+    "exit": 0,
+    "shape": [
+      ":array"
+    ]
+  },
+  "skriveri:entries": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "collection",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entries:deleted": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "collection",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entry": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entry:create": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "collection",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entry:delete": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entry:patch": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entry:preview": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entry:update": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:export": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "path",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:form": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:form:delete": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:form:fieldtypes": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].config_keys:array",
+      "[].config_keys[]:string",
+      "[].description:string",
+      "[].input:bool",
+      "[].name:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:form:submit": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:forms": {
+    "exit": 0,
+    "shape": [
+      ":array"
+    ]
+  },
+  "skriveri:global": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:global:patch": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:global:set": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:globals": {
+    "exit": 0,
+    "shape": [
+      ":array"
+    ]
+  },
+  "skriveri:import": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "path",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:make:collection": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:make:form": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:make:global": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:make:taxonomy": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:navigation": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:navigation:delete": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:navigation:save": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "handle",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:navigations": {
+    "exit": 0,
+    "shape": [
+      ":array"
+    ]
+  },
+  "skriveri:page:move": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "collection",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:publish-due": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "published:number"
+    ]
+  },
+  "skriveri:revision": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:revision:restore": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:revisions": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "collection",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:revisions:prune": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "pruned:number"
+    ]
+  },
+  "skriveri:schema": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "collection",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:search:reindex": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "reindexed:number"
+    ]
+  },
+  "skriveri:structure": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "definitions:array",
+      "definitions[].blueprint:string",
+      "definitions[].dated:bool",
+      "definitions[].fields:array",
+      "definitions[].fields[].config.collection:string",
+      "definitions[].fields[].config.max_length:number",
+      "definitions[].fields[].config.multiple:bool",
+      "definitions[].fields[].config.options:array",
+      "definitions[].fields[].config.options[]:string",
+      "definitions[].fields[].config.time:bool",
+      "definitions[].fields[].config:object",
+      "definitions[].fields[].display:string",
+      "definitions[].fields[].handle:string",
+      "definitions[].fields[].required:bool",
+      "definitions[].fields[].type:string",
+      "definitions[].fields[]:object",
+      "definitions[].handle:string",
+      "definitions[].kind:string",
+      "definitions[].route:string",
+      "definitions[].title:string",
+      "definitions[]:object",
+      "field_types:array",
+      "field_types[]:string",
+      "version:string"
+    ]
+  },
+  "skriveri:structure:save": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "version",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submission": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submission:delete": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submission:redeliver": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submission:spam": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submissions": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submissions:export": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submissions:fake": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "form",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submissions:prune": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "retention:number",
+      "spam:number",
+      "uploads:number"
+    ]
+  },
+  "skriveri:taxonomies": {
+    "exit": 0,
+    "shape": [
+      ":array"
+    ]
+  },
+  "skriveri:term:rename": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "taxonomy",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:terms": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "taxonomy",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:tree": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "collection",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:tree:save": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "collection",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:working-copy": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:working-copy:discard": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:working-copy:publish": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:working-copy:save": {
+    "exit": 2,
+    "error_code": "invalid_arguments",
+    "error_argument": "id",
+    "shape": [
+      ":object",
+      "error.argument:string",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  }
+}

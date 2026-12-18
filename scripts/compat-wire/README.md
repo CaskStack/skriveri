@@ -2,6 +2,10 @@
 
 Run `go test -race -count=1 -run '^TestWireCompatibility$' .` from the repository root. The ordinary root tests include this check. It exercises CLI collection and entry reads, Content API list and detail responses, invalid input, missing records and MCP discovery. The SDK connects to the real command over stdio and to the authenticated Streamable HTTP route through Laravel’s in-process HTTP transport. Both must return the same catalog and missing-collection error in each mode.
 
+## Console contract
+
+`TestConsoleContract` (`compatibility_console_test.go`) pins the `--json` output of every `skriveri:*` command in `console.json`: the exit status and the shape of the output (each key's path and JSON type, and an error's `code` and `argument`). Each command runs bare, so one that needs arguments pins its `invalid_arguments` error and one that does not pins its data. Values are not pinned. A command missing from the file fails the test, so a new command cannot ship unpinned. Record it with `SKRIVERI_TEST_RECORD_WIRE=1 go test -count=1 -run '^TestConsoleContract$' .` and review the diff.
+
 ## Changes since v0.12.0
 
 - The CLI entry response gained an opaque `version`. Keep it with your edit.

@@ -210,3 +210,14 @@ func HoldImageTransforms(c *CMS) func() {
 		}
 	}
 }
+
+// CommandNames returns the names of the console commands c registers, so a
+// test can check that each one is accounted for.
+func CommandNames(c *CMS) []string {
+	var names []string
+	for _, cmd := range c.commands() {
+		names = append(names, cmd.Name())
+	}
+
+	return names
+}
