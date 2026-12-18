@@ -70,7 +70,7 @@ Each CMS instance keeps up to 256 pages and 16 MiB of HTML in memory. Individual
 - Changes to entries, menus, trees, terms, global values, definitions and assets clear the local cache. A page can reference many collections, so the whole cache clears together. Earlier in-flight renders cannot refill it after a save.
 - Database writes clear pages after commit. Rollback preserves the previous cache. A successful flat-file reload also clears pages, including a reload triggered by the watcher.
 - Working copies stay private. Publication clears the cache. For future-dated entries encountered while rendering, the next visibility change limits the lifetime. A grouped count with an unknown future deadline bypasses caching.
-- **Each process has its own cache.** A separate CLI, scheduler, server replica or direct SQL write cannot clear another process's memory. Use a short lifetime or disable caching where immediate cross-process freshness is required. Flat-file watchers can pick up external file changes.
+- **Each process has its own cache.** A separate CLI, scheduler, server replica or direct SQL write cannot clear another process's memory. Use a short lifetime or disable caching where immediate cross-process freshness is required. With flat files and watching on (`SKRIVERI_WATCH`, the default), the watcher's reload of an external change clears this process's pages after the debounce; with watching off, nothing clears them until a restart or a clear here.
 - Call `cms.ClearStaticCache()` on each running instance after template changes or updates to other data sources. Clearing a CDN or browser cache is separate. For immediate withdrawal of content, clear every serving instance or restart them and verify anonymous requests.
 
 ## Upgrade from v0.9.0
