@@ -49,7 +49,7 @@ While you develop, you may let the [Laravel CLI](https://laravel.com) build and 
 
 For the same reason, don't log to the `stdout` channel while the command runs. Skriveri writes its own diagnostics to standard error; if your application's `LOG_CHANNEL` includes `stdout`, set `"env": {"LOG_CHANNEL": "stderr"}` for the server.
 
-Pass `--read-only` to leave out the tools that change content. A read-only `skriveri:mcp` process on the flat-file driver also never writes to content files when it loads them: a file that lacks an `id` or timestamps is read with a stable ID and its modification time, in memory only, and keeps its text on disk until something that may write saves it (the panel, a console command, or another server):
+Pass `--read-only` to leave out the tools that change content. A read-only `skriveri:mcp` process on the flat-file driver also never writes to content files when it loads them: a file that lacks an `id` or timestamps is read with a stable ID (derived from its collection, site, and slug, so it survives edits) and its modification time, in memory only, and keeps its text on disk until something that may write saves it (the panel, a console command, or another server):
 
 ```json
 "args": ["skriveri:mcp", "--read-only"]

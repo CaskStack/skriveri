@@ -112,9 +112,10 @@ func WithoutWatching() Option {
 // WithoutBackfill stops the store from writing to content files when it
 // loads them. A file that lacks an id or timestamps is still read: it gets
 // a stable ID (the same one on every load, derived from its collection,
-// site, and slug) and the file's modification time, in memory only, and
-// stays as it is on disk until a save writes it. Use it for a process that
-// must not change content, such as a read-only MCP server.
+// site, and slug, so it survives edits to the file) and the file's
+// modification time, in memory only, and stays as it is on disk until a
+// save writes it. Use it for a process that must not change content, such
+// as a read-only MCP server.
 func WithoutBackfill() Option {
 	return func(s *Store) { s.noBackfill = true }
 }
@@ -786,7 +787,7 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 		switch k {
 		case keyID:
 			if s.noBackfill {
-				e.ID = content.StableID(stamp, c.Handle+"\x00"+site+"\x00"+slug)
+				e.ID = content.StableID(c.Handle + "\x00" + site + "\x00" + slug)
 			} else {
 				e.ID = content.NewID()
 			}

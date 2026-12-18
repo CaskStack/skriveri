@@ -928,4 +928,17 @@ func TestWithoutBackfillLeavesFilesAlone(t *testing.T) {
 	if got := read(t, path); got != handWritten {
 		t.Errorf("reload rewrote the file:\n%s", got)
 	}
+	// An edit that leaves the id line out does not change the ID either,
+	// though it changes the file's modification time.
+	edited := "---\ntitle: Edited by hand\n---\n\nChanged.\n"
+	write(t, path, edited)
+	later := mtime.Add(48 * time.Hour)
+	os.Chtimes(path, later, later)
+	if err := s.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.Entries().Find(t.Context(), e.ID)
+	if err != nil || after.Data["title"] != "Edited by hand" {
+		t.Errorf("ID changed after the file was edited: %v", err)
+	}
 }
