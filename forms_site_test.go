@@ -629,6 +629,15 @@ func TestALongTextareaAboveTheDefaultLengthIsNotRefused(t *testing.T) {
 	}
 }
 
+func TestAHugeMaxLengthStillLimitsTheBody(t *testing.T) {
+	s := newPageSite(t, formOptions{noContact: true})
+	s.saveForm(t, "huge", "fields:\n  - {handle: a, type: textarea, config: {max_length: 1000000000000000000}}\n")
+	big := url.Values{"a": {"x"}, "pad": {strings.Repeat("x", 3<<20)}}
+	if res := s.browser("/form/huge").Post(submitPath+"huge", big); res.Status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body over the cap: %d, want 413", res.Status)
+	}
+}
+
 func TestEveryFieldTypeRendersAndRoundTrips(t *testing.T) {
 	s := newPageSite(t, formOptions{forms: map[string]string{"everything.yaml": everythingYAML}})
 	page := s.page("/form/everything")
