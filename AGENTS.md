@@ -68,6 +68,7 @@ forms*.go            Forms: the service layer (forms.go, forms_submit.go, forms_
                      _mcp, _site, _site_route (the submit route), _present, _schema, _problems, and
                      _field (the `form` content field: panel options, Problems, .Form).
 
+internal/durable/    SyncDir: syncing a directory after a rename (a no-op on Windows).
 internal/markdown/   Markdown rendering for the public site, with its cache.
 internal/sharedcache/ The context mark a live preview sets so shared caches are neither read nor written.
 mcp/                 The MCP server: tools (patch.go: patch_entry and patch_global; preview.go:
