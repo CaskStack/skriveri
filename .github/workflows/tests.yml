@@ -220,6 +220,7 @@ jobs:
               "$app" migrate --force
               "$app" user:create editor@example.test --password="$(openssl rand -hex 24)"
               "$app" skriveri:entry pages about --json > before.json
+              "$RUNNER_TEMP/candidate" migrate --force
               "$RUNNER_TEMP/candidate" skriveri:doctor --json
               "$RUNNER_TEMP/candidate" skriveri:entry pages about --json > after.json
               # Version is a new response field, not persisted entry data.
