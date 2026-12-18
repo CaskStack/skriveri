@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/caskstack/skriveri/content"
@@ -87,7 +88,7 @@ func (c *CMS) resetStore(next Config) {
 		return
 	}
 	old := c.cfg
-	if old.Store == next.Store && old.Driver == next.Driver && old.ContentPath == next.ContentPath &&
+	if sameStore(old.Store, next.Store) && old.Driver == next.Driver && old.ContentPath == next.ContentPath &&
 		old.DatabaseConnection == next.DatabaseConnection && old.Watch == next.Watch && old.GitEnabled == next.GitEnabled {
 		return
 	}
@@ -95,6 +96,21 @@ func (c *CMS) resetStore(next Config) {
 		_ = c.store.Close()
 	}
 	c.store, c.reporter, c.ownsStore = nil, nil, false
+}
+
+// sameStore reports whether a and b are the same supplied store. Stores whose
+// dynamic type cannot be compared with == (a struct holding a slice or map)
+// count as different, so the comparison never panics.
+func sameStore(a, b storage.Store) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb || !ta.Comparable() {
+		return false
+	}
+
+	return a == b
 }
 
 // Close releases what the content store holds, such as the flat-file

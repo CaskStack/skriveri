@@ -85,3 +85,31 @@ func TestCreateCollectionAndGlobalRollBackTheBlueprint(t *testing.T) {
 		t.Fatalf("blueprint left behind after a failed CreateGlobal: %v", err)
 	}
 }
+
+// valueStore cannot be compared with ==.
+type valueStore struct {
+	storage.Store
+	tags []string
+}
+
+// A supplied store whose type is not comparable must not panic a second
+// Register; it counts as a changed store.
+func TestRegisterAgainWithAnUncomparableStoreDoesNotPanic(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeConfig(t, dir)
+	ff, err := flatfile.Open(dir, flatfile.WithoutWatching())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ff.Close() })
+	cms := skriveri.New(func(cfg *skriveri.Config) { cfg.Store = valueStore{Store: ff, tags: []string{"a"}} })
+	t.Cleanup(func() { _ = cms.Close() })
+	env := laraveltest.Env(map[string]string{"SKRIVERI_CONTENT_PATH": dir, "SKRIVERI_WATCH": "false"})
+	for range 2 {
+		c := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{cms}}, local, env)
+		if _, err := cms.Collections(c.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
