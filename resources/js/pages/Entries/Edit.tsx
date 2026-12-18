@@ -93,6 +93,13 @@ function EntryForm() {
     // these form values so retrying never overwrites another editor's work.
     const latestCopy = usePage<EntriesEditProps>().props.working_copy;
     const [copy, setCopy] = useState(latestCopy);
+    // The live entry can change under an unchanged copy: the same version
+    // comes back marked stale. Take that state (never the form's values) so the
+    // page stops offering a save that can only fail and offers the discard.
+    const latestStale = latestCopy?.stale;
+    useEffect(() => {
+        if (latestCopy && copy && latestCopy.version === copy.version && latestStale !== copy.stale) setCopy(latestCopy);
+    }, [latestCopy, copy, latestStale]);
     const [editingCopy, setEditingCopy] = useState(!!copy && (!!copy.entry || !copy.can_publish));
     const [publishAt, setPublishAt] = useState(copy?.publish_at ?? null);
     const source = copy?.entry ?? entry;

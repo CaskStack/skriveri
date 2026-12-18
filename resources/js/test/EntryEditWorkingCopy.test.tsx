@@ -75,7 +75,7 @@ it('lets an editor resolve a working-copy conflict in place and retry with the n
     await userEvent.type(title, 'My edit');
 
     // Another editor saved the copy; the failed save returns fresh props.
-    state.props = { ...state.props, working_copy: copyProp('c2', 'Copy one'), errors: { working_copy: 'The entry or working copy changed. Reload before continuing.' } };
+    state.props = { ...state.props, working_copy: copyProp('c2', 'Copy one'), errors: { working_copy: 'The entry or working copy changed since this form opened. Review it on this page; your edits stay in the form.' } };
     view.rerender(<EntriesEdit />);
     expect(screen.getByRole('heading', { name: 'Review newer changes' })).toBeInTheDocument();
     for (const b of screen.getAllByRole('button', { name: 'Save working copy' })) expect(b).toBeDisabled();
@@ -86,4 +86,21 @@ it('lets an editor resolve a working-copy conflict in place and retry with the n
     expect((document.getElementById('field-title') as HTMLInputElement).value).toBe('My edit');
     await userEvent.click(screen.getAllByRole('button', { name: 'Save working copy' })[0]);
     expect(state.sent).toHaveBeenCalledWith('/cp/collections/pages/e1/working-copy', expect.objectContaining({ version: 'c2' }));
+});
+
+it('shows a copy that went stale under the live entry, keeping the form and offering discard', async () => {
+    setProps();
+    const view = render(<EntriesEdit />);
+    const title = document.getElementById('field-title') as HTMLInputElement;
+    await userEvent.clear(title);
+    await userEvent.type(title, 'My edit');
+    for (const b of screen.getAllByRole('button', { name: 'Save working copy' })) expect(b).toBeEnabled();
+
+    // Someone saved the live entry: the same copy version comes back stale.
+    state.props = { ...state.props, working_copy: { ...copyProp('c1', 'Copy one'), stale: true }, errors: { working_copy: 'The entry or working copy changed since this form opened. Review it on this page; your edits stay in the form.' } };
+    view.rerender(<EntriesEdit />);
+    expect(await screen.findByText(/The published entry changed/)).toBeInTheDocument();
+    for (const b of screen.getAllByRole('button', { name: 'Save working copy' })) expect(b).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Discard/ })).toBeInTheDocument();
+    expect((document.getElementById('field-title') as HTMLInputElement).value).toBe('My edit');
 });

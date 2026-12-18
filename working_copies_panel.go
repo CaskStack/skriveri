@@ -91,7 +91,7 @@ func (c *CMS) workingCopyAction(action string) func(*web.Request) *web.Response 
 			success = "Working copy discarded."
 		}
 		if errors.Is(err, storage.ErrWorkingCopyConflict) || errors.Is(err, ErrVersionConflict) {
-			return invalid("working_copy", "The entry or working copy changed. Reload before continuing.")
+			return invalid("working_copy", "The entry or working copy changed since this form opened. Review it on this page; your edits stay in the form.")
 		}
 		if verr, ok := errors.AsType[*content.ValidationError](err); ok {
 			for _, fe := range verr.Errors {
