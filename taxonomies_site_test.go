@@ -1,6 +1,7 @@
 package skriveri_test
 
 import (
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -270,4 +271,32 @@ func TestStandaloneTermHandlers(t *testing.T) {
 	// A route naming a taxonomy that doesn't exist is a server error that
 	// says what to create.
 	s.Get("/nope/go").AssertServerError()
+}
+
+func TestTermCountsHonorPageTreeVisibility(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		dir := t.TempDir()
+		writeConfig(t, dir)
+		writeTaxonomyConfig(t, dir)
+		pages := &content.Collection{Handle: "pages", Title: "Pages", Blueprint: "page", Tree: true, Route: "/p/{slug}"}
+		if err := content.SaveCollection(filepath.Join(dir, "collections", "pages.yaml"), pages); err != nil {
+			t.Fatal(err)
+		}
+		s := termSiteIn(t, dir, func(route *routing.Router, cms *skriveri.CMS) { cms.Routes(route) }, driver...)
+		s.TravelTo(day)
+		parent := s.tagged(t, "pages", "parent", content.StatusDraft, time.Time{}, "go")
+		child := s.tagged(t, "pages", "child", content.StatusPublished, time.Time{}, "go")
+		open := s.tagged(t, "pages", "open", content.StatusPublished, time.Time{}, "go")
+		wantAllowed(t, "save tree", s.cms.SavePageTree(s.ctx(), &content.PageTree{Collection: "pages", Items: []content.PageTreeItem{
+			{Entry: parent.ID, Children: []content.PageTreeItem{{Entry: child.ID}}},
+			{Entry: open.ID},
+		}}))
+
+		// The child's branch is hidden by its draft parent, so only the open
+		// page is public, and the count agrees with the listing.
+		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 1).
+			AssertSeeHTML(`<ul><li>[open]</li></ul>`)
+		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (1)</li></ul>`)
+	})
 }

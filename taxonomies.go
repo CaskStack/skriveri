@@ -173,6 +173,8 @@ type termRef struct {
 	// nests is true when a terms field of the taxonomy sits inside a
 	// compound field, so the collection is scanned rather than queried.
 	nests bool
+	// tree is true when the collection is a page tree.
+	tree bool
 }
 
 // isTermsOf accepts the terms fields of a taxonomy.
@@ -204,7 +206,7 @@ func termFields(ctx context.Context, s storage.Store, taxonomy string) ([]termRe
 		nests := nestsMatch(bp.Fields, match)
 		fields := topFields(bp.Fields, match)
 		if len(fields) > 0 || nests {
-			out = append(out, termRef{collection: col.Handle, bp: bp, taxonomy: taxonomy, fields: fields, nests: nests})
+			out = append(out, termRef{collection: col.Handle, bp: bp, taxonomy: taxonomy, fields: fields, nests: nests, tree: col.Tree})
 		}
 	}
 
@@ -250,14 +252,19 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 		if scope != everyEntry {
 			q = q.WithStatus(content.StatusPublished)
 		}
-		if ref.nests {
+		// A page tree hides a branch under a hidden page, which the store
+		// cannot tell: the public scopes scan its entries and keep those
+		// the tree shows.
+		tree := ref.tree && scope != everyEntry
+		if ref.nests || tree {
 			// Compound values cannot be counted by the store: scan, and
 			// count each entry once in each terms field, at any depth,
 			// that holds the slug.
 			// The public scopes leave out terms in disabled sets, which
 			// the public site does not show.
 			match := isTermsOf(taxonomy)
-			err := scanEntries(ctx, q, s.Entries().Query, func(e *content.Entry) error {
+			var shown []*content.Entry
+			count := func(e *content.Entry) error {
 				if scope == publicEntries && e.Date.After(now) {
 					expireStaticAt(ctx, e.Date)
 					return nil
@@ -282,9 +289,26 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 					}
 				}
 				return nil
+			}
+			err := scanEntries(ctx, q, s.Entries().Query, func(e *content.Entry) error {
+				if tree {
+					shown = append(shown, e)
+					return nil
+				}
+				return count(e)
 			})
 			if err != nil {
 				return nil, err
+			}
+			if tree {
+				if shown, err = c.visiblePages(ctx, shown, scope == publishedEntries); err != nil {
+					return nil, err
+				}
+				for _, e := range shown {
+					if err := count(e); err != nil {
+						return nil, err
+					}
+				}
 			}
 			continue
 		}
