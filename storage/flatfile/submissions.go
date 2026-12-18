@@ -55,11 +55,15 @@ import (
 // grows with the number of submissions of the form, a stat each, and then
 // List parses only the files of the page it returns. The files that cannot
 // be read are skipped by List and Count in that case;
-// [Submissions.CheckSubmissions] reports them. Count without such a filter
+// [Submissions.CheckSubmissions] reports them. Only a file whose contents
+// are wrong is remembered as such; one the system could not read (denied,
+// or too many files open) is read again by the next query. Count without such a filter
 // counts every file whose name is an ID, readable or not.
 type Submissions struct {
 	dir string
 	now func() time.Time
+	// readFile reads a file; it is os.ReadFile outside tests.
+	readFile func(string) ([]byte, error)
 
 	// writeMu serialises the saves and deletes of one value, so a
 	// submission that changes site leaves one file behind.
@@ -110,7 +114,7 @@ func WithSubmissionsClock(now func() time.Time) SubmissionsOption {
 // dir. The directory is created by the first submission saved, so a missing
 // directory is an empty repository.
 func NewSubmissions(dir string, opts ...SubmissionsOption) *Submissions {
-	r := &Submissions{dir: filepath.Clean(dir), now: time.Now, checked: map[string]checkedFile{}, summaries: map[string]summary{}}
+	r := &Submissions{dir: filepath.Clean(dir), now: time.Now, readFile: os.ReadFile, checked: map[string]checkedFile{}, summaries: map[string]summary{}}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(r)
@@ -404,13 +408,22 @@ func (r *Submissions) summary(path string) (summary, bool) {
 	if ok && known.stamp.size == stamp.size && known.stamp.modTime.Equal(stamp.modTime) {
 		return known, true
 	}
-	sub, err := readSubmission(r.dir, path)
+	raw, err := r.readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		r.forget(path)
 		return summary{}, false
 	}
+	if err != nil {
+		// A file the system cannot read now, such as one denied or read
+		// when too many files are open, is not remembered: it is read
+		// again next time, since fixing it need not change its stamp.
+		r.forget(path)
+		return summary{stamp: stamp, err: err}, true
+	}
+	sub, err := decodeSubmission(r.dir, path, raw)
 	// The stamp is from before the read, so a file written since is read
-	// again next time.
+	// again next time. A file whose contents are wrong is remembered as
+	// such until it changes.
 	sum := summary{stamp: stamp, err: err}
 	if err == nil {
 		sum.status, sum.fake, sum.createdAt, sum.finalized = sub.Status, sub.Fake, sub.CreatedAt, sub.FinalizedAt != nil
@@ -605,10 +618,19 @@ func (r *Submissions) CheckSubmissions(ctx context.Context) ([]storage.Submissio
 		cached, ok := r.checked[path]
 		r.mu.Unlock()
 		if !ok || !cached.modTime.Equal(info.ModTime()) || cached.size != info.Size() {
-			_, rerr := readSubmission(r.dir, path)
+			raw, rerr := r.readFile(path)
 			cached = checkedFile{modTime: info.ModTime(), size: info.Size(), err: rerr}
+			if rerr == nil {
+				_, cached.err = decodeSubmission(r.dir, path, raw)
+			}
 			r.mu.Lock()
-			r.checked[path] = cached
+			if rerr != nil {
+				// A file the system cannot read now is checked again next
+				// time; only a verdict on its contents is kept.
+				delete(r.checked, path)
+			} else {
+				r.checked[path] = cached
+			}
 			r.mu.Unlock()
 		}
 		if cached.err != nil {
@@ -705,6 +727,13 @@ func readSubmission(root, path string) (*content.Submission, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return decodeSubmission(root, path, raw)
+}
+
+// decodeSubmission reads a submission from the contents of its file at
+// path under root, checking that the file is where the submission belongs.
+func decodeSubmission(root, path string, raw []byte) (*content.Submission, error) {
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: submission file %s is not under %s", path, root)
