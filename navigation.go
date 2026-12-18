@@ -63,6 +63,9 @@ func (c *CMS) CreateNavigation(ctx context.Context, n *content.Navigation) error
 
 // SaveNavigation creates or replaces a menu on the active site. Draft and
 // scheduled entries may be linked before publication. See [CMS.PublicNavigation].
+// A version from [WithExpectedVersion] limits the save to the menu as
+// [storage.NavigationVersion] fingerprinted it; otherwise it fails with a
+// *VersionConflictError.
 func (c *CMS) SaveNavigation(ctx context.Context, n *content.Navigation) error {
 	return c.saveNavigation(ctx, n, false)
 }
@@ -85,7 +88,7 @@ func (c *CMS) saveNavigation(ctx context.Context, n *content.Navigation, create 
 	c.navigationMu.Lock()
 	defer c.navigationMu.Unlock()
 	repo := s.Navigations()
-	_, err = repo.Find(ctx, n.Handle, site)
+	existing, err := repo.Find(ctx, n.Handle, site)
 	switch {
 	case err != nil && !errors.Is(err, storage.ErrNotFound):
 		return err
@@ -101,6 +104,15 @@ func (c *CMS) saveNavigation(ctx context.Context, n *content.Navigation, create 
 			return err
 		}
 	}
+	if err != nil {
+		existing = nil
+	}
+	// A precondition from [WithExpectedVersion] is checked under the lock;
+	// a menu that does not exist yet has no version to match.
+	if err := storage.CheckVersion(ctx, storage.NavigationVersion(existing)); err != nil {
+		return err
+	}
+	ctx = storage.WithoutExpectedVersion(ctx)
 	if err := c.checkNavigationEntries(ctx, site, n.Handle, "items", n.Items); err != nil {
 		return err
 	}

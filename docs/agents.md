@@ -168,26 +168,26 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date`, `message` | `{entry}` as `get_entry` returns it |
 | `update_entry` | `id`, `if_version`, and at least one of `slug`, `status`, `date` (`null` removes it), `data`; optionally `message` | `{entry}` |
 | `patch_entry` | `id`, `if_version`, `operations` (a list of `{op, path, value?, index?, from?, to?, test?}`), and optionally `if_updated_at`, `message` | `{entry}` as `get_entry` returns it. See [Patching values](#patching-values). |
-| `delete_entry` | `id`, and optionally `message` | `{deleted: {id, collection, slug, title}}` |
+| `delete_entry` | `id`, and optionally `if_version`, `message` | `{deleted: {id, collection, slug, title}}` |
 | `preview_entry` | `collection`, and optionally `id`, `data`, `slug`, `status`, `date`, `token` | `{token, url, expires_at, problems}`. Saves nothing: shows a proposed change on the entry's public page, to a person signed in to the control panel. `token` updates an earlier preview. See [Previewing a change](#previewing-a-change). |
 | `end_preview` | `token` | `{ended: true}` |
-| `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, alt, caption, size, mime, kind, modified_at, width?, height?}]}` |
+| `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, alt, caption, size, mime, kind, modified_at, version, width?, height?}]}`; `version` is of the asset's metadata |
 | `upload_asset` | `name` (with its extension, such as `cover.jpg`), `content` (the file's bytes, base64, at most 5 MiB decoded), and optionally `dir` | `{asset}`, as `list_assets` shows one |
-| `set_asset_metadata` | `path`, `alt`, `caption` (both text fields required, an empty string clears the field) | `{asset}` |
+| `set_asset_metadata` | `path`, `alt`, `caption` (both text fields required, an empty string clears the field), and optionally `if_version` | `{asset}` |
 | `move_asset` | `path`, `to` (a free destination path with the same extension) | `{asset}` at its new path |
 | `asset_variant` | `path`, `width` or `height` or both (1–2048 pixels) | `{url}` of the resized JPEG or PNG |
 | `delete_asset` | `path` | `{deleted, references: [{kind, collection, id, slug, title, field, site}]}`: the entries (`kind` `entry`), global sets' values (`global`; `collection`, `id`, and `slug` are the set's handle), and terms (`term`; `collection` is the taxonomy, `id` and `slug` the term's slug) that still name it |
 | `list_taxonomies` | none | `{taxonomies: [{handle, title, route, blueprint, terms, schema}]}`: `terms` counts them, and `schema` is the JSON Schema of a term's `data` |
-| `list_terms` | `taxonomy`, and optionally `search` (slug or title, ignoring case), `limit` (1 to 100, 25 unless set), `offset` | `{taxonomy, total, terms: [{slug, title, count, stored, updated_at}]}`, the most used first |
-| `save_term` | `taxonomy`, `slug` or `title` (the slug is derived from it), and optionally `data` | `{term: {taxonomy, slug, title, data, count, created_at, updated_at}}` |
-| `rename_term` | `taxonomy`, `from`, `to`, and optionally `merge` | `{taxonomy, from, to, merged, entries}`: `entries` counts the entries changed |
-| `delete_term` | `taxonomy`, `slug`, and optionally `remove_from_entries` (true unless set) | `{taxonomy, deleted, entries}` |
-| `get_page_tree` | `collection` | `{tree}` containing the active site's ordered page hierarchy |
-| `save_page_tree` | `collection`, `items` | `{tree}` with the saved hierarchy, including pages appended at the root |
-| `move_page` | `collection`, `entry`, `index`, optional `parent` | `{moved}` with the entry ID of the moved branch |
+| `list_terms` | `taxonomy`, and optionally `search` (slug or title, ignoring case), `limit` (1 to 100, 25 unless set), `offset` | `{taxonomy, total, terms: [{slug, title, count, stored, updated_at, version}]}`, the most used first |
+| `save_term` | `taxonomy`, `slug` or `title` (the slug is derived from it), and optionally `data`, `if_version` | `{term: {taxonomy, slug, title, data, count, created_at, updated_at, version}}` |
+| `rename_term` | `taxonomy`, `from`, `to`, and optionally `merge`, `if_version` (the `from` term's) | `{taxonomy, from, to, merged, entries}`: `entries` counts the entries changed |
+| `delete_term` | `taxonomy`, `slug`, and optionally `remove_from_entries` (true unless set), `if_version` | `{taxonomy, deleted, entries}` |
+| `get_page_tree` | `collection` | `{tree, version}` containing the active site's ordered page hierarchy |
+| `save_page_tree` | `collection`, `items`, and optionally `if_version` | `{tree, version}` with the saved hierarchy, including pages appended at the root |
+| `move_page` | `collection`, `entry`, `index`, optional `parent` and `if_version` | `{moved, version}` with the entry ID of the moved branch and the tree's new version |
 | `list_navigations` | none | `{navigations}` with the menus the caller may view on the active site |
-| `get_navigation` | `handle` | `{navigation}` with the full ordered tree |
-| `save_navigation` | `handle`, `title`, `items` | `{navigation}` after creating or replacing a menu |
+| `get_navigation` | `handle` | `{navigation, version}` with the full ordered tree |
+| `save_navigation` | `handle`, `title`, `items`, and optionally `if_version` | `{navigation, version}` after creating or replacing a menu |
 | `delete_navigation` | `handle` | `{deleted}` containing the handle. Linked entries are kept. |
 | `list_globals` | none | `{globals: [{handle, title, blueprint, updated_at}]}`; `updated_at` is `null` before a set's values are first saved |
 | `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
@@ -195,18 +195,36 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `patch_global` | `handle`, `if_version`, `operations`, and optionally `if_updated_at`, `message` | `{global}` as `get_global` returns it. The operations of `patch_entry`, on a global set's values. |
 | `list_revisions` | `collection` and `entry` (its ID or slug; a deleted entry's ID works), or `global`; optionally `limit` (1 to 100, 20 unless set) and `offset` | `{revisions: [{id, subject, action, created_at, actor, message, title, slug?, status?}], total, limit, offset, has_more}`, newest first |
 | `get_revision` | `id`, and optionally `against` (`current`, the default; `previous`; or another revision's ID) | `{revision: {..., snapshot: {data, slug?, status?, date?}}, diff: {revision, against, older, newer, changes: [{field, change, old, new, label, type, lines?, items?}]}}`; `items: {added, removed}` lists what changed in a list of strings, such as a `terms` field's slugs. A grid's rows and a replicator's sets are compared by content, not position: a change of kind `moved` is a row or block that only changed place, and a list item's change carries `old_position` and `new_position` (`null` where that version of the list does not have the item) |
-| `restore_revision` | `id`, and optionally `message` | `{restored, recorded, dropped, recreated, entry \| global}`: the revision restored, the `restored` revision recorded (`null` when nothing changed), the value paths left out because the blueprint no longer has them (a field, a child field such as `cast.1.since`, or a set such as `blocks.0`), whether a deleted entry was created again, and the entry or set as stored |
+| `restore_revision` | `id`, and optionally `if_version` (of the entry or global set as it is now), `message` | `{restored, recorded, dropped, recreated, entry \| global}`: the revision restored, the `restored` revision recorded (`null` when nothing changed), the value paths left out because the blueprint no longer has them (a field, a child field such as `cast.1.since`, or a set such as `blocks.0`), whether a deleted entry was created again, and the entry or set as stored |
 | `list_forms` | none | `{forms: [{handle, title, stores, fields, submissions: {submitted, spam, latest_at}, submit: {method, path, enabled, body}}]}` |
-| `get_form` | `form` | `{handle, title, stores, definition, definition_complete, schema, submissions: {submitted, spam, latest_at}, submit}`. `definition` is the form's YAML file as JSON, which `save_form` takes back when `definition_complete` is true; for an actor who may not configure the form it leaves out `connections` and `config` and `definition_complete` is false; `schema` is the JSON Schema of one submission's data. |
+| `get_form` | `form` | `{handle, title, stores, definition, definition_complete, schema, submissions: {submitted, spam, latest_at}, submit, version}`. `definition` is the form's YAML file as JSON, which `save_form` takes back when `definition_complete` is true; for an actor who may not configure the form it leaves out `connections` and `config` and `definition_complete` is false; `schema` is the JSON Schema of one submission's data. |
 | `list_form_field_types` | none | `{field_types: [{name, input, stores, value_schema?, config: {known, keys}}], definition_schema}`. `definition_schema` is the JSON Schema (draft 2020-12) of a whole form definition. |
 | `list_submissions` | `form`, and optionally `status` (`submitted`, or `spam`), `limit` (1 to 100, 25 unless set), `offset` | `{form, status, submissions: [{id, form, status, spam, fake, created_at, finalized_at, data, untrusted}], total, limit, offset}`, newest first |
 | `get_submission` | `form`, `id` | `{submission}` as `list_submissions` shows one |
-| `save_form` | `handle`, `definition`, and optionally `create` (false unless set) and `dry_run` | `{valid, saved, dry_run, created, form, definition}` |
+| `save_form` | `handle`, `definition`, and optionally `create` (false unless set), `dry_run`, and `if_version` (checked when the form is saved) | `{valid, saved, dry_run, created, form, definition, version}` |
 | `delete_form` | `form`, and optionally `with_submissions` | `{deleted, with_submissions}` |
 | `mark_submission` | `form`, `id`, `spam` | `{submission}`, without its values |
 | `redeliver_submission` | `form`, `id` | `{submission}`, without its values; fails with `form_delivery_failed` while a connection still fails |
 | `delete_submission` | `form`, `id` | `{deleted, form}` |
 | `content_problems` | none | `{problems: [{path, message, kind}], count}` |
+
+### Version preconditions
+
+Every tool that changes something an agent read first can check that nothing changed in between. `update_entry`, `patch_entry`, `update_global` and `patch_global` require `if_version`; the working-copy tools and `save_structure` require `version`. These take an optional `if_version`:
+
+| Tool | Version from |
+| --- | --- |
+| `delete_entry` | `entry.version` from `get_entry` |
+| `restore_revision` | `entry.version` from `get_entry`, or `global.version` from `get_global`: the current entry or set, not the revision. Leave it out to restore a deleted entry. |
+| `save_term`, `rename_term`, `delete_term` | a term's `version` from `list_terms` or `save_term`. A term with no stored data has one too, so a first `save_term` can be protected. For `rename_term` it is the `from` term's. |
+| `save_navigation` | `version` from `get_navigation`. A menu that does not exist has none: create it without `if_version`. |
+| `save_page_tree`, `move_page` | `version` from `get_page_tree`, or the one the last `save_page_tree` or `move_page` returned |
+| `save_form` | `version` from `get_form` or `save_form`. It is checked when the form is saved, not on `dry_run`. |
+| `set_asset_metadata` | the asset's `version` from `list_assets` |
+
+With a version, the tool changes nothing when someone else changed the content since that read, and fails with `version_conflict`, whose `expected_version` is the version passed and `current_version` the one there is now (empty when the content is gone). Read again, reconcile your change with theirs, and call the tool again with the new version; don't just retry with the new version, or you overwrite their change. An empty `if_version` is `invalid_arguments`. Without `if_version` the tool writes what it is given, as before.
+
+The store checks an entry's, a global set's and a term's version at the moment it writes, on both drivers. Menus, page trees, forms and asset metadata are checked under a lock in the process that writes them, as `save_structure`'s version is: two processes writing the same menu at once (an MCP server and the control panel, say) are not guarded against each other, so the check catches what changed before the call, not a write that lands during it.
 
 `where` conditions all must match. `field` is a built-in attribute (`id`, `slug`, `status`, `date`, `created_at`, `updated_at`) or a data field's handle, and `op` is one of `eq`, `ne`, `in` (value is a list), `lt`, `lte`, `gt`, `gte` (strings, numbers, and dates), or `contains` (a substring of a string field, or an item of a list field). `order_by` replaces the collection's default order, which is its `sort` setting, or newest first for a dated collection.
 
@@ -650,7 +668,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `global_not_found` | No global set has that handle. | `global`, and `globals`, the handles that exist. |
 | `revision_not_found` | No revision has that ID; it may have been pruned. | `revision` |
 | `slug_taken` | Another entry in the collection has the slug, or (flat-file driver) a file holds it that could not be read as an entry, so saving would replace it. | `collection`, `slug`, and `id`, the entry that has it; or `file`, the file that holds it, in place of `id`: fix or remove that file (`content_problems` says why it could not be read), or choose another slug. |
-| `version_conflict` | Read again, compare and reconcile before retrying. | `expected_version`, `current_version` |
+| `version_conflict` | The content changed since the `if_version` was read. Read again, compare and reconcile before retrying. See [Version preconditions](#version-preconditions). | `expected_version`, `current_version` |
 | `invalid_arguments` | The arguments don't fit the tool: one is missing, unknown, or of the wrong type, or an operator is unknown. | `argument`, and `valid_ops` for an unknown operator. |
 | `invalid_patch` | A `patch_entry` or `patch_global` operation or precondition cannot be applied; nothing was saved. | `operation`, `op`, `field`, `path`, `rule`, `params`, and `collection` and `entry`, or `global` (see [Patching values](#patching-values)). |
 | `preview_not_found` | A `preview_entry` update or `end_preview` names a token that never existed, ended, or expired. Start a new preview. | |

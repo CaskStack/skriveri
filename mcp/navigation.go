@@ -7,6 +7,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // Navigation tool names.
@@ -56,7 +57,7 @@ func (t *tools) registerNavigation(add func(*sdk.Tool, handler), readOnly bool) 
 	add(&sdk.Tool{
 		Name:        ToolGetNavigation,
 		Title:       "Get a navigation menu",
-		Description: "Read the full menu before editing it. Keep all items, children and data you want to retain.",
+		Description: "Read the full menu before editing it. Keep all items, children and data you want to retain. Returns the menu and its version, which save_navigation takes as if_version.",
 		InputSchema: objectSchema(map[string]any{"handle": handle()}, "handle"),
 		Annotations: read,
 	}, func(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
@@ -68,7 +69,7 @@ func (t *tools) registerNavigation(add func(*sdk.Tool, handler), readOnly bool) 
 		if err != nil {
 			return nil, err
 		}
-		return success(menu.Title, map[string]any{"navigation": menu}), nil
+		return success(menu.Title, map[string]any{"navigation": menu, "version": storage.NavigationVersion(menu)}), nil
 	})
 	if readOnly {
 		return
@@ -85,9 +86,10 @@ func (t *tools) registerNavigation(add func(*sdk.Tool, handler), readOnly bool) 
 		{"required": []string{"url", "label"}, "not": map[string]any{"required": []string{"entry"}}},
 	}
 	input := objectSchema(map[string]any{
-		"handle": handle(),
-		"title":  prop("string", "The menu title."),
-		"items":  map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/item"}},
+		"handle":     handle(),
+		"title":      prop("string", "The menu title."),
+		"items":      map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/item"}},
+		"if_version": ifVersionProp("get_navigation (a menu that does not exist yet has none)"),
 	}, "handle", "title", "items")
 	input["$defs"] = map[string]any{"item": item}
 	add(&sdk.Tool{
@@ -98,9 +100,10 @@ func (t *tools) registerNavigation(add func(*sdk.Tool, handler), readOnly bool) 
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
 	}, func(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 		var args struct {
-			Handle string                   `json:"handle"`
-			Title  string                   `json:"title"`
-			Items  []content.NavigationItem `json:"items"`
+			Handle    string                   `json:"handle"`
+			Title     string                   `json:"title"`
+			Items     []content.NavigationItem `json:"items"`
+			IfVersion *string                  `json:"if_version"`
 		}
 		if err := decode(raw, &args); err != nil {
 			return nil, err
@@ -114,11 +117,19 @@ func (t *tools) registerNavigation(add func(*sdk.Tool, handler), readOnly bool) 
 		if args.Items == nil {
 			return nil, invalidArgs("items", "Pass the full items array, or [] to empty the menu.")
 		}
+		ctx, err := withIfVersion(ctx, args.IfVersion, "get_navigation")
+		if err != nil {
+			return nil, err
+		}
 		menu := &content.Navigation{Handle: args.Handle, Title: args.Title, Items: args.Items}
 		if err := svc.SaveNavigation(ctx, menu); err != nil {
 			return nil, err
 		}
-		return success("Saved navigation "+args.Handle+".", map[string]any{"navigation": menu}), nil
+		saved, err := svc.Navigation(storage.WithoutExpectedVersion(ctx), args.Handle)
+		if err != nil {
+			return nil, err
+		}
+		return success("Saved navigation "+args.Handle+".", map[string]any{"navigation": menu, "version": storage.NavigationVersion(saved)}), nil
 	})
 	add(&sdk.Tool{
 		Name:        ToolDeleteNavigation,

@@ -179,8 +179,9 @@ func (t *tools) registerForms(add func(*sdk.Tool, handler), readOnly bool) {
 				"type":        "object",
 				"description": "The form's definition, shaped like its YAML file (definition_schema in list_form_field_types is its JSON Schema).",
 			},
-			"create":  map[string]any{"type": "boolean", "default": false, "description": "true to create a new form (fails when the handle is taken); false to change an existing form (fails when it doesn't exist)."},
-			"dry_run": map[string]any{"type": "boolean", "default": false, "description": "true to check the definition and report every problem without saving anything."},
+			"create":     map[string]any{"type": "boolean", "default": false, "description": "true to create a new form (fails when the handle is taken); false to change an existing form (fails when it doesn't exist)."},
+			"dry_run":    map[string]any{"type": "boolean", "default": false, "description": "true to check the definition and report every problem without saving anything."},
+			"if_version": ifVersionProp("get_form or save_form; checked when the form is saved"),
 		}, "handle", "definition"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
 	}, t.saveForm)
@@ -279,6 +280,7 @@ func (t *tools) saveForm(ctx context.Context, raw json.RawMessage) (*sdk.CallToo
 		Definition map[string]any `json:"definition"`
 		Create     bool           `json:"create"`
 		DryRun     bool           `json:"dry_run"`
+		IfVersion  *string        `json:"if_version"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -288,6 +290,10 @@ func (t *tools) saveForm(ctx context.Context, raw json.RawMessage) (*sdk.CallToo
 	}
 	if args.Definition == nil {
 		return nil, invalidArgs("definition", "The argument %q is required: the form's definition, shaped like its YAML file, such as %s. list_form_field_types returns its JSON Schema.", "definition", `{"title": "Contact", "fields": [{"handle": "email", "type": "email"}]}`)
+	}
+	ctx, err := withIfVersion(ctx, args.IfVersion, "get_form")
+	if err != nil {
+		return nil, err
 	}
 	out, err := t.svc.(FormService).SaveFormJSON(ctx, args.Handle, args.Definition, args.Create, args.DryRun)
 	if err != nil {

@@ -32,7 +32,10 @@ func (e *VersionConflictError) Code() string { return "version_conflict" }
 type expectedVersionKey struct{}
 
 // WithExpectedVersion limits an entry or term Save or Delete, or a global Save, to
-// the exact snapshot read earlier. Use the returned context for that write
+// the exact snapshot read earlier. The service layer also checks it for the
+// writes of menus, page trees, forms and asset metadata, against
+// [NavigationVersion], [PageTreeVersion], [FormVersion] and
+// [AssetMetadataVersion]. Use the returned context for that write
 // alone. An explicitly empty token always fails. Omitting the precondition
 // keeps the low-level repository's unconditional write behavior.
 func WithExpectedVersion(ctx context.Context, version string) context.Context {
@@ -85,6 +88,53 @@ func TermVersion(t *content.Term) string {
 	v.CreatedAt, v.UpdatedAt = v.CreatedAt.UTC(), v.UpdatedAt.UTC()
 	v.Data = content.PlainData(v.Data)
 	return fingerprint(v)
+}
+
+// NavigationVersion fingerprints a menu as returned by Find. A missing
+// menu has no version: a protected save of it always conflicts.
+func NavigationVersion(n *content.Navigation) string {
+	if n == nil {
+		return ""
+	}
+	v := *n
+	if v.Items == nil {
+		v.Items = []content.NavigationItem{}
+	}
+	return fingerprint(v)
+}
+
+// PageTreeVersion fingerprints a page tree as the service layer reads it,
+// with the pages not yet placed appended.
+func PageTreeVersion(t *content.PageTree) string {
+	if t == nil {
+		return ""
+	}
+	v := *t
+	if v.Items == nil {
+		v.Items = []content.PageTreeItem{}
+	}
+	return fingerprint(v)
+}
+
+// FormVersion fingerprints a form's stored definition: its handle and the
+// YAML file it is saved as. A missing form has no version.
+func FormVersion(f *content.Form) string {
+	if f == nil {
+		return ""
+	}
+	data, err := f.EncodeYAML()
+	if err != nil {
+		return ""
+	}
+	return fingerprint(struct {
+		Handle     string `json:"handle"`
+		Definition string `json:"definition"`
+	}{f.Handle, string(data)})
+}
+
+// AssetMetadataVersion fingerprints the text an asset's path carries.
+func AssetMetadataVersion(path, alt, caption string) string {
+	return fingerprint([3]string{path, alt, caption})
 }
 
 func fingerprint(v any) string {

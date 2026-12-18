@@ -7,6 +7,7 @@ import (
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/mcp"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // The taxonomy tools' half of mcpService: it implements
@@ -46,6 +47,7 @@ func (s mcpService) ListTermsJSON(ctx context.Context, taxonomy, search string, 
 	terms := make([]map[string]any, len(list))
 	for i, sum := range list {
 		terms[i] = termSummaryJSON(sum)
+		terms[i]["version"] = sum.Version
 	}
 
 	return map[string]any{"taxonomy": taxonomy, "total": total, "terms": terms}, nil
@@ -96,6 +98,7 @@ func (s mcpService) SaveTermJSON(ctx context.Context, taxonomy, slug string, tit
 		"count":      n,
 		"created_at": saved.CreatedAt.UTC().Format(time.RFC3339),
 		"updated_at": saved.UpdatedAt.UTC().Format(time.RFC3339),
+		"version":    storage.TermVersion(saved),
 	}, nil
 }
 

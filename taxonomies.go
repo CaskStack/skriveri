@@ -355,6 +355,9 @@ type TermSummary struct {
 	// UpdatedAt is when the term's stored data last changed; zero when it
 	// has none.
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
+	// Version is the term's version for [WithExpectedVersion]: of its
+	// stored data, or of none when it has none.
+	Version string `json:"version"`
 }
 
 // Terms lists a taxonomy's terms: those with stored data and those that
@@ -403,12 +406,12 @@ func (c *CMS) terms(ctx context.Context, taxonomy string, opts TermsOptions, sco
 	}
 	bySlug := map[string]*TermSummary{}
 	for _, t := range stored {
-		bySlug[t.Slug] = &TermSummary{Slug: t.Slug, Title: t.DisplayTitle(), Stored: true, UpdatedAt: t.UpdatedAt}
+		bySlug[t.Slug] = &TermSummary{Slug: t.Slug, Title: t.DisplayTitle(), Stored: true, UpdatedAt: t.UpdatedAt, Version: storage.TermVersion(t)}
 	}
 	for slug, n := range counts {
 		sum := bySlug[slug]
 		if sum == nil {
-			sum = &TermSummary{Slug: slug, Title: content.TermTitle(slug)}
+			sum = &TermSummary{Slug: slug, Title: content.TermTitle(slug), Version: storage.TermVersion(nil)}
 			bySlug[slug] = sum
 		}
 		sum.Count = n
@@ -592,7 +595,10 @@ func (c *CMS) TermUsage(ctx context.Context, taxonomy, slug string) (int, error)
 // *content.ValidationError naming the taxonomy, the term, and the
 // blueprint. A term needs no stored data to exist, and an entry may use a
 // term SaveTerm never saw. An actor in ctx needs edit on the taxonomy's
-// terms; the check comes before validation.
+// terms; the check comes before validation. A version from
+// [WithExpectedVersion] (a [TermSummary]'s) limits the save to the term
+// as it was read, atomically; otherwise it fails with a
+// *VersionConflictError.
 func (c *CMS) SaveTerm(ctx context.Context, t *content.Term) (*content.Term, error) {
 	if t == nil {
 		return nil, errors.New("skriveri: cannot save a nil term")
@@ -602,6 +608,9 @@ func (c *CMS) SaveTerm(ctx context.Context, t *content.Term) (*content.Term, err
 	}
 	s, term, err := c.checkTerm(ctx, t)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireVersioning(ctx, s.Terms()); err != nil {
 		return nil, err
 	}
 	if err := s.Terms().Save(ctx, term); err != nil {
@@ -684,7 +693,9 @@ func (c *CMS) checkTerm(ctx context.Context, t *content.Term) (storage.Store, *c
 // blueprint, are changed one by one, before the data is deleted; each is
 // read again just before it is changed, so an edit saved since is kept. If
 // one fails, the error says so and calling DeleteTerm again finishes the
-// job. The count is of entries only.
+// job. The count is of entries only. A version from [WithExpectedVersion]
+// must match the term's stored data when it is read; otherwise nothing
+// changes and it fails with a *VersionConflictError.
 func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromEntries bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermDelete, taxonomy); err != nil {
 		return 0, err
@@ -702,6 +713,13 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return 0, err
 	}
+	if !stored {
+		old = nil
+	}
+	if err := storage.CheckVersion(ctx, storage.TermVersion(old)); err != nil {
+		return 0, err
+	}
+	ctx = storage.WithoutExpectedVersion(ctx)
 	deleteCtx := WithExpectedVersion(ctx, storage.TermVersion(old))
 	if stored {
 		if err := requireVersioning(deleteCtx, terms); err != nil {
@@ -775,7 +793,8 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 // hold it in a terms field of their own taxonomy's blueprint; each is read
 // again just before it is changed. The source data is deleted last. If
 // a save fails, reconcile both terms before resuming with merge set.
-// The count is of entries only.
+// The count is of entries only. A version from [WithExpectedVersion] must
+// match the old term's, as DeleteTerm checks it.
 func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge bool) (int, error) {
 	if err := c.allowTerms(ctx, content.TermEdit, taxonomy); err != nil {
 		return 0, err
@@ -807,6 +826,13 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return 0, err
 	}
+	if err != nil {
+		old = nil
+	}
+	if err := storage.CheckVersion(ctx, storage.TermVersion(old)); err != nil {
+		return 0, err
+	}
+	ctx = storage.WithoutExpectedVersion(ctx)
 	var using []*content.Entry
 	if content.ValidSlug(from) {
 		if using, err = c.entriesUsing(ctx, s, fields, from); err != nil {

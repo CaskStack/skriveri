@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // AssetMetadata holds plain text shared by every use of an asset.
@@ -42,7 +43,9 @@ func (m AssetMetadata) check(p string) error {
 }
 
 // SetAssetMetadata replaces both text fields. Two empty strings remove the
-// metadata. Editing requires the ability to view and upload assets.
+// metadata. Editing requires the ability to view and upload assets. A
+// version from [WithExpectedVersion] limits the change to the metadata
+// [AssetVersion] gave; otherwise it fails with a *VersionConflictError.
 func (c *CMS) SetAssetMetadata(ctx context.Context, p, alt, caption string) (*Asset, error) {
 	if err := c.allowAssets(ctx, "upload"); err != nil {
 		return nil, err
@@ -51,6 +54,9 @@ func (c *CMS) SetAssetMetadata(ctx context.Context, p, alt, caption string) (*As
 	defer c.assetMu.Unlock()
 	a, err := c.Asset(ctx, p)
 	if err != nil {
+		return nil, err
+	}
+	if err := storage.CheckVersion(ctx, AssetVersion(a)); err != nil {
 		return nil, err
 	}
 	m := AssetMetadata{Alt: alt, Caption: caption}
@@ -63,6 +69,16 @@ func (c *CMS) SetAssetMetadata(ctx context.Context, p, alt, caption string) (*As
 	c.ClearStaticCache()
 	a.Alt, a.Caption = m.Alt, m.Caption
 	return a, nil
+}
+
+// AssetVersion returns the version of an asset's metadata: its path, alt
+// text and caption. Pass it to [WithExpectedVersion] before
+// [CMS.SetAssetMetadata].
+func AssetVersion(a *Asset) string {
+	if a == nil {
+		return ""
+	}
+	return storage.AssetMetadataVersion(a.Path, a.Alt, a.Caption)
 }
 
 // Disk paths are case-sensitive and may be longer than a local filename.

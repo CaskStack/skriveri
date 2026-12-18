@@ -48,7 +48,7 @@ The second write exits 1 with `version_conflict`. Read the page again and compar
 
 `skriveri:global:set` and `skriveri:global:patch` take the same flag using `.version` from `skriveri:global HANDLE --json`. Omitting the flag exits 2 unless you explicitly choose `--force` instead. That starts from the latest values and still checks for changes during the operation. Timestamp and patch tests are optional extra checks.
 
-For [MCP](agents.md), pass `entry.version` from `get_entry` or `global.version` from `get_global` as `if_version` on updates and patches. Missing versions return `invalid_arguments`. Handle `version_conflict` as above. MCP has no force option.
+For [MCP](agents.md), pass `entry.version` from `get_entry` or `global.version` from `get_global` as `if_version` on updates and patches. Missing versions return `invalid_arguments`. Handle `version_conflict` as above. MCP has no force option. The other write tools, such as `delete_entry`, `restore_revision`, `save_term`, `save_navigation`, `move_page`, `save_form` and `set_asset_metadata`, take an optional `if_version` from the matching read; see [version preconditions](agents.md#version-preconditions).
 
 ## Protect Go writes
 
@@ -65,7 +65,7 @@ if errors.Is(err, skriveri.ErrVersionConflict) {
 return saved, err
 ```
 
-Use `skriveri.GlobalVersion(g)` for a global's own stored values in the active site. Inherited values are outside that snapshot. Direct `SaveEntry` and `SaveGlobal` calls without an expected version allow unconditional replacement. Reserve those calls for intentional replacement under exclusive control. Patches and global updates protect their internal read and write interval. Supply the original version to cover earlier client edits too. A live edit token does not guard every operation, including revision restore and ordinary client deletes.
+Use `skriveri.GlobalVersion(g)` for a global's own stored values in the active site. `DeleteEntry`, `RestoreRevision`, `SaveTerm`, `RenameTerm` and `DeleteTerm` honor the same context, with `TermSummary.Version` or `storage.TermVersion` for a term; `SaveNavigation`, `SavePageTree`, `MovePage`, `SaveForm` and `SetAssetMetadata` check it under their in-process lock against `storage.NavigationVersion`, `storage.PageTreeVersion` (of the tree `PageTree` returns), `storage.FormVersion` and `skriveri.AssetVersion`. Inherited values are outside that snapshot. Direct `SaveEntry` and `SaveGlobal` calls without an expected version allow unconditional replacement. Reserve those calls for intentional replacement under exclusive control. Patches and global updates protect their internal read and write interval. Supply the original version to cover earlier client edits too. A live edit token does not guard every operation, including revision restore and ordinary client deletes.
 
 Both built-in stores compare versions at the write boundary. Flat files require one writer process. External file changes and multiple processes bypass its lock. Database writes use transactions. Custom repositories must implement `storage.VersionedWrites` and check `storage.ExpectedVersion` with `storage.CheckVersion` inside the write lock or transaction on saves and entry or term deletes. Unsupported repositories return `ErrVersioningUnavailable` on protected writes.
 

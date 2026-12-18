@@ -25,7 +25,10 @@ func (c *CMS) PageTree(ctx context.Context, collection string) (*content.PageTre
 // SavePageTree replaces the active site's tree. A caller needs view and
 // edit on the collection, and publish as well when the new tree hides a
 // published page under a draft, scheduled or missing ancestor, or shows
-// one again. Unlisted pages are appended as roots in slug order.
+// one again. Unlisted pages are appended as roots in slug order. A version
+// from [WithExpectedVersion] limits the save to the tree [CMS.PageTree]
+// returned, as [storage.PageTreeVersion] fingerprints it; otherwise it
+// fails with a *VersionConflictError.
 func (c *CMS) SavePageTree(ctx context.Context, tree *content.PageTree) error {
 	if err := content.ValidatePageTree(tree); err != nil {
 		return err
@@ -39,7 +42,8 @@ func (c *CMS) SavePageTree(ctx context.Context, tree *content.PageTree) error {
 
 // MovePage moves an entire branch to a zero-based index among the target
 // siblings after removing the branch. An empty parent means the root level.
-// It needs the permissions SavePageTree does.
+// It needs the permissions SavePageTree does, and checks a version from
+// [WithExpectedVersion] as SavePageTree does.
 func (c *CMS) MovePage(ctx context.Context, collection, entry, parent string, index int) error {
 	_, err := c.pageTree(ctx, collection, nil, func(tree *content.PageTree) error {
 		siblings, at := pagePosition(&tree.Items, entry)
@@ -119,6 +123,17 @@ func (c *CMS) pageTree(ctx context.Context, collection string, replacement *cont
 	}
 	var covered map[string]bool
 	if writing {
+		if _, protected := storage.ExpectedVersion(ctx); protected {
+			// The version is of the tree as [CMS.PageTree] reads it.
+			view := tree.Clone()
+			if err := completePageTree(view, entries, nil, false); err != nil {
+				return nil, err
+			}
+			if err := storage.CheckVersion(ctx, storage.PageTreeVersion(view)); err != nil {
+				return nil, err
+			}
+			ctx = storage.WithoutExpectedVersion(ctx)
+		}
 		covered = coveredPages(ctx, tree.Items, entries)
 	}
 	if err := completePageTree(tree, entries, replacement, writing); err != nil {

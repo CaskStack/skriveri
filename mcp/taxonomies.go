@@ -48,12 +48,13 @@ type TaxonomyService interface {
 	ListTaxonomiesJSON(ctx context.Context) ([]map[string]any, error)
 	// ListTermsJSON lists a taxonomy's terms whose title or slug contains
 	// search, the most used first: {taxonomy, total, terms: [{slug, title,
-	// count, stored, updated_at}]}.
+	// count, stored, updated_at, version}]}.
 	ListTermsJSON(ctx context.Context, taxonomy, search string, limit, offset int) (map[string]any, error)
 	// SaveTermJSON creates or changes a term's stored data. A nil title
 	// keeps the term's title; data keys replace those fields, and a key
 	// set to nil removes one. It returns {slug, title, data, count,
-	// created_at, updated_at}.
+	// created_at, updated_at, version}. The write tools pass an optional
+	// version in ctx, as storage.WithExpectedVersion sets it.
 	SaveTermJSON(ctx context.Context, taxonomy, slug string, title *string, data map[string]any) (map[string]any, error)
 	// RenameTermJSON gives a term a new slug in every entry that uses it,
 	// and returns {taxonomy, from, to, merged, entries}. When the new
@@ -116,6 +117,7 @@ func (t *tools) registerTaxonomies(add func(*sdk.Tool, handler), readOnly bool) 
 				"type":        "object",
 				"description": "Field values by handle, as the taxonomy's schema describes them, merged over the term's; null removes a field.",
 			},
+			"if_version": ifVersionProp("list_terms or save_term"),
 		}, "taxonomy"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, IdempotentHint: true, OpenWorldHint: &no},
 	}, t.saveTerm)
@@ -124,10 +126,11 @@ func (t *tools) registerTaxonomies(add func(*sdk.Tool, handler), readOnly bool) 
 		Title:       "Rename a term",
 		Description: "Give a term a new slug: it is replaced in every entry that uses it, in every collection, and its stored data moves with it. When the new slug is another term's, the call fails with term_exists unless merge is true; then the two become one term, which keeps the existing term's data. Returns how many entries changed.",
 		InputSchema: objectSchema(map[string]any{
-			"taxonomy": prop("string", "The taxonomy's handle, such as \"tags\"."),
-			"from":     prop("string", "The term's slug now."),
-			"to":       prop("string", "The new slug: lowercase letters and digits separated by single hyphens."),
-			"merge":    map[string]any{"type": "boolean", "default": false, "description": "Merge into an existing term with the new slug."},
+			"taxonomy":   prop("string", "The taxonomy's handle, such as \"tags\"."),
+			"from":       prop("string", "The term's slug now."),
+			"to":         prop("string", "The new slug: lowercase letters and digits separated by single hyphens."),
+			"merge":      map[string]any{"type": "boolean", "default": false, "description": "Merge into an existing term with the new slug."},
+			"if_version": ifVersionProp("list_terms or save_term, of the term named in from"),
 		}, "taxonomy", "from", "to"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 	}, t.renameTerm)
@@ -139,6 +142,7 @@ func (t *tools) registerTaxonomies(add func(*sdk.Tool, handler), readOnly bool) 
 			"taxonomy":            prop("string", "The taxonomy's handle, such as \"tags\"."),
 			"slug":                prop("string", "The term's slug."),
 			"remove_from_entries": map[string]any{"type": "boolean", "default": true, "description": "Remove the term from the entries that use it; true unless set."},
+			"if_version":          ifVersionProp("list_terms or save_term"),
 		}, "taxonomy", "slug"),
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
 	}, t.deleteTerm)
@@ -209,15 +213,20 @@ func intArg(name string, n json.Number, def, lo, hi int) (int, error) {
 
 func (t *tools) saveTerm(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		Taxonomy string         `json:"taxonomy"`
-		Slug     string         `json:"slug"`
-		Title    *string        `json:"title"`
-		Data     map[string]any `json:"data"`
+		Taxonomy  string         `json:"taxonomy"`
+		Slug      string         `json:"slug"`
+		Title     *string        `json:"title"`
+		Data      map[string]any `json:"data"`
+		IfVersion *string        `json:"if_version"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
 	}
 	if err := requireArg("taxonomy", args.Taxonomy, `"tags"`); err != nil {
+		return nil, err
+	}
+	ctx, err := withIfVersion(ctx, args.IfVersion, "list_terms")
+	if err != nil {
 		return nil, err
 	}
 	slug := args.Slug
@@ -237,10 +246,11 @@ func (t *tools) saveTerm(ctx context.Context, raw json.RawMessage) (*sdk.CallToo
 
 func (t *tools) renameTerm(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		Taxonomy string `json:"taxonomy"`
-		From     string `json:"from"`
-		To       string `json:"to"`
-		Merge    bool   `json:"merge"`
+		Taxonomy  string  `json:"taxonomy"`
+		From      string  `json:"from"`
+		To        string  `json:"to"`
+		Merge     bool    `json:"merge"`
+		IfVersion *string `json:"if_version"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -249,6 +259,10 @@ func (t *tools) renameTerm(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 		if err := requireArg(a[0], a[1], a[2]); err != nil {
 			return nil, err
 		}
+	}
+	ctx, err := withIfVersion(ctx, args.IfVersion, "list_terms")
+	if err != nil {
+		return nil, err
 	}
 	out, err := t.svc.(TaxonomyService).RenameTermJSON(ctx, args.Taxonomy, args.From, args.To, args.Merge)
 	if err != nil {
@@ -265,9 +279,10 @@ func (t *tools) renameTerm(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 
 func (t *tools) deleteTerm(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		Taxonomy          string `json:"taxonomy"`
-		Slug              string `json:"slug"`
-		RemoveFromEntries *bool  `json:"remove_from_entries"`
+		Taxonomy          string  `json:"taxonomy"`
+		Slug              string  `json:"slug"`
+		RemoveFromEntries *bool   `json:"remove_from_entries"`
+		IfVersion         *string `json:"if_version"`
 	}
 	if err := decode(raw, &args); err != nil {
 		return nil, err
@@ -276,6 +291,10 @@ func (t *tools) deleteTerm(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 		return nil, err
 	}
 	if err := requireArg("slug", args.Slug, `"golang"`); err != nil {
+		return nil, err
+	}
+	ctx, err := withIfVersion(ctx, args.IfVersion, "list_terms")
+	if err != nil {
 		return nil, err
 	}
 	remove := args.RemoveFromEntries == nil || *args.RemoveFromEntries

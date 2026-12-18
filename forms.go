@@ -450,6 +450,10 @@ func (c *CMS) FormSchema(ctx context.Context, handle string) (map[string]any, er
 // value looks like. The values of settings that extensions add (the form's
 // Config) are checked by those extensions' fields, and stored in their
 // normalised form.
+//
+// A version from [WithExpectedVersion] limits the save to the stored form
+// as [storage.FormVersion] fingerprints it; otherwise it fails with a
+// *VersionConflictError.
 func (c *CMS) SaveForm(ctx context.Context, form *content.Form, create bool) error {
 	if form == nil {
 		return errors.New("skriveri: SaveForm needs a form")
@@ -469,15 +473,22 @@ func (c *CMS) SaveForm(ctx context.Context, form *content.Form, create bool) err
 	if err != nil {
 		return err
 	}
-	_, err = s.Forms().Find(ctx, clean.Handle)
+	c.formMu.Lock()
+	defer c.formMu.Unlock()
+	stored, err := s.Forms().Find(ctx, clean.Handle)
 	switch {
 	case err == nil && create:
 		return &existsError{fmt.Sprintf("skriveri: form %q already exists: choose another handle, or save it without create to change it", clean.Handle)}
 	case err != nil && (!errors.Is(err, storage.ErrNotFound) || !create):
 		return err
+	case err != nil:
+		stored = nil
+	}
+	if err := storage.CheckVersion(ctx, storage.FormVersion(stored)); err != nil {
+		return err
 	}
 
-	return s.Forms().Save(ctx, clean)
+	return s.Forms().Save(storage.WithoutExpectedVersion(ctx), clean)
 }
 
 // ValidateForm checks a form exactly as [CMS.SaveForm] does, without
