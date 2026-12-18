@@ -19,7 +19,7 @@ Use this reference when updating a Laravel Go application or maintaining an inte
 | Host | `go.laravel.com v0.4.0` as pinned in [go.mod](../go.mod). Retest registration, middleware, migrations, sessions, templates and console commands before changing that dependency. |
 | Storage | Flat files with one writer, or the database driver with SQLite, PostgreSQL 16, MySQL 8.0 or MariaDB 10.11. See the [test workflow](../.github/workflows/tests.yml). |
 
-The Go directive alone does not enforce the patch floor. From the application module, record the actual versions in the environment you deploy. An active workspace or a replacement can select different code.
+`go.mod` declares `go 1.27.1`, so the Go command refuses to build Skriveri with Go 1.27.0. It does not choose a toolchain for your application: an application whose own `go` line is lower is asked to raise it, and a Go that may not fetch toolchains (`GOTOOLCHAIN=local`) stops with an error rather than building with 1.27.0. From the application module, record the actual versions in the environment you deploy. An active workspace or a replacement can select different code.
 
 ```sh
 go version

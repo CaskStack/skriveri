@@ -30,8 +30,9 @@ func (d sqlDialect) versionLock(ctx context.Context) string {
 // another transaction holds gives up when ctx ends; otherwise reading(ctx).
 // A wait for a lock has no bound of its own short of the server's lock
 // timeout, so it must stay cancelable. The lost wakeup reading works
-// around is fixed in Go 1.27.1, which Skriveri requires for its database
-// tests.
+// around is fixed in Go 1.27.1, the floor go.mod's go directive sets for
+// every module that builds Skriveri; keep that directive at 1.27.1 or later
+// while this read is cancelable.
 func (d sqlDialect) lockingRead(ctx context.Context) context.Context {
 	if d.versionLock(ctx) != "" {
 		return ctx

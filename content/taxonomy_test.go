@@ -169,6 +169,7 @@ func TestTermCheck(t *testing.T) {
 		{&content.Term{Taxonomy: "Tags", Slug: "go"}, "taxonomy"},
 		{&content.Term{Taxonomy: "tags", Slug: "Go"}, "slug"},
 		{&content.Term{Taxonomy: "tags", Slug: "go", Title: "a\nb"}, "title"},
+		{&content.Term{Taxonomy: "tags", Slug: "go", Title: "a\x00b"}, "title"},
 		{&content.Term{Taxonomy: "tags", Slug: "go", Title: strings.Repeat("x", 201)}, "title"},
 		{&content.Term{Taxonomy: "tags", Slug: "go", Data: map[string]any{"slug": "x"}}, "slug"},
 		{&content.Term{Taxonomy: "tags", Slug: "go", Data: map[string]any{"Bad Key": "x"}}, "Bad Key"},
@@ -185,6 +186,17 @@ func TestTermCheck(t *testing.T) {
 		if !strings.Contains(err.Error(), "skriveri:") {
 			t.Errorf("error %q lacks the skriveri: prefix", err)
 		}
+	}
+}
+
+func TestTermCheckRefusesANulCharacterInTheTitle(t *testing.T) {
+	err := (&content.Term{Taxonomy: "tags", Slug: "go", Title: "a\x00b"}).Check()
+	var verr *content.ValidationError
+	if !errors.As(err, &verr) {
+		t.Fatalf("Check = %v, want a *content.ValidationError", err)
+	}
+	if fe := verr.For(content.TermAttrTitle); fe == nil || fe.Rule != "nul_character" {
+		t.Fatalf("errors = %v, want nul_character on the title", verr.Errors)
 	}
 }
 

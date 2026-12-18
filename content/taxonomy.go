@@ -181,7 +181,7 @@ const maxTermTitle = 200
 
 // Check validates the term's own attributes (not its field values; see
 // [Blueprint.Validate]): the taxonomy handle, the slug, the title (one line
-// of at most 200 characters), and the data keys. It returns a
+// of at most 200 characters, without U+0000), and the data keys. It returns a
 // *ValidationError.
 func (t *Term) Check() error {
 	verr := &ValidationError{Taxonomy: t.Taxonomy, Term: t.Slug}
@@ -191,7 +191,9 @@ func (t *Term) Check() error {
 	if !ValidSlug(t.Slug) {
 		verr.add(TermAttrSlug, "slug", fmt.Sprintf("slug %q is invalid: %s", t.Slug, SlugRule))
 	}
-	if strings.ContainsAny(t.Title, "\r\n") {
+	if fe := nulCharacter(TermAttrTitle, t.Title); fe != nil {
+		verr.Errors = append(verr.Errors, *fe)
+	} else if strings.ContainsAny(t.Title, "\r\n") {
 		verr.add(TermAttrTitle, "single_line", "must be a single line of text without line breaks")
 	} else if n := utf8.RuneCountInString(t.Title); n > maxTermTitle {
 		verr.Errors = append(verr.Errors, *Invalid("max_length", "must be at most %d characters; got %d", maxTermTitle, n).With("max", maxTermTitle))

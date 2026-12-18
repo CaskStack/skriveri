@@ -1,6 +1,7 @@
 package skriveri
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -148,5 +149,21 @@ func TestDataJSONDoesNotChangeItsInput(t *testing.T) {
 	}
 	if out := dataJSON(nil, bp); out == nil || len(out) != 0 {
 		t.Errorf("dataJSON(nil) = %v, want an empty map", out)
+	}
+}
+
+func TestPanelMessagesWordANulCharacterInATermTitle(t *testing.T) {
+	t.Parallel()
+	err := (&content.Term{Taxonomy: "tags", Slug: "go", Title: "a\x00b"}).Check()
+	var verr *content.ValidationError
+	if !errors.As(err, &verr) {
+		t.Fatalf("Check = %v", err)
+	}
+	fe := verr.For(content.TermAttrTitle)
+	if fe == nil {
+		t.Fatalf("errors = %v", verr.Errors)
+	}
+	if got, want := panelMessage(*fe, nil), "Contains an invisible null character. Remove it, or retype the text instead of pasting it."; got != want {
+		t.Errorf("panelMessage = %q, want %q", got, want)
 	}
 }
