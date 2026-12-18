@@ -333,6 +333,15 @@ func (b *Blueprint) fieldHandles() string {
 	return strings.Join(hs, ", ")
 }
 
+// lacksValue reports whether a required field's normalised value counts as
+// missing: [IsEmpty], or a string of only white space, which says nothing.
+func lacksValue(v any) bool {
+	if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+		return true
+	}
+	return IsEmpty(v)
+}
+
 // IsEmpty reports whether a field value means "no value": nil, the empty
 // string, an empty list (a slice or array of any element type), or an
 // empty map. A map is also empty when every value in it is empty, and a
@@ -449,7 +458,7 @@ func (b *Blueprint) ValidateKeeping(types *FieldTypes, data map[string]any, held
 				verr.Errors = append(verr.Errors, n.errs...)
 				continue
 			}
-			if f.Required && IsEmpty(nv) {
+			if f.Required && lacksValue(nv) {
 				verr.add(f.Handle, "required", "is required and must not be empty: provide "+ft.Describe(f))
 				continue
 			}
@@ -465,7 +474,7 @@ func (b *Blueprint) ValidateKeeping(types *FieldTypes, data map[string]any, held
 			verr.Errors = append(verr.Errors, FieldError{Field: f.Handle, Rule: fe.Rule, Message: fe.Message, Params: fe.Params})
 			continue
 		}
-		if f.Required && IsEmpty(nv) {
+		if f.Required && lacksValue(nv) {
 			verr.add(f.Handle, "required", "is required and must not be empty: provide "+ft.Describe(f))
 			continue
 		}

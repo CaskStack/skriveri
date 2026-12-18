@@ -1147,3 +1147,40 @@ func FuzzCompoundValues(f *testing.F) {
 		}
 	})
 }
+
+func TestValidateGridMaxRowsIgnoresEmptyRows(t *testing.T) {
+	types := content.NewFieldTypes()
+	bp := &content.Blueprint{Handle: "limits", Fields: []content.Field{
+		{Handle: "grid", Type: "grid", Config: map[string]any{"max_rows": 2}, Fields: []content.Field{{Handle: "s", Type: "text"}}},
+	}}
+	full, empty := map[string]any{"s": "x"}, map[string]any{"s": ""}
+	out, err := bp.Validate(types, map[string]any{"grid": []any{full, empty, full, empty}})
+	if err != nil {
+		t.Fatalf("two rows and two empty rows under max_rows 2: %v", err)
+	}
+	if got := out["grid"].([]any); len(got) != 2 {
+		t.Errorf("kept %d rows, want 2", len(got))
+	}
+	_, err = bp.Validate(types, map[string]any{"grid": []any{full, full, full, empty}})
+	assertErrors(t, err, []string{`grid max_rows must have at most 2 rows; got 3: remove some`})
+}
+
+func TestValidateRequiredTextRejectsWhitespace(t *testing.T) {
+	types := content.NewFieldTypes()
+	bp := &content.Blueprint{Handle: "req", Fields: []content.Field{
+		{Handle: "title", Type: "text", Required: true},
+		{Handle: "grp", Type: "group", Fields: []content.Field{{Handle: "s", Type: "textarea", Required: true}}},
+	}}
+	_, err := bp.Validate(types, map[string]any{"title": "  \t", "grp": map[string]any{"s": " \n "}})
+	if err == nil {
+		t.Fatal("whitespace-only required text was accepted")
+	}
+	for _, p := range []string{"title", "grp.s"} {
+		if !strings.Contains(err.Error(), p) {
+			t.Errorf("error does not name %q: %v", p, err)
+		}
+	}
+	if _, err := bp.Validate(types, map[string]any{"title": " a ", "grp": map[string]any{"s": "b"}}); err != nil {
+		t.Errorf("real text: %v", err)
+	}
+}
