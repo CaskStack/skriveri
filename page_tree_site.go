@@ -128,6 +128,30 @@ func (c *CMS) Breadcrumbs(ctx context.Context, e *content.Entry) ([]Breadcrumb, 
 	return crumbs, err
 }
 
+// BreadcrumbTrails returns [CMS.Breadcrumbs] for each entry, in order. It
+// reads each page tree once for the whole list, not once per entry.
+func (c *CMS) BreadcrumbTrails(ctx context.Context, entries []*content.Entry) ([][]Breadcrumb, error) {
+	indexes := pageIndexes{}
+	out := make([][]Breadcrumb, len(entries))
+	for i, e := range entries {
+		col, err := c.Collection(ctx, e.Collection)
+		if err != nil {
+			return nil, err
+		}
+		if !col.Tree {
+			continue
+		}
+		if err := c.checkSite(ctx, e.Site); err != nil {
+			return nil, err
+		}
+		_, out[i], err = c.pageLocation(ctx, col, e, indexes, false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // leafSlug validates every segment before issuing a query.
 func leafSlug(path string, tree bool) string {
 	if !tree && strings.Contains(path, "/") {

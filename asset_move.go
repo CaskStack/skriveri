@@ -186,7 +186,7 @@ func (c *CMS) assetMoveOwners(ctx context.Context, s storage.Store, from, to str
 			if len(src.nodes(c.types, bp.Fields, e.Data)) == 0 {
 				return nil
 			}
-			if err := c.allowAssetEntryMove(ctx, e); err != nil {
+			if err := c.allowEntryRewrite(ctx, e); err != nil {
 				return err
 			}
 			owners = append(owners, holder{kind: ReferenceEntry, key: e.ID, site: e.Site, owner: col.Handle, bp: bp})
@@ -229,7 +229,10 @@ func (c *CMS) assetMoveOwners(ctx context.Context, s storage.Store, from, to str
 	return owners, nil
 }
 
-func (c *CMS) allowAssetEntryMove(ctx context.Context, e *content.Entry) error {
+// allowEntryRewrite checks that ctx may change e in place, as a rewrite of
+// its references does: work in its site, view its collection's entries,
+// and save e (edit, and publish where e is published).
+func (c *CMS) allowEntryRewrite(ctx context.Context, e *content.Entry) error {
 	if err := c.checkSite(ctx, e.Site); err != nil {
 		return err
 	}
@@ -273,7 +276,7 @@ func (c *CMS) rewriteAssetOwner(ctx context.Context, s storage.Store, h holder, 
 				denied = errors.New("skriveri: entry scope changed during asset move, retry the move")
 				return false
 			}
-			denied = c.allowAssetEntryMove(ctx, e)
+			denied = c.allowEntryRewrite(ctx, e)
 			return denied == nil && rewrite(&e.Data)
 		})
 		return saved, errors.Join(err, denied)

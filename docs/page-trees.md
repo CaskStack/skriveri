@@ -49,7 +49,7 @@ Open **Page tree** from the collection. Drag to reorder or tab to Move up, Move 
 {{end}}
 ```
 
-In Go, use `cms.PublishedByPath(ctx, "docs", "guide/install")` for a public lookup beneath the route prefix. `cms.EntryURL`, `cms.Breadcrumbs` and `cms.PublicPageTree` return the current path, trail and hierarchy. Entry references in menus follow moves. Fixed URL links keep the exact path you supplied.
+In Go, use `cms.PublishedByPath(ctx, "docs", "guide/install")` for a public lookup beneath the route prefix. `cms.EntryURL`, `cms.Breadcrumbs` and `cms.PublicPageTree` return the current path, trail and hierarchy. Entry references in menus follow moves. Fixed URL links keep the exact path you supplied. For a list of entries, such as a sitemap or a feed, use `cms.EntryURLs` and `cms.BreadcrumbTrails`: they read each page tree once, where a loop over `EntryURL` or `Breadcrumbs` reads it once per entry.
 
 For writes, use the same service calls as the control panel and the agent tools:
 

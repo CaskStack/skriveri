@@ -487,6 +487,12 @@ func (c *CMS) checkEntry(ctx context.Context, e *content.Entry, problems []conte
 	if !ent.Date.IsZero() {
 		if y := ent.Date.UTC().Year(); y < 1 || y > 9999 {
 			fail(content.AttrDate, "date", fmt.Sprintf("year %d is out of range: use a date from year 1 to 9999, such as \"2024-05-01T14:30:00Z\"", y))
+		} else if !col.Dated && ent.Status == content.StatusPublished && ent.Date.After(clockNow(ctx)) &&
+			(previous == nil || previous.Status != content.StatusPublished || !previous.Date.Equal(ent.Date)) {
+			// The public site hides a published entry dated in the future,
+			// and an undated collection has no way to show the date, so
+			// the entry would vanish without a word.
+			fail(content.AttrDate, "date", fmt.Sprintf("collection %q is not dated, so a published entry with a future date would be hidden from the public site: leave the date empty, or set \"dated: true\" on the collection", col.Handle))
 		}
 	}
 	// A set of a type the blueprint dropped that the stored entry already

@@ -2,7 +2,9 @@ package skriveri
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
@@ -108,6 +110,10 @@ func (c *CMS) RedirectMiddleware() web.Middleware {
 		}
 		rules, err := c.Redirects(r)
 		if err != nil {
+			var invalid *content.ValidationError
+			if errors.As(err, &invalid) {
+				slog.WarnContext(r, "skriveri: redirects are not applied because the rules are invalid: "+err.Error())
+			}
 			return next(r)
 		}
 		requestPath := r.URL.EscapedPath()

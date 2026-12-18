@@ -61,3 +61,35 @@ func TestKitProtocol(t *testing.T) {
 		})
 	}
 }
+
+// An installed site must carry the agent instructions and the MCP wiring.
+func TestKitInstallsAgentFiles(t *testing.T) {
+	t.Chdir("../..")
+	for _, kit := range []string{"nord", "fjord", "vingard"} {
+		t.Run(kit, func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "site")
+			if err := run([]string{"--kit", kit, "--dest", dest}, strings.NewReader(""), &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"AGENTS.md", "CLAUDE.md", ".mcp.json", "README.md", ".agents/skills/writing-laravel-go-apps/SKILL.md"} {
+				if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(name))); err != nil {
+					t.Errorf("%s missing from installed kit: %v", name, err)
+				}
+			}
+			// The skills tell agents to run this script directly.
+			script := filepath.Join(dest, ".agents/skills/writing-laravel-go-apps/scripts/docs-path.sh")
+			if info, err := os.Stat(script); err != nil || info.Mode()&0111 == 0 {
+				t.Errorf("docs-path.sh is not executable: %v %v", info, err)
+			}
+			readme, err := os.ReadFile(filepath.Join(dest, "README.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, bad := range []string{"cmd/kit", "](../"} {
+				if strings.Contains(string(readme), bad) {
+					t.Errorf("installed README.md mentions %q, which an installed site lacks", bad)
+				}
+			}
+		})
+	}
+}

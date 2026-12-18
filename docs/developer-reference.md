@@ -94,7 +94,7 @@ Use the application's request context for calls into the service. The database d
 | Install the CMS or obtain it from a request | `skriveri.New`, `skriveri.From` |
 | Serve HTML or Inertia | [Show, Index, ShowPage, IndexPage](rendering.md#routes) |
 | Look up public content | `cms.Published` with [content.NewQuery](full-text-search.md#query-a-public-site), or `cms.PublishedByPath` for a tree |
-| Generate paths and trails | `cms.EntryURL`, `cms.Breadcrumbs`, `cms.PublicPageTree` |
+| Generate paths and trails | `cms.EntryURL`, `cms.EntryURLs`, `cms.Breadcrumbs`, `cms.BreadcrumbTrails`, `cms.PublicPageTree` |
 | Inspect an editor's data | `cms.Collection`, `cms.Blueprint`, `cms.Schema`, `cms.EntryBySlug`, `cms.SearchEntries` |
 | Validate and persist changes | [SaveEntry](../README.md#using-content-from-go), [PatchEntry](agents.md#patching-values) |
 | Install an extension | [Extend and hook interfaces](extensions.md#the-hooks) |

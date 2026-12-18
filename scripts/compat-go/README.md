@@ -73,6 +73,12 @@ Seven more records, all additive, for a total of 2,160. Existing repository inte
 
 One changed line is not an API change. `CMS.ExportSubmissions` is now recorded as returning `(#rv1 error)` instead of `error`. Its range-over-func loop returns from the function, and the compiler then names the result in its export data, as it already does for `CMS.Assets` and `CMS.DeleteAssetFolder`. The signature a caller sees is the same.
 
+## Reading page trees once
+
+Two more records, all additive, for a total of 2,162. Existing repository interfaces keep their method sets.
+
+- The root package adds `CMS.EntryURLs` and `CMS.BreadcrumbTrails`. Each reads the page tree once for a whole slice of entries, in place of one `EntryURL` or breadcrumb call per entry.
+
 ## Reviewing a change
 
 Run `go run scripts/compat-go/snapshot.go /tmp/candidate.sha256 > /tmp/candidate.api` to inspect the candidate. For a new comparison, build the same executable with `go build -o /tmp/snapshot scripts/compat-go/snapshot.go`, run it in the baseline module with a separate digest path and capture stdout. Review `diff -U0 -L v0.12.0 -L candidate /tmp/baseline.api /tmp/candidate.api` before changing the candidate digest and difference together. Preserve the v0.12.0 digest. Document changes and migration steps during review.

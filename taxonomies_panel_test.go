@@ -238,7 +238,9 @@ func TestTermPagesAnswerForbidden(t *testing.T) {
 	}
 	// Delete implies view; pruner may not edit.
 	asInertia(s.with("pruner")).PutJSON("/cp/taxonomies/tags/go", map[string]any{"title": "Go"}).AssertForbidden().AssertProp("permission", "edit tags terms")
-	asInertia(s.with("pruner")).WithoutRedirects().Delete("/cp/taxonomies/tags/go").AssertStatus(http.StatusSeeOther)
+	// Deleting a used term removes it from the entries, so it needs the right to save them.
+	asInertia(s.with("pruner")).Delete("/cp/taxonomies/tags/go").AssertForbidden().AssertProp("permission", "view blog entries")
+	asInertia(s.with("cleaner")).WithoutRedirects().Delete("/cp/taxonomies/tags/go").AssertStatus(http.StatusSeeOther)
 }
 
 func TestTheTermSearchEndpoint(t *testing.T) {
