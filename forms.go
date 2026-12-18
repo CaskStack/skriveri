@@ -563,6 +563,10 @@ func (c *CMS) DeleteForm(ctx context.Context, handle string, withSubmissions boo
 			return err
 		}
 	}
+	// The lock SaveForm checks a version under: a save that found the form
+	// must not write it back after it is deleted.
+	c.formMu.Lock()
+	defer c.formMu.Unlock()
 	if _, err := c.findForm(ctx, handle); err != nil {
 		return err
 	}

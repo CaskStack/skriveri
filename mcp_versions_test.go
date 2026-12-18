@@ -1,14 +1,19 @@
 package skriveri_test
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"go.laravel.com/laraveltest"
 
+	"github.com/caskstack/skriveri"
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // staleVersion calls a write tool with a version read before someone else
@@ -202,6 +207,78 @@ func TestFormAndAssetWriteToolsTakeAVersion(t *testing.T) {
 		out = fresh(t, s, "set_asset_metadata", map[string]any{"path": a.Path, "alt": "Mine", "caption": "", "if_version": asset()["version"]})
 		if out["asset"].(map[string]any)["version"] != asset()["version"] {
 			t.Fatalf("set_asset_metadata's version %v is not list_assets' %v", out["asset"], asset())
+		}
+	})
+}
+
+// racingFormDelete deletes the form, from another goroutine, while a save
+// is between its version check and its write, and waits for the delete to
+// reach the store unless something holds it back.
+type racingFormDelete struct {
+	storage.Store
+	once    sync.Once
+	start   func()
+	deleted chan struct{}
+}
+
+func (s *racingFormDelete) Forms() storage.FormRepository {
+	return racingFormRepo{FormRepository: s.Store.Forms(), s: s}
+}
+
+type racingFormRepo struct {
+	storage.FormRepository
+	s *racingFormDelete
+}
+
+func (r racingFormRepo) Find(ctx context.Context, handle string) (*content.Form, error) {
+	f, err := r.FormRepository.Find(ctx, handle)
+	r.s.once.Do(func() {
+		r.s.start()
+		select {
+		case <-r.s.deleted:
+		case <-time.After(200 * time.Millisecond):
+		}
+	})
+	return f, err
+}
+
+func (r racingFormRepo) Delete(ctx context.Context, handle string) error {
+	err := r.FormRepository.Delete(ctx, handle)
+	close(r.s.deleted)
+	return err
+}
+
+// A delete that starts while a versioned save holds the form waits for the
+// save, so the save never writes a deleted form back.
+func TestFormSaveDoesNotUndoAConcurrentDelete(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := mcpFormSite(t, driver, "", formOptions{}).site
+		ctx := s.ctx()
+		form, err := s.cms.Form(ctx, "contact")
+		if err != nil {
+			t.Fatal(err)
+		}
+		version := storage.FormVersion(form)
+		done := make(chan error, 1)
+		race := &racingFormDelete{deleted: make(chan struct{}), start: func() {
+			go func() { done <- s.cms.DeleteForm(ctx, "contact", true) }()
+		}}
+		if err := skriveri.WrapStore(s.cms, func(st storage.Store) storage.Store {
+			race.Store = st
+			return race
+		}); err != nil {
+			t.Fatal(err)
+		}
+		form.Title = "Mine"
+		if err := s.cms.SaveForm(storage.WithExpectedVersion(ctx, version), form, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.cms.Form(ctx, "contact"); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("the save wrote back a deleted form: %v", err)
 		}
 	})
 }
