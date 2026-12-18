@@ -45,6 +45,12 @@ type ExportOptions struct {
 	// AllSites exports the submissions of every site, not only those of
 	// the site the context works in.
 	AllSites bool
+	// IncludeRemoved adds a column for each value the submissions hold
+	// under a handle the form no longer has (a field that was removed or
+	// renamed), after the form's fields, sorted by handle. It reads the
+	// submissions once more to find them, so it is off by default. It adds
+	// nothing when Columns chooses columns.
+	IncludeRemoved bool
 }
 
 // ExportColumn is a column of an export.
@@ -195,27 +201,79 @@ func (c *CMS) ExportSubmissions(ctx context.Context, form string, o ExportOption
 		return err
 	}
 	page := cmpInt(c.forms.exportPage, defaultExportPage)
+	q := storage.SubmissionQuery{Form: form, Site: site, Status: status, Limit: page}
+	if o.IncludeRemoved {
+		known := map[string]bool{}
+		for _, col := range c.ExportColumns(def) {
+			known[col.Handle] = true
+		}
+		var removed []string
+		for sub, err := range submissionPages(ctx, repo, q) {
+			if err != nil {
+				return err
+			}
+			for h := range sub.Data {
+				if !known[h] {
+					known[h] = true
+					removed = append(removed, h)
+				}
+			}
+		}
+		slices.Sort(removed)
+		for _, h := range removed {
+			if len(o.Columns) == 0 {
+				cols = append(cols, ExportColumn{Handle: h, Label: h})
+			}
+		}
+	}
 	rows := func(yield func(ExportRow, error) bool) {
-		q := storage.SubmissionQuery{Form: form, Site: site, Status: status, Limit: page}
-		for {
-			list, err := repo.List(ctx, q)
+		for sub, err := range submissionPages(ctx, repo, q) {
 			if err != nil {
 				yield(ExportRow{}, err)
 				return
 			}
-			for _, sub := range list {
-				if !yield(c.exportRow(def, cols, sub), nil) {
-					return
-				}
-			}
-			if len(list) < page {
+			if !yield(c.exportRow(def, cols, sub), nil) {
 				return
 			}
-			q.Offset += len(list)
 		}
 	}
 
 	return exp.Export(ctx, ExportData{Form: def, Columns: cols, Rows: rows, Options: o}, w)
+}
+
+// submissionPages yields the submissions q selects, newest first, q.Limit at
+// a time. It pages by the date of the last submission read, not by offset
+// from the newest, so a submission saved or deleted while it runs does not
+// repeat or hide another; the offset only steps over those with the same
+// date as the last.
+func submissionPages(ctx context.Context, repo storage.SubmissionRepository, q storage.SubmissionQuery) iter.Seq2[*content.Submission, error] {
+	return func(yield func(*content.Submission, error) bool) {
+		var edge time.Time
+		same := 0
+		for {
+			list, err := repo.List(ctx, q)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			for _, sub := range list {
+				if !yield(sub, nil) {
+					return
+				}
+				if sub.CreatedAt.Equal(edge) {
+					same++
+				} else {
+					edge, same = sub.CreatedAt, 1
+				}
+			}
+			if len(list) < q.Limit || len(list) == 0 {
+				return
+			}
+			// Before is exclusive, so reach one tick past the edge and
+			// skip the submissions at the edge already read.
+			q.Before, q.Offset = edge.Add(time.Nanosecond), same
+		}
+	}
 }
 
 // cmpInt returns a, or b when a is not positive.
@@ -243,13 +301,29 @@ func (c *CMS) exportRow(form *content.Form, cols []ExportColumn, sub *content.Su
 				continue
 			}
 			row.Values[i] = v
-			if ft, ok := c.forms.types.Get(col.Field.Type); ok {
+			if col.Field == nil {
+				row.Display[i] = removedDisplay(v)
+			} else if ft, ok := c.forms.types.Get(col.Field.Type); ok {
 				row.Display[i] = ft.Display(col.Field.Field, v)
 			}
 		}
 	}
 
 	return row
+}
+
+// removedDisplay words the value of a field the form no longer has: text as
+// it is, anything else as JSON.
+func removedDisplay(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+
+	return string(b)
 }
 
 // csvExporter writes CSV: a header row, then a row for each submission with

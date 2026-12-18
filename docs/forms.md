@@ -354,7 +354,7 @@ The prune does not reach the application's queue. A delivery that failed for goo
 
 ## Export
 
-`skriveri:submissions:export` and the panel's Export write a form's submissions as CSV (the default) or JSON, newest first. Columns are `id`, `date`, and then the form's input fields, in form order; you can choose some with `--columns`. They are read a page at a time, so a large export doesn't fill memory.
+`skriveri:submissions:export` and the panel's Export write a form's submissions as CSV (the default) or JSON, newest first. Columns are `id`, `date`, and then the form's input fields, in form order; you can choose some with `--columns`. They are read a page at a time, so a large export doesn't fill memory. They page by date, not by offset, so a submission received or deleted during the export doesn't repeat or hide another. Values stored under a handle the form no longer has (a removed or renamed field) have no column unless you ask: `--include-removed` (`ExportOptions.IncludeRemoved`) adds one per such handle after the fields, at the cost of reading the submissions twice; it adds nothing with `--columns`.
 
 - **CSV:** the first row is the field handles, or their labels with `SKRIVERI_FORMS_CSV_HEADERS=display`. `SKRIVERI_FORMS_CSV_DELIMITER` is `,` unless set (one character, or `tab`). A cell that starts with `=`, `+`, `-`, `@`, a tab, or a carriage return, the header row too, gets a leading `'` so a spreadsheet won't run it as a formula.
 - **JSON:** an array of objects holding the stored values.
@@ -398,7 +398,7 @@ Every command that prints data takes `--json`.
 | `skriveri:submission:delete [form] [id]` | Deletes a submission and its uploaded files. |
 | `skriveri:submission:spam [form] [id]` | Marks a submission as spam; `--not` marks it as not spam. |
 | `skriveri:submission:redeliver [form] [id]` | Dispatches a stored submission whose delivery failed again; refuses a finalized or spam one, or one another call is delivering. |
-| `skriveri:submissions:export [form]` | Writes an export to standard output, or `--output FILE` (it refuses to overwrite one without `--force`). `--format csv\|json\|<yours>`, `--columns`, `--status`. With `--output` and `--json`: `{form, format, output, count}`. |
+| `skriveri:submissions:export [form]` | Writes an export to standard output, or `--output FILE` (it refuses to overwrite one without `--force`). `--format csv\|json\|<yours>`, `--columns`, `--status`, `--include-removed`. With `--output` and `--json`: `{form, format, output, count}`. |
 | `skriveri:submissions:prune [form]` | Prunes now. With `--json`: `{retention, spam, uploads}`. |
 | `skriveri:submissions:fake [form]` | Makes fake submissions (local only). `--count` (1, at most 100), `--workflows`, `--delete`. |
 | `skriveri:form:submit [form] [values]...` | Submits as a visitor would, with `key=value` pairs (repeat a key for a list). `--dry-run` validates only. With `--json`: `{dry_run, valid, stored, submission}`. |

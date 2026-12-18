@@ -279,3 +279,73 @@ func TestAnExportReadsPageByPage(t *testing.T) {
 		})
 	}
 }
+
+// deletingRepo deletes a submission after the first page is read, as a
+// moderator might while an export runs.
+type deletingRepo struct {
+	storage.SubmissionRepository
+	once   sync.Once
+	delete string
+}
+
+func (r *deletingRepo) List(ctx context.Context, q storage.SubmissionQuery) ([]*content.Submission, error) {
+	list, err := r.SubmissionRepository.List(ctx, q)
+	r.once.Do(func() { _ = r.SubmissionRepository.Delete(ctx, q.Form, r.delete) })
+
+	return list, err
+}
+
+func TestAnExportSurvivesWritesWhileItRuns(t *testing.T) {
+	for name, tc := range map[string]struct {
+		driver []laraveltest.Option
+		repo   func(t *testing.T) storage.SubmissionRepository
+	}{
+		"flatfile": {nil, func(t *testing.T) storage.SubmissionRepository { return flatfile.NewSubmissions(t.TempDir()) }},
+		"database": {onDatabase(), func(*testing.T) storage.SubmissionRepository { return database.NewSubmissions() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo := &deletingRepo{SubmissionRepository: tc.repo(t)}
+			s := newFormSite(t, tc.driver, formOptions{configure: func(cfg *skriveri.Config) { cfg.Submissions = repo }})
+			skriveri.SetExportPageSize(s.cms, 2)
+			var ids []string
+			for i := range 5 {
+				s.TravelTo(time.Date(2027, 3, 10, 9, i, 0, 0, time.UTC))
+				ids = append(ids, s.submit(t, validContact()).ID)
+			}
+			repo.delete = ids[4] // the newest, which the first page holds
+			rows := readCSV(t, export(t, s, skriveri.ExportOptions{Columns: []string{"id"}}), ',')
+			var got []string
+			for _, r := range rows[1:] {
+				got = append(got, r[0])
+			}
+			want := []string{ids[4], ids[3], ids[2], ids[1], ids[0]}
+			if !slices.Equal(got, want) {
+				t.Errorf("exported %v, want %v: none skipped", got, want)
+			}
+		})
+	}
+}
+
+func TestAnExportCanIncludeRemovedFields(t *testing.T) {
+	s, _ := exportSite(t, nil, formOptions{})
+	s.TravelTo(time.Date(2027, 3, 11, 9, 0, 0, 0, time.UTC))
+	eve := s.submit(t, skriveri.FormInput{Data: map[string]any{"name": "Eve", "email": "eve@example.com", "message": "Hi."}})
+	repo, err := s.cms.SubmissionStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eve.Data["old_field"] = "kept" // a field the form has since dropped
+	if err := repo.Save(s.ctx(), eve); err != nil {
+		t.Fatal(err)
+	}
+	plain := readCSV(t, export(t, s, skriveri.ExportOptions{}), ',')
+	if slices.Contains(plain[0], "old_field") {
+		t.Errorf("header %v has the removed field without IncludeRemoved", plain[0])
+	}
+	rows := readCSV(t, export(t, s, skriveri.ExportOptions{IncludeRemoved: true}), ',')
+	last := len(rows[0]) - 1
+	if rows[0][last] != "old_field" || rows[1][last] != "kept" {
+		t.Errorf("header %v, newest row %v: want old_field last, holding kept", rows[0], rows[1])
+	}
+}
