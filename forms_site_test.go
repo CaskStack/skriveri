@@ -619,6 +619,16 @@ func TestABodyOverTheFormsLimitIsRefused(t *testing.T) {
 	}
 }
 
+func TestALongTextareaAboveTheDefaultLengthIsNotRefused(t *testing.T) {
+	s := newPageSite(t, formOptions{noContact: true})
+	s.saveForm(t, "essay", "fields:\n  - {handle: body, type: textarea, config: {max_length: 50000}}\n")
+	text := strings.Repeat("é", 30000)
+	res := s.browser("/form/essay").Post(submitPath+"essay", url.Values{"body": {text}})
+	if res.Status != http.StatusFound {
+		t.Errorf("a 30000 character answer: %d", res.Status)
+	}
+}
+
 func TestEveryFieldTypeRendersAndRoundTrips(t *testing.T) {
 	s := newPageSite(t, formOptions{forms: map[string]string{"everything.yaml": everythingYAML}})
 	page := s.page("/form/everything")

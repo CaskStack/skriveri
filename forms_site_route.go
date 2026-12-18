@@ -174,7 +174,7 @@ func (c *CMS) formRequestLimits(form *content.Form, base web.Limits) web.Limits 
 		case "text", "textarea", "name", "email", "url", "phone":
 			chars := int64(10000)
 			if v, ok := intOf(ff.Config["max_length"]); ok && v > 0 {
-				chars = min(chars, v)
+				chars = v // a configured max_length may exceed the default; formBodyMax caps the total
 			}
 			body += chars * formBytesPerChar
 		default:

@@ -325,7 +325,7 @@ An email connection with `attachments` attaches them. A field with `store: true`
 
 - **The honeypot** is an input the partial hides from people. A visitor who fills it is a bot: the submission is dropped (`honeypot_behavior: ignore`) or kept as spam (`spam`). The visitor is told it worked, either way.
 - **The rate limit** is `SKRIVERI_FORMS_RATE_LIMIT` submissions a minute for each client, to all forms together (10 unless set; 0 turns it off). The count is kept in the application's cache.
-- **The body limit** is 2 MiB for a form without uploads; a form with upload fields allows what its fields allow.
+- **The body limit** is 2 MiB at most for a form without uploads, less for a form whose text fields have a smaller `max_length`; a form with upload fields allows what its fields allow.
 - **CSRF protection** is the web group's: the partial sends the token.
 - **Your own checks**, such as a CAPTCHA or a spam service, are a `SubmissionChecker` extension (see [Extensions](extensions.md#forms)), which may reject, drop, or mark a submission as spam.
 
