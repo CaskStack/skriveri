@@ -300,7 +300,7 @@ func TestTheAssetEndpointsNeedTheCSRFTokenWithoutSecFetchSite(t *testing.T) {
 	t.Parallel()
 	s := assetSite(t)
 	browser := asJSON(s.Client).WithHeader("Sec-Fetch-Site", "cross-site")
-	browser.Upload("/cp/assets", nil, file("a.txt", "x")).AssertStatus(419).AssertJSONMissingPath("code")
+	browser.Upload("/cp/assets", nil, file("a.txt", "x")).AssertForbidden().AssertHeader("X-CSRF-Error", "token-mismatch").AssertJSONMissingPath("code")
 
 	// The panel's root view carries the token for fetch.
 	page := s.Get("/cp/assets").AssertOK()

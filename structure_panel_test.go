@@ -102,6 +102,6 @@ func TestStructurePanelUsesConfiguredPathAndCSRF(t *testing.T) {
 	body := obj{"version": catalog.Version, "create": true, "definition": obj{
 		"kind": "blueprint", "handle": "notes", "title": "Notes", "fields": []obj{{"type": "text", "handle": "title"}},
 	}}
-	browser.PostJSON(path, body).AssertStatus(419)
+	browser.PostJSON(path, body).AssertForbidden().AssertHeader("X-CSRF-Error", "token-mismatch")
 	browser.WithHeader("X-CSRF-TOKEN", token).PostJSON(path, body).AssertOK()
 }

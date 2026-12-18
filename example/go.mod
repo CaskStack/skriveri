@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/caskstack/skriveri v0.0.0
-	go.laravel.com v0.2.0
+	go.laravel.com v0.4.0
 )
 
 require (

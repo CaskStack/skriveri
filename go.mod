@@ -9,7 +9,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/yuin/goldmark v1.8.7
-	go.laravel.com v0.2.0
+	go.laravel.com v0.4.0
 	go.yaml.in/yaml/v3 v3.0.6
 )
 

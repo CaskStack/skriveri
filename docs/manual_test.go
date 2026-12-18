@@ -2,6 +2,7 @@
 package docs_test
 
 import (
+	"github.com/caskstack/skriveri"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -82,6 +83,34 @@ func TestManual(t *testing.T) {
 		}
 		if a := anchors[dest]; a != nil && u.Fragment != "" && !a[u.Fragment] {
 			t.Errorf("%s: missing anchor %s", l.from, l.to)
+		}
+	}
+}
+
+// TestInstallPinsMatchRelease checks that the install commands in the README and the getting-started guide name the current release.
+func TestInstallPinsMatchRelease(t *testing.T) {
+	want := "v" + skriveri.Version
+	goGet := regexp.MustCompile(`go get github\.com/caskstack/skriveri(@\S*)?`)
+	clone := regexp.MustCompile(`--branch (\S+) https://github\.com/CaskStack/skriveri\.git`)
+	for _, file := range []string{"../README.md", "getting-started.md"} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pins []string
+		for _, m := range goGet.FindAllStringSubmatch(string(b), -1) {
+			pins = append(pins, strings.TrimPrefix(m[1], "@"))
+		}
+		for _, m := range clone.FindAllStringSubmatch(string(b), -1) {
+			pins = append(pins, m[1])
+		}
+		if len(pins) == 0 {
+			t.Errorf("%s: no install command found", file)
+		}
+		for _, pin := range pins {
+			if pin != want {
+				t.Errorf("%s: installs %q, want %s", file, pin, want)
+			}
 		}
 	}
 }

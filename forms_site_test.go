@@ -543,18 +543,18 @@ func TestCrossSiteAndTokenlessPostsAreRefused(t *testing.T) {
 	valid := url.Values{"name": {"Ada"}, "email": {"ada@example.com"}, "message": {"Hello."}}
 
 	cross := s.Client.Client.WithHeader("Sec-Fetch-Site", "cross-site").WithoutRedirects()
-	if res := cross.Post(submitPath+"contact", valid); res.Status != 419 {
+	if res := cross.Post(submitPath+"contact", valid); res.Status != http.StatusForbidden || res.Header.Get("X-CSRF-Error") != "token-mismatch" {
 		t.Errorf("cross-site, no token: %d", res.Status)
 	}
 	res := cross.PostJSON(submitPath+"contact", map[string]any{"name": "Ada"})
-	if res.Status != 419 {
+	if res.Status != http.StatusForbidden || res.Header.Get("X-CSRF-Error") != "token-mismatch" {
 		t.Errorf("cross-site json: %d", res.Status)
 	}
 	if body := formJSON(t, res); body["message"] == nil {
 		t.Errorf("cross-site json body = %v", body)
 	}
 	noHeader := s.Client.Client.WithHeader("Sec-Fetch-Site", "").WithoutRedirects()
-	if res := noHeader.Post(submitPath+"contact", valid); res.Status != 419 {
+	if res := noHeader.Post(submitPath+"contact", valid); res.Status != http.StatusForbidden || res.Header.Get("X-CSRF-Error") != "token-mismatch" {
 		t.Errorf("no token, no fetch metadata: %d", res.Status)
 	}
 	if got := s.stored(t, "contact"); len(got) != 0 {
