@@ -310,6 +310,12 @@ func TestAFutureDateInAnUndatedCollectionIsRefused(t *testing.T) {
 		// A draft is not hidden for its date, and a dated collection schedules.
 		s.save(t, &content.Entry{Collection: "pages", Slug: "draft", Status: content.StatusDraft, Date: future, Data: map[string]any{"title": "Draft"}})
 		s.save(t, &content.Entry{Collection: "blog", Slug: "later", Status: content.StatusPublished, Date: future, Data: map[string]any{"title": "Later"}})
+
+		// Publishing that draft, with its date unchanged, is refused too.
+		_, err = s.cms.SaveEntry(s.ctx(), &content.Entry{Collection: "pages", Slug: "draft", Status: content.StatusPublished, Date: future, Data: map[string]any{"title": "Draft"}})
+		if !errors.As(err, &verr) || verr.For("date") == nil {
+			t.Fatalf("publishing a future-dated draft: got %v, want a date problem", err)
+		}
 	})
 }
 
