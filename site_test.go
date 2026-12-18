@@ -409,6 +409,17 @@ func TestShowChecksTheDateInTheRoute(t *testing.T) {
 	s.Get("/blog/2023/hello").AssertNotFound()
 }
 
+func TestShowChecksEveryFieldParameterInTheRoute(t *testing.T) {
+	t.Parallel()
+	s := publicSite(t, func(route *routing.Router, _ *skriveri.CMS) {
+		route.Get("/blog/{category}/{slug}", skriveri.Show("blog", "blog.show"))
+	})
+	dated(s, t, "hello", "Hello", "", day, map[string]any{"category": "news"})
+
+	s.Get("/blog/news/hello").AssertOK()
+	s.Get("/blog/other/hello").AssertNotFound()
+}
+
 func TestRoutesMountsEveryRoutedCollection(t *testing.T) {
 	t.Parallel()
 	// Routes reads the collections at startup, without a request.
