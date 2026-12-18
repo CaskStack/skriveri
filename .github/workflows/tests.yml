@@ -98,6 +98,9 @@ jobs:
       - name: Go files are formatted
         run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - run: go vet ./...
+      - name: Tag matches skriveri.Version
+        if: github.ref_type == 'tag'
+        run: go test -count=1 -v -run '^TestReleaseTagMatchesVersion$' .
       # Give the server contracts their own Go test process. Otherwise all
       # four databases share the same ten-minute package timeout.
       - name: Upgrade populated sites and restore snapshots
@@ -109,7 +112,11 @@ jobs:
       - name: Race tests outside the database driver
         run: |
           packages=$(go list -f '{{if ne .ImportPath "github.com/caskstack/skriveri/storage/database"}}{{.ImportPath}}{{end}}' ./...)
-          go test -race $packages
+          go test -race -skip '^TestFirstPage$' $packages
+      # Its own step with -v: the test logs whether it ran against the
+      # documented tag or, on a release commit, against HEAD.
+      - name: Getting-started tutorial
+        run: go test -race -count=1 -v -run '^TestFirstPage$' ./docs
       # The root package's forEachDriver tests use in-memory SQLite above; here
       # each one works in a database of its own on every server.
       - name: Root package on each database server

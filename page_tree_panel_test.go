@@ -29,7 +29,10 @@ func TestPageTreePanel(t *testing.T) {
 	client.Get("/cp/collections/blog").AssertProp("collection.tree", true)
 	client.Get(base).AssertOK().AssertInertia("PageTrees/Edit").AssertProp("items.0.title", "Alpha").AssertProp("can_edit", true)
 	items := []content.PageTreeItem{{Entry: a.ID, Children: []content.PageTreeItem{{Entry: b.ID}}}}
-	body := func() []byte { return jsonBody(t, map[string]any{"items": items}) }
+	body := func() []byte {
+		version := client.Get(base).Prop[string]("live_version")
+		return jsonBody(t, map[string]any{"version": version, "items": items})
+	}
 	client.PutBody(base, "application/json", body()).AssertRedirect(base)
 	client.Get(base).AssertProp("items.0.children.0.entry", b.ID).AssertProp("items.0.children.0.status", "draft")
 	items[0].Children[0].Entry = a.ID

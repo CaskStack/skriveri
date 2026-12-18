@@ -4,6 +4,7 @@ import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Layout } from '../../components/Layout';
 import { Spinner } from '../../components/Spinner';
+import { VersionReview } from '../../components/VersionReview';
 import { emptyValue } from '../../fields';
 import { FieldErrorsProvider } from '../../fields/FieldErrors';
 import { FieldError, FieldShell } from '../../fields/FieldShell';
@@ -48,7 +49,7 @@ function errorTarget(key: string): string {
 }
 
 function TermForm() {
-    const { skriveri, taxonomy, blueprint, term, entries, options } = usePage<TermsEditProps>().props;
+    const { skriveri, taxonomy, blueprint, term, entries, options, live_version: latest } = usePage<TermsEditProps>().props;
     const keptSets = usePage<TermsEditProps>().props.kept_sets;
     const base = skriveri.path;
     const indexHref = cpUrl(base, 'taxonomies', taxonomy.handle);
@@ -56,12 +57,16 @@ function TermForm() {
     const abilities = useCan().taxonomy(taxonomy.handle);
     const readOnly = !abilities.edit;
 
-    const form = useForm<FormShape>(initialValues(blueprint, term));
+    const initial = initialValues(blueprint, term);
+    const form = useForm<FormShape>(initial);
+    // The term as this form started from it, to compare with a newer save.
+    const [baseSnapshot, setBaseSnapshot] = useState({ version: latest, values: initial });
+    const reviewing = !creating && baseSnapshot.version !== latest;
     // The rename dialog's errors are its own; this form shows the rest.
     const formErrors = form.errors as Record<string, string>;
     const errors = useMemo(
-        () => Object.fromEntries(Object.entries(formErrors).filter(([key]) => key !== 'merge' && (creating || key !== 'slug'))),
-        [formErrors, creating],
+        () => Object.fromEntries(Object.entries(formErrors).filter(([key]) => key !== 'merge' && (creating || key !== 'slug') && (!reviewing || key !== 'version_conflict'))),
+        [formErrors, creating, reviewing],
     );
     // List problems in the order the form shows them; a nested one sits with its field.
     const errorKeys = useMemo(
@@ -80,8 +85,14 @@ function TermForm() {
     );
     const submit = (event?: FormEvent) => {
         event?.preventDefault();
-        if (form.processing || readOnly) return;
-        const visit = { preserveScroll: true, preserveState: 'errors' as const, onError: () => window.requestAnimationFrame(() => summaryRef.current?.focus()) };
+        if (form.processing || readOnly || reviewing) return;
+        const visit = {
+            preserveScroll: true,
+            preserveState: 'errors' as const,
+            onError: (issues: Record<string, string>) => {
+                if (!issues.version_conflict) window.requestAnimationFrame(() => summaryRef.current?.focus());
+            },
+        };
         form.transform((data) => {
             const sent: Record<string, unknown> = {};
             for (const [key, value] of Object.entries(data.data)) {
@@ -90,7 +101,7 @@ function TermForm() {
                 sent[key] = field && !field.required && !(key in (term?.data ?? {})) && JSON.stringify(value ?? null) === JSON.stringify(emptyValue(field) ?? null) ? null : value;
             }
 
-            return creating ? { slug: data.slug, title: data.title, data: sent } : { title: data.title, data: sent };
+            return creating ? { slug: data.slug, title: data.title, data: sent } : { version: baseSnapshot.version, title: data.title, data: sent };
         });
         if (creating) {
             form.post(indexHref, visit);
@@ -136,7 +147,7 @@ function TermForm() {
                     {!creating && abilities.edit && <RenameButton term={term} taxonomyTitle={taxonomy.title} href={cpUrl(base, 'taxonomies', taxonomy.handle, term.slug, 'rename')} />}
                     {!creating && abilities.delete && <DeleteButton term={term} href={cpUrl(base, 'taxonomies', taxonomy.handle, term.slug)} />}
                     {!readOnly && (
-                        <button type="submit" form="term-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing}>
+                        <button type="submit" form="term-form" className="sk-btn sk-btn-primary min-w-20" disabled={form.processing || reviewing}>
                             {form.processing ? (
                                 <>
                                     <Spinner />
@@ -151,6 +162,14 @@ function TermForm() {
             }
         >
             <form id="term-form" onSubmit={submit} noValidate>
+                {reviewing && !readOnly && (
+                    <VersionReview key={latest} original={baseSnapshot.values} current={initial} mine={form.data} labels={{ title: 'Title' }}
+                        onApply={(merged) => {
+                            form.setData(merged);
+                            setBaseSnapshot({ version: latest, values: initial });
+                            form.clearErrors();
+                        }} />
+                )}
                 {readOnly && (
                     <div role="status" className="mb-6 flex items-start gap-3 rounded-xl border border-line bg-sunken p-4 text-sm text-muted">
                         <Icon name="lock" className="mt-0.5 size-4 text-subtle" />

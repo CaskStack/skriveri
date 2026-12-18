@@ -6,7 +6,7 @@ import EntriesIndex from '../pages/Entries/Index';
 import PageTreeEdit from '../pages/PageTrees/Edit';
 import { canMove, move } from '../lib/tree';
 
-const form = vi.hoisted(() => ({ errors: {}, transform: vi.fn(), put: vi.fn() }));
+const form = vi.hoisted(() => ({ errors: {} as Record<string, string>, transform: vi.fn(), put: vi.fn(), clearErrors: vi.fn() }));
 const state = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
@@ -23,6 +23,7 @@ const save = () => screen.getByRole('button', { name: 'Save tree' });
 
 beforeEach(() => {
     vi.clearAllMocks();
+    form.errors = {};
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })));
     state.props = {
         skriveri: { path: '/admin', version: 'test' },
@@ -30,6 +31,7 @@ beforeEach(() => {
         errors: {}, can_edit: true,
         collection: { handle: 'pages', title: 'Pages', tree: true },
         items: [page('Home'), { ...page('About'), children: [{ ...page('Team'), status: 'draft' }] }],
+        live_version: 'v1',
     };
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -56,6 +58,7 @@ describe('Collection page trees', () => {
         await user.click(save());
         expect(form.put).toHaveBeenCalledWith('/admin/collections/pages/tree', expect.anything());
         expect(form.transform.mock.calls[0][0]()).toEqual({
+            version: 'v1',
             items: [{ entry: 'Home', children: [{ entry: 'About', children: [{ entry: 'Team', children: [] }] }] }],
         });
         await user.click(control('About', 'Outdent'));
@@ -75,6 +78,34 @@ describe('Collection page trees', () => {
         fireEvent.drop(home, { dataTransfer });
         expect(save()).toBeEnabled();
         expect(screen.getByRole('status')).toHaveTextContent('position 1');
+    });
+
+    it('keeps the order through a conflict and saves it on the newer tree', async () => {
+        const user = userEvent.setup();
+        const view = render(<PageTreeEdit />);
+        await user.click(control('About', 'Move up'));
+        await user.click(save());
+
+        // Someone else added a page first.
+        form.errors = { version_conflict: 'The saved version changed or is missing.' };
+        state.props = { ...state.props, live_version: 'v2', items: [...(state.props.items as object[]), page('News')] };
+        view.rerender(<PageTreeEdit />);
+        expect(screen.getByRole('heading', { name: 'Review newer changes' })).toBeInTheDocument();
+        expect(screen.getByText('Level 1 · about')).toBeInTheDocument();
+        expect(save()).toBeDisabled();
+
+        await user.click(screen.getByRole('radio', { name: /Your edits/ }));
+        await user.click(screen.getByRole('button', { name: 'Apply changes to form' }));
+        expect(screen.queryByRole('heading', { name: 'Review newer changes' })).toBeNull();
+        await user.click(save());
+        expect(form.transform.mock.calls.at(-1)![0]()).toEqual({
+            version: 'v2',
+            items: [
+                { entry: 'About', children: [{ entry: 'Team', children: [] }] },
+                { entry: 'Home', children: [] },
+                { entry: 'News', children: [] },
+            ],
+        });
     });
 
     it('shows viewers the hierarchy and draft status without controls', () => {

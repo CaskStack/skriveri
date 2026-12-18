@@ -233,9 +233,9 @@ The select lists each choice as its title with the handle in parentheses, and an
 
 ## Protecting live edits
 
-Starting in v0.13.0, **PUT requires a version** for existing entries and global sets, including a global set with no saved values yet. Read the opaque `live_version` prop when opening the editor and send that value as `version` with the changes. Keep it with the form after validation errors. Entry creation, preview and working-copy actions have separate contracts.
+Starting in v0.13.0, **PUT requires a version** for existing entries and global sets, including a global set with no saved values yet; menus, page trees, and terms require one too. Read the opaque `live_version` prop when opening the editor and send that value as `version` with the changes. Keep it with the form after validation errors. Entry creation, menu and term creation, preview and working-copy actions have separate contracts.
 
-A missing or stale version returns HTTP 409 with `code: "version_conflict"` and a `message` to JSON clients. For Inertia, the server redirects back with a `version_conflict` error. The form keeps the editor's input and compares it with the refreshed props. **Review newer changes** combines independent fields and requires an explicit choice for overlapping edits. Each top-level compound field, including a redirect list, is compared as a unit. **Apply changes to form** stages the selection against the reviewed version. Saving is a separate action and checks that version again. Custom clients should present the latest values and obtain confirmation before retrying.
+A missing or stale version returns HTTP 409 with `code: "version_conflict"` and a `message` to JSON clients. For Inertia, the server redirects back with a `version_conflict` error. The form keeps the editor's input and compares it with the refreshed props. **Review newer changes** combines independent fields and requires an explicit choice for overlapping edits. Each top-level compound field, including a redirect list, is compared as a unit, as are a menu's links and a page tree's order; a term's title is compared like a field. **Apply changes to form** stages the selection against the reviewed version. Saving is a separate action and checks that version again. Custom clients should present the latest values and obtain confirmation before retrying.
 
 ## Saving an entry
 
@@ -850,15 +850,15 @@ type TermsFieldOptions = {
 | `GET /taxonomies/{taxonomy}` | `skriveri.terms.index` | `Taxonomies/Index` | `taxonomy`, `terms: TermSummary[]`, `filters: { search: string; sort: 'title' \| 'slug' \| 'count'; direction: 'asc' \| 'desc' }`, `pagination` (50 a page) |
 | `GET /taxonomies/{taxonomy}/terms/create` | `skriveri.terms.create` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: null`, `entries: []`, `options`, `kept_sets: []` |
 | `POST /taxonomies/{taxonomy}` | `skriveri.terms.store` | redirect to the term's page | `{ slug: string; title: string; data: Record<string, unknown> }` |
-| `GET /taxonomies/{taxonomy}/{term}` | `skriveri.terms.edit` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: Term`, `entries: (EntryOption & { collection: string })[]` (the first 10 that use it, of the collections the user may view), `options`, `kept_sets: KeptSet[]` |
-| `PUT /taxonomies/{taxonomy}/{term}` | `skriveri.terms.update` | redirect to the term's page | `{ title: string; data: Record<string, unknown> }` |
+| `GET /taxonomies/{taxonomy}/{term}` | `skriveri.terms.edit` | `Terms/Edit` | `taxonomy`, `blueprint`, `term: Term`, `live_version: string` (see [Protecting live edits](#protecting-live-edits); `""` on the create page), `entries: (EntryOption & { collection: string })[]` (the first 10 that use it, of the collections the user may view), `options`, `kept_sets: KeptSet[]` |
+| `PUT /taxonomies/{taxonomy}/{term}` | `skriveri.terms.update` | redirect to the term's page | `{ version: string; title: string; data: Record<string, unknown> }` |
 | `POST /taxonomies/{taxonomy}/{term}/rename` | `skriveri.terms.rename` | redirect to the renamed term's page | `{ slug: string; merge?: boolean }` |
 | `DELETE /taxonomies/{taxonomy}/{term}` | `skriveri.terms.destroy` | redirect to the index | |
 | `GET /taxonomies/{taxonomy}/terms/search?q=&limit=` | `skriveri.terms.search` (JSON) | `{ terms: TermOption[]; has_more: boolean }` | |
 
 - `{term}` is the term's slug. Creating lives under `terms/`, one segment deeper than a term, so every slug, even `create` or `search`, has a page.
 - The index reads `search`, `sort`, `direction`, and `page` from the query string; an unknown sort is `title`, an unknown direction `asc`.
-- A failed save redirects back with errors keyed `slug` (create only), `title`, or `data.<value path>` (see [Errors of nested fields](#errors-of-nested-fields)), worded for people. Creating a slug that already has stored data is refused with an error on `slug`; a slug entries use but without data gets the data.
+- A failed save redirects back with errors keyed `slug` (create only), `version_conflict` (update only: the term changed since its page was read), `title`, or `data.<value path>` (see [Errors of nested fields](#errors-of-nested-fields)), worded for people. Creating a slug that already has stored data is refused with an error on `slug`; a slug entries use but without data gets the data.
 - Rename replaces the slug in every entry that uses it and moves the stored data. An invalid slug is an error on `slug` that suggests a valid one. A slug another term has already is an error on `slug` and `merge`; sending `merge: true` makes the two one term, which keeps the existing term's data. The flash says how many entries changed.
 - Delete removes the term from every entry that uses it, then deletes its data; the flash says how many entries changed. The page's confirmation states that count first.
 - `search` lists terms whose title or slug contains `q`, ignoring case, the most used first, then by title. `limit` is 10 unless given, from 1 to 50.
@@ -1293,15 +1293,15 @@ With `fallback`, `values` holds the page's own values with `defaults` filling in
 ## Navigation
 
 - `GET /navigation` renders `Navigation/Index` with `menus: {handle, title, can_edit, can_delete}[]` and `can_create`. Only viewable menus in the active site appear.
-- `GET /navigation/create` and `GET /navigation/{handle}/edit` render `Navigation/Edit` with `menu: {handle, title, items}`, `creating`, `can_edit`, `can_delete` and `entries: {id, title, collection, slug}[]`. `entries` holds only the entries the menu already links to, so the page does not grow with the content; the picker searches the viewable collections (`nav.collections`) with the `entries/search` endpoint.
-- `POST /navigation` creates a menu. `PUT /navigation/{handle}` replaces one without changing its handle. Both take the complete menu as JSON, with an array of items even when empty. An item has `entry` (ID) or `url`, a `label` (required for URLs), optional object `data` and optional nested `children`. Validation uses `handle`, `title` and `items`. Redirect to edit after saving when visible.
+- `GET /navigation/create` and `GET /navigation/{handle}/edit` render `Navigation/Edit` with `menu: {handle, title, items}`, `live_version` (`""` while creating), `creating`, `can_edit`, `can_delete` and `entries: {id, title, collection, slug}[]`. `entries` holds only the entries the menu already links to, so the page does not grow with the content; the picker searches the viewable collections (`nav.collections`) with the `entries/search` endpoint.
+- `POST /navigation` creates a menu. `PUT /navigation/{handle}` replaces one without changing its handle, and also takes the page's `live_version` as `version` (see [Protecting live edits](#protecting-live-edits)); a stale or missing one is a `version_conflict`. Both take the complete menu as JSON, with an array of items even when empty. An item has `entry` (ID) or `url`, a `label` (required for URLs), optional object `data` and optional nested `children`. Validation uses `handle`, `title` and `items`. Redirect to edit after saving when visible.
 - `DELETE /navigation/{handle}` deletes the menu and returns to its index. Entry content is unchanged.
 
 ## Page trees
 
-An enabled collection includes `tree: true` in its collection props. The entries index links to `GET /collections/{collection}/tree`, which renders `PageTrees/Edit`. The page receives `collection`, `can_edit` and ordered `items`. Each item contains `entry` (ID), `title`, `slug`, `status`, `scheduled` and `children`. Flat collections return 404.
+An enabled collection includes `tree: true` in its collection props. The entries index links to `GET /collections/{collection}/tree`, which renders `PageTrees/Edit`. The page receives `collection`, `can_edit`, `live_version` and ordered `items`. Each item contains `entry` (ID), `title`, `slug`, `status`, `scheduled` and `children`. Flat collections return 404.
 
-`PUT /collections/{collection}/tree` accepts a complete `items` array. Send only `entry` and recursive `children` on each row. The site and collection come from the request context and URL. A successful save redirects to the editor. Validation errors appear under `items`. Removing a page's last parent reference places it at the root. Moving a row carries all its descendants.
+`PUT /collections/{collection}/tree` accepts `version`, the page's `live_version` (see [Protecting live edits](#protecting-live-edits)), and a complete `items` array. Send only `entry` and recursive `children` on each row. A stale or missing version is a `version_conflict`; the page keeps the editor's order and offers it, or the newer tree, to save on the newer version, with pages that are gone left out and new ones placed last at the top level. The site and collection come from the request context and URL. A successful save redirects to the editor. Validation errors appear under `items`. Removing a page's last parent reference places it at the root. Moving a row carries all its descendants.
 
 ## Working copies and publication
 

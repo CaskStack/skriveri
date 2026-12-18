@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 func (c *CMS) navigationRoutes(panel *routing.Router) {
@@ -84,9 +85,14 @@ func (c *CMS) navigationEdit(r *web.Request) *web.Response {
 	if items == nil {
 		items = []content.NavigationItem{}
 	}
+	version := ""
+	if !creating {
+		version = storage.NavigationVersion(m)
+	}
 	return c.render(r, &PanelPage{Component: "Navigation/Edit", Props: inertia.Props{
-		"menu":     map[string]any{"handle": handle, "title": m.Title, "items": items},
-		"creating": creating, "entries": entries,
+		"menu":         map[string]any{"handle": handle, "title": m.Title, "items": items},
+		"live_version": version,
+		"creating":     creating, "entries": entries,
 		"can_edit":   creating || c.Can(r, NavigationAbility(content.ActionEdit, handle)),
 		"can_delete": !creating && c.Can(r, NavigationAbility(content.ActionDelete, handle)),
 	}})
@@ -103,9 +109,10 @@ func (c *CMS) navigationSave(r *web.Request) *web.Response {
 		return c.PanelFailure(r, err)
 	}
 	var body struct {
-		Handle string                   `json:"handle"`
-		Title  string                   `json:"title"`
-		Items  []content.NavigationItem `json:"items"`
+		Version string                   `json:"version"`
+		Handle  string                   `json:"handle"`
+		Title   string                   `json:"title"`
+		Items   []content.NavigationItem `json:"items"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -136,11 +143,13 @@ func (c *CMS) navigationSave(r *web.Request) *web.Response {
 		if _, err = c.Navigation(r, handle); err != nil {
 			return c.PanelFailure(r, err)
 		}
-		err = c.SaveNavigation(r, m)
+		err = c.SaveNavigation(WithExpectedVersion(r, body.Version), m)
 	}
 	if err != nil {
 		var cfg *content.ConfigError
 		switch {
+		case errors.Is(err, ErrVersionConflict):
+			return panelConflict(r)
 		case errors.Is(err, ErrExists):
 			invalid.Add("handle", "Choose a different handle. This menu already exists.")
 		case errors.As(err, &cfg):

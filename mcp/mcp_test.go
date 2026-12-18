@@ -214,7 +214,7 @@ func TestTheServerListsItsToolsAndInstructions(t *testing.T) {
 	a := connect(t, mcp.Options{Version: "test"})
 
 	got := toolNames(t, a)
-	want := []string{"asset_variant", "content_problems", "create_entry", "delete_asset", "delete_entry", "delete_form", "delete_navigation", "delete_submission", "delete_term", "discard_working_copy", "end_preview", "get_collection", "get_entry", "get_form", "get_global", "get_navigation", "get_page_tree", "get_revision", "get_structure", "get_submission", "get_term", "get_working_copy", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_navigations", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "move_asset", "move_page", "patch_entry", "patch_global", "preview_entry", "publish_working_copy", "redeliver_submission", "rename_term", "restore_revision", "save_form", "save_navigation", "save_page_tree", "save_structure", "save_term", "save_working_copy", "set_asset_metadata", "update_entry", "update_global", "upload_asset"}
+	want := []string{"asset_variant", "content_problems", "create_asset_folder", "create_entry", "delete_asset", "delete_asset_folder", "delete_entry", "delete_form", "delete_navigation", "delete_submission", "delete_term", "discard_working_copy", "end_preview", "get_collection", "get_entry", "get_form", "get_global", "get_navigation", "get_page_tree", "get_revision", "get_structure", "get_submission", "get_term", "get_working_copy", "list_asset_references", "list_assets", "list_collections", "list_deleted_entries", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_navigations", "list_revisions", "list_submissions", "list_taxonomies", "list_terms", "mark_submission", "move_asset", "move_page", "patch_entry", "patch_global", "preview_entry", "publish_working_copy", "redeliver_submission", "rename_term", "restore_revision", "save_form", "save_navigation", "save_page_tree", "save_structure", "save_term", "save_working_copy", "set_asset_metadata", "update_entry", "update_global", "upload_asset"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -234,7 +234,7 @@ func TestReadOnlyLeavesOutTheWriteTools(t *testing.T) {
 	a := connect(t, mcp.Options{ReadOnly: true})
 
 	got := toolNames(t, a)
-	want := []string{"content_problems", "get_collection", "get_entry", "get_form", "get_global", "get_navigation", "get_page_tree", "get_revision", "get_structure", "get_submission", "get_term", "get_working_copy", "list_assets", "list_collections", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_navigations", "list_revisions", "list_submissions", "list_taxonomies", "list_terms"}
+	want := []string{"content_problems", "get_collection", "get_entry", "get_form", "get_global", "get_navigation", "get_page_tree", "get_revision", "get_structure", "get_submission", "get_term", "get_working_copy", "list_asset_references", "list_assets", "list_collections", "list_deleted_entries", "list_entries", "list_form_field_types", "list_forms", "list_globals", "list_navigations", "list_revisions", "list_submissions", "list_taxonomies", "list_terms"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}

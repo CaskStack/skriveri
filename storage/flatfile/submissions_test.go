@@ -1,9 +1,12 @@
 package flatfile_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -236,5 +239,138 @@ func TestSubmissionsReadFilesOnlyWhenTheQueryNeedsThem(t *testing.T) {
 	// A filter on the contents reads every file, and skips the unreadable.
 	if n, err := r.Count(ctx, storage.SubmissionQuery{Form: "contact", Status: "submitted"}); err != nil || n != 2 {
 		t.Fatalf("Count(status) = %d, %v; want 2", n, err)
+	}
+}
+
+// garble overwrites a submission file with unparsable bytes of the same
+// size and gives it back its modification time, so only a read of its
+// contents can tell it changed.
+func garble(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	junk := "[" + strings.Repeat("x", int(info.Size())-1)
+	if err := os.WriteFile(path, []byte(junk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSubmissionFiltersParseEachFileOncePerChange checks that a query that
+// filters on a file's contents parses each file once until it changes: a
+// second Count costs a stat per file, and a filtered List then reads only
+// the files of its page.
+func TestSubmissionFiltersParseEachFileOncePerChange(t *testing.T) {
+	dir := t.TempDir()
+	r := flatfile.NewSubmissions(dir)
+	ctx := t.Context()
+	var ids []string
+	for i := range 5 {
+		s := &content.Submission{Form: "contact", Data: map[string]any{"i": int64(i)}}
+		if err := r.Save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, s.ID)
+	}
+	q := storage.SubmissionQuery{Form: "contact", Status: content.SubmissionSubmitted}
+	if n, err := r.Count(ctx, q); err != nil || n != 5 {
+		t.Fatalf("Count = %d, %v; want 5", n, err)
+	}
+	// The three oldest change in a way only a parse would see.
+	for _, id := range ids[:3] {
+		garble(t, filepath.Join(dir, "contact", id+".yaml"))
+	}
+	if n, err := r.Count(ctx, q); err != nil || n != 5 {
+		t.Fatalf("Count again = %d, %v; want 5 from what the first Count read", n, err)
+	}
+	q.Limit = 2
+	list, err := r.List(ctx, q)
+	if err != nil || len(list) != 2 || list[0].ID != ids[4] || list[1].ID != ids[3] {
+		t.Fatalf("List = %v, %v; want the newest two, reading only them", list, err)
+	}
+	// A file that changes is read again.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "contact", ids[0]+".yaml"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	q.Limit = 0
+	if n, err := r.Count(ctx, q); err != nil || n != 4 {
+		t.Fatalf("Count after a change = %d, %v; want 4, skipping the unreadable file", n, err)
+	}
+}
+
+// TestSubmissionLimitCountsAnUnreadableFile checks that an unreadable file
+// takes a place under a form's limit, rather than refusing every
+// submission to the form.
+func TestSubmissionLimitCountsAnUnreadableFile(t *testing.T) {
+	dir := t.TempDir()
+	r := flatfile.NewSubmissions(dir)
+	ctx := t.Context()
+	for range 2 {
+		if err := r.Save(ctx, &content.Submission{Form: "contact", Data: map[string]any{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := r.List(ctx, storage.SubmissionQuery{Form: "contact", Limit: 1})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("List = %v, %v", list, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "contact", list[0].ID+".yaml"), []byte("not: [valid"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := r.SaveWithinLimit(ctx, &content.Submission{Form: "contact", Data: map[string]any{}}, time.Time{}, 3)
+	if err != nil || !saved {
+		t.Fatalf("SaveWithinLimit(3) = %v, %v; want saved, with the unreadable file taking one place", saved, err)
+	}
+	saved, err = r.SaveWithinLimit(ctx, &content.Submission{Form: "contact", Data: map[string]any{}}, time.Time{}, 3)
+	if err != nil || saved {
+		t.Fatalf("SaveWithinLimit(3) when full = %v, %v; want false, nil", saved, err)
+	}
+}
+
+// TestSubmissionReadErrorsAreNotRemembered checks that a file the system
+// could not read is read again by the next query, though its modification
+// time and size have not changed, while a file whose contents are wrong is
+// remembered as such.
+func TestSubmissionReadErrorsAreNotRemembered(t *testing.T) {
+	dir := t.TempDir()
+	var failing atomic.Bool
+	r := flatfile.NewSubmissions(dir, flatfile.WithSubmissionsReadFile(func(path string) ([]byte, error) {
+		if failing.Load() {
+			return nil, &fs.PathError{Op: "open", Path: path, Err: syscall.EMFILE}
+		}
+		return os.ReadFile(path)
+	}))
+	ctx := t.Context()
+	for range 2 {
+		if err := r.Save(ctx, &content.Submission{Form: "contact", Data: map[string]any{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := storage.SubmissionQuery{Form: "contact", Status: content.SubmissionSubmitted}
+	failing.Store(true)
+	if n, err := r.Count(ctx, q); err != nil || n != 0 {
+		t.Fatalf("Count while reads fail = %d, %v; want 0", n, err)
+	}
+	if problems, err := r.CheckSubmissions(ctx); err != nil || len(problems) != 2 {
+		t.Fatalf("CheckSubmissions while reads fail = %v, %v; want both files", problems, err)
+	}
+	failing.Store(false)
+	if n, err := r.Count(ctx, q); err != nil || n != 2 {
+		t.Fatalf("Count once readable = %d, %v; want 2", n, err)
+	}
+	if list, err := r.List(ctx, q); err != nil || len(list) != 2 {
+		t.Fatalf("List once readable = %v, %v; want both", list, err)
+	}
+	if problems, err := r.CheckSubmissions(ctx); err != nil || len(problems) != 0 {
+		t.Fatalf("CheckSubmissions once readable = %v, %v; want none", problems, err)
+	}
+	saved, err := r.SaveWithinLimit(ctx, &content.Submission{Form: "contact", Data: map[string]any{}}, time.Now().Add(time.Hour), 1)
+	if err != nil || !saved {
+		t.Fatalf("SaveWithinLimit since later = %v, %v; want saved, the readable files being older", saved, err)
 	}
 }

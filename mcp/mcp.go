@@ -119,7 +119,8 @@ type Problem struct {
 type Options struct {
 	// ReadOnly leaves out the tools that change content (create_entry,
 	// update_entry, patch_entry, delete_entry, upload_asset, delete_asset,
-	// set_asset_metadata, move_asset, asset_variant, save_structure,
+	// create_asset_folder, delete_asset_folder, set_asset_metadata,
+	// move_asset, asset_variant, save_structure,
 	// save_working_copy, publish_working_copy, discard_working_copy,
 	// update_global, patch_global, restore_revision, save_form, delete_form,
 	// mark_submission, delete_submission, and the extensions' tools that
@@ -218,9 +219,9 @@ New entries are drafts unless you pass status "published"; publish only when you
 	}
 	b.WriteString("\n")
 	b.WriteString(`
-Assets are uploaded files, such as images and PDFs. An entry's assets field holds their paths, relative to the assets root, such as "images/cover.jpg". list_assets lists a folder's files with their public URLs.`)
+Assets are uploaded files, such as images and PDFs. An entry's assets field holds their paths, relative to the assets root, such as "images/cover.jpg". list_assets lists a folder's files with their public URLs, and list_asset_references lists what names one.`)
 	if !readOnly {
-		b.WriteString(` upload_asset stores a file sent as base64 (at most 5 MiB) under a safe name that never overwrites another, and returns the path to use; delete_asset deletes one and lists the entries that still name it. Use set_asset_metadata to replace both alt and caption, move_asset to change the path, and asset_variant to cache a resized JPEG or PNG and return its URL.`)
+		b.WriteString(` upload_asset stores a file sent as base64 (at most 5 MiB) under a safe name that never overwrites another, and returns the path to use; delete_asset deletes one and lists the entries that still name it. Use set_asset_metadata to replace both alt and caption, move_asset to change the path, and asset_variant to cache a resized JPEG or PNG and return its URL. create_asset_folder and delete_asset_folder make and remove empty folders.`)
 	}
 	b.WriteString("\n")
 	b.WriteString(`
@@ -248,7 +249,7 @@ Global sets hold site-wide values, such as the site's name or its footer. list_g
 	}
 	b.WriteString("\n")
 	b.WriteString(`
-Collections and global sets with revisions on keep a history: list_revisions lists an entry's or a global set's revisions, and get_revision shows one with how it differs from the current version.`)
+Collections and global sets with revisions on keep a history: list_revisions lists an entry's or a global set's revisions, and get_revision shows one with how it differs from the current version. list_deleted_entries lists a collection's deleted entries, each as the revision of its deletion for restore_revision.`)
 	if !readOnly {
 		b.WriteString(` restore_revision brings a version back, including a deleted entry. Whenever you create, update, patch, or delete an entry, update or patch a global set, or restore a revision, pass message: say in a sentence what you changed and why, so the people reading the history understand what you did.`)
 	}

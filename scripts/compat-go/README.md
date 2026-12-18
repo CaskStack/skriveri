@@ -29,7 +29,7 @@ Six more records, all additive, for a total of 2,128. Existing repository interf
 - The root package adds `CMS.RedeliverSubmission`, and `content.Submission` adds `Dispatched`, the connections already sent. See [forms](../../docs/forms.md).
 - `storage.SubmissionQuery` adds `Unfinalized`. A custom submission store that ignores it lists every submission where only those not finalized were asked for.
 - `storage.SlugTakenError` adds `File`, set when an unreadable flat-file entry holds the slug; `ID` is then empty.
-- The MCP package adds `ToolRedeliverSubmission` and the `FormService.RedeliverSubmissionJSON` method. A custom `FormService` must add it.
+- The MCP package adds `ToolRedeliverSubmission` and the `FormService.RedeliverSubmissionJSON` method. A custom `FormService` must add it. See the [migration instructions](../../docs/rc3.md).
 
 ## Reading a single term over MCP
 
@@ -43,6 +43,12 @@ Six more records, all additive, for a total of 2,137. Existing repository interf
 
 - The root package adds `AssetVersion`, the version of an asset's metadata for `WithExpectedVersion`, and `TermSummary.Version`.
 - Storage adds `NavigationVersion`, `PageTreeVersion`, `FormVersion` and `AssetMetadataVersion`, the fingerprints the service layer checks under its lock. See [agents](../../docs/agents.md).
+
+## Deleted entries, asset references and asset folders over MCP
+
+Eleven more records, all additive, for a total of 2,148. Existing service interfaces keep their method sets.
+
+- The MCP package adds `ToolListDeletedEntries`, `ToolListAssetReferences`, `ToolCreateAssetFolder` and `ToolDeleteAssetFolder`, and the optional interfaces `DeletedEntryReader`, `AssetReferenceReader` and `AssetFolderService`. The server offers each tool only when the service implements its interface, so a custom `RevisionService` or `AssetService` needs no change; add the methods to expose the tools.
 
 ## Reviewing a change
 

@@ -37,18 +37,28 @@ export function rowsFrom(items: MenuItem[]): MenuRow[] {
     return rows;
 }
 
-export function itemsFrom(rows: MenuRow[]): MenuItem[] {
+// lenient keeps extra fields that are not valid JSON as their text, for
+// showing a draft; a save sends only valid rows.
+export function itemsFrom(rows: MenuRow[], lenient = false): MenuItem[] {
     const roots: MenuItem[] = [];
     const ancestors: MenuItem[] = [];
     for (const row of rows) {
         const item: MenuItem = row.target === 'entry' ? { entry: row.entry } : { url: row.url.trim() };
         if (row.label.trim()) item.label = row.label.trim();
-        if (row.extra.trim()) item.data = JSON.parse(row.extra);
+        if (row.extra.trim()) item.data = lenient ? parseOrText(row.extra) : JSON.parse(row.extra);
         const siblings = row.depth === 1 ? roots : (ancestors[row.depth - 2].children ??= []);
         siblings.push(item);
         ancestors[row.depth - 1] = item;
     }
     return roots;
+}
+
+function parseOrText(text: string) {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return text;
+    }
 }
 
 export function problem(row: MenuRow): string | undefined {

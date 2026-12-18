@@ -2,11 +2,11 @@
 
 ## Skriveri v1.0.0
 
-**Working plan · 15 December 2026 · [Release candidate 2](../rc2.md)**
+**Working plan · 18 December 2026 · [Release candidate 3](../rc3.md)**
 
 All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep the beta label while we prove three things. Editors can publish and recover their work. Developers can upgrade without unexpected changes to data or public output. Operators can restore a site and explain who can see each version.
 
-**RC.2 collects the remaining human evidence.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. The v0.19.0 matrix records the existing public contracts. Revisit any additions during the release-candidate review.
+**RC.3 collects the remaining human evidence.** A designer should be able to change the look of a populated site without editing Go or touching content. An editor should be able to publish and recover a page independently. Keep the [three observations and screen-reader walkthrough](#prove-the-editor-workflow) open until recorded. The v0.19.0 matrix records the existing public contracts. Revisit any additions during the release-candidate review.
 
 | Milestone | Accountable lead | Completion evidence |
 | --- | --- | --- |
@@ -18,7 +18,8 @@ All [11 core features](#part-a-the-roadmap) have shipped in public beta. Keep th
 | [v0.18.0](#starter-kits-and-onboarding) | Starter and documentation leads | Install three kits independently and publish a first page in each. |
 | [v0.19.0](#freeze-the-supported-contracts) | Package and integration lead | Published support matrix, compatibility checks, performance results and downstream builds. Last planned breaking changes. |
 | [v1.0.0-rc.1](../rc1.md) | Release lead | Freeze features and begin evaluation. |
-| [v1.0.0-rc.2](#run-the-release-candidate) | Release lead | Repeat the affected journeys and collect pilot reports on the corrected build. |
+| [v1.0.0-rc.2](../rc2.md) | Release lead | Repeat the affected journeys on the integrity fixes. |
+| [v1.0.0-rc.3](#run-the-release-candidate) | Release lead | Repeat the affected journeys and collect pilot reports on the Laravel Go v0.4.0 build. |
 | [v1.0.0](#publish-and-support-the-stable-release) | Maintainer | Verified release artifact, upgrade guide, support policy and compatible consumers. |
 
 Treat each unchecked item as work remaining. Link the tested commit, fixtures, CI run or anonymized observation when checking it off. A maintainer may cover several roles. Record any deferral with its destination and approval. Start compatibility snapshots, downstream tests and performance baselines now. Release dates depend on pilot availability and results.
@@ -127,11 +128,11 @@ See the [kit sources](../../starter/kits), [installer tests](../../starter/cmd/k
 - [Performance measurements](../performance.md) compare both versions with the same in-memory SQLite dataset. The measurements do not establish capacity for a production deployment.
 - Follow the [reporting policy](../../SECURITY.md) and [deployment checks](../security.md).
 
-**Candidate review.** See the [release record](../rc2.md), dedicated performance run and downstream checks. Complete human validation before stable.
+**Candidate review.** See the [release record](../rc3.md), dedicated performance run and downstream checks. Complete human validation before stable.
 
 ## Run the release candidate
 
-**v1.0.0-rc.2 · [Repeat evaluation after the integrity fixes](../rc2.md).** Invite one independent editorial team and use a maintained reference site such as GetSkriveri.com for the other pilot. Arrange access and consent separately. Cover one flat-file site and one database site. Start editor observation with the beta and repeat the critical tasks on the exact candidate.
+**v1.0.0-rc.3 · [Repeat evaluation on Laravel Go v0.4.0 after the delivery and write fixes](../rc3.md).** Invite one independent editorial team and use a maintained reference site such as GetSkriveri.com for the other pilot. Arrange access and consent separately. Cover one flat-file site and one database site. Start editor observation with the beta and repeat the critical tasks on the exact candidate.
 
 - [ ] Run at least one full publishing cycle on each site over a proposed 14-day observation window. Include a scheduled change, concurrent edit, rollback, backup restore and operator handoff. Collect only redacted results and record the candidate commit and resolved module.
 - [ ] Review every failure. Block on confirmed data loss, unintended disclosure, unauthorized writes, broken supported upgrades, failed recovery, inaccessible critical tasks or an incompatible frozen contract. Assign all other issues an owner, impact, workaround and target release.

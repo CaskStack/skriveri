@@ -45,32 +45,48 @@ import (
 // made. A query that filters on nothing the file names say (no Status,
 // Fake, Since, Before, or Unfinalized) is answered from the directory listing alone:
 // Count reads no file, and List reads only the files of the page it
-// returns. A query with any of those filters has to read the contents of
-// every file of the forms and sites it selects, because the IDs' times may
-// differ from CreatedAt (an imported submission keeps its own), and then
-// filters and pages in memory: its cost grows with the number of
-// submissions of the form, not the page size. The files that cannot be read
-// are skipped by List and Count in that case; [Submissions.CheckSubmissions]
-// reports them. Count without such a filter counts every file whose name is
-// an ID, readable or not. An Unfinalized query reads only the files not
-// already read as finalized since they last changed: a finalized
-// submission's file is remembered by its modification time and size, so
-// asking again, as skriveri:doctor does, costs a stat per finalized file.
+// returns. A query with any of those filters needs what every file of the
+// forms and sites it selects holds, because the IDs' times may differ from
+// CreatedAt (an imported submission keeps its own). The repository
+// remembers what it filters on (status, fake, created_at, and whether
+// finalized_at is set) for each file it has parsed, by the file's
+// modification time and size then, so such a query parses only the files
+// that are new or changed since it last looked and stats the rest: its cost
+// grows with the number of submissions of the form, a stat each, and then
+// List parses only the files of the page it returns. The files that cannot
+// be read are skipped by List and Count in that case;
+// [Submissions.CheckSubmissions] reports them. Only a file whose contents
+// are wrong is remembered as such; one the system could not read (denied,
+// or too many files open) is read again by the next query. Count without such a filter
+// counts every file whose name is an ID, readable or not.
 type Submissions struct {
 	dir string
 	now func() time.Time
+	// readFile reads a file; it is os.ReadFile outside tests.
+	readFile func(string) ([]byte, error)
 
 	// writeMu serialises the saves and deletes of one value, so a
 	// submission that changes site leaves one file behind.
 	writeMu sync.Mutex
-	// mu guards checked and finalized.
+	// mu guards checked and summaries.
 	mu sync.Mutex
 	// checked caches CheckSubmissions' verdict on each file by its
 	// modification time and size.
 	checked map[string]checkedFile
-	// finalized holds the files read as finalized submissions, by their
-	// modification time and size then, for Unfinalized queries.
-	finalized map[string]fileStamp
+	// summaries holds what queries filter on of each file parsed, by its
+	// modification time and size then.
+	summaries map[string]summary
+}
+
+// summary is what a query filters on of a submission file, or why the
+// file cannot be read, as of the file's stamp.
+type summary struct {
+	stamp     fileStamp
+	err       error
+	status    string
+	fake      bool
+	createdAt time.Time
+	finalized bool
 }
 
 // fileStamp is a file's modification time and size, which change when it
@@ -98,7 +114,7 @@ func WithSubmissionsClock(now func() time.Time) SubmissionsOption {
 // dir. The directory is created by the first submission saved, so a missing
 // directory is an empty repository.
 func NewSubmissions(dir string, opts ...SubmissionsOption) *Submissions {
-	r := &Submissions{dir: filepath.Clean(dir), now: time.Now, checked: map[string]checkedFile{}, finalized: map[string]fileStamp{}}
+	r := &Submissions{dir: filepath.Clean(dir), now: time.Now, readFile: os.ReadFile, checked: map[string]checkedFile{}, summaries: map[string]summary{}}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(r)
@@ -174,6 +190,7 @@ func (r *Submissions) Save(ctx context.Context, s *content.Submission) error {
 		if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("skriveri: submission %s of form %q was written to %s, but its old file %s could not be removed: %w", c.ID, c.Form, path, old, err)
 		}
+		r.forget(old)
 	}
 	s.ID, s.CreatedAt, s.Status = c.ID, c.CreatedAt, c.Status
 	if c.FinalizedAt != nil {
@@ -350,59 +367,89 @@ func readsFiles(q storage.SubmissionQuery) bool {
 	return q.Status != "" || q.Fake != nil || !q.Since.IsZero() || !q.Before.IsZero() || q.Unfinalized
 }
 
-// matching returns the submissions a query selects, newest first, without
-// its Limit and Offset, and reading only the files it must: all of them
-// when the query filters on their contents, and none when it does not
-// (then the refs alone are returned, in the first result).
-func (r *Submissions) matching(q storage.SubmissionQuery) (refs []ref, subs []*content.Submission, err error) {
+// matching returns the files of the submissions a query selects, newest
+// first, without its Limit and Offset. A query that filters on the files'
+// contents reads their summaries; one that does not reads no file.
+func (r *Submissions) matching(q storage.SubmissionQuery) ([]ref, error) {
 	if err := q.Check(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	refs, err = r.refs(q)
+	refs, err := r.refs(q)
 	if err != nil || !readsFiles(q) {
-		return refs, nil, err
+		return refs, err
 	}
+	out := refs[:0]
 	for _, x := range refs {
-		path := r.refPath(x)
-		var stamp fileStamp
-		if q.Unfinalized {
-			info, err := os.Stat(path)
-			if err != nil {
-				r.forgetFinalized(path)
-				continue
-			}
-			stamp = fileStamp{modTime: info.ModTime(), size: info.Size()}
-			r.mu.Lock()
-			known, ok := r.finalized[path]
-			r.mu.Unlock()
-			if ok && known.size == stamp.size && known.modTime.Equal(stamp.modTime) {
-				continue
-			}
-		}
-		sub, err := readSubmission(r.dir, path)
-		if err != nil {
+		sum, ok := r.summary(r.refPath(x))
+		if !ok || sum.err != nil {
 			continue
 		}
-		if q.Unfinalized && sub.FinalizedAt != nil {
-			// The stamp is from before the read, so a file written
-			// since is read again next time.
-			r.mu.Lock()
-			r.finalized[path] = stamp
-			r.mu.Unlock()
+		if q.Matches(sum.submission(x)) {
+			out = append(out, x)
 		}
-		if !q.Matches(sub) {
-			continue
-		}
-		subs = append(subs, sub)
 	}
 
-	return nil, subs, nil
+	return out, nil
 }
 
-// forgetFinalized drops what an Unfinalized query remembered of a file.
-func (r *Submissions) forgetFinalized(path string) {
+// summary returns what queries filter on of a submission file, parsing it
+// only when it is new or has changed since it was last parsed. It reports
+// false when the file is gone.
+func (r *Submissions) summary(path string) (summary, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		r.forget(path)
+		return summary{}, false
+	}
+	stamp := fileStamp{modTime: info.ModTime(), size: info.Size()}
 	r.mu.Lock()
-	delete(r.finalized, path)
+	known, ok := r.summaries[path]
+	r.mu.Unlock()
+	if ok && known.stamp.size == stamp.size && known.stamp.modTime.Equal(stamp.modTime) {
+		return known, true
+	}
+	raw, err := r.readFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		r.forget(path)
+		return summary{}, false
+	}
+	if err != nil {
+		// A file the system cannot read now, such as one denied or read
+		// when too many files are open, is not remembered: it is read
+		// again next time, since fixing it need not change its stamp.
+		r.forget(path)
+		return summary{stamp: stamp, err: err}, true
+	}
+	sub, err := decodeSubmission(r.dir, path, raw)
+	// The stamp is from before the read, so a file written since is read
+	// again next time. A file whose contents are wrong is remembered as
+	// such until it changes.
+	sum := summary{stamp: stamp, err: err}
+	if err == nil {
+		sum.status, sum.fake, sum.createdAt, sum.finalized = sub.Status, sub.Fake, sub.CreatedAt, sub.FinalizedAt != nil
+	}
+	r.mu.Lock()
+	r.summaries[path] = sum
+	r.mu.Unlock()
+
+	return sum, true
+}
+
+// submission returns a submission with what the summary holds, for
+// [storage.SubmissionQuery.Matches]; its data is not read.
+func (s summary) submission(x ref) *content.Submission {
+	sub := &content.Submission{ID: x.id, Form: x.form, Site: x.site, Status: s.status, Fake: s.fake, CreatedAt: s.createdAt}
+	if s.finalized {
+		sub.FinalizedAt = &s.createdAt
+	}
+
+	return sub
+}
+
+// forget drops what was remembered of a file.
+func (r *Submissions) forget(path string) {
+	r.mu.Lock()
+	delete(r.summaries, path)
 	r.mu.Unlock()
 }
 
@@ -411,17 +458,9 @@ func (r *Submissions) List(ctx context.Context, q storage.SubmissionQuery) ([]*c
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	refs, subs, err := r.matching(q)
+	refs, err := r.matching(q)
 	if err != nil {
 		return nil, err
-	}
-	if readsFiles(q) {
-		start := min(max(q.Offset, 0), len(subs))
-		end := len(subs)
-		if q.Limit > 0 {
-			end = min(start+q.Limit, end)
-		}
-		return append([]*content.Submission{}, subs[start:end]...), nil
 	}
 	start := min(max(q.Offset, 0), len(refs))
 	end := len(refs)
@@ -431,7 +470,9 @@ func (r *Submissions) List(ctx context.Context, q storage.SubmissionQuery) ([]*c
 	out := make([]*content.Submission, 0, end-start)
 	for _, x := range refs[start:end] {
 		sub, err := readSubmission(r.dir, r.refPath(x))
-		if err != nil {
+		// A file another process changed since its summary was read is
+		// checked again.
+		if err != nil || !q.Matches(sub) {
 			continue
 		}
 		out = append(out, sub)
@@ -445,12 +486,9 @@ func (r *Submissions) Count(ctx context.Context, q storage.SubmissionQuery) (int
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	refs, subs, err := r.matching(q)
+	refs, err := r.matching(q)
 	if err != nil {
 		return 0, err
-	}
-	if readsFiles(q) {
-		return len(subs), nil
 	}
 
 	return len(refs), nil
@@ -480,6 +518,7 @@ func (r *Submissions) Delete(ctx context.Context, form, id string) error {
 		}
 		return fmt.Errorf("skriveri: cannot delete submission %s of form %q: %w", id, form, err)
 	}
+	r.forget(path)
 
 	return nil
 }
@@ -493,22 +532,18 @@ func (r *Submissions) DeleteWhere(ctx context.Context, q storage.SubmissionQuery
 		return 0, errors.New("skriveri: cannot delete submissions without a form: name the form whose submissions to delete")
 	}
 	q.Limit, q.Offset = 0, 0
-	refs, subs, err := r.matching(q)
+	refs, err := r.matching(q)
 	if err != nil {
 		return 0, err
-	}
-	if readsFiles(q) {
-		refs = refs[:0]
-		for _, s := range subs {
-			refs = append(refs, ref{form: s.Form, site: s.Site, id: s.ID})
-		}
 	}
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
 	n := 0
 	for _, x := range refs {
-		switch err := os.Remove(r.refPath(x)); {
+		path := r.refPath(x)
+		switch err := os.Remove(path); {
 		case err == nil:
+			r.forget(path)
 			n++
 		case errors.Is(err, fs.ErrNotExist):
 			// Another process deleted it first.
@@ -583,10 +618,19 @@ func (r *Submissions) CheckSubmissions(ctx context.Context) ([]storage.Submissio
 		cached, ok := r.checked[path]
 		r.mu.Unlock()
 		if !ok || !cached.modTime.Equal(info.ModTime()) || cached.size != info.Size() {
-			_, rerr := readSubmission(r.dir, path)
+			raw, rerr := r.readFile(path)
 			cached = checkedFile{modTime: info.ModTime(), size: info.Size(), err: rerr}
+			if rerr == nil {
+				_, cached.err = decodeSubmission(r.dir, path, raw)
+			}
 			r.mu.Lock()
-			r.checked[path] = cached
+			if rerr != nil {
+				// A file the system cannot read now is checked again next
+				// time; only a verdict on its contents is kept.
+				delete(r.checked, path)
+			} else {
+				r.checked[path] = cached
+			}
 			r.mu.Unlock()
 		}
 		if cached.err != nil {
@@ -683,6 +727,13 @@ func readSubmission(root, path string) (*content.Submission, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return decodeSubmission(root, path, raw)
+}
+
+// decodeSubmission reads a submission from the contents of its file at
+// path under root, checking that the file is where the submission belongs.
+func decodeSubmission(root, path string, raw []byte) (*content.Submission, error) {
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return nil, fmt.Errorf("skriveri: submission file %s is not under %s", path, root)

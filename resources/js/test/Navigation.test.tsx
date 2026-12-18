@@ -8,7 +8,7 @@ import NavigationEdit from '../pages/Navigation/Edit';
 import NavigationIndex from '../pages/Navigation/Index';
 
 const form = vi.hoisted(() => ({
-    errors: {}, transform: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn(),
+    errors: {} as Record<string, string>, transform: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn(), clearErrors: vi.fn(),
 }));
 const state = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
 vi.mock('@inertiajs/react', () => ({
@@ -29,6 +29,7 @@ afterEach(() => vi.useRealTimers());
 
 beforeEach(() => {
     vi.clearAllMocks();
+    form.errors = {};
     search.mockResolvedValue({ entries: [{ id: 'a', title: 'About', slug: 'about' }] });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })));
     state.props = {
@@ -36,6 +37,7 @@ beforeEach(() => {
         nav: { navigation: true, collections: [{ handle: 'pages', title: 'Pages' }, { handle: 'posts', title: 'Posts' }] },
         errors: {}, creating: false, can_edit: true, can_delete: true,
         menu: { handle: 'main', title: 'Main', items: [link('One'), link('Two')] },
+        live_version: 'v1',
         entries: [{ id: 'a', title: 'About', collection: 'pages', slug: 'about' }],
     };
 });
@@ -153,6 +155,32 @@ describe('Navigation panel', () => {
         expect(leave.defaultPrevented).toBe(true);
         await user.click(button('Save menu'));
         expect(form.transform.mock.calls[0][0]().items).toEqual([link('Two'), link('One')]);
+    });
+
+    it('sends the version it read and keeps the edits through a conflict', async () => {
+        const user = userEvent.setup();
+        const view = render(<NavigationEdit />);
+        await user.clear(screen.getByLabelText('Title'));
+        await user.type(screen.getByLabelText('Title'), 'Primary');
+        await user.click(button('Save menu'));
+        expect(form.transform.mock.calls[0][0]()).toMatchObject({ version: 'v1', title: 'Primary' });
+
+        // Someone else added a link first: the save comes back with a conflict and the newer menu.
+        form.errors = { version_conflict: 'The saved version changed or is missing.' };
+        state.props = { ...state.props, live_version: 'v2', menu: { handle: 'main', title: 'Main', items: [link('One'), link('Two'), link('Three')] } };
+        view.rerender(<NavigationEdit />);
+        expect(screen.getByRole('heading', { name: 'Review newer changes' })).toBeInTheDocument();
+        expect(screen.getByLabelText('Title')).toHaveValue('Primary');
+        expect(button('Save menu')).toBeDisabled();
+        expect(screen.queryByText('The saved version changed or is missing.')).toBeNull();
+
+        await user.click(button('Apply changes to form'));
+        expect(screen.queryByRole('heading', { name: 'Review newer changes' })).toBeNull();
+        expect(screen.getByLabelText('Title')).toHaveValue('Primary');
+        await user.click(button('Save menu'));
+        expect(form.transform.mock.calls.at(-1)![0]()).toEqual({
+            version: 'v2', handle: 'main', title: 'Primary', items: [link('One'), link('Two'), link('Three')],
+        });
     });
 
     it('offers no write controls for viewers', () => {

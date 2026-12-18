@@ -28,7 +28,7 @@ go test -c -o "$tmp/candidate" .
 for zone in UTC America/Los_Angeles; do
     TZ=$zone "$tmp/candidate" -test.run '^Test(AFormTakesAsManySubmissionsAsItsLimitPerPeriod|ADateBoundedByTodayUsesTheApplicationsClock|WorkingCopySchedule|AFormClosesAtItsCloseDate)$'
 done
-for version in v0.12.0 v0.13.0 v1.0.0-rc.1; do
+for version in v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2; do
     src="$tmp/$version"
     mkdir "$src"
     git archive "$version" | tar -x -C "$src"

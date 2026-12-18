@@ -1,13 +1,29 @@
 #!/usr/bin/env bash
-# Build the committed standalone starter and check the tutorial entry over HTTP.
+# Build the standalone starter and check the tutorial entry over HTTP.
+# The starter comes from the tag the guide tells readers to clone when that tag
+# exists here; a release commit names a tag that does not exist yet, and then
+# the script runs against HEAD and says so.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+guide="$PWD/docs/getting-started.md"
+tag=$(sed -n 's/.*git clone --depth 1 --branch \([^ ]*\) .*/\1/p' "$guide" | head -n1)
+if [ -z "$tag" ]; then
+  echo "check-first-page: no git clone --branch line in docs/getting-started.md" >&2
+  exit 1
+fi
+if git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then
+  ref="$tag"
+  echo "check-first-page: running against the documented tag $tag"
+else
+  ref=HEAD
+  echo "check-first-page: tag $tag does not exist here; running against HEAD, not the documented tag"
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-git archive HEAD | tar -xf - -C "$tmp"
+git archive "$ref" | tar -xf - -C "$tmp"
 # Use the same Markdown as the tutorial, omitting the visits-only phone field.
 awk '/^```markdown$/ {entry=1; next} entry && /^```$/ {exit}
-     entry && !/^phone:/ {print}' docs/getting-started.md > "$tmp/starter/content/collections/pages/visiting-hours.md"
+     entry && !/^phone:/ {print}' "$guide" > "$tmp/starter/content/collections/pages/visiting-hours.md"
 cd "$tmp/starter"
 unset GOWORK
 go work init . ..
@@ -26,7 +42,7 @@ site skriveri:make:collection visits --route '/visits/{slug}'
 mkdir -p content/collections/visits resources/views/visits
 example() {
   awk -v language="$1" '$0 == "```" language {entry=1; next} entry && /^```$/ {exit}
-      entry {print}' "$OLDPWD/docs/getting-started.md"
+      entry {print}' "$guide"
 }
 example yaml >> content/blueprints/visits.yaml
 example markdown > content/collections/visits/visiting-hours.md

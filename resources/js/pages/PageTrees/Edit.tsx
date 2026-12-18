@@ -2,6 +2,7 @@ import { Link, useForm, usePage } from '@inertiajs/react';
 import { useRef, useState, type DragEvent } from 'react';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
+import { VersionReview } from '../../components/VersionReview';
 import { Layout } from '../../components/Layout';
 import { StatusBadge } from '../../components/StatusBadge';
 import { cpUrl } from '../../lib/paths';
@@ -17,8 +18,13 @@ type Branch = { entry: string; children: Branch[] };
 type Props = SharedProps & {
     collection: { handle: string; title: string };
     items: Item[];
+    /** The tree's version, sent back with a save. */
+    live_version: string;
     can_edit: boolean;
 };
+type TreeSnapshot = { data: { items: Branch[] } };
+
+const reviewLabels = { 'data.items': 'Page order' };
 
 function flatten(items: Item[]): Row[] {
     const rows: Row[] = [];
@@ -44,6 +50,31 @@ function branches(rows: Row[]) {
     return items;
 }
 
+// The draft's order on the pages there are now: a page that is gone
+// leaves its children in its place, and a new page goes last at the top.
+function reconcile(tree: Branch[], current: Row[]): Row[] {
+    const pages = new Map(current.map(({ depth: _, ...page }) => [page.entry, page]));
+    const rows: Row[] = [];
+    const seen = new Set<string>();
+    function visit(nodes: Branch[], depth: number) {
+        for (const node of nodes) {
+            const page = pages.get(node.entry);
+            if (!page || seen.has(node.entry)) {
+                visit(node.children, depth);
+                continue;
+            }
+            seen.add(node.entry);
+            rows.push({ ...page, depth: Math.min(depth, maxDepth) });
+            visit(node.children, depth + 1);
+        }
+    }
+    visit(tree, 1);
+    for (const [entry, page] of pages) {
+        if (!seen.has(entry)) rows.push({ ...page, depth: 1 });
+    }
+    return rows;
+}
+
 function paths(rows: Row[]) {
     const segments: string[] = [];
     return rows.map(({ depth, slug }) => {
@@ -60,20 +91,29 @@ function dropPoint(event: DragEvent<HTMLLIElement>, at: number) {
 
 export default function PageTreeEdit() {
     const props = usePage<Props>().props;
-    return <Editor key={JSON.stringify([props.collection.handle, props.items])} {...props} />;
+    // Keyed by collection only: after a version conflict the page keeps the
+    // editor's order while its props bring the newer tree to compare.
+    return <Editor key={props.collection.handle} {...props} />;
 }
 
-function Editor({ collection, items, can_edit, skriveri }: Props) {
+function Editor({ collection, items, live_version: latest, can_edit, skriveri }: Props) {
     const href = cpUrl(skriveri.path, 'collections', collection.handle);
     const [rows, setRows] = useState(() => flatten(items ?? []));
     const [baseline, setBaseline] = useState(rows);
-    const dirty = rows.some((page, i) => page.entry !== baseline[i].entry || page.depth !== baseline[i].depth);
+    const dirty = rows.length !== baseline.length || rows.some((page, i) => page.entry !== baseline[i].entry || page.depth !== baseline[i].depth);
+    // The tree as this editor started from it, to compare with a newer save.
+    const savedRows = flatten(items ?? []);
+    const saved: TreeSnapshot = { data: { items: branches(savedRows) } };
+    const [base, setBase] = useState({ version: latest, tree: saved });
+    const reviewing = base.version !== latest;
+    const mine: TreeSnapshot = { data: { items: branches(rows) } };
     useUnsavedChanges(dirty);
     const [message, announce] = useState('');
     const drag = useRef<number | null>(null);
     const [drop, setDrop] = useState<ReturnType<typeof dropPoint> | null>(null);
     const summary = useRef<HTMLDivElement>(null);
     const form = useForm({});
+    const shown = Object.entries(form.errors as Record<string, string>).filter(([key]) => !reviewing || key !== 'version_conflict');
     const slugs = paths(rows);
 
     function reorder(index: number, action: Move) {
@@ -90,8 +130,8 @@ function Editor({ collection, items, can_edit, skriveri }: Props) {
     }
 
     function save() {
-        if (!can_edit || !dirty || form.processing) return;
-        form.transform(() => ({ items: branches(rows) }));
+        if (!can_edit || !dirty || form.processing || reviewing) return;
+        form.transform(() => ({ version: base.version, items: branches(rows) }));
         form.put(cpUrl(skriveri.path, 'collections', collection.handle, 'tree'), {
             preserveState: 'errors',
             preserveScroll: true,
@@ -106,14 +146,23 @@ function Editor({ collection, items, can_edit, skriveri }: Props) {
             breadcrumbs={[{ label: collection.title, href }, { label: 'Page tree' }]}
             meta={dirty && <span className="text-xs text-muted">Unsaved changes</span>}
             actions={can_edit && (
-                <button type="button" className="sk-btn sk-btn-primary" disabled={!dirty || form.processing} onClick={save}>
+                <button type="button" className="sk-btn sk-btn-primary" disabled={!dirty || form.processing || reviewing} onClick={save}>
                     {form.processing ? 'Saving…' : 'Save tree'}
                 </button>
             )}
         >
-            {Object.keys(form.errors).length > 0 && (
+            {reviewing && can_edit && (
+                <VersionReview key={latest} original={base.tree} current={saved} mine={mine} labels={reviewLabels}
+                    onApply={(merged) => {
+                        setRows(merged.data.items === mine.data.items ? reconcile(mine.data.items, savedRows) : savedRows);
+                        setBaseline(savedRows);
+                        setBase({ version: latest, tree: saved });
+                        form.clearErrors();
+                    }} />
+            )}
+            {shown.length > 0 && (
                 <div ref={summary} role="alert" tabIndex={-1} className="mb-4 text-sm text-danger">
-                    {Object.entries(form.errors as Record<string, string>).map(([key, message]) => <p key={key}>{message}</p>)}
+                    {shown.map(([key, message]) => <p key={key}>{message}</p>)}
                 </div>
             )}
             {rows.length === 0 ? (

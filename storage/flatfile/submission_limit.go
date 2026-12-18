@@ -34,8 +34,9 @@ func (r *Submissions) SaveWithinLimit(ctx context.Context, s *content.Submission
 		return false, fmt.Errorf("skriveri: cannot lock form %q for submission: %w", s.Form, err)
 	}
 	defer unlock()
-	// Count reads every matching response. Stop at the limit and fail
-	// closed on unreadable files instead of treating them as free places.
+	// Count the responses from their summaries and stop at the limit. A
+	// file that cannot be read takes a place: it is not treated as a free
+	// one, and it does not close the form either.
 	refs, err := r.refs(storage.SubmissionQuery{Form: s.Form, Site: content.AllSites})
 	if err != nil {
 		return false, err
@@ -44,11 +45,11 @@ func (r *Submissions) SaveWithinLimit(ctx context.Context, s *content.Submission
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		sub, err := readSubmission(r.dir, r.refPath(x))
-		if err != nil {
-			return false, err
+		sum, ok := r.summary(r.refPath(x))
+		if !ok {
+			continue
 		}
-		if !sub.Spam() && !sub.Fake && !sub.CreatedAt.Before(since) {
+		if sum.err != nil || (sum.status != content.SubmissionSpam && !sum.fake && !sum.createdAt.Before(since)) {
 			limit--
 			if limit == 0 {
 				return false, nil

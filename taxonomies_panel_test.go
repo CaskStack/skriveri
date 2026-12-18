@@ -131,7 +131,6 @@ func TestCreatingEditingRenamingAndDeletingATerm(t *testing.T) {
 			AssertProp("term.url", "/tags/go").
 			AssertProp("entries.0.id", first.ID).
 			AssertProp("entries.0.collection", "blog")
-		_ = page
 		// A slug with data already is refused.
 		visit.From("/cp/taxonomies/tags/terms/create").
 			PostBody("/cp/taxonomies/tags", "application/json", jsonBody(t, map[string]any{"slug": "go", "title": "Again"})).
@@ -147,9 +146,10 @@ func TestCreatingEditingRenamingAndDeletingATerm(t *testing.T) {
 			AssertProp("term.created_at", nil)
 		super.Get("/cp/taxonomies/tags/rust").AssertNotFound()
 
-		// Update.
+		// Update, naming the version the page was read at.
+		version := page.Prop[string]("live_version")
 		visit.From("/cp/taxonomies/tags/go").
-			PutBody("/cp/taxonomies/tags/go", "application/json", jsonBody(t, map[string]any{"title": "Go language", "data": map[string]any{"summary": "Still simple."}})).
+			PutBody("/cp/taxonomies/tags/go", "application/json", jsonBody(t, map[string]any{"version": version, "title": "Go language", "data": map[string]any{"summary": "Still simple."}})).
 			AssertRedirect("/cp/taxonomies/tags/go")
 		asInertia(super).Get("/cp/taxonomies/tags/go").
 			AssertFlash("success", "Term saved.").

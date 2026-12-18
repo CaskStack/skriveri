@@ -58,4 +58,4 @@ go run . skriveri:navigation footer --json
 go run . skriveri:navigation:delete footer --yes --json
 ```
 
-Use `cms.Navigations(ctx)` and `cms.Navigation(ctx, handle)` to read definitions and `cms.PublicNavigation(ctx, handle)` for resolved links. `cms.CreateNavigation` refuses duplicates. `cms.SaveNavigation` replaces a complete menu or creates a new one. Fetch the current tree before editing and send all links to retain. The latest save wins. See [agent tools](agents.md) and [extension permissions](extensions.md).
+Use `cms.Navigations(ctx)` and `cms.Navigation(ctx, handle)` to read definitions and `cms.PublicNavigation(ctx, handle)` for resolved links. `cms.CreateNavigation` refuses duplicates. `cms.SaveNavigation` replaces a complete menu or creates a new one. Fetch the current tree before editing and send all links to retain. Without a version the latest save wins; pass the `storage.NavigationVersion` of the menu you read with `skriveri.WithExpectedVersion` to fail with a `*storage.VersionConflictError` instead, as the control panel does. See [agent tools](agents.md) and [extension permissions](extensions.md).

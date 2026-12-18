@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 export type Snapshot = {
     data: Record<string, unknown>;
+    title?: string;
     slug?: string;
     status?: string;
     date?: string | null;
@@ -13,6 +14,8 @@ type Props<T extends Snapshot> = {
     current: T;
     mine: T;
     onApply: (merged: T) => void;
+    /** What to call a compared value, by its name (data.<handle>, title, slug, ...); the name itself by default. */
+    labels?: Record<string, string>;
 };
 
 // Compare whole fields. Rows can move and have no stable IDs, so an
@@ -33,7 +36,7 @@ function differences(original: Snapshot, current: Snapshot, mine: Snapshot) {
             }
         },
     }));
-    for (const key of ['slug', 'status', 'date'] as const) {
+    for (const key of ['title', 'slug', 'status', 'date'] as const) {
         if (key in mine) fields.push({
             name: key,
             read: (s) => s[key],
@@ -48,7 +51,7 @@ function differences(original: Snapshot, current: Snapshot, mine: Snapshot) {
     }).filter(({ saved, draft }) => saved !== draft);
 }
 
-export function VersionReview<T extends Snapshot>({ original, current, mine, onApply }: Props<T>) {
+export function VersionReview<T extends Snapshot>({ original, current, mine, onApply, labels = {} }: Props<T>) {
     const [choices, setChoices] = useState<Record<string, string>>({});
     const heading = useRef<HTMLHeadingElement>(null);
     useEffect(() => { heading.current?.focus(); }, []);
@@ -67,7 +70,7 @@ export function VersionReview<T extends Snapshot>({ original, current, mine, onA
             <p>Your edits are still here. Changes to separate fields can be combined. Choose which version to keep for each field edited in both copies. Lists are compared as a whole.</p>
             {changes.map((c) => (
                 <fieldset className="min-w-0 space-y-2 border-t border-line py-2" key={c.name}>
-                    <legend className="font-medium">{c.name}</legend>
+                    <legend className="font-medium">{labels[c.name] ?? c.name}</legend>
                     <div className="grid gap-2 sm:grid-cols-2">
                         {(['saved', 'mine'] as const).map((side) => (
                             <label className="min-w-0 rounded bg-sunken p-3" key={side}>

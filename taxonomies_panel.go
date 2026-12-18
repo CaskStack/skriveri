@@ -236,8 +236,12 @@ func (c *CMS) termPage(r *web.Request, tax *content.Taxonomy, t *content.Term) *
 		return c.unavailable(r, err)
 	}
 	var term any
+	version := ""
 	entries := []map[string]any{}
 	if t != nil {
+		if version, err = c.termLiveVersion(r, t); err != nil {
+			return c.unavailable(r, err)
+		}
 		count, err := c.TermUsage(r, tax.Handle, t.Slug)
 		if err != nil {
 			return c.unavailable(r, err)
@@ -266,13 +270,32 @@ func (c *CMS) termPage(r *web.Request, tax *content.Taxonomy, t *content.Term) *
 	}
 
 	return inertia.Render("Terms/Edit", inertia.Props{
-		"taxonomy":  taxonomyJSON(tax),
-		"blueprint": blueprintJSON(c.FieldTypes(), bp, owner),
-		"term":      term,
-		"entries":   entries,
-		"options":   options,
-		"kept_sets": c.keptSetsJSON(bp.Fields, data),
+		"live_version": version,
+		"taxonomy":     taxonomyJSON(tax),
+		"blueprint":    blueprintJSON(c.FieldTypes(), bp, owner),
+		"term":         term,
+		"entries":      entries,
+		"options":      options,
+		"kept_sets":    c.keptSetsJSON(bp.Fields, data),
 	})
+}
+
+// termLiveVersion returns the version of t's stored data that a save
+// from its page names: [storage.TermVersion] of nil while it has none.
+func (c *CMS) termLiveVersion(r *web.Request, t *content.Term) (string, error) {
+	s, err := c.Store()
+	if err != nil {
+		return "", err
+	}
+	stored, err := s.Terms().Find(r, t.Taxonomy, t.Slug)
+	if errors.Is(err, storage.ErrNotFound) {
+		return storage.TermVersion(nil), nil
+	}
+	if err != nil {
+		return "", err
+	}
+
+	return storage.TermVersion(stored), nil
 }
 
 // fieldOptions returns the edit form's options prop for a blueprint's
@@ -407,9 +430,12 @@ func (c *CMS) termsFieldOptions(r *web.Request, f content.Field, slugs []string)
 // termPayload is the JSON body of a term's POST and PUT. The slug is read
 // only when creating; renaming has its own route.
 type termPayload struct {
-	Slug  string         `json:"slug"`
-	Title string         `json:"title"`
-	Data  map[string]any `json:"data"`
+	// Version is the live_version the term's page was read at; an update
+	// needs it, a create ignores it.
+	Version string         `json:"version"`
+	Slug    string         `json:"slug"`
+	Title   string         `json:"title"`
+	Data    map[string]any `json:"data"`
 }
 
 // termsStore answers POST /taxonomies/{taxonomy}: it creates a term. A
@@ -458,7 +484,7 @@ func (c *CMS) termsUpdate(r *web.Request) *web.Response {
 	if res := readJSONBody(r, &p, `{"title": "Laravel Go", "data": {}}`); res != nil {
 		return res
 	}
-	if _, err := c.SaveTerm(r, &content.Term{Taxonomy: tax.Handle, Slug: t.Slug, Title: p.Title, Data: p.Data}); err != nil {
+	if _, err := c.SaveTerm(WithExpectedVersion(r, p.Version), &content.Term{Taxonomy: tax.Handle, Slug: t.Slug, Title: p.Title, Data: p.Data}); err != nil {
 		return c.termFailure(r, tax, p.Data, err)
 	}
 	inertia.Flash(r, "success", "Term saved.")
@@ -580,6 +606,8 @@ func (c *CMS) termFailure(r *web.Request, tax *content.Taxonomy, data map[string
 	switch {
 	case asForbidden(err) != nil:
 		return forbidden(r, asForbidden(err))
+	case errors.Is(err, ErrVersionConflict):
+		return panelConflict(r)
 	case errors.As(err, &verr):
 		bp, _ := c.TaxonomyBlueprint(r, tax.Handle)
 		scope := errorScope{types: c.FieldTypes(), bp: bp, data: data}
