@@ -4,9 +4,42 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+
+	"github.com/caskstack/skriveri/mcp"
 )
 
 // Asset and asset editing adapters for the MCP server.
+
+var (
+	_ mcp.AssetReferenceReader = mcpService{}
+	_ mcp.AssetFolderService   = mcpService{}
+)
+
+func (s mcpService) AssetReferencesJSON(ctx context.Context, path string) (map[string]any, error) {
+	refs, err := s.CMS.AssetReferences(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+
+	return assetReferencesJSON(path, refs, s.CMS.cfg.ControlPanelPath), nil
+}
+
+func (s mcpService) CreateAssetFolderJSON(ctx context.Context, dir, name string) (map[string]any, error) {
+	f, err := s.CMS.CreateAssetFolder(ctx, dir, name)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{"folder": assetFolderJSON(*f)}, nil
+}
+
+func (s mcpService) DeleteAssetFolderJSON(ctx context.Context, path string) (map[string]any, error) {
+	if err := s.CMS.DeleteAssetFolder(ctx, path); err != nil {
+		return nil, err
+	}
+
+	return map[string]any{"deleted": path}, nil
+}
 
 func (s mcpService) ListAssetsJSON(ctx context.Context, dir string) (map[string]any, error) {
 	listing, err := s.CMS.Assets(ctx, dir)

@@ -382,6 +382,17 @@ func assetListingJSON(l *AssetListing) map[string]any {
 	return map[string]any{"dir": l.Dir, "folders": folders, "assets": assetsJSON(l.Assets)}
 }
 
+// assetReferencesJSON returns {path, references} for the references to an
+// asset, as the console and the MCP tool print them.
+func assetReferencesJSON(path string, refs []AssetReference, cpPath string) map[string]any {
+	list := make([]map[string]any, len(refs))
+	for i, ref := range refs {
+		list[i] = assetReferenceJSON(ref, cpPath)
+	}
+
+	return map[string]any{"path": path, "references": list}
+}
+
 // assetReferenceJSON returns an AssetReference. cpPath is the control
 // panel's path, which the entry's edit URL starts with.
 func assetReferenceJSON(ref AssetReference, cpPath string) map[string]any {

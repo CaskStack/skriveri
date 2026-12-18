@@ -8,7 +8,19 @@ import (
 )
 
 // mcpService implements mcp.RevisionService.
-var _ mcp.RevisionService = mcpService{}
+var (
+	_ mcp.RevisionService    = mcpService{}
+	_ mcp.DeletedEntryReader = mcpService{}
+)
+
+func (s mcpService) DeletedEntriesJSON(ctx context.Context, collection string) (map[string]any, error) {
+	list, err := s.DeletedEntries(ctx, collection)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{"collection": collection, "entries": deletedEntriesJSON(list)}, nil
+}
 
 func (mcpService) WithRevisionMessage(ctx context.Context, message string) context.Context {
 	return WithRevisionMessage(ctx, message)

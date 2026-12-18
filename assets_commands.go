@@ -211,14 +211,7 @@ func (cmd *assetDeleteCommand) run(ctx context.Context, con *console.Console) er
 		}
 		con.Warn(fmt.Sprintf("%s still name it; edit them to remove it:", plural(len(refs), one, many)))
 		for _, ref := range refs {
-			switch ref.Kind {
-			case ReferenceGlobal:
-				con.Line(fmt.Sprintf("  global set %s%s, field %s", ref.Collection, siteSuffix(ref.Site), ref.Field))
-			case ReferenceTerm:
-				con.Line(fmt.Sprintf("  term %s/%s, field %s", ref.Collection, ref.Slug, ref.Field))
-			default:
-				con.Line(fmt.Sprintf("  %s/%s (%s), field %s", ref.Collection, ref.Slug, ref.ID, ref.Field))
-			}
+			con.Line("  " + assetReferenceLine(ref))
 		}
 	}
 
@@ -324,5 +317,143 @@ func (cmd *assetEditCommand) run(ctx context.Context, con *console.Console) erro
 		return writeJSON(con, assetJSON(a))
 	}
 	con.Successf("Updated %s: %s", a.Path, a.URL)
+	return nil
+}
+
+// assetReferencesCommand lists what uses an asset.
+type assetReferencesCommand struct {
+	cms  *CMS
+	json bool
+}
+
+func (*assetReferencesCommand) Name() string { return "skriveri:asset:references" }
+func (*assetReferencesCommand) Description() string {
+	return "List the entries, global sets, and terms that name an asset (--json for machine-readable output)"
+}
+
+func (cmd *assetReferencesCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.json, "json", false, `Print {path, references: [{kind, site, collection, collection_title, id, slug, title, field, field_display, edit_url}]}`)
+}
+
+func (*assetReferencesCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "path", Description: "The asset's path, relative to the assets root, such as images/cover.jpg (required)"}}
+}
+
+func (cmd *assetReferencesCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *assetReferencesCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "path", "skriveri:asset:references images/cover.jpg"); err != nil {
+		return err
+	}
+	p := con.Args[0]
+	refs, err := cmd.cms.AssetReferences(ctx, p)
+	if err != nil {
+		return err
+	}
+	if cmd.json {
+		return writeJSON(con, assetReferencesJSON(p, refs, cmd.cms.cfg.ControlPanelPath))
+	}
+	if len(refs) == 0 {
+		con.Info(p + " is not named by any entry, global set, or term.")
+		return nil
+	}
+	for _, ref := range refs {
+		con.Line(assetReferenceLine(ref))
+	}
+
+	return nil
+}
+
+// assetReferenceLine words one reference for a person.
+func assetReferenceLine(ref AssetReference) string {
+	switch ref.Kind {
+	case ReferenceGlobal:
+		return fmt.Sprintf("global set %s%s, field %s", ref.Collection, siteSuffix(ref.Site), ref.Field)
+	case ReferenceTerm:
+		return fmt.Sprintf("term %s/%s, field %s", ref.Collection, ref.Slug, ref.Field)
+	}
+
+	return fmt.Sprintf("%s/%s (%s), field %s", ref.Collection, ref.Slug, ref.ID, ref.Field)
+}
+
+// assetFolderCreateCommand creates a folder in the assets.
+type assetFolderCreateCommand struct {
+	cms  *CMS
+	json bool
+	in   string
+}
+
+func (*assetFolderCreateCommand) Name() string { return "skriveri:asset:folder:create" }
+func (*assetFolderCreateCommand) Description() string {
+	return "Create an empty asset folder under a safe name that never reuses a taken one (--json for machine-readable output)"
+}
+
+func (cmd *assetFolderCreateCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.json, "json", false, `Print {folder: {name, path}}`)
+	flags.StringVar(&cmd.in, "in", "", "The `folder` to create it in, relative to the assets root, such as images; created when missing. The root unless given")
+}
+
+func (*assetFolderCreateCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "name", Description: "The new folder's name, such as 2024 (required)"}}
+}
+
+func (cmd *assetFolderCreateCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *assetFolderCreateCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "name", "skriveri:asset:folder:create 2024 --in=images"); err != nil {
+		return err
+	}
+	f, err := cmd.cms.CreateAssetFolder(ctx, cmd.in, con.Args[0])
+	if err != nil {
+		return err
+	}
+	if cmd.json {
+		return writeJSON(con, map[string]any{"folder": assetFolderJSON(*f)})
+	}
+	con.Successf("Created the folder %s.", f.Path)
+
+	return nil
+}
+
+// assetFolderDeleteCommand deletes an empty asset folder.
+type assetFolderDeleteCommand struct {
+	cms  *CMS
+	json bool
+}
+
+func (*assetFolderDeleteCommand) Name() string { return "skriveri:asset:folder:delete" }
+func (*assetFolderDeleteCommand) Description() string {
+	return "Delete an empty asset folder (--json for machine-readable output)"
+}
+
+func (cmd *assetFolderDeleteCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.json, "json", false, `Print {deleted: path}`)
+}
+
+func (*assetFolderDeleteCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "path", Description: "The folder's path, relative to the assets root, such as images/2024 (required)"}}
+}
+
+func (cmd *assetFolderDeleteCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, cmd.run(ctx, con))
+}
+
+func (cmd *assetFolderDeleteCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "path", "skriveri:asset:folder:delete images/2024"); err != nil {
+		return err
+	}
+	p := con.Args[0]
+	if err := cmd.cms.DeleteAssetFolder(ctx, p); err != nil {
+		return err
+	}
+	if cmd.json {
+		return writeJSON(con, map[string]any{"deleted": p})
+	}
+	con.Successf("Deleted the folder %s.", p)
+
 	return nil
 }

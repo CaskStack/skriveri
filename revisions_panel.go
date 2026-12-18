@@ -363,16 +363,10 @@ func (c *CMS) entriesDeleted(r *web.Request) *web.Response {
 	if err != nil {
 		return c.unavailable(r, err)
 	}
-	out := make([]map[string]any, len(list))
-	for i, rev := range list {
-		item := revisionJSON(rev, revisionTitle(rev, ""))
-		item["date"] = timeOrNull(rev.Date)
-		out[i] = item
-	}
 
 	return inertia.Render("Entries/Deleted", inertia.Props{
 		"collection":  collectionJSON(col),
-		"entries":     out,
+		"entries":     deletedEntriesJSON(list),
 		"can_restore": c.Can(r, EntryAbility(content.ActionCreate, col.Handle)),
 		"now":         clockNow(r).UTC().Format(time.RFC3339),
 	})

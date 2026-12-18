@@ -15,7 +15,7 @@ import (
 	"github.com/caskstack/skriveri/storage"
 )
 
-// The revisions commands: skriveri:revisions, skriveri:revision,
+// The revisions commands: skriveri:entries:deleted, skriveri:revisions, skriveri:revision,
 // skriveri:revision:restore, and skriveri:revisions:prune. Their --json
 // output has the shapes of docs/control-panel-contract.md (#revisions).
 
@@ -26,6 +26,7 @@ func (c *CMS) revisionCommands() []laravel.Command {
 		&revisionCommand{cms: c},
 		&revisionRestoreCommand{cms: c},
 		&revisionsPruneCommand{cms: c},
+		&entriesDeletedCommand{cms: c},
 	}
 }
 
@@ -423,6 +424,54 @@ func (cmd *revisionsPruneCommand) run(ctx context.Context, con *console.Console)
 		return writeJSON(con, map[string]any{"pruned": n})
 	}
 	con.Successf("Pruned %s.", plural(n, "revision", "revisions"))
+
+	return nil
+}
+
+// entriesDeletedCommand lists a collection's deleted entries.
+type entriesDeletedCommand struct {
+	cms  *CMS
+	json bool
+}
+
+func (*entriesDeletedCommand) Name() string { return "skriveri:entries:deleted" }
+func (*entriesDeletedCommand) Description() string {
+	return "List a collection's deleted entries, newest first; skriveri:revision:restore brings one back (--json for machine-readable output)"
+}
+
+func (cmd *entriesDeletedCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.json, "json", false, `Print {collection, entries: [{id, subject, action, created_at, actor, message, title, slug, status, date}]}: the revision of each deletion, whose id skriveri:revision:restore takes`)
+}
+
+func (*entriesDeletedCommand) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "collection", Description: "The collection's handle, such as blog (required)"}}
+}
+
+func (cmd *entriesDeletedCommand) Run(ctx context.Context, con *console.Console) error {
+	return cmd.cms.finish(ctx, con, cmd.json, revisionCommandError(cmd.run(ctx, con)))
+}
+
+func (cmd *entriesDeletedCommand) run(ctx context.Context, con *console.Console) error {
+	if err := required(con, "collection", "skriveri:entries:deleted blog"); err != nil {
+		return err
+	}
+	handle := con.Args[0]
+	list, err := cmd.cms.DeletedEntries(ctx, handle)
+	if err != nil {
+		return err
+	}
+	if cmd.json {
+		return writeJSON(con, map[string]any{"collection": handle, "entries": deletedEntriesJSON(list)})
+	}
+	if len(list) == 0 {
+		con.Info(fmt.Sprintf("%s has no deleted entries to restore: none were deleted while its revisions were on, or they were restored.", handle))
+		return nil
+	}
+	rows := make([][]string, len(list))
+	for i, rev := range list {
+		rows[i] = []string{rev.Subject.Entry, revisionTitle(rev, ""), rev.CreatedAt.UTC().Format("2006-01-02 15:04:05"), orDash(rev.ActorName), rev.ID}
+	}
+	con.Table([]string{"Entry", "Title", "Deleted (UTC)", "By", "Revision"}, rows)
 
 	return nil
 }

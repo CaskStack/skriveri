@@ -18,6 +18,9 @@ const (
 	ToolListRevisions   = "list_revisions"
 	ToolGetRevision     = "get_revision"
 	ToolRestoreRevision = "restore_revision"
+	// ToolListDeletedEntries is served when the service implements
+	// DeletedEntryReader.
+	ToolListDeletedEntries = "list_deleted_entries"
 )
 
 // CodeRevisionNotFound: no revision has the ID; it may have been pruned.
@@ -49,6 +52,22 @@ type RevisionService interface {
 	// entry | global}. A deleted entry whose slug another entry has now is
 	// an error matching storage.ErrSlugTaken.
 	RestoreRevisionJSON(ctx context.Context, id string) (map[string]any, error)
+}
+
+// DeletedEntryReader is the optional part of the service layer behind
+// list_deleted_entries. It is a separate interface so that RevisionService,
+// which others implement, gains no method. When the Service given to
+// [NewServer] implements it as well as RevisionService, as
+// (*skriveri.CMS).MCPService does, the server has the tool, in read-only
+// mode too.
+type DeletedEntryReader interface {
+	// DeletedEntriesJSON lists the entries of a collection that were deleted
+	// while its revisions were on and have not been restored since, newest
+	// deletion first: {collection, entries: [Revision]}. Each is the
+	// revision of the deletion (the shape of list_revisions' revisions, with
+	// date), whose id restore_revision takes to bring the entry back. An
+	// unknown collection is an error matching storage.ErrNotFound.
+	DeletedEntriesJSON(ctx context.Context, collection string) (map[string]any, error)
 }
 
 // messageProp is the message argument of the tools that change content.
@@ -97,6 +116,17 @@ func (t *tools) registerRevisions(add func(*sdk.Tool, handler), readOnly bool) {
 		}, "id"),
 		Annotations: readOnlyHints,
 	}, t.getRevision)
+	if _, ok := t.svc.(DeletedEntryReader); ok {
+		add(&sdk.Tool{
+			Name:        ToolListDeletedEntries,
+			Title:       "List deleted entries",
+			Description: "List the entries of a collection that were deleted while its revisions were on and have not been restored since, newest first. Each item is the revision of the deletion (id, action \"deleted\", created_at, actor, message, title, slug, status): pass its id to get_revision to read the entry as it was, or to restore_revision to bring it back with its ID. Collections record revisions only when they have revisions: true, so a collection without them lists nothing.",
+			InputSchema: objectSchema(map[string]any{
+				"collection": prop("string", "The collection's handle, such as \"blog\"; list_collections lists them."),
+			}, "collection"),
+			Annotations: readOnlyHints,
+		}, t.listDeletedEntries)
+	}
 	if readOnly {
 		return
 	}
@@ -158,6 +188,29 @@ func (t *tools) listRevisions(ctx context.Context, raw json.RawMessage) (*sdk.Ca
 		summary = fmt.Sprintf("%s has no revisions: none were recorded, or its revisions are off (revisions: true in its collection's or global set's file turns them on).", subject)
 	}
 	out["limit"], out["offset"], out["has_more"] = limit, args.Offset, args.Offset+len(list) < total
+
+	return success(summary, out), nil
+}
+
+func (t *tools) listDeletedEntries(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Collection string `json:"collection"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	if err := requireArg("collection", args.Collection, `"blog"`); err != nil {
+		return nil, err
+	}
+	out, err := t.svc.(DeletedEntryReader).DeletedEntriesJSON(ctx, args.Collection)
+	if err != nil {
+		return nil, revisionFailure(err)
+	}
+	list, _ := out["entries"].([]map[string]any)
+	summary := fmt.Sprintf("%s deleted from %s.", plural(len(list), "entry", "entries"), args.Collection)
+	if len(list) == 0 {
+		summary = fmt.Sprintf("No deleted entries in %s: none were deleted while its revisions were on, or they were restored.", args.Collection)
+	}
 
 	return success(summary, out), nil
 }

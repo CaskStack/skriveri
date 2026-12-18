@@ -28,47 +28,64 @@
 +skriveri.WithExpectedVersion func skriveri.WithExpectedVersion(ctx context.Context, version string) context.Context
 @@ -1470,0 +1487 @@
 +skriveri/content.Submission field Dispatched []string embedded=false "json:\",omitempty\""
-@@ -1613,0 +1631 @@
+@@ -1562,0 +1580,5 @@
++skriveri/mcp.AssetFolderService interface
++skriveri/mcp.AssetFolderService CreateAssetFolderJSON func(ctx context.Context, dir string, name string) (map[string]any, error)
++skriveri/mcp.AssetFolderService DeleteAssetFolderJSON func(ctx context.Context, path string) (map[string]any, error)
++skriveri/mcp.AssetReferenceReader interface
++skriveri/mcp.AssetReferenceReader AssetReferencesJSON func(ctx context.Context, path string) (map[string]any, error)
+@@ -1591,0 +1614,2 @@
++skriveri/mcp.DeletedEntryReader interface
++skriveri/mcp.DeletedEntryReader DeletedEntriesJSON func(ctx context.Context, collection string) (map[string]any, error)
+@@ -1613,0 +1638 @@
 +skriveri/mcp.FormService RedeliverSubmissionJSON func(ctx context.Context, form string, id string) (map[string]any, error)
-@@ -1724,0 +1743,2 @@
+@@ -1724,0 +1750,2 @@
 +skriveri/mcp.TermReader interface
 +skriveri/mcp.TermReader GetTermJSON func(ctx context.Context, taxonomy string, slug string) (map[string]any, error)
-@@ -1748,0 +1769 @@
+@@ -1730,0 +1758 @@
++skriveri/mcp.ToolCreateAssetFolder const untyped string = "create_asset_folder"
+@@ -1732,0 +1761 @@
++skriveri/mcp.ToolDeleteAssetFolder const untyped string = "delete_asset_folder"
+@@ -1748,0 +1778 @@
 +skriveri/mcp.ToolGetTerm const untyped string = "get_term"
-@@ -1767,0 +1789 @@
+@@ -1749,0 +1780 @@
++skriveri/mcp.ToolListAssetReferences const untyped string = "list_asset_references"
+@@ -1751,0 +1783 @@
++skriveri/mcp.ToolListDeletedEntries const untyped string = "list_deleted_entries"
+@@ -1767,0 +1800 @@
 +skriveri/mcp.ToolRedeliverSubmission const untyped string = "redeliver_submission"
-@@ -1793,0 +1816 @@
+@@ -1793,0 +1827 @@
 +skriveri/storage.AssetMetadataVersion func skriveri/storage.AssetMetadataVersion(path string, alt string, caption string) string
-@@ -1802,0 +1826 @@
+@@ -1802,0 +1837 @@
 +skriveri/storage.CheckVersion func skriveri/storage.CheckVersion(ctx context.Context, actual string) error
-@@ -1810,0 +1835,4 @@
+@@ -1810,0 +1846,4 @@
 +skriveri/storage.CopyProgress struct comparable=true
 +skriveri/storage.CopyProgress field Phase string embedded=false ""
 +skriveri/storage.CopyProgress field Entries int embedded=false ""
 +skriveri/storage.CopyProgress field Terms int embedded=false ""
-@@ -1811,0 +1840 @@
+@@ -1811,0 +1851 @@
 +skriveri/storage.CopyWithProgress func skriveri/storage.CopyWithProgress(ctx context.Context, dst skriveri/storage.Store, src skriveri/storage.Store) (skriveri/storage.CopyProgress, error)
-@@ -1822,0 +1852 @@
+@@ -1822,0 +1863 @@
 +skriveri/storage.EntryVersion func skriveri/storage.EntryVersion(e *skriveri/content.Entry) string
-@@ -1827,0 +1858 @@
+@@ -1827,0 +1869 @@
 +skriveri/storage.ErrVersionConflict var skriveri/storage.ErrVersionConflict error
-@@ -1828,0 +1860 @@
+@@ -1828,0 +1871 @@
 +skriveri/storage.ExpectedVersion func skriveri/storage.ExpectedVersion(ctx context.Context) (string, bool)
-@@ -1833,0 +1866 @@
+@@ -1833,0 +1877 @@
 +skriveri/storage.FormVersion func skriveri/storage.FormVersion(f *skriveri/content.Form) string
-@@ -1842,0 +1876,3 @@
+@@ -1842,0 +1887,3 @@
 +skriveri/storage.GlobalVersion func skriveri/storage.GlobalVersion(g *skriveri/content.GlobalValues) string
 +skriveri/storage.LimitedSubmissionRepository interface
 +skriveri/storage.LimitedSubmissionRepository SaveWithinLimit func(ctx context.Context, s *skriveri/content.Submission, since time.Time, limit int) (bool, error)
-@@ -1847,0 +1884 @@
+@@ -1847,0 +1895 @@
 +skriveri/storage.NavigationVersion func skriveri/storage.NavigationVersion(n *skriveri/content.Navigation) string
-@@ -1857,0 +1895 @@
+@@ -1857,0 +1906 @@
 +skriveri/storage.PageTreeVersion func skriveri/storage.PageTreeVersion(t *skriveri/content.PageTree) string
-@@ -1880,0 +1919 @@
+@@ -1880,0 +1930 @@
 +skriveri/storage.SlugTakenError field File string embedded=false ""
-@@ -1907,0 +1947 @@
+@@ -1907,0 +1958 @@
 +skriveri/storage.SubmissionQuery field Unfinalized bool embedded=false ""
-@@ -1929,0 +1970,12 @@
+@@ -1929,0 +1981,12 @@
 +skriveri/storage.TermVersion func skriveri/storage.TermVersion(t *skriveri/content.Term) string
 +skriveri/storage.VersionConflictError struct comparable=true
 +skriveri/storage.VersionConflictError field Expected string embedded=false ""
@@ -81,17 +98,17 @@
 +skriveri/storage.VersionedWrites interface
 +skriveri/storage.VersionedWrites SupportsVersionedWrites func() bool
 +skriveri/storage.WithExpectedVersion func skriveri/storage.WithExpectedVersion(ctx context.Context, version string) context.Context
-@@ -1931,0 +1984 @@
+@@ -1931,0 +1995 @@
 +skriveri/storage.WithoutExpectedVersion func skriveri/storage.WithoutExpectedVersion(ctx context.Context) context.Context
-@@ -1941,0 +1995 @@
+@@ -1941,0 +2006 @@
 +skriveri/storage/database.Entries func (*skriveri/storage/database.Entries).CheckSchema(ctx context.Context) error
-@@ -1955,0 +2010 @@
+@@ -1955,0 +2021 @@
 +skriveri/storage/database.Entries func (*skriveri/storage/database.Entries).SupportsVersionedWrites() bool
-@@ -1960,0 +2016 @@
+@@ -1960,0 +2027 @@
 +skriveri/storage/database.Globals func (*skriveri/storage/database.Globals).SupportsVersionedWrites() bool
-@@ -1987,0 +2044 @@
+@@ -1987,0 +2055 @@
 +skriveri/storage/database.Submissions func (*skriveri/storage/database.Submissions).SaveWithinLimit(ctx context.Context, s *skriveri/content.Submission, since time.Time, limit int) (bool, error)
-@@ -1995,0 +2053 @@
+@@ -1995,0 +2064 @@
 +skriveri/storage/database.Terms func (*skriveri/storage/database.Terms).SupportsVersionedWrites() bool
-@@ -2051,0 +2110 @@
+@@ -2051,0 +2121 @@
 +skriveri/storage/flatfile.Submissions func (*skriveri/storage/flatfile.Submissions).SaveWithinLimit(ctx context.Context, s *skriveri/content.Submission, since time.Time, limit int) (bool, error)

@@ -336,3 +336,17 @@ func plainDate(v any, withTime bool) any {
 
 	return formatDate(t, withTime)
 }
+
+// deletedEntriesJSON is the revisions of deletions that the panel's
+// Deleted entries page, skriveri:entries:deleted, and list_deleted_entries
+// list: each is a revision with its entry's date.
+func deletedEntriesJSON(list []*content.Revision) []map[string]any {
+	out := make([]map[string]any, len(list))
+	for i, rev := range list {
+		item := revisionJSON(rev, revisionTitle(rev, ""))
+		item["date"] = timeOrNull(rev.Date)
+		out[i] = item
+	}
+
+	return out
+}

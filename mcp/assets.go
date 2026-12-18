@@ -18,6 +18,13 @@ const (
 	ToolListAssets  = "list_assets"
 	ToolUploadAsset = "upload_asset"
 	ToolDeleteAsset = "delete_asset"
+	// ToolListAssetReferences is served when the service implements
+	// AssetReferenceReader.
+	ToolListAssetReferences = "list_asset_references"
+	// ToolCreateAssetFolder and ToolDeleteAssetFolder are served when the
+	// service implements AssetFolderService.
+	ToolCreateAssetFolder = "create_asset_folder"
+	ToolDeleteAssetFolder = "delete_asset_folder"
 )
 
 // MaxUploadBytes is the most bytes a file sent to upload_asset may have,
@@ -47,6 +54,37 @@ type AssetService interface {
 	DeleteAssetJSON(ctx context.Context, path string) (map[string]any, error)
 }
 
+// AssetReferenceReader is the optional part of the service layer behind
+// list_asset_references. It is a separate interface so that AssetService,
+// which others implement, gains no method. When the Service given to
+// [NewServer] implements it as well as AssetService, as
+// (*skriveri.CMS).MCPService does, the server has the tool, in read-only
+// mode too.
+type AssetReferenceReader interface {
+	// AssetReferencesJSON lists what names the asset at path, whether or not
+	// the file exists: {path, references: [{kind, site, collection,
+	// collection_title, id, slug, title, field, field_display, edit_url}]},
+	// with the entries, global sets' values (kind "global"), and terms (kind
+	// "term") as in delete_asset's result.
+	AssetReferencesJSON(ctx context.Context, path string) (map[string]any, error)
+}
+
+// AssetFolderService is the optional part of the service layer behind
+// create_asset_folder and delete_asset_folder, served when the Service
+// given to [NewServer] implements it, as (*skriveri.CMS).MCPService does,
+// unless the server is read-only. It is separate so that AssetService
+// gains no method.
+type AssetFolderService interface {
+	// CreateAssetFolderJSON creates a folder in dir ("" for the assets
+	// root) under a safe, free name and returns {folder: {name, path}}. The
+	// parent must exist.
+	CreateAssetFolderJSON(ctx context.Context, dir, name string) (map[string]any, error)
+	// DeleteAssetFolderJSON deletes an empty folder and returns {deleted:
+	// path}. A folder that holds files or folders is a folder_not_empty
+	// error.
+	DeleteAssetFolderJSON(ctx context.Context, path string) (map[string]any, error)
+}
+
 // registerAssets adds the asset tools when the service has them, leaving
 // out those that change assets when readOnly is set.
 func (t *tools) registerAssets(add func(*sdk.Tool, handler), readOnly bool) {
@@ -63,8 +101,40 @@ func (t *tools) registerAssets(add func(*sdk.Tool, handler), readOnly bool) {
 		}),
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no},
 	}, t.listAssets)
+	if _, ok := t.svc.(AssetReferenceReader); ok {
+		add(&sdk.Tool{
+			Name:        ToolListAssetReferences,
+			Title:       "List what uses an asset",
+			Description: "List the entries, global sets, and terms whose assets fields name a path, at any depth, whether or not the file exists: each has kind (entry, global, or term), collection (the set's handle for a global, the taxonomy for a term), id, slug, title, field (the field's path in its blueprint), and site. Use it before delete_asset or move_asset to know what a change touches.",
+			InputSchema: objectSchema(map[string]any{
+				"path": prop("string", "The asset's path, relative to the assets root, such as \"images/cover.jpg\"."),
+			}, "path"),
+			Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no},
+		}, t.listAssetReferences)
+	}
 	if readOnly {
 		return
+	}
+	if _, ok := t.svc.(AssetFolderService); ok {
+		add(&sdk.Tool{
+			Name:        ToolCreateAssetFolder,
+			Title:       "Create an asset folder",
+			Description: "Create an empty folder in the assets and return it. The name is made safe as an uploaded file's is, and a name that is taken gets -2, -3, and so on, so use the returned path. A missing parent folder is created too. upload_asset creates its folder by itself, so you need this only for an empty one.",
+			InputSchema: objectSchema(map[string]any{
+				"dir":  prop("string", "The folder to create it in, relative to the assets root; the root when omitted."),
+				"name": prop("string", "The new folder's name, such as \"2024\". It is a single name, not a path."),
+			}, "name"),
+			Annotations: &sdk.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no},
+		}, t.createAssetFolder)
+		add(&sdk.Tool{
+			Name:        ToolDeleteAssetFolder,
+			Title:       "Delete an asset folder",
+			Description: "Delete an empty folder from the assets. A folder that holds files or folders fails with folder_not_empty: list_assets shows what is in it, and delete_asset removes files. The assets root can't be deleted.",
+			InputSchema: objectSchema(map[string]any{
+				"path": prop("string", "The folder's path, relative to the assets root, such as \"images/2024\"."),
+			}, "path"),
+			Annotations: &sdk.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &no},
+		}, t.deleteAssetFolder)
 	}
 	t.registerAssetEdits(add)
 	add(&sdk.Tool{
@@ -108,6 +178,63 @@ func (t *tools) listAssets(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 	}
 
 	return success(fmt.Sprintf("%s holds %s and %s.", strings.ToUpper(where[:1])+where[1:], plural(len(folders), "folder", "folders"), plural(len(assets), "file", "files")), out), nil
+}
+
+func (t *tools) listAssetReferences(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Path string `json:"path"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	if err := requireArg("path", args.Path, `"images/cover.jpg"`); err != nil {
+		return nil, err
+	}
+	out, err := t.svc.(AssetReferenceReader).AssetReferencesJSON(ctx, args.Path)
+	if err != nil {
+		return nil, err
+	}
+	refs, _ := out["references"].([]map[string]any)
+
+	return success(fmt.Sprintf("%s name %s.", plural(len(refs), "document", "documents"), args.Path), out), nil
+}
+
+func (t *tools) createAssetFolder(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Dir  string `json:"dir"`
+		Name string `json:"name"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	if err := requireArg("name", args.Name, `"2024"`); err != nil {
+		return nil, err
+	}
+	out, err := t.svc.(AssetFolderService).CreateAssetFolderJSON(ctx, args.Dir, args.Name)
+	if err != nil {
+		return nil, err
+	}
+	folder, _ := out["folder"].(map[string]any)
+
+	return success(fmt.Sprintf("Created the folder %v.", folder["path"]), out), nil
+}
+
+func (t *tools) deleteAssetFolder(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
+	var args struct {
+		Path string `json:"path"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	if err := requireArg("path", args.Path, `"images/2024"`); err != nil {
+		return nil, err
+	}
+	out, err := t.svc.(AssetFolderService).DeleteAssetFolderJSON(ctx, args.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	return success(fmt.Sprintf("Deleted the folder %s.", args.Path), out), nil
 }
 
 func (t *tools) uploadAsset(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {

@@ -44,6 +44,12 @@ Six more records, all additive, for a total of 2,137. Existing repository interf
 - The root package adds `AssetVersion`, the version of an asset's metadata for `WithExpectedVersion`, and `TermSummary.Version`.
 - Storage adds `NavigationVersion`, `PageTreeVersion`, `FormVersion` and `AssetMetadataVersion`, the fingerprints the service layer checks under its lock. See [agents](../../docs/agents.md).
 
+## Deleted entries, asset references and asset folders over MCP
+
+Eleven more records, all additive, for a total of 2,148. Existing service interfaces keep their method sets.
+
+- The MCP package adds `ToolListDeletedEntries`, `ToolListAssetReferences`, `ToolCreateAssetFolder` and `ToolDeleteAssetFolder`, and the optional interfaces `DeletedEntryReader`, `AssetReferenceReader` and `AssetFolderService`. The server offers each tool only when the service implements its interface, so a custom `RevisionService` or `AssetService` needs no change; add the methods to expose the tools.
+
 ## Reviewing a change
 
 Run `go run scripts/compat-go/snapshot.go /tmp/candidate.sha256 > /tmp/candidate.api` to inspect the candidate. For a new comparison, build the same executable with `go build -o /tmp/snapshot scripts/compat-go/snapshot.go`, run it in the baseline module with a separate digest path and capture stdout. Review `diff -U0 -L v0.12.0 -L candidate /tmp/baseline.api /tmp/candidate.api` before changing the candidate digest and difference together. Preserve the v0.12.0 digest. Document changes and migration steps during review.
