@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"sync"
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/internal/sharedcache"
@@ -58,13 +59,6 @@ func (c *CMS) AssetVariant(ctx context.Context, p string, width, height int) (st
 		return "", invalid("choose a JPEG or PNG file")
 	}
 
-	// Bound concurrent memory use per application and avoid duplicate work
-	// when multiple requests hit a cold cache.
-	c.imageMu.Lock()
-	defer c.imageMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
 	disk, err := c.readyDisk(ctx, false)
 	if err != nil {
 		return "", err
@@ -110,6 +104,20 @@ func (c *CMS) AssetVariant(ctx context.Context, p string, width, height int) (st
 		return disk.URL(ctx, key)
 	}
 
+	// Only the decode, resize, and encode below are limited: they hold the
+	// large buffers. Requests for a variant that exists never wait here,
+	// and requests for the same cold variant share one transform.
+	release, err := c.beginVariant(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	if ok, err := disk.Exists(ctx, key); err != nil {
+		return "", err
+	} else if ok {
+		return disk.URL(ctx, key)
+	}
+
 	src, err := decode(bytes.NewReader(data))
 	if err != nil {
 		return "", invalid("the image data could not be decoded")
@@ -135,6 +143,64 @@ func (c *CMS) AssetVariant(ctx context.Context, p string, width, height int) (st
 		return "", err
 	}
 	return disk.URL(ctx, key)
+}
+
+// maxImageTransforms is how many variants one CMS decodes at once.
+const maxImageTransforms = 2
+
+// imageFlight is a variant being made. Its mutex makes requests for the
+// same key wait for one another; refs counts those holding or waiting.
+type imageFlight struct {
+	sync.Mutex
+	refs int
+}
+
+// beginVariant waits for the right to make the variant stored at key: no
+// other request is making it and fewer than maxImageTransforms variants are
+// being made. The returned function gives the right back. It stops waiting
+// when ctx ends.
+func (c *CMS) beginVariant(ctx context.Context, key string) (func(), error) {
+	c.imageOnce.Do(func() { c.imageSlots = make(chan struct{}, maxImageTransforms) })
+	c.imageMu.Lock()
+	if c.imageFlights == nil {
+		c.imageFlights = map[string]*imageFlight{}
+	}
+	f := c.imageFlights[key]
+	if f == nil {
+		f = &imageFlight{}
+		c.imageFlights[key] = f
+	}
+	f.refs++
+	c.imageMu.Unlock()
+	leave := func() {
+		c.imageMu.Lock()
+		if f.refs--; f.refs == 0 {
+			delete(c.imageFlights, key)
+		}
+		c.imageMu.Unlock()
+	}
+
+	// Take the key's lock first, so waiters for one key never hold slots.
+	locked := make(chan struct{})
+	go func() { f.Lock(); close(locked) }()
+	select {
+	case <-locked:
+	case <-ctx.Done():
+		go func() { <-locked; f.Unlock(); leave() }()
+		return nil, ctx.Err()
+	}
+	select {
+	case c.imageSlots <- struct{}{}:
+	case <-ctx.Done():
+		f.Unlock()
+		leave()
+		return nil, ctx.Err()
+	}
+	return func() {
+		<-c.imageSlots
+		f.Unlock()
+		leave()
+	}, nil
 }
 
 func variantSize(sw, sh, w, h int) (int, int) {

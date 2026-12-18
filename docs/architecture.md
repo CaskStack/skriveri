@@ -563,7 +563,7 @@ A collection opts in with `tree: true`. The tree orders entry IDs for one collec
 
 `SetAssetMetadata` writes shared alt text and captions under `asset-metadata/` in the content directory for both drivers. The file name is the SHA-256 digest of the asset path. `MoveAsset` checks permissions across sites before copying the file and rewriting typed references. It checks for remaining references before removing the source. Recovery is best effort across the disk and store. See [the public beta guide](public-beta.md) for backups and recovery.
 
-`AssetThumbnail` delegates to `AssetVariant`. The service serializes transforms per CMS, limits input bytes and dimensions before full decoding, and keys variants by source digest, output dimensions, format and encoder version. Live previews return the original URL and bypass the shared cache.
+`AssetThumbnail` delegates to `AssetVariant`. The service checks the cache before it transforms: only the decode, resize, and encode of a cold variant are limited (two at once per CMS, one per variant, and they stop waiting when the request's context ends), so cache hits never wait. It limits input bytes and dimensions before full decoding, and keys variants by source digest, output dimensions, format and encoder version. Live previews return the original URL and bypass the shared cache.
 
 ## Blueprint sources and reusable fieldsets
 

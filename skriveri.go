@@ -289,8 +289,15 @@ type CMS struct {
 	// assetMu serialises the asset changes that choose a free name or
 	// check a folder, so two uploads in one process never pick one name.
 	assetMu sync.Mutex
-	// imageMu limits the memory used by concurrent image transforms.
-	imageMu sync.Mutex
+	// imageOnce, imageSlots, and imageMu limit the memory used by
+	// concurrent image transforms: imageSlots has one token per transform
+	// allowed at once, and imageFlights has the variants being made, so a
+	// cold variant is made once while other requests wait for it. Reads and
+	// cache hits take neither.
+	imageOnce    sync.Once
+	imageSlots   chan struct{}
+	imageMu      sync.Mutex
+	imageFlights map[string]*imageFlight
 
 	// structureMu serializes catalog version checks and configuration writes.
 	structureMu sync.Mutex

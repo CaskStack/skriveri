@@ -193,3 +193,17 @@ func PreviewIndex(ctx context.Context, owner string) ([]string, error) {
 
 // MarkPreview marks res as markPreview marks a response a preview changed.
 func MarkPreview(res *web.Response) { markPreview(res) }
+
+// HoldImageTransforms takes every image transform slot of c until the
+// returned function runs, as a long cold render would.
+func HoldImageTransforms(c *CMS) func() {
+	c.imageOnce.Do(func() { c.imageSlots = make(chan struct{}, maxImageTransforms) })
+	for range cap(c.imageSlots) {
+		c.imageSlots <- struct{}{}
+	}
+	return func() {
+		for range cap(c.imageSlots) {
+			<-c.imageSlots
+		}
+	}
+}
