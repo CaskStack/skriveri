@@ -892,3 +892,40 @@ func TestSaveDoesNotReplaceAnUnreadableFile(t *testing.T) {
 		t.Errorf("fine.md was moved: %v", err)
 	}
 }
+
+func TestWithoutBackfillLeavesFilesAlone(t *testing.T) {
+	dir := t.TempDir()
+	open(t, dir) // Write the configuration.
+	path := filepath.Join(dir, "collections", "blog", "by-hand.md")
+	handWritten := "---\ntitle: Written by hand\n---\n\nHello.\n"
+	write(t, path, handWritten)
+	mtime := time.Date(2023, 7, 8, 9, 10, 11, 0, time.UTC)
+	os.Chtimes(path, mtime, mtime)
+
+	s, err := flatfile.Open(dir, flatfile.WithoutWatching(), flatfile.WithoutBackfill())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if got := read(t, path); got != handWritten {
+		t.Fatalf("a store without backfill rewrote the file:\n%s", got)
+	}
+	e, err := s.Entries().FindBySlug(t.Context(), "blog", "by-hand")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !content.ValidID(e.ID) || !e.CreatedAt.Equal(mtime) || e.Data["title"] != "Written by hand" {
+		t.Errorf("entry = %+v", e)
+	}
+	// The in-memory ID is stable across reloads, so an agent can cite it.
+	if err := s.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.Entries().Find(t.Context(), e.ID)
+	if err != nil || again.Slug != "by-hand" {
+		t.Errorf("ID changed on reload: %v", err)
+	}
+	if got := read(t, path); got != handWritten {
+		t.Errorf("reload rewrote the file:\n%s", got)
+	}
+}

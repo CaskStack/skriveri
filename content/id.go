@@ -1,7 +1,10 @@
 package content
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"regexp"
+	"time"
 
 	"github.com/oklog/ulid/v2"
 )
@@ -10,6 +13,18 @@ import (
 // upper-case form. IDs created by one process sort in creation order.
 func NewID() string {
 	return ulid.Make().String()
+}
+
+// StableID returns an entry ID derived from a time and a seed, the same for
+// the same pair: a ULID whose time part is t and whose random part is a hash
+// of seed. It is for IDs that are held in memory and not written anywhere.
+func StableID(t time.Time, seed string) string {
+	sum := sha256.Sum256([]byte(seed))
+	ms := uint64(0)
+	if t.UnixMilli() > 0 {
+		ms = uint64(t.UnixMilli())
+	}
+	return ulid.MustNew(ms, bytes.NewReader(sum[:10])).String()
 }
 
 // ValidID reports whether id is a ULID in canonical (upper-case) form.

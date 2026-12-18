@@ -190,6 +190,11 @@ func (cmd *mcpCommand) Run(ctx context.Context, con *console.Console) error {
 	logger := slog.New(slog.NewTextHandler(con.Stderr(), &slog.HandlerOptions{Level: level}))
 	cfg := cmd.cms.cfg
 	cfg.MCPReadOnly = cfg.MCPReadOnly || cmd.readOnly
+	if cfg.MCPReadOnly {
+		// This process only reads, so loading must not write either: files
+		// lacking an id or timestamps stay as they are on disk.
+		cmd.cms.openReadOnly()
+	}
 	con.Verbose("Serving the Skriveri MCP server on standard input and output.")
 	if p := cmd.cms.missingContent(); p != nil {
 		// A server started from the wrong directory would otherwise answer

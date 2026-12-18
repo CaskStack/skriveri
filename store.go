@@ -52,6 +52,9 @@ func (c *CMS) Store() (storage.Store, error) {
 	if !c.cfg.Watch {
 		opts = append(opts, flatfile.WithoutWatching())
 	}
+	if c.readOnlyStore {
+		opts = append(opts, flatfile.WithoutBackfill())
+	}
 	if c.cfg.Driver == DriverDatabase {
 		files, err := flatfile.Open(c.cfg.ContentPath, append(opts, flatfile.WithoutEntries())...)
 		if err != nil {
@@ -75,6 +78,24 @@ func (c *CMS) Store() (storage.Store, error) {
 	c.store, c.reporter, c.ownsStore = s, s, true
 
 	return c.store, nil
+}
+
+// openReadOnly makes the flat-file store this CMS opens leave content files
+// as they are when it loads them (see flatfile.WithoutBackfill). A store
+// already open is closed, so the next Store call opens it again that way.
+func (c *CMS) openReadOnly() {
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+	if c.readOnlyStore {
+		return
+	}
+	c.readOnlyStore = true
+	if c.store != nil && c.cfg.Store == nil {
+		if c.ownsStore {
+			_ = c.store.Close()
+		}
+		c.store, c.reporter, c.ownsStore = nil, nil, false
+	}
 }
 
 // resetStore closes and forgets an opened store that next no longer

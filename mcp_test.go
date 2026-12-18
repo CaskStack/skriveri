@@ -370,3 +370,34 @@ func TestTheMCPRouteIsRateLimited(t *testing.T) {
 	rpc(s.Client, "wrong-token-is-counted-too-0123456789", initialize).AssertUnauthorized()
 	rpc(s.Client, mcpToken, initialize).AssertStatus(http.StatusTooManyRequests)
 }
+
+// A read-only server loads content without writing to it, so a file that
+// lacks an id is left as it is; a server that may write assigns the id.
+func TestAReadOnlyMCPCommandLeavesContentFilesAlone(t *testing.T) {
+	t.Parallel()
+	const file = "---\ntitle: By hand\n---\n\nHello.\n"
+	for _, tc := range []struct {
+		flags    string
+		rewrites bool
+	}{{"skriveri:mcp --read-only", false}, {"skriveri:mcp", true}} {
+		t.Run(tc.flags, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			path := filepath.Join(s.dir, "collections", "blog", "by-hand.md")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s.Command(tc.flags).AssertSuccessful()
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rewritten := string(got) != file; rewritten != tc.rewrites {
+				t.Errorf("file rewritten = %v, want %v:\n%s", rewritten, tc.rewrites, got)
+			}
+		})
+	}
+}
