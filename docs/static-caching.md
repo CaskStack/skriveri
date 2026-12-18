@@ -59,7 +59,7 @@ return next(r.WithContext(skriveri.WithoutStaticCache(r)))
 
 ## What can be reused
 
-Only anonymous GET requests for complete, successful HTML views qualify. The cache separates scheme, host including port, site, route, escaped path, language header, pagination and lifetime. Only an empty query or a single canonical positive `page` number is eligible. Arbitrary filters, every preview parameter, signed-in requests, cookies, authorization headers, Inertia, conditional requests and range requests bypass it.
+Only anonymous GET requests for complete, successful HTML views qualify. The cache separates scheme, host including port, site, route, escaped path, normalized `Accept-Language` header (spelling and order of equivalent values do not matter), pagination and lifetime. Only an empty query or a single canonical positive `page` number is eligible. Arbitrary filters, every preview parameter, signed-in requests, cookies, authorization headers, Inertia, conditional requests and range requests bypass it.
 
 Skriveri skips form and submission helpers, forms, session tokens, CSP nonces, errors, redirects and public-file fallbacks. Keep any page with visitor-specific data, custom access checks, signed links, location-based prices or per-request scripts outside the cache. Treat the route option as a promise that the HTML can be shared.
 
