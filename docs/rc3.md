@@ -47,7 +47,7 @@ On Linux, macOS and the BSDs, the next writer takes over a working-copy lock who
 
 ### Content values refuse NUL on every driver
 
-A string at any depth, and a map key, in an entry's or global set's field values, a form submission, or a term's title may not hold U+0000. Every driver refuses one with `nul_character`, naming the field, because PostgreSQL stores neither `text` nor `jsonb` with that character. Before, SQLite and flat files accepted such a value and PostgreSQL refused the save.
+A string at any depth, and a map key, in an entry's or global set's field values, a term's title or field values, or a form submission may not hold U+0000. Every driver refuses one with `nul_character`, naming the field, because PostgreSQL stores neither `text` nor `jsonb` with that character. Before, SQLite and flat files accepted such a value and PostgreSQL refused the save. A form definition is not checked on save.
 
 A revision drops U+0000 from its actor and message, and cuts its actor's ID and name to 255 characters, the width of the database columns. A saved change therefore never loses its revision because of them.
 
@@ -162,7 +162,12 @@ go build -o site .
 5. For an existing starter, port [`models/user.go`](../starter/models/user.go) and the starter's `go.mod`. Updating the Go module alone leaves copied starter code unchanged.
 6. Update any script or host page that calls the panel's `PUT` endpoints for menus, page trees or terms to send the page's `live_version` as `version`. Without it the save is a `version_conflict`.
 7. Review editor permissions on collections with a page tree. An editor who moves published pages under drafts now needs publish permission.
-8. Search the content and form files for NUL bytes (U+0000) and remove them. A save of an entry, form or term whose value still holds one is refused with `nul_character` until it is removed.
+8. Find NUL bytes (U+0000) in stored content and remove them. The upgrade does not change stored values, so one that is already there stays until it is edited. Saving an entry, global set or term that holds one is refused with `nul_character` until every such value is removed, and a submission already stored is not saved again, so it keeps its NUL.
+   - **Flat files, and the content directory on either driver** (`SKRIVERI_CONTENT_PATH`). A raw NUL byte: `find content -type f -exec perl -0777 -ne 'print "$ARGV\n" if /\0/' {} \;`. The escape Skriveri writes for one in a double-quoted YAML value, `\0`: `grep -rl -- '\\0' content`. The second also matches a literal backslash before a zero, so check each match. With the database driver the content directory holds only the collection, blueprint, form and global set definitions, so the values are searched in the tables below.
+   - **Database storage** (SQLite). The JSON columns hold a NUL as the six characters `\u0000`, so run `select id from skriveri_entries where data like '%\u0000%';`, and the same query on the `data` column of `skriveri_globals`, `skriveri_terms` and `skriveri_submissions`. A term's title is a text column: `select taxonomy, slug from skriveri_terms where instr(cast(title as blob), x'00') > 0;`. The `like` also matches a literal backslash before `u0000`, so check each row. PostgreSQL cannot store one, so it has none. These queries are for SQLite; check MySQL and MariaDB with a row you know before you rely on them.
+   - **Submissions** in the files under `SKRIVERI_SUBMISSIONS_PATH` are searched the same way as the content files. Delete a submission that holds one with `./site skriveri:submission:delete <form> <id>`, after keeping what you need.
+   - **Revisions** keep the values they recorded. The upgrade does not change them and no save refuses them.
+   - Remove the character from each value found, in the panel or with `update_entry`, `update_global` or `save_term`. A save is refused until no NUL is left in that entry, global set or term.
 9. Run `./site skriveri:doctor --json` and resolve reported problems. Restart with the new binary and repeat the checks below. To roll back, stop all writers, restore the matching binary, files and database backup, and reconcile later edits before resuming.
 
 Third-party code should review the [additive Go changes](../scripts/compat-go/README.md) and the [client differences](../scripts/compat-wire/README.md):
