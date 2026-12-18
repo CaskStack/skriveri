@@ -27,3 +27,11 @@ it('escapes pasted text instead of creating markup', () => {
     expect(source).not.toContain('<img>');
     expect(parseVisual(source)?.eq(doc)).toBe(true);
 });
+
+it.each(['**Note:**text', '**日本語。**次', '*“Quote”*word'])('leaves emphasis the site renders literally in the source editor: %s', source => {
+    expect(parseVisual(source)).toBeNull();
+});
+
+it.each(['**Note:** text', '(**Note**)', '**日本語。** 次', '*“Quote”* word', 'a **b** c'])('still parses emphasis the site renders: %s', source => {
+    expect(serialize(parseVisual(source)!)).toBe(source);
+});

@@ -13,6 +13,11 @@ const { nodes, marks } = schema;
 const bold = toggleMark(marks.strong);
 const italic = toggleMark(marks.em);
 const liftItem = liftListItem(nodes.item);
+const toParagraph = setBlockType(nodes.paragraph);
+// Enter on an empty heading or quote leaves it; elsewhere it splits the block.
+export const exitEmptyBlock: Command = (state, dispatch, view) =>
+    state.selection.empty && state.selection.$from.parent.content.size === 0 && toParagraph(state, dispatch, view);
+export const enter = chainCommands(splitListItem(nodes.item), liftItem, exitEmptyBlock);
 const tools: [string, Command][] = [
     ['Bold', bold], ['Italic', italic],
     ['Paragraph', chainCommands(liftItem, setBlockType(nodes.paragraph))],
@@ -56,7 +61,7 @@ export function VisualEditor({ label, value, limit, onApply, onClose }: Props) {
                 state: EditorState.create({ doc, plugins: [
                     history(),
                     keymap({ 'Mod-b': bold, 'Mod-i': italic, 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo,
-                        Enter: chainCommands(splitListItem(nodes.item), liftItem, setBlockType(nodes.paragraph)) }),
+                        Enter: enter }),
                     keymap(baseKeymap),
                 ] }),
                 attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label,
