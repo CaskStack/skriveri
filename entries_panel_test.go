@@ -396,6 +396,41 @@ func TestIntegersAreReadExactly(t *testing.T) {
 	})
 }
 
+// A browser holds integers as float64, so a save of an unrelated field
+// sends a stored integer above 2^53 rounded. The stored value stays; an
+// integer that was really changed is saved as sent.
+func TestASaveKeepsAnIntegerTheBrowserRounded(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		e := s.save(t, &content.Entry{Collection: "blog", Slug: "big", Data: map[string]any{"title": "Big", "views": int64(9007199254740993)}})
+		edit := "/cp/collections/blog/" + e.ID
+		put := func(views any) {
+			t.Helper()
+			page := asInertia(s.Client).Get(edit).AssertOK()
+			data := map[string]any{"title": "Changed " + fmt.Sprint(views), "views": views}
+			asInertia(s.Client).WithoutRedirects().From(edit).
+				PutBody(edit, "application/json", jsonBody(t, versioned(page.Prop[string]("live_version"), payload(e.Slug, "draft", nil, data)))).
+				AssertRedirect(edit)
+		}
+
+		// 2^53 + 1 as the browser sends it back: 2^53.
+		put(float64(9007199254740992))
+		got, err := s.cms.Entry(s.ctx(), e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Data["views"] != int64(9007199254740993) {
+			t.Fatalf("views = %#v, want the stored 9007199254740993", got.Data["views"])
+		}
+
+		put(float64(5))
+		if got, _ = s.cms.Entry(s.ctx(), e.ID); got.Data["views"] != int64(5) {
+			t.Fatalf("an edited views = %#v, want 5", got.Data["views"])
+		}
+	})
+}
+
 // callTool calls an MCP tool on the site's own server, as an agent would.
 func callTool(t *testing.T, s *site, name string, args map[string]any) *sdk.CallToolResult {
 	t.Helper()

@@ -408,6 +408,7 @@ func (c *CMS) save(r *web.Request, e *content.Entry) *web.Response {
 	if res != nil {
 		return res
 	}
+	keepStoredIntegers(p.Data, e.Data)
 	if dateErr := p.apply(e); dateErr != nil {
 		// Report the date with everything else that is wrong.
 		return c.saveFailure(r, e, c.ValidateEntry(r, e, *dateErr))

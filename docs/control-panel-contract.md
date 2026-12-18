@@ -75,7 +75,7 @@ A problem's `path` is relative to the application's base path when the file is i
 
 Field values in `Entry.data` (compound values: see [Structured fields](#structured-fields)): text, textarea, markdown, email, slug are strings; toggle is a boolean; integer is a number; date is a `YYYY-MM-DD` or RFC 3339 string; select is a string (or string array when `multiple`); entries is an array of entry IDs; assets is an array of paths; terms is an array of term slugs; form is a form's handle (a string, `""` for none).
 
-Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit integers), but the browser holds a number exactly only up to 2^53 (`Number.MAX_SAFE_INTEGER`), so a larger integer is not preserved by a round trip through the panel.
+Integers are JSON numbers. The backend reads and writes them exactly (as 64-bit integers), but the browser holds a number exactly only up to 2^53 (`Number.MAX_SAFE_INTEGER`), so the panel reads a larger integer rounded. A save does not lose the stored value: when a number the panel sends is not the stored integer but is exactly what the browser would have rounded it to (the stored integer as a float64), the backend keeps the stored integer, in entries, global sets, and terms, at any depth where the sent and stored values have the same shape (maps by key, lists by position). The panel cannot edit such an integer to another value that rounds the same, and a list row moved to another position is not matched; it is saved as sent.
 
 ## Field config
 

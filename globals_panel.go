@@ -123,6 +123,7 @@ func (c *CMS) globalsUpdate(r *web.Request) *web.Response {
 	if err := dec.Decode(p); err != nil {
 		return web.Abortf(http.StatusBadRequest, `The request body must be a JSON object such as {"data": {"site_name": "My site"}}: %v`, err)
 	}
+	keepStoredIntegers(p.Data, g.Data)
 	if _, err := c.SaveGlobal(WithExpectedVersion(c.panelChange(r, p.Message), p.Version), g.Set.Handle, p.Data); err != nil {
 		return c.globalSaveFailure(r, g, p.Data, err)
 	}
