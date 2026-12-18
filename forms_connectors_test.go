@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/queuetest"
 
 	"github.com/caskstack/skriveri"
@@ -197,4 +198,46 @@ func TestADeliveryJobSurvivesTheQueuesJSON(t *testing.T) {
 	if d.Submission.CreatedAt.IsZero() || d.Submission.CreatedAt.After(time.Now().Add(time.Hour)) {
 		t.Errorf("created = %v", d.Submission.CreatedAt)
 	}
+}
+
+func TestAQueuedDeliveryOfADeletedOrSpamSubmissionIsSkipped(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newFormSite(t, driver, formOptions{})
+		queued := queuetest.New(s.Client)
+		for range 3 {
+			s.submit(t, validContact())
+		}
+		jobs := queued.Pushed[skriveri.FormDeliveryJob]()
+		if len(jobs) != 3 || !jobs[0].Job.Stored {
+			t.Fatalf("jobs = %+v", jobs)
+		}
+
+		spam, deleted, early := jobs[0].Job, jobs[1].Job, jobs[2].Job
+		if _, err := s.cms.MarkSubmission(s.ctx(), "contact", spam.Submission.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		s.Attempt(spam).AssertSucceeded()
+		if n := len(s.fake.deliveries()); n != 0 {
+			t.Fatalf("%d deliveries of a submission marked as spam", n)
+		}
+
+		if err := s.cms.DeleteSubmission(s.ctx(), "contact", deleted.Submission.ID); err != nil {
+			t.Fatal(err)
+		}
+		s.Attempt(deleted).AssertSucceeded()
+		if n := len(s.fake.deliveries()); n != 0 {
+			t.Fatalf("%d deliveries of a deleted submission", n)
+		}
+
+		// A job queued before jobs said whether the form stores delivers
+		// what it carries.
+		if err := s.cms.DeleteSubmission(s.ctx(), "contact", early.Submission.ID); err != nil {
+			t.Fatal(err)
+		}
+		early.Stored = false
+		s.Attempt(early).AssertSucceeded()
+		if n := len(s.fake.deliveries()); n != 1 {
+			t.Fatalf("%d deliveries of a job queued without Stored", n)
+		}
+	})
 }
