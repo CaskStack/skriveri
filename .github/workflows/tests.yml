@@ -201,10 +201,10 @@ jobs:
         run: go work init . ..
       - run: go vet ./...
       - run: go test -race ./...
-      - name: Verify fresh installation and upgrades from v0.3.1, v0.12.0 and v0.13.0
+      - name: Verify fresh installation and upgrades from v0.3.1, v0.12.0, v0.13.0, v1.0.0-rc.1 and v1.0.0-rc.2
         run: |
           go build -o "$RUNNER_TEMP/candidate" .
-          for mode in fresh v0.3.1 v0.12.0 v0.13.0; do
+          for mode in fresh v0.3.1 v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2; do
             cp -R . "$RUNNER_TEMP/$mode"
             (
               cd "$RUNNER_TEMP/$mode"
