@@ -16,7 +16,7 @@ Use this reference when updating a Laravel Go application or maintaining an inte
 | --- | --- |
 | Go module | `github.com/caskstack/skriveri` using lowercase imports, including all subpackages |
 | Toolchain | Go 1.27.1 or later in the 1.27 line. Use 1.27.5 or a later patched 1.27 release for deployment. The 1.27.1 job only checks source compatibility. Exclude 1.27.0 because database queries can hang on close. |
-| Host | `go.laravel.com v0.2.0` as pinned in [go.mod](../go.mod). Retest registration, middleware, migrations, sessions, templates and console commands before changing that dependency. |
+| Host | `go.laravel.com v0.4.0` as pinned in [go.mod](../go.mod). Retest registration, middleware, migrations, sessions, templates and console commands before changing that dependency. |
 | Storage | Flat files with one writer, or the database driver with SQLite, PostgreSQL 16, MySQL 8.0 or MariaDB 10.11. See the [test workflow](../.github/workflows/tests.yml). |
 
 The Go directive alone does not enforce the patch floor. From the application module, record the actual versions in the environment you deploy. An active workspace or a replacement can select different code.

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -24,6 +25,12 @@ type user struct {
 	Name    string
 	IsAdmin bool
 }
+
+// AuthIdentifier, AuthPassword, and AuthRememberToken make user an
+// auth.Authenticatable, as the framework requires of a user type.
+func (u user) AuthIdentifier() string    { return strconv.FormatInt(u.ID, 10) }
+func (u user) AuthPassword() string      { return "" }
+func (u user) AuthRememberToken() string { return "" }
 
 // admins allows users whose IsAdmin is set.
 func admins(cfg *skriveri.Config) {

@@ -498,7 +498,7 @@ A failed request answers a JSON error. The first four are shaped `{ message: str
 | 422 | none | The body is invalid; `errors` is keyed `slug`, `status`, `date`, `collection`, or `id` | See below. |
 | 400 | none | The body isn't a JSON object | A bug in the client. |
 
-The `422` with `errors` is for the entry's own attributes, worded as a save words them (`slug`: "Use lowercase letters, digits, and single hyphens, such as my-first-post."; `status`: "Choose Draft or Published."; `date`: "Enter a valid date."). A slug the form hasn't got right yet is usual while typing: keep the last good preview showing and show the message under the slug field as a save would, or quietly skip. When there is no slug and the title has no letters or digits, `slug` says the preview needs a slug or a title. A `date` that can't be read is reported alone. `collection` or `id` (an update that names another collection or entry than the preview's) means the client mixed up tokens: start a new preview. `409` is never used: a taken slug is not an error in a preview. Other statuses come from the framework before the handler runs, as for the other JSON endpoints: `401` or `403` from the gate, `413` for a body over the limit, `419` for a CSRF mismatch.
+The `422` with `errors` is for the entry's own attributes, worded as a save words them (`slug`: "Use lowercase letters, digits, and single hyphens, such as my-first-post."; `status`: "Choose Draft or Published."; `date`: "Enter a valid date."). A slug the form hasn't got right yet is usual while typing: keep the last good preview showing and show the message under the slug field as a save would, or quietly skip. When there is no slug and the title has no letters or digits, `slug` says the preview needs a slug or a title. A `date` that can't be read is reported alone. `collection` or `id` (an update that names another collection or entry than the preview's) means the client mixed up tokens: start a new preview. `409` is never used: a taken slug is not an error in a preview. Other statuses come from the framework before the handler runs, as for the other JSON endpoints: `401` or `403` from the gate, `413` for a body over the limit, `403` with an `X-CSRF-Error: token-mismatch` header for a CSRF mismatch.
 
 ### What the client does
 
@@ -760,7 +760,7 @@ await fetch(`${path}/assets/folders`, {
 await fetch(`${path}/assets?path=${encodeURIComponent(p)}`, { method: 'DELETE', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf() } })
 ```
 
-`path` is the shared prop `skriveri.path`. A `419` means the token didn't match (the session expired, or the user signed in or out in another tab): reload the page.
+`path` is the shared prop `skriveri.path`. A `403` with the header `X-CSRF-Error: token-mismatch` means the token didn't match (the session expired, or the user signed in or out in another tab): reload the page.
 
 ### Errors
 
@@ -798,7 +798,7 @@ An upload reports every failing file at once, keyed by its index in `files[]`, a
 { "message": "The folder \"images\" isn't empty. Delete or move what's in it first.", "code": "folder_not_empty" }
 ```
 
-Requests the framework refuses before Skriveri's handler runs come back as `{ "message": string }` with no `code`: `413` when the whole request is over the upload route's limit (more than `max_files × max_bytes`, or more files than `max_files`), `419` for a CSRF mismatch, and the gate's `401`/`403` (see Sign-in in architecture.md). Treat a `413` without a code as "too large", and check `max_bytes` and `max_files` before sending to avoid it.
+Requests the framework refuses before Skriveri's handler runs come back as `{ "message": string }` with no `code`: `413` when the whole request is over the upload route's limit (more than `max_files × max_bytes`, or more files than `max_files`), a `403` with an `X-CSRF-Error: token-mismatch` header for a CSRF mismatch, and the gate's `401`/`403` (see Sign-in in architecture.md). Treat a `413` without a code as "too large", and check `max_bytes` and `max_files` before sending to avoid it.
 
 ### Shared prop
 
@@ -996,7 +996,7 @@ All paths are under the panel's path. Names are `skriveri.` + the name below. `{
 | `GET /forms/{form}/settings` | `forms.settings` | `Forms/Settings` |
 | `PUT /forms/{form}/settings` | `forms.settings.update` | redirect back |
 
-The bulk and export endpoints are registered as JSON routes (the framework's own refusals there, such as `419`, come back as `{ "message": string }`); send the headers and CSRF token described under [Calling the JSON endpoints](#calling-the-json-endpoints-csrf-and-headers). Everything else is an Inertia page or an Inertia visit: send the body of a `POST`, `PUT`, or `DELETE` as JSON with `Content-Type: application/json` through the Inertia router (`router.post(url, data)`); a successful change redirects (`303`) back to the page it was sent from, with a `success` flash, and a failure redirects back with `errors` (see Errors). "Back" is the page the request came from (`Referer`); a request with no referrer goes to the form's submissions page (fake submissions, marking as spam), the builder, the connector, or the settings page, as the route's page.
+The bulk and export endpoints are registered as JSON routes (the framework's own refusals there, such as a CSRF mismatch's `403`, come back as `{ "message": string }`); send the headers and CSRF token described under [Calling the JSON endpoints](#calling-the-json-endpoints-csrf-and-headers). Everything else is an Inertia page or an Inertia visit: send the body of a `POST`, `PUT`, or `DELETE` as JSON with `Content-Type: application/json` through the Inertia router (`router.post(url, data)`); a successful change redirects (`303`) back to the page it was sent from, with a `success` flash, and a failure redirects back with `errors` (see Errors). "Back" is the page the request came from (`Referer`); a request with no referrer goes to the form's submissions page (fake submissions, marking as spam), the builder, the connector, or the settings page, as the route's page.
 
 The same Inertia routes answer a JSON client (`Accept: application/json`, no `X-Inertia`) with `422 { message, errors }` for validation errors (`errors: Record<string, string[]>`, the keys below), `403`/`404` as above, and for the two cases noted in the table the JSON bodies given there. Pages use the Inertia forms; JSON clients are for scripts.
 

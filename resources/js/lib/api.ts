@@ -57,13 +57,21 @@ const fallbackMessages: Record<number, string> = {
     403: 'You don’t have permission to do that.',
     404: 'That wasn’t found. It may have been moved or deleted.',
     413: 'The file is larger than the server accepts.',
-    419: 'The page has expired. Reload it and try again.',
     429: 'Too many requests. Wait a moment and try again.',
     503: 'Assets aren’t available right now.',
 };
 
-/** An ApiError from a response's status and body text, JSON or not. */
-export function errorFrom(status: number, body: string): ApiError {
+const expired = 'The page has expired. Reload it and try again.';
+
+/**
+ * An ApiError from a response's status, body text (JSON or not), and
+ * X-CSRF-Error header. The framework refuses a stale CSRF token with a 403
+ * and `X-CSRF-Error: token-mismatch`; reloading the page is the fix.
+ */
+export function errorFrom(status: number, body: string, csrfError: string | null = null): ApiError {
+    if (csrfError === 'token-mismatch') {
+        return new ApiError(status, expired);
+    }
     try {
         const data = JSON.parse(body) as { message?: unknown; code?: unknown; errors?: unknown };
         if (data && typeof data === 'object') {
@@ -115,7 +123,7 @@ export async function requestJson<T>(url: string, init: { method?: string; json?
     }
     const body = await response.text();
     if (!response.ok) {
-        throw errorFrom(response.status, body);
+        throw errorFrom(response.status, body, response.headers.get('X-CSRF-Error'));
     }
     try {
         return JSON.parse(body) as T;
@@ -153,7 +161,7 @@ export function postForm<T>(url: string, form: FormData, onProgress?: (fraction:
                     reject(new ApiError(xhr.status, 'The server sent a response the panel couldn’t read.'));
                 }
             } else {
-                reject(errorFrom(xhr.status, xhr.responseText));
+                reject(errorFrom(xhr.status, xhr.responseText, xhr.getResponseHeader('X-CSRF-Error')));
             }
         });
         xhr.addEventListener('error', () => reject(errorFrom(0, '')));
