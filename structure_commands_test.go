@@ -69,6 +69,8 @@ func TestStructureCommandsAndTools(t *testing.T) {
 		updated["title"] = "Search"
 		if out, failed := mcpCall(t, s, "save_structure", map[string]any{"version": old, "definition": updated}); !failed || out["code"] != "structure_conflict" {
 			t.Fatalf("stale save: %v", out)
+		} else if out["kind"] != updated["kind"] || out["handle"] != updated["handle"] {
+			t.Fatalf("stale save details: %v", out)
 		}
 		out, failed = mcpCall(t, s, "save_structure", map[string]any{"version": catalog["version"], "definition": updated})
 		if failed || out["version"] == catalog["version"] {

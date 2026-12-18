@@ -343,6 +343,12 @@ func success(summary string, structured map[string]any) *sdk.CallToolResult {
 	}
 }
 
+// pageInfo is the paging of a list result, {total, limit, offset}: the
+// same object skriveri:* --json commands print under "pagination".
+func pageInfo(total, limit, offset int) map[string]any {
+	return map[string]any{"total": total, "limit": limit, "offset": offset}
+}
+
 // requireArg fails unless s is set.
 func requireArg(name, s, example string) error {
 	if strings.TrimSpace(s) == "" {
@@ -568,6 +574,7 @@ func (t *tools) listEntries(ctx context.Context, raw json.RawMessage) (*sdk.Call
 		"limit":      limit,
 		"offset":     args.Offset,
 		"has_more":   more,
+		"pagination": pageInfo(total, limit, args.Offset),
 	}), nil
 }
 

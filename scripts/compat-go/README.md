@@ -56,6 +56,13 @@ Two more records, all additive, for a total of 2,150. Existing repository interf
 
 - The flat-file package adds `flatfile.WithoutBackfill`, an option for a host that opens a store read-only and must not have identifiers written back into content files. The content package adds `content.StableID`, which derives an ID from a seed without the file's modification time. Nothing needs to change in an existing host. See the [migration instructions](../../docs/rc3.md).
 
+## Asset deletion reporting and entry query checks
+
+Three more records, all additive, for a total of 2,153. Existing repository and service interfaces keep their method sets.
+
+- The root package adds `CMS.DeleteAssetReporting`, which deletes an asset and returns the references it found, and `RestoreConflictError.ErrorDetails`, the structured details of a restore conflict.
+- The content package adds `EntryQuery.CheckBlueprint`, which reports a filter on an unknown field or with a value of the wrong type. See [agents](../../docs/agents.md).
+
 ## Reviewing a change
 
 Run `go run scripts/compat-go/snapshot.go /tmp/candidate.sha256 > /tmp/candidate.api` to inspect the candidate. For a new comparison, build the same executable with `go build -o /tmp/snapshot scripts/compat-go/snapshot.go`, run it in the baseline module with a separate digest path and capture stdout. Review `diff -U0 -L v0.12.0 -L candidate /tmp/baseline.api /tmp/candidate.api` before changing the candidate digest and difference together. Preserve the v0.12.0 digest. Document changes and migration steps during review.

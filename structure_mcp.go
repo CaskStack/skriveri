@@ -21,7 +21,13 @@ func (s mcpService) SaveStructureJSON(ctx context.Context, version string, creat
 	if err := json.Unmarshal(definition, &change.Definition); err != nil {
 		return nil, mcp.InvalidArgs("definition", "Invalid definition: "+err.Error())
 	}
-	return structureResult(s.SaveStructure(ctx, change))
+	catalog, err := s.SaveStructure(ctx, change)
+	var problem *StructureError
+	if errors.As(err, &problem) {
+		return nil, &mcp.Error{Code: problem.Code, Message: problem.Message, Details: map[string]any{"kind": change.Definition.Kind, "handle": change.Definition.Handle}}
+	}
+
+	return structureResult(catalog, err)
 }
 
 func structureResult(catalog *StructureCatalog, err error) (map[string]any, error) {

@@ -366,6 +366,8 @@ func (t *tools) listSubmissions(ctx context.Context, raw json.RawMessage) (*sdk.
 	if err != nil {
 		return nil, err
 	}
+	total, _ := out["total"].(int)
+	out["pagination"] = pageInfo(total, limit, offset)
 	list := submissionMaps(out["submissions"])
 	for _, sub := range list {
 		sub["untrusted"] = true

@@ -73,6 +73,9 @@ func TestTheRevisionsTools(t *testing.T) {
 		if !isErr || out["code"] != "slug_taken" || !strings.Contains(out["message"].(string), "Usurper") {
 			t.Errorf("restoring over a taken slug = %v", out)
 		}
+		if out["collection"] != "blog" || out["slug"] != "hello" || out["entry"] != id || out["revision"] != deletion["id"] || out["held_by"] == nil || out["held_by"] == "" {
+			t.Errorf("restore conflict details = %v", out)
+		}
 
 		// update_global's message.
 		if out, isErr = mcpCall(t, s, "update_global", map[string]any{"if_version": globalToken(t, s, "site"), "handle": "site", "data": map[string]any{"site_name": "Agents"}, "message": "Renamed"}); isErr {

@@ -383,6 +383,9 @@ func problemAt(res mcpResult, path string) []string {
 	for _, p := range res.StructuredContent["errors"].([]any) {
 		m := p.(map[string]any)
 		if m["path"] == path {
+			if m["field"] != path || m["rule"] == nil || m["rule"] == "" {
+				panic("form problem lacks field and rule")
+			}
 			out = append(out, m["message"].(string))
 		}
 	}
@@ -529,6 +532,10 @@ func TestTheSubmissionTools(t *testing.T) {
 		if res.IsError || res.StructuredContent["total"] != float64(3) || len(res.StructuredContent["submissions"].([]any)) != 2 ||
 			res.StructuredContent["limit"] != float64(2) || res.StructuredContent["status"] != "submitted" {
 			t.Fatalf("list_submissions = %+v", res)
+		}
+		// The paging has the shape the console's --json commands print.
+		if pg, _ := res.StructuredContent["pagination"].(map[string]any); pg["total"] != float64(3) || pg["limit"] != float64(2) || pg["offset"] != float64(0) {
+			t.Errorf("pagination = %v", res.StructuredContent["pagination"])
 		}
 		first := res.StructuredContent["submissions"].([]any)[0].(map[string]any)
 		if first["id"] != ids[2] || first["data"].(map[string]any)["name"] != "Alan" || first["status"] != "submitted" || first["untrusted"] != true {

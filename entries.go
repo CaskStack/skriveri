@@ -178,7 +178,9 @@ func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, erro
 
 // SearchEntries returns the page of entries that q selects that match
 // text, ignoring case, and how many entries match in all. An empty text
-// matches every entry.
+// matches every entry. A condition on a field the collection does not have,
+// or with a value of the wrong kind for it, is a *[content.QueryError]
+// rather than an empty result ([content.EntryQuery.CheckBlueprint]).
 //
 // It is for editors and agents (the control panel's list, the console, and
 // the MCP server), so it looks wherever the editor wrote text: the slug
@@ -194,12 +196,18 @@ func (c *CMS) CountEntries(ctx context.Context, q content.EntryQuery) (int, erro
 // returns.
 func (c *CMS) SearchEntries(ctx context.Context, q content.EntryQuery, text string) ([]*content.Entry, int, error) {
 	fields := content.DefaultSearchFields()
-	if strings.TrimSpace(text) != "" && q.Collection != "" {
+	if q.Collection != "" && (len(q.Conditions) > 0 || strings.TrimSpace(text) != "") {
 		bp, err := c.Blueprint(ctx, q.Collection)
 		if err != nil {
 			return nil, 0, err
 		}
+		if err := q.CheckBlueprint(bp); err != nil {
+			return nil, 0, err
+		}
 		for _, f := range bp.Fields {
+			if strings.TrimSpace(text) == "" {
+				break
+			}
 			_, compound := c.types.Compound(f.Type)
 			prose := q.FullText && (f.Type == "text" || f.Type == "textarea" || f.Type == "markdown")
 			if (compound || prose) && !slices.Contains(fields, f.Handle) {

@@ -373,7 +373,9 @@ func formInvalid(handle string, problems []formProblem) *mcp.Error {
 	list := make([]map[string]any, len(problems))
 	lines := make([]string, len(problems))
 	for i, p := range problems {
-		list[i] = map[string]any{"path": p.path, "message": p.message}
+		// field and rule match an entry's validation errors, so one loop
+		// reads both; path is the same location, as it always was.
+		list[i] = map[string]any{"field": p.path, "rule": "invalid", "path": p.path, "message": p.message}
 		where := p.path
 		if where == "" {
 			where = "(the definition)"

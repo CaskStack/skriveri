@@ -51,6 +51,14 @@ Open **Page tree** from the collection. Drag to reorder or tab to Move up, Move 
 
 In Go, use `cms.PublishedByPath(ctx, "docs", "guide/install")` for a public lookup beneath the route prefix. `cms.EntryURL`, `cms.Breadcrumbs` and `cms.PublicPageTree` return the current path, trail and hierarchy. Entry references in menus follow moves. Fixed URL links keep the exact path you supplied.
 
+For writes, use the same service calls as the control panel and the agent tools:
+
+- `cms.PageTree(ctx, collection)` returns the active site's tree, drafts included. Its version is `storage.PageTreeVersion` of that tree.
+- `cms.SavePageTree(ctx, tree)` replaces the whole tree. Build it from the tree you read, keep the items you do not change, and pass that version with `skriveri.WithExpectedVersion` so a stale copy fails with a `*storage.VersionConflictError`. A save without a version is last-write-wins.
+- `cms.MovePage(ctx, collection, entryID, parentID, index)` moves a branch to a zero-based index among the new siblings. An empty parent means the root. It takes the same version option as `SavePageTree`.
+
+Both writes need view and edit access to the collection. Publishing as well is required when the change hides or shows a published page.
+
 ## Automate changes
 
 ```sh

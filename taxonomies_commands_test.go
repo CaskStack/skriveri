@@ -34,6 +34,12 @@ func TestTheTaxonomyCommands(t *testing.T) {
 	if len(terms) != 3 || terms[0]["slug"] != "golang" || terms[0]["count"] != float64(2) || terms[0]["stored"] != false || terms[0]["updated_at"] != nil {
 		t.Errorf("skriveri:terms --json = %v", terms)
 	}
+	tpage := decode[map[string]any](t, s.Command("skriveri:terms tags --limit=2 --offset=2 --with-total --json").AssertSuccessful())
+	if pg, _ := tpage["pagination"].(map[string]any); pg["total"] != float64(3) || pg["offset"] != float64(2) || len(tpage["terms"].([]any)) != 1 {
+		t.Errorf("terms page = %v", tpage)
+	}
+	s.Command("skriveri:terms tags --offset=9").AssertSuccessful().AssertErrorOutputContains("left past offset 9")
+	s.Command("skriveri:terms tags --offset=-1").AssertExitCode(2)
 	terms = decode[[]map[string]any](t, s.Command("skriveri:terms tags --search=GO --limit=1 --json").AssertSuccessful())
 	if len(terms) != 1 || terms[0]["slug"] != "go" || terms[0]["title"] != "Go" || terms[0]["stored"] != true {
 		t.Errorf("search and limit = %v", terms)

@@ -55,3 +55,32 @@ func TestTheEntryWriteCommands(t *testing.T) {
 		s.CommandArgs([]string{"skriveri:entry:delete", id}).AssertExitCode(1)
 	})
 }
+
+func TestTheEntryCommandsValidationErrorsNameTheirContext(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		res := s.CommandArgs([]string{"skriveri:entry:create", "blog", "--json", "--slug", "bad", "--data", `{"title": 5, "views": "x"}`}).AssertExitCode(1)
+		errObj := decode[map[string]map[string]any](t, res)["error"]
+		if errObj["code"] != "validation_failed" {
+			t.Fatalf("error = %v", errObj)
+		}
+		details := errObj
+		// The same keys as the MCP error: an unknown one is null.
+		if details["collection"] != "blog" || details["blueprint"] == nil {
+			t.Fatalf("details = %v", details)
+		}
+		if _, ok := details["entry"]; !ok {
+			t.Fatalf("details has no entry key: %v", details)
+		}
+		list, _ := details["errors"].([]any)
+		if len(list) == 0 {
+			t.Fatalf("errors = %v", details)
+		}
+		for _, item := range list {
+			fe := item.(map[string]any)
+			if fe["field"] == nil || fe["rule"] == nil || fe["message"] == nil {
+				t.Errorf("error = %v", fe)
+			}
+		}
+	})
+}

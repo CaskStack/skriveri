@@ -60,10 +60,7 @@ func (s mcpService) UploadAssetJSON(ctx context.Context, dir, name string, data 
 }
 
 func (s mcpService) DeleteAssetJSON(ctx context.Context, path string) (map[string]any, error) {
-	if err := s.CMS.DeleteAsset(ctx, path); err != nil {
-		return nil, err
-	}
-	refs, err := s.CMS.AssetReferences(ctx, path)
+	refs, err := s.CMS.DeleteAssetReporting(ctx, path)
 	if err != nil {
 		return nil, err
 	}

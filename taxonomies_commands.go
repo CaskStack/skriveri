@@ -137,12 +137,14 @@ func orDash(s string) string {
 
 // termsCommand lists a taxonomy's terms.
 type termsCommand struct {
-	cms    *CMS
-	json   bool
-	search string
-	sort   string
-	desc   bool
-	limit  int
+	cms       *CMS
+	json      bool
+	search    string
+	sort      string
+	desc      bool
+	limit     int
+	offset    int
+	withTotal bool
 }
 
 func (*termsCommand) Name() string { return "skriveri:terms" }
@@ -156,6 +158,8 @@ func (cmd *termsCommand) Flags(flags *flag.FlagSet) {
 	flags.StringVar(&cmd.sort, "sort", TermSortTitle, "Order by `title`, slug, or count")
 	flags.BoolVar(&cmd.desc, "desc", false, "Reverse the order (with --sort=count, the most used first)")
 	flags.IntVar(&cmd.limit, "limit", 0, "List at most this many `terms` (0 lists all)")
+	flags.IntVar(&cmd.offset, "offset", 0, "Skip this many `terms` before listing, for paging with --limit")
+	flags.BoolVar(&cmd.withTotal, "with-total", false, `With --json, print {terms, pagination: {total, limit, offset}} instead of the bare array, so a page says how many terms match`)
 }
 
 func (*termsCommand) Arguments() []laravel.Argument {
@@ -178,7 +182,10 @@ func (cmd *termsCommand) run(ctx context.Context, con *console.Console) error {
 	if cmd.limit < 0 {
 		return usageError("limit", "skriveri: the limit must be 0 (no limit) or more")
 	}
-	list, total, err := cmd.cms.Terms(ctx, con.Args[0], TermsOptions{Search: cmd.search, Sort: cmd.sort, Desc: cmd.desc, Limit: cmd.limit})
+	if cmd.offset < 0 {
+		return usageError("offset", "skriveri: the offset must be 0 or more")
+	}
+	list, total, err := cmd.cms.Terms(ctx, con.Args[0], TermsOptions{Search: cmd.search, Sort: cmd.sort, Desc: cmd.desc, Limit: cmd.limit, Offset: cmd.offset})
 	if err != nil {
 		return err
 	}
@@ -187,10 +194,15 @@ func (cmd *termsCommand) run(ctx context.Context, con *console.Console) error {
 		for i, sum := range list {
 			out[i] = termSummaryJSON(sum)
 		}
+		if cmd.withTotal {
+			return writeJSON(con, map[string]any{"terms": out, "pagination": map[string]any{"total": total, "limit": cmd.limit, "offset": cmd.offset}})
+		}
 		return writeJSON(con, out)
 	}
 	if len(list) == 0 {
-		if cmd.search != "" {
+		if total > 0 {
+			con.Infof("No terms of %s are left past offset %d; it has %d.", con.Args[0], cmd.offset, total)
+		} else if cmd.search != "" {
 			con.Infof("No terms of %s match %q.", con.Args[0], cmd.search)
 		} else {
 			con.Infof("Taxonomy %s has no terms yet. Entries add terms as they use them.", con.Args[0])
@@ -203,7 +215,11 @@ func (cmd *termsCommand) run(ctx context.Context, con *console.Console) error {
 	}
 	con.Table([]string{"Slug", "Title", "Entries", "Stored"}, rows)
 	if len(list) < total {
-		con.Infof("Showing %d of %d terms.", len(list), total)
+		if cmd.offset > 0 {
+			con.Infof("Showing %d of %d terms, from offset %d.", len(list), total, cmd.offset)
+		} else {
+			con.Infof("Showing %d of %d terms.", len(list), total)
+		}
 	}
 
 	return nil

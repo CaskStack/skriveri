@@ -187,10 +187,7 @@ func (cmd *assetDeleteCommand) run(ctx context.Context, con *console.Console) er
 		return err
 	}
 	p := con.Args[0]
-	if err := cmd.cms.DeleteAsset(ctx, p); err != nil {
-		return err
-	}
-	refs, err := cmd.cms.AssetReferences(ctx, p)
+	refs, err := cmd.cms.DeleteAssetReporting(ctx, p)
 	if err != nil {
 		return err
 	}
