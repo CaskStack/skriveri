@@ -223,8 +223,21 @@ func (c *CMS) commandError(ctx context.Context, err error) *commandError {
 		list := make([]map[string]any, len(verr.Errors))
 		for i, fe := range verr.Errors {
 			list[i] = map[string]any{"field": fe.Field, "rule": fe.Rule, "message": fe.Message}
+			if segments := content.SplitPath(fe.Field); len(segments) > 1 {
+				list[i]["path"] = segments
+			}
+			if len(fe.Params) > 0 {
+				list[i]["params"] = fe.Params
+			}
 		}
-		return &commandError{code: codeValidationFailed, message: err.Error(), details: map[string]any{"errors": list}, exit: 1}
+		// The same keys as the MCP error; one that is not known is null.
+		details := map[string]any{"errors": list, "collection": nilIfEmpty(verr.Collection), "entry": nilIfEmpty(verr.Entry), "blueprint": nilIfEmpty(verr.Blueprint)}
+		for k, v := range map[string]string{"taxonomy": verr.Taxonomy, "term": verr.Term, "global": verr.Global, "form": verr.Form} {
+			if v != "" {
+				details[k] = v
+			}
+		}
+		return &commandError{code: codeValidationFailed, message: err.Error(), details: details, exit: 1}
 	case errors.As(err, &cerr):
 		return &commandError{
 			code:    codeInvalidConfig,
@@ -566,4 +579,13 @@ func (cmd *doctorCommand) Run(ctx context.Context, con *console.Console) error {
 	}
 
 	return nil
+}
+
+// nilIfEmpty returns s, or nil (JSON null) when s is empty.
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+
+	return s
 }
