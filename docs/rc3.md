@@ -151,7 +151,7 @@ A count or list of a form's submissions that filters on status, fake, dates or f
 
 - **Restore checks the version:** restoring a revision in the panel sends the version the editor saw, so an edit made since is a `version_conflict`.
 - **Deleted entries:** the revisions of a deleted entry are no longer readable from another site.
-- **Large integers:** an integer above 2^53 can still be rounded by a panel save. This remains a [documented limit](control-panel-contract.md).
+- **Large integers:** the panel still shows an integer above 2^53 rounded, as the browser holds it. A save keeps the stored integer unless the editor changes it. See the [control panel contract](control-panel-contract.md).
 
 ### Public site and taxonomies
 
