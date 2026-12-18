@@ -247,10 +247,15 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 		}
 		found = entries[0]
 	}
-	// Every route parameter but the slug must match the entry, so a
-	// route such as /blog/{category}/{slug} has one URL per entry.
+	_, bp, err := p.collection(collection)
+	if err != nil {
+		return nil, nil, nil, web.Fail(err)
+	}
+	// Every route parameter that names something on the entry must match
+	// it, so a route such as /blog/{category}/{slug} has one URL per entry.
+	// Other wildcards, such as a router prefix's {lang}, are not checked.
 	for _, name := range routeParams(r) {
-		if name == content.AttrSlug {
+		if !checkedParam(bp, name) {
 			continue
 		}
 		if got := r.PathValue(name); got != "" {
@@ -282,6 +287,20 @@ func showEntry(r *web.Request, collection string, o siteOptions) (*SiteEntry, *c
 	}
 
 	return e, col, extra, nil
+}
+
+// checkedParam reports whether Show compares a route parameter with the
+// entry: the id, the date parts, or a field the blueprint defines.
+func checkedParam(bp *content.Blueprint, name string) bool {
+	switch name {
+	case content.AttrSlug:
+		return false
+	case content.AttrID, "year", "month", "day":
+		return true
+	}
+	_, ok := bp.Field(name)
+
+	return ok
 }
 
 // routeParamPattern finds the wildcards in a route pattern: {name},

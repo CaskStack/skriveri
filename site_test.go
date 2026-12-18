@@ -420,6 +420,19 @@ func TestShowChecksEveryFieldParameterInTheRoute(t *testing.T) {
 	s.Get("/blog/other/hello").AssertNotFound()
 }
 
+// A wildcard that names nothing on the entry, such as a router prefix's
+// {lang}, is not checked.
+func TestShowIgnoresUnrelatedWildcards(t *testing.T) {
+	t.Parallel()
+	s := publicSite(t, func(route *routing.Router, _ *skriveri.CMS) {
+		route.Prefix("/s/{lang}").Get("/blog/{slug}", skriveri.Show("blog", "blog.show"))
+	})
+	dated(s, t, "hello", "Hello", "", day, nil)
+
+	s.Get("/s/en/blog/hello").AssertOK()
+	s.Get("/s/en/blog/missing").AssertNotFound()
+}
+
 func TestRoutesMountsEveryRoutedCollection(t *testing.T) {
 	t.Parallel()
 	// Routes reads the collections at startup, without a request.
