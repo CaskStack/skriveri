@@ -12,13 +12,14 @@ permissions:
 jobs:
   compatibility:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.1'
       - name: Check the minimum compiler without automatic toolchain upgrades
@@ -35,6 +36,7 @@ jobs:
 
   go:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       # The database driver's tests run on PostgreSQL, MySQL, and MariaDB
       # as well as SQLite.
@@ -82,13 +84,13 @@ jobs:
       SKRIVERI_REQUIRE_BROWSER: "1"
       NODE_PATH: ${{ github.workspace }}/.playwright/node_modules
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Install Playwright and Chromium for the form browser test
@@ -135,12 +137,13 @@ jobs:
 
   control-panel:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: resources
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -153,16 +156,43 @@ jobs:
       # Builds to the repository's dist/.
       - run: npm run build
       - name: The committed bundle matches the source
-        run: git diff --exit-code -- ../dist
+        # git diff ignores untracked files, so a build that emits a new file
+        # would pass; status lists those too.
+        run: |
+          changes=$(git status --porcelain --untracked-files=all -- ../dist)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            echo "dist/ does not match a fresh build; rebuild and commit it." >&2
+            exit 1
+          fi
+
+  example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: example
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: example/go.mod
+          cache-dependency-path: example/go.sum
+      - name: Go files are formatted
+        run: test -z "$(gofmt -l .)"
+      # The module replaces Skriveri with this checkout (../).
+      - run: go vet ./...
+      - run: go test -race ./...
 
   starter:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: starter
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: starter/go.mod
           cache-dependency-path: starter/go.sum
@@ -176,10 +206,10 @@ jobs:
         run: go work init . ..
       - run: go vet ./...
       - run: go test -race ./...
-      - name: Verify fresh installation and upgrades from v0.3.1, v0.12.0 and v0.13.0
+      - name: Verify fresh installation and upgrades from v0.3.1, v0.12.0, v0.13.0, v1.0.0-rc.1 and v1.0.0-rc.2
         run: |
           go build -o "$RUNNER_TEMP/candidate" .
-          for mode in fresh v0.3.1 v0.12.0 v0.13.0; do
+          for mode in fresh v0.3.1 v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2; do
             cp -R . "$RUNNER_TEMP/$mode"
             (
               cd "$RUNNER_TEMP/$mode"
@@ -195,6 +225,7 @@ jobs:
               "$app" migrate --force
               "$app" user:create editor@example.test --password="$(openssl rand -hex 24)"
               "$app" skriveri:entry pages about --json > before.json
+              "$RUNNER_TEMP/candidate" migrate --force
               "$RUNNER_TEMP/candidate" skriveri:doctor --json
               "$RUNNER_TEMP/candidate" skriveri:entry pages about --json > after.json
               # Version is a new response field, not persisted entry data.

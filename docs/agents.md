@@ -164,7 +164,7 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `save_working_copy` | `id`, `version`, proposed `data`, `slug`, `date` or `publish_at` | The saved proposal with its new version, in the same shape as `get_working_copy` |
 | `publish_working_copy` | `id`, `version`, optional `message` | `{published: id}` |
 | `discard_working_copy` | `id`, `version` | `{discarded: id}` |
-| `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, data}}` |
+| `get_entry` | `id`, or `collection` and `slug` | `{entry: {id, collection, slug, status, scheduled, date, created_at, updated_at, version, data}}` |
 | `create_entry` | `collection`, `data`, and optionally `slug`, `status` (`draft` unless set), `date`, `message` | `{entry}` as `get_entry` returns it |
 | `update_entry` | `id`, `if_version`, and at least one of `slug`, `status`, `date` (`null` removes it), `data`; optionally `message` | `{entry}` |
 | `patch_entry` | `id`, `if_version`, `operations` (a list of `{op, path, value?, index?, from?, to?, test?}`), and optionally `if_updated_at`, `message` | `{entry}` as `get_entry` returns it. See [Patching values](#patching-values). |
@@ -194,7 +194,7 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `save_navigation` | `handle`, `title`, `items`, and optionally `if_version` | `{navigation, version}` after creating or replacing a menu |
 | `delete_navigation` | `handle` | `{deleted}` containing the handle. Linked entries are kept. |
 | `list_globals` | none | `{globals: [{handle, title, blueprint, updated_at}]}`; `updated_at` is `null` before a set's values are first saved |
-| `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
+| `get_global` | `handle` | `{global: {handle, title, blueprint, updated_at, version, data}, blueprint, schema}`: the values (empty before the first save), the blueprint as `get_collection` shows one, and the JSON Schema the values must satisfy |
 | `update_global` | `handle`, `if_version`, `data` (at least one field), and optionally `message` | `{global}` as `get_global` returns it |
 | `patch_global` | `handle`, `if_version`, `operations`, and optionally `if_updated_at`, `message` | `{global}` as `get_global` returns it. The operations of `patch_entry`, on a global set's values. |
 | `list_revisions` | `collection` and `entry` (its ID or slug; a deleted entry's ID works), or `global`; optionally `limit` (1 to 100, 20 unless set) and `offset` | `{revisions: [{id, subject, action, created_at, actor, message, title, slug?, status?}], total, limit, offset, has_more}`, newest first |
