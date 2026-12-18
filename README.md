@@ -2,7 +2,7 @@
 
 A content management system for [Laravel Go](https://laravel.com/go) applications: flat-file or database content, blueprints with structured fields (groups, grids, and blocks), a control panel with asset uploads and a live preview of unsaved changes, forms with submissions, public rendering helpers, and an MCP server for AI agents, installed as one package.
 
-> **Skriveri 1.0.0-rc.2 is a release candidate.** [Practice the editor workflow](docs/editor-handbook.md), [review the outstanding accessibility and usability checks](docs/coverage.md#editor-workflow-evidence) or [report a problem](https://github.com/CaskStack/skriveri/issues). [Report security concerns privately](SECURITY.md). [Evaluate RC.2](docs/rc2.md) on a copy before upgrading. Laravel Go is also in beta, so Skriveri pins a specific framework version.
+> **Skriveri 1.0.0-rc.3 is a release candidate.** [Practice the editor workflow](docs/editor-handbook.md), [review the outstanding accessibility and usability checks](docs/coverage.md#editor-workflow-evidence) or [report a problem](https://github.com/CaskStack/skriveri/issues). [Report security concerns privately](SECURITY.md). [Evaluate RC.3](docs/rc3.md) on a copy before upgrading. Laravel Go is also in beta, so Skriveri pins a specific framework version.
 
 Skriveri is not affiliated with or endorsed by Laravel.
 
@@ -44,7 +44,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 Skriveri needs Go 1.27 or later and a Laravel Go application. Use Go 1.27.1 or later in practice: `database/sql` in Go 1.27.0 can hang forever once a query's rows have closed, which the database driver can run into (`go.mod` carries `toolchain go1.27.4`, so a Go that fetches toolchains builds with that one).
 
 ```bash
-go get github.com/caskstack/skriveri@v1.0.0-rc.2
+go get github.com/caskstack/skriveri@v1.0.0-rc.3
 ```
 
 List the package in `bootstrap/app.go`:
