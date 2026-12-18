@@ -10,7 +10,7 @@ since: "1.0.0-rc.3"
 
 Use an isolated site for evaluation. The [GitHub prerelease](https://github.com/CaskStack/skriveri/releases/tag/v1.0.0-rc.3) records the commit and test runs. The feature freeze continues. See the [compatibility matrix](compatibility.md) for supported versions and the [RC.2 guide](rc2.md) for earlier upgrades.
 
-RC.3 moves the host to Laravel Go v0.4.0, lets a failed form delivery be sent again, adds an optional version check to the remaining MCP write tools, makes the panel's menu, page tree and term editors check the version, and fixes several panel journeys.
+RC.3 moves the host to Laravel Go v0.4.0, lets a failed form delivery be sent again, adds an optional version check to the remaining MCP write tools, makes the panel's menu, page tree and term editors check the version, and fixes several panel journeys. It also makes flat-file saves check the file on disk, keeps a read-only MCP server from writing content, keeps revision copies complete, and refuses NUL characters in content on every driver.
 
 ## What changed
 
@@ -30,6 +30,30 @@ A deleted page now keeps its place in the tree until the next save. Restoring it
 ### Flat-file saves over unreadable files
 
 The flat-file driver no longer writes over a file it could not read. Saving an entry with that file's slug, new or renamed onto it, fails with `slug_taken`. In Go it is a `*storage.SlugTakenError` whose `File` names the file and whose `ID` is empty. A restore over such a file answers `409 slug_taken` with `file` in the panel. A term save with that slug fails with an error naming the file. Fix or remove the file (`skriveri:doctor` says why it could not be read), or choose another slug.
+
+### Flat-file writes check the file on disk
+
+A versioned save or delete of an entry, term or global set reads the file first. A file that another process changed since the store last read it, or removed, is a `version_conflict` and is not overwritten. Unversioned writes are unchanged. The check is not a lock: a change made between the read and the write is still missed, so [one writer](working-copies.md) remains the rule. The watcher no longer rescans the directory after the store's own saves and deletes, so a save on a large flat-file site costs less.
+
+On Linux, macOS and the BSDs, the next writer takes over a working-copy lock whose holder has died. The holder keeps an exclusive `flock` on a `held` file in the lock directory, which the system releases when the process ends, so nothing is taken over on a timer. On Windows, and for a lock left by an older version, a stale lock directory still needs the manual recovery in [working copies](working-copies.md). A working copy is synced to disk before it is renamed into place, and the directory is synced after the rename, so a power loss after a save keeps it.
+
+### Read-only MCP servers leave content files alone
+
+`skriveri:mcp --read-only` on the flat-file driver no longer writes to a content file that lacks an `id` or timestamps when it loads it. Such an entry gets an ID derived from its collection, site and slug, the same on every load, and its file keeps its text until a writing process saves it. That ID is held in memory only. A writing process gives the entry its own ID when it writes the file, so an ID an agent took from the read-only server before that does not carry over. The same read-only process also no longer answers `not found` for an ID after an edit to the file.
+
+### Revision copies keep every revision
+
+`skriveri:export --with-revisions` could drop a subject's older revisions without an error. A subject with more than 500 revisions lost them all when its page held an unreadable file, and a revision saved during the copy shifted older ones past the copy. The copy now pages to each subject's revision count and counts again while the subject grows, copying a revision seen twice once.
+
+### Content values refuse NUL on every driver
+
+A string at any depth, and a map key, in an entry's or global set's field values, a form submission, or a term's title may not hold U+0000. Every driver refuses one with `nul_character`, naming the field, because PostgreSQL stores neither `text` nor `jsonb` with that character. Before, SQLite and flat files accepted such a value and PostgreSQL refused the save.
+
+A revision drops U+0000 from its actor and message, and cuts its actor's ID and name to 255 characters, the width of the database columns. A saved change therefore never loses its revision because of them.
+
+### Re-registering the store
+
+A second `Register` that changes the content path, driver, connection, supplied store, or watch or Git setting now closes the opened store, so the next call opens the new one. Before, the first store stayed open. A supplied store whose type cannot be compared no longer makes a second `Register` panic. `CreateCollection` and `CreateGlobal` delete the blueprint they saved when saving the definition fails, so a failed create leaves no half-made collection.
 
 ### Form redelivery
 
@@ -112,7 +136,7 @@ A count or list of a form's submissions that filters on status, fake, dates or f
 
 ### Documentation corrections
 
-The known limits now say that the flat-file driver needs a single writer. The store watches its directory and reloads on external changes, but a write from another process can still be overwritten in the window before the reload. They also say that a save without an expected version replaces the stored value, that a protected save to a custom repository without `VersionedWrites` fails instead of going unchecked, that the static page cache is per process, and that live preview memory depends on the cache store. The README no longer lists S3 as supported: Skriveri's tests do not cover S3 disks. The `CreateAssetFolderJSON` comment now says a missing parent folder is created.
+The known limits now say that the flat-file driver needs a single writer. The store watches its directory and reloads on external changes, but a write from another process can still be overwritten in the window before the reload. They also say that a save without an expected version replaces the stored value, that a protected save to a custom repository without `VersionedWrites` fails instead of going unchecked, that the static page cache is per process, and that live preview memory depends on the cache store. The README's Go requirement now matches `go.mod`, and it no longer lists S3 as supported: Skriveri's tests do not cover S3 disks. The `CreateAssetFolderJSON` comment now says a missing parent folder is created.
 
 ### Continuous integration
 
@@ -122,7 +146,7 @@ The test workflow also runs when a version tag is pushed, and its first test fai
 
 1. Pause writes, scheduled jobs and workers. Back up the [complete site](operations.md#back-up-the-site), including private drafts, submissions, uploads and the database. Rehearse a restore on a separate copy.
 2. Apply the framework's v0.3.0 and v0.4.0 upgrade steps to the host. At minimum, add the `auth.Authenticatable` methods to your user type and replace any `419` check with the `X-CSRF-Error` header. Remove `down` and `up` from deploy scripts, because maintenance mode is gone.
-3. From the application module, select the candidate using Go 1.27.5 or a later patched 1.27 release. Verify the resolved module has no local replacement.
+3. From the application module, select the candidate using Go 1.27.5 or a later patched 1.27 release. Verify the resolved module has no local replacement. Skriveri requires Go 1.27.1 or later, and Go 1.27.0 refuses to build it; the application's own `go` directive must be 1.27.1 too, which `go get` raises when it needs to.
 
 ```sh
 export GOWORK=off
@@ -138,13 +162,16 @@ go build -o site .
 5. For an existing starter, port [`models/user.go`](../starter/models/user.go) and the starter's `go.mod`. Updating the Go module alone leaves copied starter code unchanged.
 6. Update any script or host page that calls the panel's `PUT` endpoints for menus, page trees or terms to send the page's `live_version` as `version`. Without it the save is a `version_conflict`.
 7. Review editor permissions on collections with a page tree. An editor who moves published pages under drafts now needs publish permission.
-8. Run `./site skriveri:doctor --json` and resolve reported problems. Restart with the new binary and repeat the checks below. To roll back, stop all writers, restore the matching binary, files and database backup, and reconcile later edits before resuming.
+8. Search the content and form files for NUL bytes (U+0000) and remove them. A save of an entry, form or term whose value still holds one is refused with `nul_character` until it is removed.
+9. Run `./site skriveri:doctor --json` and resolve reported problems. Restart with the new binary and repeat the checks below. To roll back, stop all writers, restore the matching binary, files and database backup, and reconcile later edits before resuming.
 
 Third-party code should review the [additive Go changes](../scripts/compat-go/README.md) and the [client differences](../scripts/compat-wire/README.md):
 
 - A custom `mcp.FormService` must add `RedeliverSubmissionJSON`.
 - A custom submission store must honor `storage.SubmissionQuery.Unfinalized`. One that ignores it lists every submission where only those not finalized were asked for, so the doctor reports finalized ones and the prune keeps their files.
 - A custom submission store must save and return `Submission.Dispatched`, or a redelivery sends every connection again.
+- A custom `storage.RevisionRepository` needs no change, but its `Count` must agree with its `List`. `storage.CopyRevisions` pages until the count is reached, so a `Count` below what `List` returns ends a copy early.
+- `flatfile.WithoutBackfill` and `content.StableID` are additive. A host that opens a flat-file store read-only passes the first; nothing needs to change.
 - A custom `TaxonomyService` needs no change. Implement the optional `mcp.TermReader` to offer `get_term`.
 - A custom `RevisionService` or `AssetService` needs no change. Implement the optional `mcp.DeletedEntryReader`, `mcp.AssetReferenceReader` and `mcp.AssetFolderService` to offer `list_deleted_entries`, `list_asset_references` and the two folder tools.
 
@@ -160,6 +187,8 @@ Third-party code should review the [additive Go changes](../scripts/compat-go/RE
 | On a flat-file site with many submissions, open a form's submission list filtered by status twice | The second load parses no unchanged file. |
 | Run `./site skriveri:asset:references <path> --json` and `./site skriveri:entries:deleted <collection> --json` | Each prints JSON. |
 | Edit an entry, then press Back | The panel asks before leaving. |
+| Save a term whose title contains a NUL byte | Refused with `nul_character` on the title. Nothing is saved. |
+| Start `./site skriveri:mcp --read-only` on a flat-file site with an entry file that lacks an `id`, then compare the file | The file is unchanged after the server loads it. |
 
 ## Before stable
 
