@@ -1,7 +1,10 @@
 package skriveri_test
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.laravel.com/laraveltest"
@@ -191,4 +194,41 @@ func TestTheDeletedEntriesPage(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestRestoringOverAnUnreadableFileNamesTheFile(t *testing.T) {
+	t.Parallel()
+	s := revisionPanelSite(t)
+	post := s.post(t, "hello", "Hello", content.StatusDraft)
+	files, err := filepath.Glob(filepath.Join(s.dir, "collections", "blog", "*hello.md"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("entry files = %v, %v", files, err)
+	}
+	file := files[0]
+	if err := s.cms.DeleteEntry(s.ctx(), post.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A hand-written file the store cannot read now holds the slug.
+	broken := "---\ntitle: [unclosed\n---\n\nHand-written work.\n"
+	if err := os.WriteFile(file, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := s.cms.DeletedEntries(s.ctx(), "blog")
+	if err != nil || len(deleted) != 1 {
+		t.Fatalf("deleted = %v, %v", deleted, err)
+	}
+	res := asJSON(s.with("writer")).PostJSON("/cp/revisions/"+deleted[0].ID+"/restore", nil).AssertConflict().
+		AssertJSONPath("code", "slug_taken").
+		AssertJSONPath("file", file)
+	var body struct{ Message string }
+	if err := json.Unmarshal([]byte(res.Body), &body); err != nil {
+		t.Fatal(err)
+	}
+	msg := body.Message
+	if !strings.Contains(msg, file) || !strings.Contains(msg, "Fix or remove") || !strings.Contains(msg, `"hello"`) {
+		t.Errorf("message = %q, want one naming the file and what to do", msg)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != broken {
+		t.Errorf("the unreadable file = %q, %v", got, err)
+	}
 }

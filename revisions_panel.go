@@ -250,13 +250,21 @@ func nonNil(list []string) []string {
 }
 
 // restoreFailure answers a restore that failed: 403 forbidden, 404, 409
-// slug_taken for a deleted entry whose slug another entry has, or 422
+// slug_taken for a deleted entry whose slug another entry has or a file the
+// store could not read holds, or 422
 // validation_failed when the version no longer passes the blueprint, with
 // messages worded for people keyed as a save's are.
 func (c *CMS) restoreFailure(r *web.Request, id string, err error) *web.Response {
 	var conflict *RestoreConflictError
 	var verr *content.ValidationError
+	var taken *storage.SlugTakenError
 	switch {
+	case errors.As(err, &taken) && taken.File != "":
+		return web.JSON(map[string]any{
+			"message": fmt.Sprintf("This entry can't be restored: a file for its slug %q exists but could not be read, so restoring would replace it. Fix or remove %s, then restore this one.", taken.Slug, taken.File),
+			"code":    codeSlugTaken,
+			"file":    taken.File,
+		}).WithStatus(http.StatusConflict)
 	case errors.As(err, &conflict):
 		return web.JSON(map[string]any{
 			"message": fmt.Sprintf("This entry can't be restored: another entry, “%s”, now uses its slug “%s”. Change that entry's slug or delete it, then restore this one.", cmpOrString(conflict.HeldByTitle, conflict.HeldBy), conflict.Slug),
