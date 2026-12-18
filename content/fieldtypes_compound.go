@@ -835,6 +835,19 @@ func fieldSchema(types *FieldTypes, f Field) map[string]any {
 		p = map[string]any{}
 		rule = fmt.Sprintf("Field type %q is not registered.", f.Type)
 	}
+	if f.Required {
+		// Validation refuses an empty value for a required field.
+		switch p["type"] {
+		case "string":
+			if _, ok := p["minLength"]; !ok {
+				p["minLength"] = 1
+			}
+		case "array":
+			if _, ok := p["minItems"]; !ok {
+				p["minItems"] = 1
+			}
+		}
+	}
 	desc := strings.TrimSpace(f.Instructions)
 	switch {
 	case desc == "":

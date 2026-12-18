@@ -3,10 +3,12 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/caskstack/skriveri/content"
+	"github.com/caskstack/skriveri/storage"
 )
 
 // Working copy tool names.
@@ -96,7 +98,7 @@ func (t *tools) registerWorkingCopies(add func(*sdk.Tool, handler), readOnly boo
 		}
 		out, err := svc.SaveWorkingCopyJSON(ctx, args)
 		if err != nil {
-			return nil, err
+			return nil, workingCopyFailure(err, args.ID, args.Version)
 		}
 		return success("Saved proposed changes. Use the returned version for the next operation.", out), nil
 	})
@@ -118,7 +120,7 @@ func (t *tools) registerWorkingCopies(add func(*sdk.Tool, handler), readOnly boo
 			return nil, err
 		}
 		if _, err := svc.PublishWorkingCopy(t.withMessage(ctx, args.Message), args.ID, args.Version); err != nil {
-			return nil, err
+			return nil, workingCopyFailure(err, args.ID, args.Version)
 		}
 		return success("Published the working copy.", map[string]any{"published": args.ID}), nil
 	})
@@ -140,8 +142,23 @@ func (t *tools) registerWorkingCopies(add func(*sdk.Tool, handler), readOnly boo
 			return nil, err
 		}
 		if err := svc.DiscardWorkingCopy(ctx, args.ID, args.Version); err != nil {
-			return nil, err
+			return nil, workingCopyFailure(err, args.ID, args.Version)
 		}
 		return success("Discarded the working copy.", map[string]any{"discarded": args.ID}), nil
 	})
+}
+
+// workingCopyFailure adds the entry and the version that were sent to a
+// working_copy_conflict, so the agent knows what to read again. Other errors
+// are returned as they are.
+func workingCopyFailure(err error, id, version string) error {
+	if !errors.Is(err, storage.ErrWorkingCopyConflict) {
+		return err
+	}
+
+	return &toolError{
+		Code:    "working_copy_conflict",
+		Message: "Read get_working_copy and get_entry again and reconcile the changes before retrying.",
+		Details: map[string]any{"id": id, "version": version},
+	}
 }

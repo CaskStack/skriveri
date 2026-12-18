@@ -224,3 +224,30 @@ func TestFullTextSearch(t *testing.T) {
 		t.Fatal("searched list values or unselected fields")
 	}
 }
+
+func TestCheckBlueprintMultipleSelect(t *testing.T) {
+	t.Parallel()
+	bp := &content.Blueprint{Handle: "c", Fields: []content.Field{
+		{Handle: "tags", Type: "select", Config: map[string]any{"multiple": true, "options": []any{"x", "y"}}},
+		{Handle: "kind", Type: "select", Config: map[string]any{"options": []any{"x", "y"}}},
+	}}
+	for name, tc := range map[string]struct {
+		cond content.Condition
+		ok   bool
+	}{
+		"eq list":          {content.Condition{Field: "tags", Op: content.Eq, Value: []any{"x", "y"}}, true},
+		"ne string list":   {content.Condition{Field: "tags", Op: content.Ne, Value: []string{"x"}}, true},
+		"in strings":       {content.Condition{Field: "tags", Op: content.In, Value: []any{"x", "y"}}, true},
+		"contains":         {content.Condition{Field: "tags", Op: content.Contains, Value: "x"}, true},
+		"eq plain string":  {content.Condition{Field: "tags", Op: content.Eq, Value: "x"}, false},
+		"eq number items":  {content.Condition{Field: "tags", Op: content.Eq, Value: []any{"x", 5}}, false},
+		"in number item":   {content.Condition{Field: "tags", Op: content.In, Value: []any{"x", 5}}, false},
+		"single eq list":   {content.Condition{Field: "kind", Op: content.Eq, Value: []any{"x"}}, false},
+		"single eq string": {content.Condition{Field: "kind", Op: content.Eq, Value: "x"}, true},
+	} {
+		err := content.NewQuery("c").Where(tc.cond.Field, tc.cond.Op, tc.cond.Value).CheckBlueprint(bp)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: CheckBlueprint = %v; want ok=%v", name, err, tc.ok)
+		}
+	}
+}

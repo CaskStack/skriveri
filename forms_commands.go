@@ -184,13 +184,15 @@ func timeJSON(t *time.Time) any {
 
 // formJSON returns a form as the commands list it:
 //
-//	{handle, title, stores, fields, connections, submissions, spam, fake, latest}
+//	{handle, title, stores, fields, connections, submissions, spam, fake, latest, counts: {submitted, spam, fake, latest_at}}
 //
 // fields is how many input fields it has, connections is {connector:
 // count}, submissions counts those submitted (fake ones included), spam
 // those caught as spam, fake the fake ones, and latest is when the newest
 // submitted arrived (RFC 3339, UTC) or null. A form that does not store has
-// zero counts. skriveri:form --json wraps it as {form, definition, schema}.
+// zero counts. The flat keys are frozen; counts repeats them in the shape
+// of the agent tools' list_forms submissions object (which leaves out fake),
+// with latest as latest_at. skriveri:form --json wraps it as {form, definition, schema}.
 func (c *CMS) formJSON(f *content.Form, n formCounts) map[string]any {
 	return map[string]any{
 		"handle":      f.Handle,
@@ -202,6 +204,7 @@ func (c *CMS) formJSON(f *content.Form, n formCounts) map[string]any {
 		"spam":        n.spam,
 		"fake":        n.fake,
 		"latest":      timeJSON(n.latest),
+		"counts":      map[string]any{"submitted": n.submitted, "spam": n.spam, "fake": n.fake, "latest_at": timeJSON(n.latest)},
 	}
 }
 
@@ -283,7 +286,7 @@ func (*formsCommand) Description() string {
 }
 
 func (cmd *formsCommand) Flags(flags *flag.FlagSet) {
-	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {handle, title, stores, fields, connections, submissions, spam, fake, latest}; connections is {connector: count}, latest is when the newest submission arrived or null`)
+	flags.BoolVar(&cmd.json, "json", false, `Print a JSON array of {handle, title, stores, fields, connections, submissions, spam, fake, latest, counts: {submitted, spam, fake, latest_at}}; connections is {connector: count}, latest and counts.latest_at are when the newest submission arrived or null`)
 }
 
 func (cmd *formsCommand) Run(ctx context.Context, con *console.Console) error {

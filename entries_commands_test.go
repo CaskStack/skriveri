@@ -40,6 +40,12 @@ func TestTheEntriesCommand(t *testing.T) {
 		AssertOutputContains("Slug").
 		AssertErrorOutputContains("Showing 2 of 3 entries.")
 
+	page := decode[map[string]any](t, s.Command("skriveri:entries blog --limit=2 --offset=2 --with-total --json").AssertSuccessful())
+	if pg, _ := page["pagination"].(map[string]any); pg["total"] != float64(3) || pg["limit"] != float64(2) || pg["offset"] != float64(2) || len(page["entries"].([]any)) != 1 {
+		t.Fatalf("page = %v", page)
+	}
+	s.Command("skriveri:entries blog --offset=-1").AssertExitCode(2)
+
 	got := decode[[]map[string]any](t, s.Command("skriveri:entries blog --status=published --json").AssertSuccessful())
 	if len(got) != 2 || got[0]["status"] != "published" || got[0]["date"] == nil || got[0]["scheduled"] != false || got[0]["updated_at"] == "" {
 		t.Fatalf("got %v", got)

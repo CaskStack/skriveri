@@ -47,6 +47,8 @@ func TestWorkingCopyCommandsAndTools(t *testing.T) {
 		for _, action := range []string{"publish", "discard", "save"} {
 			if got, failed := mcpCall(t, s, action+"_working_copy", map[string]any{"id": id, "version": draft["version"]}); !failed || got["code"] != "working_copy_conflict" {
 				t.Fatal(action, got)
+			} else if got["id"] != id || got["version"] != draft["version"] {
+				t.Fatal(action, "details", got)
 			}
 		}
 		s.Command("skriveri:working-copy:publish " + id + " --json --version=" + draft["version"].(string)).AssertFailed().AssertOutputContains("working_copy_conflict")

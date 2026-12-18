@@ -295,9 +295,15 @@ func revisionFailure(err error) error {
 		if errors.As(err, &taken) {
 			return err
 		}
+		var details map[string]any
+		var detailed interface{ ErrorDetails() map[string]any }
+		if errors.As(err, &detailed) {
+			details = detailed.ErrorDetails()
+		}
 		return &toolError{
 			Code:    CodeSlugTaken,
 			Message: strings.TrimPrefix(err.Error(), "skriveri: ") + ".",
+			Details: details,
 		}
 	case err != nil && strings.Contains(err.Error(), "compare revisions of the same"):
 		return invalidArgs("against", "%s.", strings.TrimPrefix(err.Error(), "skriveri: "))

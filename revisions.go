@@ -549,6 +549,12 @@ func (e *RestoreConflictError) Error() string {
 	return fmt.Sprintf("skriveri: cannot restore deleted entry %s of collection %q: its slug %q is now used by entry %s (%q); change that entry's slug or delete it, then restore again", e.Entry, e.Collection, e.Slug, e.HeldBy, e.HeldByTitle)
 }
 
+// ErrorDetails returns the fields of the error for the agent tools' error
+// details.
+func (e *RestoreConflictError) ErrorDetails() map[string]any {
+	return map[string]any{"revision": e.Revision, "collection": e.Collection, "entry": e.Entry, "slug": e.Slug, "held_by": e.HeldBy}
+}
+
 // Is reports whether target is [storage.ErrSlugTaken].
 func (e *RestoreConflictError) Is(target error) bool { return target == storage.ErrSlugTaken }
 

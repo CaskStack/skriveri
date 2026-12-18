@@ -97,7 +97,9 @@ func (t *tools) registerAssets(add func(*sdk.Tool, handler), readOnly bool) {
 		Title:       "List assets",
 		Description: "List a folder of assets (uploaded files such as images and PDFs): its folders and its files, each with path, name, dir, url (its public URL), alt text, caption, size in bytes, mime, kind (image, video, audio, document, or other), modified_at, and for JPEG, PNG, and GIF images width and height. An entry's assets field holds asset paths, such as \"images/cover.jpg\", relative to the assets root.",
 		InputSchema: objectSchema(map[string]any{
-			"dir": prop("string", "The folder, relative to the assets root, such as \"images\" or \"images/2024\"; the root when omitted or \"\"."),
+			"dir":    prop("string", "The folder, relative to the assets root, such as \"images\" or \"images/2024\"; the root when omitted or \"\"."),
+			"limit":  map[string]any{"type": "integer", "minimum": 1, "description": "At most this many files; all of them when omitted. The result's total is how many the folder holds."},
+			"offset": map[string]any{"type": "integer", "minimum": 0, "default": 0, "description": "How many files to skip, for paging with limit."},
 		}),
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &no},
 	}, t.listAssets)
@@ -161,9 +163,19 @@ func (t *tools) registerAssets(add func(*sdk.Tool, handler), readOnly bool) {
 
 func (t *tools) listAssets(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {
 	var args struct {
-		Dir string `json:"dir"`
+		Dir    string      `json:"dir"`
+		Limit  json.Number `json:"limit"`
+		Offset json.Number `json:"offset"`
 	}
 	if err := decode(raw, &args); err != nil {
+		return nil, err
+	}
+	limit, err := intArg("limit", args.Limit, 0, 1, -1)
+	if err != nil {
+		return nil, err
+	}
+	offset, err := intArg("offset", args.Offset, 0, 0, -1)
+	if err != nil {
 		return nil, err
 	}
 	out, err := t.svc.(AssetService).ListAssetsJSON(ctx, args.Dir)
@@ -172,12 +184,29 @@ func (t *tools) listAssets(ctx context.Context, raw json.RawMessage) (*sdk.CallT
 	}
 	folders, _ := out["folders"].([]map[string]any)
 	assets, _ := out["assets"].([]map[string]any)
+	total := len(assets)
+	out["total"] = total
+	offset = min(offset, len(assets))
+	assets = assets[offset:]
+	if limit > 0 && limit < len(assets) {
+		assets = assets[:limit]
+	}
+	out["assets"] = assets
+	if limit > 0 || offset > 0 {
+		out["limit"], out["offset"] = limit, offset
+		out["pagination"] = pageInfo(total, limit, offset)
+	}
 	where := "the assets root"
 	if args.Dir != "" {
 		where = fmt.Sprintf("folder %q", args.Dir)
 	}
 
-	return success(fmt.Sprintf("%s holds %s and %s.", strings.ToUpper(where[:1])+where[1:], plural(len(folders), "folder", "folders"), plural(len(assets), "file", "files")), out), nil
+	text := fmt.Sprintf("%s holds %s and %s.", strings.ToUpper(where[:1])+where[1:], plural(len(folders), "folder", "folders"), plural(total, "file", "files"))
+	if len(assets) < total {
+		text += fmt.Sprintf(" Showing %d from offset %d.", len(assets), offset)
+	}
+
+	return success(text, out), nil
 }
 
 func (t *tools) listAssetReferences(ctx context.Context, raw json.RawMessage) (*sdk.CallToolResult, error) {

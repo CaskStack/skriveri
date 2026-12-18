@@ -805,7 +805,7 @@ func (t assetsType) Normalize(f Field, v any) (any, error) {
 func (assetsType) Schema(f Field) map[string]any {
 	s := map[string]any{
 		"type":        "array",
-		"items":       map[string]any{"type": "string", "minLength": 1},
+		"items":       map[string]any{"type": "string", "minLength": 1, "pattern": assetPathPattern},
 		"uniqueItems": true,
 	}
 	if max, ok := configInt(f, "max_items"); ok {
@@ -813,5 +813,9 @@ func (assetsType) Schema(f Field) map[string]any {
 	}
 	return s
 }
+
+// assetPathPattern is [ValidAssetPath] as a regular expression: "/"-separated
+// segments that are not empty, ".", or "..", with no backslash.
+const assetPathPattern = `^(?:(?:[^./\\][^/\\]*|\.[^./\\][^/\\]*|\.\.[^/\\]+)/)*(?:[^./\\][^/\\]*|\.[^./\\][^/\\]*|\.\.[^/\\]+)$`
 
 func (assetsType) CheckConfig(f Field) error { return checkConfigInt(f, "max_items", true) }
