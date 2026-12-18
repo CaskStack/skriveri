@@ -383,6 +383,9 @@ func problemAt(res mcpResult, path string) []string {
 	for _, p := range res.StructuredContent["errors"].([]any) {
 		m := p.(map[string]any)
 		if m["path"] == path {
+			if m["field"] != path || m["rule"] == nil || m["rule"] == "" {
+				panic("form problem lacks field and rule")
+			}
 			out = append(out, m["message"].(string))
 		}
 	}
