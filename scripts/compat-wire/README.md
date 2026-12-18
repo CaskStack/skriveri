@@ -4,7 +4,12 @@ Run `go test -race -count=1 -run '^TestWireCompatibility$' .` from the repositor
 
 ## Console contract
 
-`TestConsoleContract` (`compatibility_console_test.go`) pins the `--json` output of every `skriveri:*` command in `console.json`: the exit status and the shape of the output (each key's path and JSON type, and an error's `code` and `argument`). Each command runs bare, so one that needs arguments pins its `invalid_arguments` error and one that does not pins its data. Values are not pinned. A command missing from the file fails the test, so a new command cannot ship unpinned. Record it with `SKRIVERI_TEST_RECORD_WIRE=1 go test -count=1 -run '^TestConsoleContract$' .` and review the diff.
+Two tests pin the `--json` output of the `skriveri:*` commands: the exit status and the shape of the output (each key's path and JSON type, and an error's `code` and `argument`). Values are not pinned.
+
+- `TestConsoleContract` (`compatibility_console_test.go`, `console.json`) runs every registered command bare on an empty site. A command that needs arguments pins its `invalid_arguments` error and one that does not pins its empty data. A command missing from the file fails the test, so a new command cannot ship unpinned.
+- `TestConsoleContractWithContent` (`compatibility_console_seeded_test.go`, `console_seeded.json`) runs each command with valid arguments against a site that holds entries with revisions, a tree collection, terms, global sets, a form with submissions, a navigation, assets, a working copy and a problem for the doctor, so the pin holds each command's success output and, where it has one, its `not_found` or validation error. Reads run first and deletions last. A command with no step in `consoleSteps` fails `TestConsoleContractCoversEveryCommand`, and the list commands must print at least one element, as an empty array pins nothing below it.
+
+Record both with `SKRIVERI_TEST_RECORD_WIRE=1 go test -count=1 -run '^TestConsoleContract' .` and review the diff.
 
 ## Changes since v0.12.0
 

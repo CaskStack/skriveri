@@ -1,0 +1,1487 @@
+{
+  "skriveri:asset:add --to=docs {asset-src} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "alt:string",
+      "caption:string",
+      "dir:string",
+      "height:number",
+      "kind:string",
+      "mime:string",
+      "modified_at:string",
+      "name:string",
+      "path:string",
+      "size:number",
+      "url:string",
+      "version:string",
+      "width:number"
+    ]
+  },
+  "skriveri:asset:delete docs/seed.png --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "deleted:string",
+      "references:array"
+    ]
+  },
+  "skriveri:asset:folder:create photos --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "folder.name:string",
+      "folder.path:string",
+      "folder:object"
+    ]
+  },
+  "skriveri:asset:folder:delete photos --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "deleted:string"
+    ]
+  },
+  "skriveri:asset:metadata cover.png --alt=Cover --caption=Book --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "alt:string",
+      "caption:string",
+      "dir:string",
+      "height:number",
+      "kind:string",
+      "mime:string",
+      "modified_at:string",
+      "name:string",
+      "path:string",
+      "size:number",
+      "url:string",
+      "version:string",
+      "width:number"
+    ]
+  },
+  "skriveri:asset:move cover.png --to=book.png --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "alt:string",
+      "caption:string",
+      "dir:string",
+      "height:number",
+      "kind:string",
+      "mime:string",
+      "modified_at:string",
+      "name:string",
+      "path:string",
+      "size:number",
+      "url:string",
+      "version:string",
+      "width:number"
+    ]
+  },
+  "skriveri:asset:references cover.png --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "path:string",
+      "references:array"
+    ]
+  },
+  "skriveri:asset:variant cover.png --width=5 --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "url:string"
+    ]
+  },
+  "skriveri:assets --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "assets:array",
+      "assets[].alt:string",
+      "assets[].caption:string",
+      "assets[].dir:string",
+      "assets[].height:number",
+      "assets[].kind:string",
+      "assets[].mime:string",
+      "assets[].modified_at:string",
+      "assets[].name:string",
+      "assets[].path:string",
+      "assets[].size:number",
+      "assets[].url:string",
+      "assets[].version:string",
+      "assets[].width:number",
+      "assets[]:object",
+      "dir:string",
+      "folders:array",
+      "folders[].name:string",
+      "folders[].path:string",
+      "folders[]:object"
+    ]
+  },
+  "skriveri:collections --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].blueprint:string",
+      "[].count:number",
+      "[].dated:bool",
+      "[].handle:string",
+      "[].revisions:bool",
+      "[].route:null",
+      "[].route:string",
+      "[].title:string",
+      "[].tree:bool",
+      "[]:object"
+    ]
+  },
+  "skriveri:doctor --json": {
+    "exit": 1,
+    "shape": [
+      ":array",
+      "[].kind:string",
+      "[].message:string",
+      "[].path:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:entries blog --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].date:string",
+      "[].id:string",
+      "[].scheduled:bool",
+      "[].slug:string",
+      "[].status:string",
+      "[].title:string",
+      "[].updated_at:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:entries blog --with-total --limit=1 --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "entries:array",
+      "entries[].date:string",
+      "entries[].id:string",
+      "entries[].scheduled:bool",
+      "entries[].slug:string",
+      "entries[].status:string",
+      "entries[].title:string",
+      "entries[].updated_at:string",
+      "entries[]:object",
+      "pagination.limit:number",
+      "pagination.offset:number",
+      "pagination.total:number",
+      "pagination:object"
+    ]
+  },
+  "skriveri:entries news --json": {
+    "exit": 1,
+    "error_code": "collection_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.collection:string",
+      "error.collections:array",
+      "error.collections[]:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entries:deleted blog --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "entries:array",
+      "entries[].action:string",
+      "entries[].actor:null",
+      "entries[].created_at:string",
+      "entries[].date:string",
+      "entries[].id:string",
+      "entries[].message:null",
+      "entries[].slug:string",
+      "entries[].status:string",
+      "entries[].subject.collection:string",
+      "entries[].subject.entry:string",
+      "entries[].subject.kind:string",
+      "entries[].subject:object",
+      "entries[].title:string",
+      "entries[]:object"
+    ]
+  },
+  "skriveri:entry blog hello --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "created_at:string",
+      "data.title:string",
+      "data.topics:array",
+      "data.topics[]:string",
+      "data:object",
+      "date:string",
+      "id:string",
+      "scheduled:bool",
+      "slug:string",
+      "status:string",
+      "updated_at:string",
+      "version:string"
+    ]
+  },
+  "skriveri:entry blog nope --json": {
+    "exit": 1,
+    "error_code": "entry_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.key:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entry {hello} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "created_at:string",
+      "data.title:string",
+      "data.topics:array",
+      "data.topics[]:string",
+      "data:object",
+      "date:string",
+      "id:string",
+      "scheduled:bool",
+      "slug:string",
+      "status:string",
+      "updated_at:string",
+      "version:string"
+    ]
+  },
+  "skriveri:entry:create blog --data {\"title\": \"Created\"} --slug=created --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "created_at:string",
+      "data.title:string",
+      "data:object",
+      "date:string",
+      "id:string",
+      "scheduled:bool",
+      "slug:string",
+      "status:string",
+      "updated_at:string",
+      "version:string"
+    ]
+  },
+  "skriveri:entry:create blog --data {\"title\": \"No slug\"} --slug=hello --json": {
+    "exit": 1,
+    "error_code": "failed",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:entry:delete blog created --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "deleted.collection:string",
+      "deleted.id:string",
+      "deleted.slug:string",
+      "deleted.title:string",
+      "deleted:object"
+    ]
+  },
+  "skriveri:entry:patch blog created --force --op {\"op\": \"set\", \"path\": \"title\", \"value\": \"Patched\"} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "created_at:string",
+      "data.title:string",
+      "data:object",
+      "date:string",
+      "id:string",
+      "scheduled:bool",
+      "slug:string",
+      "status:string",
+      "updated_at:string",
+      "version:string"
+    ]
+  },
+  "skriveri:entry:preview {hello} --data {\"title\": \"Preview\"} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "expires_at:string",
+      "problems:null",
+      "token:string",
+      "url:string"
+    ]
+  },
+  "skriveri:entry:update blog created --force --data {\"title\": \"Updated\"} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "created_at:string",
+      "data.title:string",
+      "data:object",
+      "date:string",
+      "id:string",
+      "scheduled:bool",
+      "slug:string",
+      "status:string",
+      "updated_at:string",
+      "version:string"
+    ]
+  },
+  "skriveri:export {export-dir} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "blueprints:number",
+      "collections:number",
+      "entries:number",
+      "fieldsets:number",
+      "forms:number",
+      "globals:number",
+      "navigations:number",
+      "page_trees:number",
+      "path:string",
+      "taxonomies:number",
+      "terms:number"
+    ]
+  },
+  "skriveri:form contact --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "definition.connections.fake:array",
+      "definition.connections.fake[].id:string",
+      "definition.connections.fake[].label:string",
+      "definition.connections.fake[]:object",
+      "definition.connections:object",
+      "definition.sections:array",
+      "definition.sections[].display:string",
+      "definition.sections[].fields:array",
+      "definition.sections[].fields[].config.options:array",
+      "definition.sections[].fields[].config.options[].label:string",
+      "definition.sections[].fields[].config.options[].value:string",
+      "definition.sections[].fields[].config.options[]:object",
+      "definition.sections[].fields[].config:object",
+      "definition.sections[].fields[].display:string",
+      "definition.sections[].fields[].handle:string",
+      "definition.sections[].fields[].if.match:string",
+      "definition.sections[].fields[].if.rules:array",
+      "definition.sections[].fields[].if.rules[].field:string",
+      "definition.sections[].fields[].if.rules[].is:string",
+      "definition.sections[].fields[].if.rules[].value:string",
+      "definition.sections[].fields[].if.rules[]:object",
+      "definition.sections[].fields[].if:object",
+      "definition.sections[].fields[].required:bool",
+      "definition.sections[].fields[].type:string",
+      "definition.sections[].fields[]:object",
+      "definition.sections[]:object",
+      "definition.success:string",
+      "definition.title:string",
+      "definition:object",
+      "definition_complete:bool",
+      "form.connections.fake:number",
+      "form.connections:object",
+      "form.counts.fake:number",
+      "form.counts.latest_at:string",
+      "form.counts.spam:number",
+      "form.counts.submitted:number",
+      "form.counts:object",
+      "form.fake:number",
+      "form.fields:number",
+      "form.handle:string",
+      "form.latest:string",
+      "form.spam:number",
+      "form.stores:bool",
+      "form.submissions:number",
+      "form.title:string",
+      "form:object",
+      "schema.$schema:string",
+      "schema.additionalProperties:bool",
+      "schema.properties.company.description:string",
+      "schema.properties.company.maxLength:number",
+      "schema.properties.company.pattern:string",
+      "schema.properties.company.title:string",
+      "schema.properties.company.type:string",
+      "schema.properties.company:object",
+      "schema.properties.email.description:string",
+      "schema.properties.email.format:string",
+      "schema.properties.email.minLength:number",
+      "schema.properties.email.title:string",
+      "schema.properties.email.type:string",
+      "schema.properties.email:object",
+      "schema.properties.message.description:string",
+      "schema.properties.message.maxLength:number",
+      "schema.properties.message.minLength:number",
+      "schema.properties.message.title:string",
+      "schema.properties.message.type:string",
+      "schema.properties.message:object",
+      "schema.properties.name.description:string",
+      "schema.properties.name.maxLength:number",
+      "schema.properties.name.minLength:number",
+      "schema.properties.name.pattern:string",
+      "schema.properties.name.title:string",
+      "schema.properties.name.type:string",
+      "schema.properties.name:object",
+      "schema.properties.topic.description:string",
+      "schema.properties.topic.enum:array",
+      "schema.properties.topic.enum[]:string",
+      "schema.properties.topic.title:string",
+      "schema.properties.topic.type:string",
+      "schema.properties.topic:object",
+      "schema.properties:object",
+      "schema.required:array",
+      "schema.required[]:string",
+      "schema.title:string",
+      "schema.type:string",
+      "schema:object"
+    ]
+  },
+  "skriveri:form nope --json": {
+    "exit": 1,
+    "error_code": "form_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.form:string",
+      "error.forms:array",
+      "error.forms[]:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:form:delete quote --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "deleted:bool",
+      "form:string",
+      "with_submissions:bool"
+    ]
+  },
+  "skriveri:form:fieldtypes --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].config_keys:array",
+      "[].config_keys[]:string",
+      "[].description:string",
+      "[].input:bool",
+      "[].name:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:form:submit contact name=Bo email=bo@example.com message=Yo --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "dry_run:bool",
+      "stored:bool",
+      "submission.data.email:string",
+      "submission.data.message:string",
+      "submission.data.name:string",
+      "submission.data:object",
+      "submission.fake:bool",
+      "submission.finalized_at:string",
+      "submission.form:string",
+      "submission.id:string",
+      "submission.received_at:string",
+      "submission.site:string",
+      "submission.status:string",
+      "submission:object",
+      "valid:bool"
+    ]
+  },
+  "skriveri:forms --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].connections.fake:number",
+      "[].connections:object",
+      "[].counts.fake:number",
+      "[].counts.latest_at:string",
+      "[].counts.spam:number",
+      "[].counts.submitted:number",
+      "[].counts:object",
+      "[].fake:number",
+      "[].fields:number",
+      "[].handle:string",
+      "[].latest:string",
+      "[].spam:number",
+      "[].stores:bool",
+      "[].submissions:number",
+      "[].title:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:global nope --json": {
+    "exit": 1,
+    "error_code": "global_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.global:string",
+      "error.globals:array",
+      "error.globals[]:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:global site --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "blueprint:string",
+      "data.site_name:string",
+      "data:object",
+      "handle:string",
+      "revisions:bool",
+      "title:string",
+      "updated_at:string",
+      "version:string"
+    ]
+  },
+  "skriveri:global:patch site --force --op {\"op\": \"set\", \"path\": \"site_name\", \"value\": \"Patched\"} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "blueprint:string",
+      "data.site_name:string",
+      "data:object",
+      "handle:string",
+      "revisions:bool",
+      "title:string",
+      "updated_at:string",
+      "version:string"
+    ]
+  },
+  "skriveri:global:set site site_name Mine --force --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "blueprint:string",
+      "data.site_name:string",
+      "data:object",
+      "handle:string",
+      "revisions:bool",
+      "title:string",
+      "updated_at:string",
+      "version:string"
+    ]
+  },
+  "skriveri:globals --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].blueprint:string",
+      "[].handle:string",
+      "[].revisions:bool",
+      "[].title:string",
+      "[].updated_at:null",
+      "[].updated_at:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:import {export-dir} --dry-run --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "blueprints:number",
+      "collections:number",
+      "conflicts:array",
+      "dry_run:bool",
+      "entries.created:number",
+      "entries.total:number",
+      "entries.unchanged:number",
+      "entries.updated:number",
+      "entries:object",
+      "fieldsets:number",
+      "forms:number",
+      "globals:number",
+      "navigations:number",
+      "page_trees:number",
+      "path:string",
+      "skipped:array",
+      "taxonomies:number",
+      "terms:number"
+    ]
+  },
+  "skriveri:make:collection recipes --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "blueprint.fields:array",
+      "blueprint.fields[].config:object",
+      "blueprint.fields[].display:string",
+      "blueprint.fields[].handle:string",
+      "blueprint.fields[].instructions:string",
+      "blueprint.fields[].required:bool",
+      "blueprint.fields[].type:string",
+      "blueprint.fields[]:object",
+      "blueprint.handle:string",
+      "blueprint.title:string",
+      "blueprint:object",
+      "collection.blueprint:string",
+      "collection.dated:bool",
+      "collection.handle:string",
+      "collection.revisions:bool",
+      "collection.route:null",
+      "collection.title:string",
+      "collection:object"
+    ]
+  },
+  "skriveri:make:form quote --to=hello@example.com --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "connection.added:bool",
+      "connection.connector:string",
+      "connection.to:string",
+      "connection:object",
+      "definition.connections.email:array",
+      "definition.connections.email[].id:string",
+      "definition.connections.email[].reply_to:array",
+      "definition.connections.email[].reply_to[]:string",
+      "definition.connections.email[].to:array",
+      "definition.connections.email[].to[]:string",
+      "definition.connections.email[]:object",
+      "definition.connections:object",
+      "definition.fields:array",
+      "definition.fields[].display:string",
+      "definition.fields[].handle:string",
+      "definition.fields[].required:bool",
+      "definition.fields[].type:string",
+      "definition.fields[]:object",
+      "definition.title:string",
+      "definition:object",
+      "form.connections.email:number",
+      "form.connections:object",
+      "form.counts.fake:number",
+      "form.counts.latest_at:null",
+      "form.counts.spam:number",
+      "form.counts.submitted:number",
+      "form.counts:object",
+      "form.fake:number",
+      "form.fields:number",
+      "form.handle:string",
+      "form.latest:null",
+      "form.spam:number",
+      "form.stores:bool",
+      "form.submissions:number",
+      "form.title:string",
+      "form:object",
+      "paste:string",
+      "path:string",
+      "submissions:string"
+    ]
+  },
+  "skriveri:make:global footer2 --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "blueprint.fields:array",
+      "blueprint.fields[].config:object",
+      "blueprint.fields[].display:string",
+      "blueprint.fields[].handle:string",
+      "blueprint.fields[].instructions:string",
+      "blueprint.fields[].required:bool",
+      "blueprint.fields[].type:string",
+      "blueprint.fields[]:object",
+      "blueprint.handle:string",
+      "blueprint.title:string",
+      "blueprint:object",
+      "global.blueprint:string",
+      "global.handle:string",
+      "global.revisions:bool",
+      "global.title:string",
+      "global.updated_at:null",
+      "global:object"
+    ]
+  },
+  "skriveri:make:taxonomy topics --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "blueprint:null",
+      "handle:string",
+      "route:null",
+      "title:string"
+    ]
+  },
+  "skriveri:navigation main --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "handle:string",
+      "items:array",
+      "items[].label:string",
+      "items[].url:string",
+      "items[]:object",
+      "title:string"
+    ]
+  },
+  "skriveri:navigation nope --json": {
+    "exit": 1,
+    "error_code": "navigation_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.handle:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:navigation:delete main --yes --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "deleted:string"
+    ]
+  },
+  "skriveri:navigation:save main --title=Main --items [{\"url\": \"/about\", \"label\": \"About\", \"children\": [{\"url\": \"/team\", \"label\": \"Team\"}]}] --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "handle:string",
+      "items:array",
+      "items[].children:array",
+      "items[].children[].label:string",
+      "items[].children[].url:string",
+      "items[].children[]:object",
+      "items[].label:string",
+      "items[].url:string",
+      "items[]:object",
+      "title:string"
+    ]
+  },
+  "skriveri:navigations --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].handle:string",
+      "[].items:array",
+      "[].items[].label:string",
+      "[].items[].url:string",
+      "[].items[]:object",
+      "[].title:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:page:move guides {guide-b} --parent={guide-a} --index=0 --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "moved:string"
+    ]
+  },
+  "skriveri:publish-due --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "published:number"
+    ]
+  },
+  "skriveri:revision 01J00000000000000000000000 --json": {
+    "exit": 1,
+    "error_code": "revision_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.message:string",
+      "error.revision:string",
+      "error:object"
+    ]
+  },
+  "skriveri:revision {rev} --diff --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "diff.against:string",
+      "diff.changes:array",
+      "diff.changes[].change:string",
+      "diff.changes[].field:string",
+      "diff.changes[].label:string",
+      "diff.changes[].new:string",
+      "diff.changes[].old:string",
+      "diff.changes[].type:string",
+      "diff.changes[]:object",
+      "diff.newer.created_at:string",
+      "diff.newer.current:bool",
+      "diff.newer.id:null",
+      "diff.newer:object",
+      "diff.older.action:string",
+      "diff.older.created_at:string",
+      "diff.older.current:bool",
+      "diff.older.id:string",
+      "diff.older:object",
+      "diff.revision.action:string",
+      "diff.revision.actor:null",
+      "diff.revision.created_at:string",
+      "diff.revision.id:string",
+      "diff.revision.message:null",
+      "diff.revision.slug:string",
+      "diff.revision.status:string",
+      "diff.revision.subject.collection:string",
+      "diff.revision.subject.entry:string",
+      "diff.revision.subject.kind:string",
+      "diff.revision.subject:object",
+      "diff.revision.title:string",
+      "diff.revision:object",
+      "diff:object",
+      "revision.action:string",
+      "revision.actor:null",
+      "revision.created_at:string",
+      "revision.id:string",
+      "revision.message:null",
+      "revision.slug:string",
+      "revision.snapshot.data.title:string",
+      "revision.snapshot.data.topics:array",
+      "revision.snapshot.data.topics[]:string",
+      "revision.snapshot.data:object",
+      "revision.snapshot.date:string",
+      "revision.snapshot.slug:string",
+      "revision.snapshot.status:string",
+      "revision.snapshot:object",
+      "revision.status:string",
+      "revision.subject.collection:string",
+      "revision.subject.entry:string",
+      "revision.subject.kind:string",
+      "revision.subject:object",
+      "revision.title:string",
+      "revision:object"
+    ]
+  },
+  "skriveri:revision {rev} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "revision.action:string",
+      "revision.actor:null",
+      "revision.created_at:string",
+      "revision.id:string",
+      "revision.message:null",
+      "revision.slug:string",
+      "revision.snapshot.data.title:string",
+      "revision.snapshot.data.topics:array",
+      "revision.snapshot.data.topics[]:string",
+      "revision.snapshot.data:object",
+      "revision.snapshot.date:string",
+      "revision.snapshot.slug:string",
+      "revision.snapshot.status:string",
+      "revision.snapshot:object",
+      "revision.status:string",
+      "revision.subject.collection:string",
+      "revision.subject.entry:string",
+      "revision.subject.kind:string",
+      "revision.subject:object",
+      "revision.title:string",
+      "revision:object"
+    ]
+  },
+  "skriveri:revision:restore {rev} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "dropped:array",
+      "recorded.action:string",
+      "recorded.actor.id:string",
+      "recorded.actor.name:string",
+      "recorded.actor:object",
+      "recorded.created_at:string",
+      "recorded.id:string",
+      "recorded.message:string",
+      "recorded.slug:string",
+      "recorded.status:string",
+      "recorded.subject.collection:string",
+      "recorded.subject.entry:string",
+      "recorded.subject.kind:string",
+      "recorded.subject:object",
+      "recorded.title:string",
+      "recorded:object",
+      "recreated:bool",
+      "restored.action:string",
+      "restored.actor:null",
+      "restored.created_at:string",
+      "restored.id:string",
+      "restored.message:null",
+      "restored.slug:string",
+      "restored.status:string",
+      "restored.subject.collection:string",
+      "restored.subject.entry:string",
+      "restored.subject.kind:string",
+      "restored.subject:object",
+      "restored.title:string",
+      "restored:object"
+    ]
+  },
+  "skriveri:revisions --global=site --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "pagination.page:number",
+      "pagination.per_page:number",
+      "pagination.total:number",
+      "pagination:object",
+      "revisions:array",
+      "revisions[].action:string",
+      "revisions[].actor:null",
+      "revisions[].created_at:string",
+      "revisions[].id:string",
+      "revisions[].message:null",
+      "revisions[].subject.global:string",
+      "revisions[].subject.kind:string",
+      "revisions[].subject:object",
+      "revisions[].title:string",
+      "revisions[]:object"
+    ]
+  },
+  "skriveri:revisions blog hello --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "pagination.page:number",
+      "pagination.per_page:number",
+      "pagination.total:number",
+      "pagination:object",
+      "revisions:array",
+      "revisions[].action:string",
+      "revisions[].actor:null",
+      "revisions[].created_at:string",
+      "revisions[].id:string",
+      "revisions[].message:null",
+      "revisions[].slug:string",
+      "revisions[].status:string",
+      "revisions[].subject.collection:string",
+      "revisions[].subject.entry:string",
+      "revisions[].subject.kind:string",
+      "revisions[].subject:object",
+      "revisions[].title:string",
+      "revisions[]:object"
+    ]
+  },
+  "skriveri:revisions blog nope --json": {
+    "exit": 1,
+    "error_code": "entry_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.key:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:revisions:prune --keep=1 --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "pruned:number"
+    ]
+  },
+  "skriveri:schema blog --json": {
+    "exit": 0,
+    "shape": [
+      "$schema:string",
+      ":object",
+      "additionalProperties:bool",
+      "properties.category.description:string",
+      "properties.category.enum:array",
+      "properties.category.enum[]:string",
+      "properties.category.type:string",
+      "properties.category:object",
+      "properties.content.contentMediaType:string",
+      "properties.content.description:string",
+      "properties.content.type:string",
+      "properties.content:object",
+      "properties.event_at.description:string",
+      "properties.event_at.format:string",
+      "properties.event_at.type:string",
+      "properties.event_at:object",
+      "properties.featured.description:string",
+      "properties.featured.type:string",
+      "properties.featured:object",
+      "properties.handle.description:string",
+      "properties.handle.maxLength:number",
+      "properties.handle.pattern:string",
+      "properties.handle.type:string",
+      "properties.handle:object",
+      "properties.images.description:string",
+      "properties.images.items.minLength:number",
+      "properties.images.items.pattern:string",
+      "properties.images.items.type:string",
+      "properties.images.items:object",
+      "properties.images.type:string",
+      "properties.images.uniqueItems:bool",
+      "properties.images:object",
+      "properties.published_on.description:string",
+      "properties.published_on.format:string",
+      "properties.published_on.type:string",
+      "properties.published_on:object",
+      "properties.related.description:string",
+      "properties.related.items.pattern:string",
+      "properties.related.items.type:string",
+      "properties.related.items:object",
+      "properties.related.type:string",
+      "properties.related.uniqueItems:bool",
+      "properties.related:object",
+      "properties.summary.description:string",
+      "properties.summary.type:string",
+      "properties.summary:object",
+      "properties.tags.description:string",
+      "properties.tags.items.enum:array",
+      "properties.tags.items.enum[]:string",
+      "properties.tags.items.type:string",
+      "properties.tags.items:object",
+      "properties.tags.type:string",
+      "properties.tags.uniqueItems:bool",
+      "properties.tags:object",
+      "properties.title.description:string",
+      "properties.title.maxLength:number",
+      "properties.title.minLength:number",
+      "properties.title.pattern:string",
+      "properties.title.title:string",
+      "properties.title.type:string",
+      "properties.title:object",
+      "properties.topics.description:string",
+      "properties.topics.items.minLength:number",
+      "properties.topics.items.type:string",
+      "properties.topics.items:object",
+      "properties.topics.title:string",
+      "properties.topics.type:string",
+      "properties.topics.uniqueItems:bool",
+      "properties.topics:object",
+      "properties.views.description:string",
+      "properties.views.type:string",
+      "properties.views:object",
+      "properties:object",
+      "required:array",
+      "required[]:string",
+      "title:string",
+      "type:string"
+    ]
+  },
+  "skriveri:schema news --json": {
+    "exit": 1,
+    "error_code": "collection_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.collection:string",
+      "error.collections:array",
+      "error.collections[]:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:search:reindex --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "reindexed:number"
+    ]
+  },
+  "skriveri:structure --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "definitions:array",
+      "definitions[].blueprint:string",
+      "definitions[].dated:bool",
+      "definitions[].fields:array",
+      "definitions[].fields[].config.collection:string",
+      "definitions[].fields[].config.max_length:number",
+      "definitions[].fields[].config.multiple:bool",
+      "definitions[].fields[].config.options:array",
+      "definitions[].fields[].config.options[]:string",
+      "definitions[].fields[].config.taxonomy:string",
+      "definitions[].fields[].config.time:bool",
+      "definitions[].fields[].config:object",
+      "definitions[].fields[].display:string",
+      "definitions[].fields[].handle:string",
+      "definitions[].fields[].required:bool",
+      "definitions[].fields[].type:string",
+      "definitions[].fields[]:object",
+      "definitions[].handle:string",
+      "definitions[].kind:string",
+      "definitions[].revisions:bool",
+      "definitions[].route:string",
+      "definitions[].title:string",
+      "definitions[].tree:bool",
+      "definitions[]:object",
+      "field_types:array",
+      "field_types[]:string",
+      "version:string"
+    ]
+  },
+  "skriveri:structure:save --create --version={struct-version} --definition {\"kind\":\"fieldset\",\"handle\":\"seo\",\"title\":\"SEO\",\"fields\":[{\"handle\":\"summary\",\"type\":\"text\"}]} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "definitions:array",
+      "definitions[].blueprint:string",
+      "definitions[].dated:bool",
+      "definitions[].fields:array",
+      "definitions[].fields[].config.collection:string",
+      "definitions[].fields[].config.max_length:number",
+      "definitions[].fields[].config.multiple:bool",
+      "definitions[].fields[].config.options:array",
+      "definitions[].fields[].config.options[]:string",
+      "definitions[].fields[].config.taxonomy:string",
+      "definitions[].fields[].config.time:bool",
+      "definitions[].fields[].config:object",
+      "definitions[].fields[].display:string",
+      "definitions[].fields[].handle:string",
+      "definitions[].fields[].required:bool",
+      "definitions[].fields[].type:string",
+      "definitions[].fields[]:object",
+      "definitions[].handle:string",
+      "definitions[].kind:string",
+      "definitions[].revisions:bool",
+      "definitions[].route:string",
+      "definitions[].title:string",
+      "definitions[].tree:bool",
+      "definitions[]:object",
+      "field_types:array",
+      "field_types[]:string",
+      "version:string"
+    ]
+  },
+  "skriveri:structure:save --version={struct-version} --definition {\"kind\":\"fieldset\",\"handle\":\"seo\",\"title\":\"SEO\",\"fields\":[{\"handle\":\"summary\",\"type\":\"text\"}]} --json": {
+    "exit": 1,
+    "error_code": "structure_invalid",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submission contact {sub} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "data.email:string",
+      "data.message:string",
+      "data.name:string",
+      "data:object",
+      "fake:bool",
+      "fields:array",
+      "fields[].display:string",
+      "fields[].handle:string",
+      "fields[].label:string",
+      "fields[].type:string",
+      "fields[].value:null",
+      "fields[].value:string",
+      "fields[]:object",
+      "finalized_at:string",
+      "form:string",
+      "id:string",
+      "received_at:string",
+      "site:string",
+      "status:string",
+      "untrusted:bool"
+    ]
+  },
+  "skriveri:submission:delete contact {sub} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "deleted:bool",
+      "form:string",
+      "id:string"
+    ]
+  },
+  "skriveri:submission:redeliver contact {sub-down} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "data.email:string",
+      "data.message:string",
+      "data.name:string",
+      "data:object",
+      "fake:bool",
+      "finalized_at:string",
+      "form:string",
+      "id:string",
+      "received_at:string",
+      "site:string",
+      "status:string"
+    ]
+  },
+  "skriveri:submission:redeliver contact {sub} --json": {
+    "exit": 1,
+    "error_code": "form_delivery_failed",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.failures:array",
+      "error.form:string",
+      "error.message:string",
+      "error:object"
+    ]
+  },
+  "skriveri:submission:spam contact {sub} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "data.email:string",
+      "data.message:string",
+      "data.name:string",
+      "data:object",
+      "fake:bool",
+      "finalized_at:string",
+      "form:string",
+      "id:string",
+      "received_at:string",
+      "site:string",
+      "status:string"
+    ]
+  },
+  "skriveri:submissions contact --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "pagination.limit:number",
+      "pagination.offset:number",
+      "pagination.total:number",
+      "pagination:object",
+      "submissions:array",
+      "submissions[].data.email:string",
+      "submissions[].data.message:string",
+      "submissions[].data.name:string",
+      "submissions[].data:object",
+      "submissions[].fake:bool",
+      "submissions[].finalized_at:null",
+      "submissions[].finalized_at:string",
+      "submissions[].form:string",
+      "submissions[].id:string",
+      "submissions[].received_at:string",
+      "submissions[].site:string",
+      "submissions[].status:string",
+      "submissions[]:object"
+    ]
+  },
+  "skriveri:submissions:export contact --format=json --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].company:null",
+      "[].date:string",
+      "[].email:string",
+      "[].id:string",
+      "[].message:string",
+      "[].name:string",
+      "[].topic:null",
+      "[]:object"
+    ]
+  },
+  "skriveri:submissions:fake contact --count=2 --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "submissions:array",
+      "submissions[].data.company:string",
+      "submissions[].data.email:string",
+      "submissions[].data.message:string",
+      "submissions[].data.name:string",
+      "submissions[].data.topic:string",
+      "submissions[].data:object",
+      "submissions[].fake:bool",
+      "submissions[].finalized_at:null",
+      "submissions[].form:string",
+      "submissions[].id:string",
+      "submissions[].received_at:string",
+      "submissions[].site:string",
+      "submissions[].status:string",
+      "submissions[]:object"
+    ]
+  },
+  "skriveri:submissions:fake contact --delete --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "deleted:number",
+      "form:string"
+    ]
+  },
+  "skriveri:submissions:prune contact --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "retention:number",
+      "spam:number",
+      "uploads:number"
+    ]
+  },
+  "skriveri:taxonomies --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].blueprint:string",
+      "[].handle:string",
+      "[].route:string",
+      "[].terms:number",
+      "[].title:string",
+      "[]:object"
+    ]
+  },
+  "skriveri:term:rename tags go golang --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "entries:number",
+      "from:string",
+      "merged:bool",
+      "taxonomy:string",
+      "to:string"
+    ]
+  },
+  "skriveri:terms nope --json": {
+    "exit": 1,
+    "error_code": "taxonomy_not_found",
+    "shape": [
+      ":object",
+      "error.code:string",
+      "error.message:string",
+      "error.taxonomies:array",
+      "error.taxonomies[]:string",
+      "error.taxonomy:string",
+      "error:object"
+    ]
+  },
+  "skriveri:terms tags --json": {
+    "exit": 0,
+    "shape": [
+      ":array",
+      "[].count:number",
+      "[].slug:string",
+      "[].stored:bool",
+      "[].title:string",
+      "[].updated_at:null",
+      "[]:object"
+    ]
+  },
+  "skriveri:tree guides --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "items:array",
+      "items[].entry:string",
+      "items[]:object"
+    ]
+  },
+  "skriveri:tree:save guides --items=[] --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "collection:string",
+      "items:array",
+      "items[].entry:string",
+      "items[]:object"
+    ]
+  },
+  "skriveri:working-copy {hello} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "entry.collection:string",
+      "entry.created_at:string",
+      "entry.data.title:string",
+      "entry.data.topics:array",
+      "entry.data.topics[]:string",
+      "entry.data:object",
+      "entry.date:string",
+      "entry.id:string",
+      "entry.scheduled:bool",
+      "entry.slug:string",
+      "entry.status:string",
+      "entry.updated_at:string",
+      "entry.version:string",
+      "entry:object",
+      "exists:bool",
+      "publish_at:null",
+      "stale:bool",
+      "version:string"
+    ]
+  },
+  "skriveri:working-copy:discard {hello} --version={wc-version} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "discarded:string"
+    ]
+  },
+  "skriveri:working-copy:publish {hello} --version={wc-version} --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "published:string"
+    ]
+  },
+  "skriveri:working-copy:save {hello} --version={wc-version} --slug=next --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "entry.collection:string",
+      "entry.created_at:string",
+      "entry.data.title:string",
+      "entry.data.topics:array",
+      "entry.data.topics[]:string",
+      "entry.data:object",
+      "entry.date:string",
+      "entry.id:string",
+      "entry.scheduled:bool",
+      "entry.slug:string",
+      "entry.status:string",
+      "entry.updated_at:string",
+      "entry.version:string",
+      "entry:object",
+      "exists:bool",
+      "publish_at:null",
+      "stale:bool",
+      "version:string"
+    ]
+  },
+  "skriveri:working-copy:save {hello} --version={wc-version} --slug=proposal --json": {
+    "exit": 0,
+    "shape": [
+      ":object",
+      "entry.collection:string",
+      "entry.created_at:string",
+      "entry.data.title:string",
+      "entry.data.topics:array",
+      "entry.data.topics[]:string",
+      "entry.data:object",
+      "entry.date:string",
+      "entry.id:string",
+      "entry.scheduled:bool",
+      "entry.slug:string",
+      "entry.status:string",
+      "entry.updated_at:string",
+      "entry.version:string",
+      "entry:object",
+      "exists:bool",
+      "publish_at:null",
+      "stale:bool",
+      "version:string"
+    ]
+  }
+}

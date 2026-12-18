@@ -14,39 +14,55 @@ import (
 
 // TestConsoleContract pins the --json output of every skriveri:* command: its
 // exit status and the shape of what it prints (each key's path and JSON
-// type; an error's code and argument too). Each command runs bare, so a
-// command that needs arguments pins its invalid_arguments error and one that
-// does not pins its data. Values are left out, so the pin holds across
-// fixtures. A command missing from the file fails, so a new command cannot
+// type; an error's code and argument too). Each command runs bare on an
+// empty site, so a command that needs arguments pins its invalid_arguments
+// error and one that does not pins its empty data. The success and not_found
+// shapes are pinned by TestConsoleContractWithContent. Values are left out,
+// so the pin holds across fixtures. A command missing from the file fails, so a new command cannot
 // ship unpinned. Record with SKRIVERI_TEST_RECORD_WIRE=1 and review the diff.
 func TestConsoleContract(t *testing.T) {
 	s := newSite(t)
 	got := map[string]consolePin{}
 	for _, name := range skriveri.CommandNames(s.cms) {
 		res := s.Command(name + " --json")
-		pin := consolePin{Exit: res.Code}
-		var out any
-		if err := json.Unmarshal([]byte(res.Stdout), &out); err != nil {
-			t.Errorf("%s --json printed no JSON on standard output: %v\n%s", name, err, res.Stdout)
-
-			continue
-		}
-		shapeOf("", out, &pin.Shape)
-		slices.Sort(pin.Shape)
-		pin.Shape = slices.Compact(pin.Shape)
-		if obj, ok := out.(map[string]any); ok {
-			if e, ok := obj["error"].(map[string]any); ok {
-				pin.ErrorCode, _ = e["code"].(string)
-				pin.ErrorArgument, _ = e["argument"].(string)
-			}
-		}
-		got[name] = pin
+		pinOf(t, name, res.Code, res.Stdout, got)
 	}
+	compareConsolePins(t, "scripts/compat-wire/console.json", got)
+}
+
+// pinOf records the contract of one invocation in got under key: its exit
+// status and the shape of its JSON output. It returns the decoded output.
+func pinOf(t *testing.T, key string, code int, stdout string, got map[string]consolePin) (any, bool) {
+	t.Helper()
+	pin := consolePin{Exit: code}
+	var out any
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Errorf("%s printed no JSON on standard output: %v\n%s", key, err, stdout)
+
+		return nil, false
+	}
+	shapeOf("", out, &pin.Shape)
+	slices.Sort(pin.Shape)
+	pin.Shape = slices.Compact(pin.Shape)
+	if obj, ok := out.(map[string]any); ok {
+		if e, ok := obj["error"].(map[string]any); ok {
+			pin.ErrorCode, _ = e["code"].(string)
+			pin.ErrorArgument, _ = e["argument"].(string)
+		}
+	}
+	got[key] = pin
+
+	return out, true
+}
+
+// compareConsolePins records got in file, or compares it with what the file
+// holds.
+func compareConsolePins(t *testing.T, file string, got map[string]consolePin) {
+	t.Helper()
 	raw, err := json.MarshalIndent(got, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const file = "scripts/compat-wire/console.json"
 	if os.Getenv("SKRIVERI_TEST_RECORD_WIRE") == "1" {
 		if err := os.WriteFile(file, append(raw, '\n'), 0o644); err != nil {
 			t.Fatal(err)
@@ -69,7 +85,7 @@ func TestConsoleContract(t *testing.T) {
 	}
 	for name := range want {
 		if _, ok := got[name]; !ok {
-			t.Errorf("%s is pinned in %s but no longer registered", name, file)
+			t.Errorf("%s is pinned in %s but no longer run", name, file)
 		}
 	}
 	if t.Failed() {
