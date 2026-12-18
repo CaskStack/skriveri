@@ -202,3 +202,50 @@ func TestInstallToolchainMatchesGoMod(t *testing.T) {
 		t.Errorf("README.md: install section does not name %s from go.mod", want)
 	}
 }
+
+// versionKey matches the version key inside a JSON shape in a console row, such as `{id, ..., version, data}`.
+var versionKey = regexp.MustCompile(`[{ ,]version[,}]`)
+
+// TestConsoleReferenceVersion checks that the console reference shows the version key the reads return, and that each write that takes --if-version says which read supplies it.
+func TestConsoleReferenceVersion(t *testing.T) {
+	b, err := os.ReadFile("../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := string(b)
+	start := strings.Index(readme, "## Console commands")
+	end := strings.Index(readme[start+1:], "\n## ")
+	if start < 0 || end < 0 {
+		t.Fatal("README.md: console commands section not found")
+	}
+	section := readme[start : start+1+end]
+	rows := map[string]string{}
+	for _, line := range strings.Split(section, "\n") {
+		if cols := strings.Split(line, "|"); len(cols) > 2 {
+			rows[strings.TrimSpace(cols[1])] = line
+		}
+	}
+	for _, prefix := range []string{"`skriveri:entry {", "`skriveri:global {"} {
+		var row string
+		for cell, line := range rows {
+			if strings.HasPrefix(cell, prefix) {
+				row = line
+			}
+		}
+		if row == "" {
+			t.Errorf("README.md: console reference has no row for %s", prefix)
+			continue
+		}
+		if !versionKey.MatchString(row) {
+			t.Errorf("README.md: row for %s does not list the version key its JSON returns", prefix)
+		}
+	}
+	for cell, line := range rows {
+		if !strings.Contains(line, "Requires `--if-version`") {
+			continue
+		}
+		if !strings.Contains(line, "`version` that `skriveri:entry` prints") && !strings.Contains(line, "`version` that `skriveri:global` prints") {
+			t.Errorf("README.md: %s takes --if-version but does not say which read supplies the version", cell)
+		}
+	}
+}
