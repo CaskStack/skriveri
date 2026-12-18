@@ -1,11 +1,13 @@
 package skriveri_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"go.laravel.com/laraveltest"
 
+	"github.com/caskstack/skriveri"
 	"github.com/caskstack/skriveri/content"
 )
 
@@ -105,4 +107,34 @@ func TestAssetFolderToolsAreWriteTools(t *testing.T) {
 	if out, isErr := mcpCall(t, s, "list_asset_references", map[string]any{"path": "x.txt"}); isErr || out["references"] == nil {
 		t.Errorf("read-only list_asset_references = %v", out)
 	}
+}
+
+// denyAssetViews is an extension that allows everything but viewing
+// assets, which fails the reference lookup of delete_asset.
+type denyAssetViews struct{}
+
+func (denyAssetViews) ExtensionName() string { return "deny-asset-views" }
+
+func (denyAssetViews) Authorize(_ context.Context, a skriveri.Ability) error {
+	if a.Kind == skriveri.AbilityAssets && a.Action == "view" {
+		return &skriveri.ForbiddenError{Permission: a.String(), Action: a.Action}
+	}
+
+	return nil
+}
+
+// delete_asset looks up what names the file before it deletes, so a
+// failed lookup is an error for a file that is still there.
+func TestDeleteAssetMCPDoesNotFailAfterDeleting(t *testing.T) {
+	t.Parallel()
+	s := assetSiteWith(t, []skriveri.Extension{denyAssetViews{}}, mcpOn)
+	if _, err := s.cms.StoreAsset(s.ctx(), "", "a.txt", strings.NewReader("a")); err != nil {
+		t.Fatal(err)
+	}
+
+	out, isErr := mcpCall(t, s, "delete_asset", map[string]any{"path": "a.txt"})
+	if !isErr {
+		t.Fatalf("delete_asset = %v, want the lookup's error", out)
+	}
+	s.Disk("public").AssertExists("assets/a.txt")
 }

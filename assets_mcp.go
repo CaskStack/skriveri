@@ -60,11 +60,13 @@ func (s mcpService) UploadAssetJSON(ctx context.Context, dir, name string, data 
 }
 
 func (s mcpService) DeleteAssetJSON(ctx context.Context, path string) (map[string]any, error) {
-	if err := s.CMS.DeleteAsset(ctx, path); err != nil {
-		return nil, err
-	}
+	// Look up what names the file first: a failed lookup after the delete
+	// would report an error for a file that is gone.
 	refs, err := s.CMS.AssetReferences(ctx, path)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.CMS.DeleteAsset(ctx, path); err != nil {
 		return nil, err
 	}
 	list := make([]map[string]any, len(refs))
