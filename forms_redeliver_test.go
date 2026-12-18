@@ -2,6 +2,7 @@ package skriveri_test
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -171,6 +172,151 @@ func TestTwoRedeliveriesAtOnceDeliverOnce(t *testing.T) {
 		}
 		if len(flaky.deliveries()) != 1 {
 			t.Fatalf("flagging and unflagging delivered again: %d", len(flaky.deliveries()))
+		}
+	})
+}
+
+// blockFirst makes c's first delivery wait until release is closed, and
+// closes inside once it waits; later deliveries do not wait.
+func blockFirst(c *fakeConnector) (inside, release chan struct{}) {
+	inside, release = make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	c.block = func() {
+		first := false
+		once.Do(func() {
+			first = true
+			close(inside)
+		})
+		if first {
+			<-release
+		}
+	}
+
+	return inside, release
+}
+
+func TestARedeliveryDuringTheFirstDispatchIsRefused(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s, flaky, _ := newTwoConnectionSite(t, driver)
+		inside, release := blockFirst(flaky)
+		var wg sync.WaitGroup
+		var submitted error
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, submitted = s.cms.SubmitForm(s.ctx(), "two", skriveri.FormInput{
+				Data:  map[string]any{"name": "Ada"},
+				Files: map[string][]skriveri.FormFile{"cv": {formFile("cv.txt", "hello")}},
+			})
+		}()
+		<-inside
+		// The submission is stored, and its first connection sent, while
+		// the second waits.
+		list := s.listed(t, "two", skriveri.SubmissionFilter{})
+		if len(list) != 1 {
+			t.Fatalf("stored %d submissions, want 1", len(list))
+		}
+		id := list[0].ID
+		_, err := s.cms.RedeliverSubmission(s.ctx(), "two", id)
+		var derr *skriveri.FormDeliveryError
+		if !errors.As(err, &derr) {
+			t.Errorf("a redelivery during the first dispatch = %v, want a *FormDeliveryError", err)
+		}
+		_, err = s.cms.MarkSubmission(s.ctx(), "two", id, true)
+		if !errors.As(err, &derr) {
+			t.Errorf("marking as spam during the first dispatch = %v, want a *FormDeliveryError", err)
+		}
+		close(release)
+		wg.Wait()
+		if submitted != nil {
+			t.Fatalf("SubmitForm: %v", submitted)
+		}
+		if len(s.fake.deliveries()) != 1 || len(flaky.deliveries()) != 1 {
+			t.Fatalf("deliveries = %d and %d, want 1 and 1", len(s.fake.deliveries()), len(flaky.deliveries()))
+		}
+		stored, err := s.cms.Submission(s.ctx(), "two", id)
+		if err != nil || stored.FinalizedAt == nil || stored.Spam() || len(stored.Dispatched) != 2 {
+			t.Fatalf("stored = %+v, %v; want both dispatched, finalized, not spam", stored, err)
+		}
+	})
+}
+
+func TestMarkingASubmissionDuringARedeliveryIsRefused(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s, flaky, _ := newTwoConnectionSite(t, driver)
+		flaky.fail = errors.New("down")
+		id := submitTwo(t, s)
+		flaky.fail = nil
+		inside, release := blockFirst(flaky)
+		var wg sync.WaitGroup
+		var redelivered error
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, redelivered = s.cms.RedeliverSubmission(s.ctx(), "two", id)
+		}()
+		<-inside
+		_, err := s.cms.MarkSubmission(s.ctx(), "two", id, true)
+		var derr *skriveri.FormDeliveryError
+		if !errors.As(err, &derr) {
+			t.Errorf("marking as spam during a redelivery = %v, want a *FormDeliveryError", err)
+		}
+		close(release)
+		wg.Wait()
+		if redelivered != nil {
+			t.Fatalf("the redelivery: %v", redelivered)
+		}
+		stored, err := s.cms.Submission(s.ctx(), "two", id)
+		if err != nil || stored.FinalizedAt == nil || len(stored.Dispatched) != 2 {
+			t.Fatalf("stored = %+v, %v; want both dispatched and finalized", stored, err)
+		}
+		// Once the redelivery is done, marking it works, and keeps what
+		// the redelivery recorded.
+		got, err := s.cms.MarkSubmission(s.ctx(), "two", id, true)
+		if err != nil || !got.Spam() || got.FinalizedAt == nil || len(got.Dispatched) != 2 {
+			t.Fatalf("marking after the redelivery = %+v, %v", got, err)
+		}
+		if len(s.fake.deliveries()) != 1 || len(flaky.deliveries()) != 1 {
+			t.Fatalf("deliveries = %d and %d, want 1 and 1", len(s.fake.deliveries()), len(flaky.deliveries()))
+		}
+	})
+}
+
+func TestASubmissionThatCannotBeClaimedIsKeptWithoutDispatching(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		// The cache that holds the claims does not answer.
+		s := newFormSite(t, driver, formOptions{noContact: true, env: map[string]string{
+			"CACHE_STORE": "redis",
+			"REDIS_URL":   "redis://127.0.0.1:1?dial_timeout=50ms&max_retries=-1",
+		}})
+		var warnings []string
+		var mu sync.Mutex
+		skriveri.SetWarn(s.cms, func(msg string) {
+			mu.Lock()
+			defer mu.Unlock()
+			warnings = append(warnings, msg)
+		})
+		s.saveForm(t, "contact", contactYAML)
+		sub, err := s.cms.SubmitForm(s.ctx(), "contact", validContact())
+		if err != nil {
+			t.Fatalf("SubmitForm: %v", err)
+		}
+		if n := len(s.fake.deliveries()); n != 0 {
+			t.Fatalf("an unclaimed submission was delivered %d times", n)
+		}
+		stored, err := s.cms.Submission(s.ctx(), "contact", sub.ID)
+		if err != nil || stored.FinalizedAt != nil || len(stored.Dispatched) != 0 {
+			t.Fatalf("stored = %+v, %v; want kept, not dispatched", stored, err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		want := "skriveri:submission:redeliver contact " + sub.ID
+		found := false
+		for _, w := range warnings {
+			found = found || strings.Contains(w, want)
+		}
+		if !found {
+			t.Errorf("no warning says to run %q: %q", want, warnings)
 		}
 	})
 }

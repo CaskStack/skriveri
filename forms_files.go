@@ -52,7 +52,8 @@ type formUploads interface {
 	// finalize moves the files of fields that say store: true into the
 	// assets (step 10) and returns the fields' values with the assets'
 	// paths, by field handle. The other files stay available to the
-	// connections.
+	// connections. With an error it still returns the values of the fields
+	// whose files were moved, so they are not moved twice.
 	finalize(ctx context.Context, form *content.Form, s *content.Submission) (map[string][]map[string]any, error)
 	// discard deletes a submission's temporary files.
 	discard(ctx context.Context, form, submissionID string) error

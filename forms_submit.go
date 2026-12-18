@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -382,7 +383,12 @@ func newSubmissionID(t time.Time) string {
 //     is no field is refused, and [FormInput.Extra] is never stored.
 //  7. Scope the site: the submission is in the site the context works in.
 //  8. Keep the files temporarily.
-//  9. Save the submission, when the form stores.
+//  9. Save the submission, when the form stores, claimed as
+//     [CMS.RedeliverSubmission] claims it, so neither a redelivery nor a
+//     change of status can take it until it is finalized or its progress
+//     is saved. When the claim cannot be taken (the cache does not
+//     answer), it is saved without being dispatched, and reported with
+//     what to run once the cache answers.
 //  10. Finalize: the files of fields that say store: true become assets,
 //     each enabled connection whose conditions the submission meets is
 //     dispatched, the submission's FinalizedAt is set and saved, and the
@@ -425,7 +431,17 @@ func (c *CMS) SubmitForm(ctx context.Context, handle string, in FormInput) (*con
 	if err := c.keepUploads(ctx, p, sub); err != nil { // 8
 		return nil, err
 	}
+	release := func() {}
 	if form.Stores() { // 9
+		// The submission is claimed before it is saved, so a redelivery
+		// or a change of status cannot take it while it is first
+		// dispatched, which would send its connections twice.
+		unlock, err := c.lockSubmission(ctx, handle, sub.ID)
+		if err != nil {
+			return c.keepUndispatched(ctx, form, sub, now, err)
+		}
+		release = sync.OnceFunc(unlock)
+		defer release()
 		if err := c.saveSubmission(ctx, form, sub, now); err != nil {
 			c.discardUploads(context.WithoutCancel(ctx), sub)
 			return nil, err
@@ -446,7 +462,25 @@ func (c *CMS) SubmitForm(ctx context.Context, handle string, in FormInput) (*con
 		return sub.Clone(), nil
 	}
 	c.markFinalized(ctx, form, sub)
+	// The listeners run without the claim, so one may change the
+	// submission (mark it as spam, say).
+	release()
 	c.runListeners(ctx, form, sub)
+
+	return sub.Clone(), nil
+}
+
+// keepUndispatched stores a submission that could not be claimed for its
+// first dispatch (the cache that holds the claims did not answer), without
+// dispatching it: it is kept, not finalized, and reported, and
+// RedeliverSubmission dispatches it once the claim can be taken. Sending it
+// unclaimed could deliver it twice.
+func (c *CMS) keepUndispatched(ctx context.Context, form *content.Form, sub *content.Submission, now time.Time, claim error) (*content.Submission, error) {
+	if err := c.saveSubmission(ctx, form, sub, now); err != nil {
+		c.discardUploads(context.WithoutCancel(ctx), sub)
+		return nil, err
+	}
+	c.formFailedDetail(ctx, form.Handle, fmt.Sprintf("submission %s to form %q was kept without dispatching its connections (run skriveri:submission:redeliver %s %s once the cache answers), because it could not be claimed for delivery", sub.ID, form.Handle, form.Handle, sub.ID), claim)
 
 	return sub.Clone(), nil
 }
@@ -579,13 +613,15 @@ func (o dispatchOutcome) failure(form string) *FormDeliveryError {
 // sub.Dispatched, and one already there is not dispatched again, so a
 // submission dispatched a second time sends only what failed the first. A
 // file that cannot be moved to the assets fails the dispatch before any
-// connection is sent, so no delivery goes without its files.
+// connection is sent, so no delivery goes without its files; the paths of
+// the fields whose files were moved are kept all the same, so a second
+// dispatch does not copy them again.
 func (c *CMS) dispatchConnections(ctx context.Context, form *content.Form, sub *content.Submission) dispatchOutcome {
 	var out dispatchOutcome
 	if len(c.formUploadFields(form)) > 0 {
 		values, err := c.forms.uploads.finalize(ctx, form, sub)
-		if err == nil {
-			err = c.setUploadValues(form, sub, values)
+		if serr := c.setUploadValues(form, sub, values); err == nil {
+			err = serr
 		}
 		if err != nil {
 			c.formFailedDetail(ctx, form.Handle, fmt.Sprintf("the files uploaded with submission %s to form %q could not be moved to the assets", sub.ID, form.Handle), err)
@@ -687,12 +723,14 @@ func (c *CMS) runListeners(ctx context.Context, form *content.Form, sub *content
 // finalized, or being delivered, and returns a *FormDeliveryError. On
 // success sub is the submission as it was stored.
 func (c *CMS) finalizeSubmission(ctx context.Context, form *content.Form, sub *content.Submission) error {
+	release := func() {}
 	if form.Stores() {
 		unlock, err := c.lockSubmission(ctx, form.Handle, sub.ID)
 		if err != nil {
 			return err
 		}
-		defer unlock()
+		release = sync.OnceFunc(unlock)
+		defer release()
 		repo, err := c.SubmissionStore()
 		if err != nil {
 			return err
@@ -703,6 +741,20 @@ func (c *CMS) finalizeSubmission(ctx context.Context, form *content.Form, sub *c
 		}
 		*sub = *fresh
 	}
+	if err := c.deliverClaimed(ctx, form, sub); err != nil {
+		return err
+	}
+	release()
+	c.runListeners(ctx, form, sub)
+
+	return nil
+}
+
+// deliverClaimed dispatches a submission the caller has claimed, and read
+// under the claim, and finalizes it when every connection was dispatched.
+// It refuses one that is spam or finalized. The caller runs the listeners
+// once it succeeds.
+func (c *CMS) deliverClaimed(ctx context.Context, form *content.Form, sub *content.Submission) error {
 	switch {
 	case sub.Spam():
 		return &FormDeliveryError{Form: form.Handle, Reason: fmt.Sprintf("submission %s is marked as spam, so it is not delivered: mark it as not spam first", sub.ID)}
@@ -715,7 +767,6 @@ func (c *CMS) finalizeSubmission(ctx context.Context, form *content.Form, sub *c
 		return &FormDeliveryError{Form: form.Handle, Reason: fmt.Sprintf("%d of its %d connection%s could not be dispatched: %v", len(out.errs), max(out.due, 1), plural(max(out.due, 1), "", "s"), errors.Join(out.errs...)), Errors: out.errs}
 	}
 	c.markFinalized(ctx, form, sub)
-	c.runListeners(ctx, form, sub)
 
 	return nil
 }
@@ -770,7 +821,7 @@ func (c *CMS) lockSubmission(ctx context.Context, form, id string) (func(), erro
 
 	return func() {
 		_ = withCache(func() error {
-			_, err := lock.Release(ctx)
+			_, err := lock.Release(context.WithoutCancel(ctx))
 
 			return err
 		})

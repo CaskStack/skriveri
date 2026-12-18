@@ -228,7 +228,10 @@ func itemName(item map[string]any) string {
 // finalize copies the files of the fields that say store: true into the
 // assets, below the field's folder (forms/<form> unless it says), and
 // returns those fields' values with the assets' paths. The files stay on
-// the uploads disk, for the connections, until they are a day old.
+// the uploads disk, for the connections, until they are a day old. When a
+// field's files cannot be stored, the values of the fields stored before it
+// are returned with the error, so their paths are kept and a second
+// finalize does not copy them again.
 func (u *diskUploads) finalize(ctx context.Context, form *content.Form, s *content.Submission) (map[string][]map[string]any, error) {
 	dir, err := u.dir(form.Handle, s.ID)
 	if err != nil {
@@ -252,12 +255,12 @@ func (u *diskUploads) finalize(ctx context.Context, form *content.Form, s *conte
 		}
 		if disk == nil {
 			if disk, err = u.disk(ctx); err != nil {
-				return nil, err
+				return out, err
 			}
 		}
 		stored, err := u.storeField(ctx, disk, dir, form, ff, todo)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		out[ff.Handle] = stored
 	}

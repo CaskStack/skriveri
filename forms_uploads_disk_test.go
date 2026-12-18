@@ -3,6 +3,7 @@ package skriveri_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -293,4 +294,71 @@ func TestPruningDeletesTheOldFilesOfFormsThatNoLongerExist(t *testing.T) {
 		t.Fatalf("prune = %+v, %v", res, err)
 	}
 	s.Disk("local").AssertMissing(dir + "/1-n.txt")
+}
+
+// twoStoredYAML has two upload fields, cv then letter, that store their
+// files when store is true, and sends to the flaky connector.
+const twoStoredYAML = `title: Two stored
+fields:
+  - {handle: name, type: name, display: Name, required: true}
+  - handle: cv
+    type: upload
+    display: CV
+    config: {extensions: [txt], store: %[1]s, folder: cvs}
+  - handle: letter
+    type: upload
+    display: Letter
+    config: {extensions: [txt], store: %[1]s, folder: letters}
+connections:
+  flaky:
+    - {id: only, label: a}
+`
+
+func TestFilesMovedBeforeAFieldThatFailsAreNotMovedAgain(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		flaky := newFakeConnector("flaky")
+		s := newFormSite(t, driver, formOptions{noContact: true, with: []laraveltest.Option{laraveltest.FakeDisk("local")}, configure: func(cfg *skriveri.Config) {
+			cfg.FormConnectors = append(cfg.FormConnectors, flaky)
+		}})
+		skriveri.SetWarn(s.cms, func(string) {})
+		// Kept, not finalized: the connection is down, and no field
+		// stores yet.
+		s.saveForm(t, "two-stored", fmt.Sprintf(twoStoredYAML, "false"))
+		flaky.fail = errors.New("down")
+		sub, err := s.cms.SubmitForm(s.ctx(), "two-stored", skriveri.FormInput{
+			Data:  map[string]any{"name": "Ada"},
+			Files: files("cv", "cv.txt", "my cv", "letter", "letter.txt", "my letter"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		flaky.fail = nil
+		// Both fields store now, and the letter's file is gone, so each
+		// redelivery moves the cv and fails on the letter.
+		if err := s.cms.SaveForm(s.ctx(), parseForm(t, "two-stored", fmt.Sprintf(twoStoredYAML, "true")), false); err != nil {
+			t.Fatal(err)
+		}
+		dir := skriveri.UploadsPath(s.cms, "two-stored", sub.ID)
+		if err := s.Disk("local").Delete(s.ctx(), dir+"/2-letter.txt"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := s.cms.RedeliverSubmission(s.ctx(), "two-stored", sub.ID); err == nil {
+				t.Fatal("a redelivery whose letter is gone succeeded")
+			}
+		}
+		public := s.Disk("public")
+		public.AssertContents("assets/cvs/cv.txt", "my cv")
+		public.AssertMissing("assets/cvs/cv-2.txt")
+		stored, err := s.cms.Submission(s.ctx(), "two-stored", sub.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cv := uploadList(t, stored.Data["cv"]); cv[0]["path"] != "cvs/cv.txt" {
+			t.Errorf("the cv's path was not kept: %v", cv)
+		}
+		if stored.FinalizedAt != nil || len(flaky.deliveries()) != 0 {
+			t.Errorf("delivered without the letter: %+v", stored)
+		}
+	})
 }

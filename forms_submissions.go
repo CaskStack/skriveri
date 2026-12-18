@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"math/rand/v2"
 	"slices"
+	"sync"
 	"time"
 
 	"go.laravel.com/config"
@@ -165,8 +166,12 @@ func (c *CMS) DeleteSubmission(ctx context.Context, form, id string) error {
 // SubmitForm would if it was never finalized (its connections are
 // dispatched and the listeners run, once); one that was flagged after it
 // was finalized only has its flag cleared. Spam triggers nothing. Marking
-// a submission as what it already is changes nothing. An actor in ctx needs
-// edit on the form's submissions.
+// a submission as what it already is changes nothing. The submission is
+// claimed, and read again, before it is changed, as a delivery claims it,
+// so a change never undoes a delivery's record of what it sent: one that is
+// being delivered by another call is refused with a *FormDeliveryError,
+// and can be marked once that call is done. An actor in ctx needs edit on
+// the form's submissions.
 func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*content.Submission, error) {
 	if err := c.allowSubmissions(ctx, content.ActionEdit, form); err != nil {
 		return nil, err
@@ -178,28 +183,32 @@ func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*
 	if sub.Spam() == spam {
 		return sub, nil
 	}
+	unlock, err := c.lockSubmission(ctx, sub.Form, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+	release := sync.OnceFunc(unlock)
+	defer release()
 	repo, err := c.SubmissionStore()
 	if err != nil {
 		return nil, err
 	}
-	if spam {
-		sub.Status = content.SubmissionSpam
-		if err := repo.Save(ctx, sub); err != nil {
-			return nil, err
-		}
-
+	if sub, err = repo.Find(ctx, sub.Form, sub.ID); err != nil {
+		return nil, err
+	}
+	if sub.Spam() == spam {
 		return sub, nil
 	}
-	sub.Status = content.SubmissionSubmitted
-	if sub.FinalizedAt != nil {
-		if err := repo.Save(ctx, sub); err != nil {
-			return nil, err
-		}
-
-		return sub, nil
+	if spam {
+		sub.Status = content.SubmissionSpam
+	} else {
+		sub.Status = content.SubmissionSubmitted
 	}
 	if err := repo.Save(ctx, sub); err != nil {
 		return nil, err
+	}
+	if spam || sub.FinalizedAt != nil {
+		return sub, nil
 	}
 	def, err := c.findForm(ctx, form)
 	if err != nil {
@@ -211,7 +220,11 @@ func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*
 	}
 	// A failed dispatch is recorded, and RedeliverSubmission tries again;
 	// the submission is marked as not spam all the same.
-	_ = c.finalizeSubmission(c.siteContext(ctx, sub.Site), def, sub)
+	sctx := c.siteContext(ctx, sub.Site)
+	if err := c.deliverClaimed(sctx, def, sub); err == nil {
+		release()
+		c.runListeners(sctx, def, sub)
+	}
 
 	return sub, nil
 }
@@ -221,13 +234,14 @@ func (c *CMS) MarkSubmission(ctx context.Context, form, id string, spam bool) (*
 // failed, which SubmitForm keeps without a finalized time: the connections
 // that were not dispatched are, and when every one is, the submission is
 // finalized and the listeners run. A connection already dispatched is not
-// dispatched again, and the submission is claimed while it is delivered, so
-// a delivery is never made twice. A submission that is spam, already
-// finalized, or being delivered by another call is refused with a
-// *FormDeliveryError. A connection still failing returns one too, the
-// submission keeps what was dispatched, and a later call sends only the
-// rest. An actor in ctx
-// needs edit on the form's submissions.
+// dispatched again, and the submission is claimed while it is delivered (as
+// SubmitForm claims it for its first dispatch, and MarkSubmission while it
+// changes it), so two calls never both send a connection. A submission that
+// is spam, already finalized, or being delivered by another call is refused
+// with a *FormDeliveryError; the last can be redelivered once that call is
+// done. A connection still failing returns one too, the submission keeps
+// what was dispatched, and a later call sends only the rest. An actor in
+// ctx needs edit on the form's submissions.
 func (c *CMS) RedeliverSubmission(ctx context.Context, form, id string) (*content.Submission, error) {
 	if err := c.allowSubmissions(ctx, content.ActionEdit, form); err != nil {
 		return nil, err
