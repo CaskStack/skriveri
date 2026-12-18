@@ -171,7 +171,7 @@ The server tells the agent how to work when it connects: call `list_collections`
 | `delete_entry` | `id`, and optionally `if_version`, `message` | `{deleted: {id, collection, slug, title}}` |
 | `preview_entry` | `collection`, and optionally `id`, `data`, `slug`, `status`, `date`, `token` | `{token, url, expires_at, problems}`. Saves nothing: shows a proposed change on the entry's public page, to a person signed in to the control panel. `token` updates an earlier preview. See [Previewing a change](#previewing-a-change). |
 | `end_preview` | `token` | `{ended: true}` |
-| `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set) | `{dir, folders: [{name, path}], assets: [{path, name, dir, url, alt, caption, size, mime, kind, modified_at, version, width?, height?}]}`; `version` is of the asset's metadata |
+| `list_assets` | optionally `dir` (a folder relative to the assets root; the root unless set), and `limit` and `offset` to page the files (all of them unless `limit` is set) | `{dir, total, limit?, offset?, folders: [{name, path}], assets: [{path, name, dir, url, alt, caption, size, mime, kind, modified_at, version, width?, height?}]}`; `version` is of the asset's metadata |
 | `upload_asset` | `name` (with its extension, such as `cover.jpg`), `content` (the file's bytes, base64, at most 5 MiB decoded), and optionally `dir` | `{asset}`, as `list_assets` shows one |
 | `set_asset_metadata` | `path`, `alt`, `caption` (both text fields required, an empty string clears the field), and optionally `if_version` | `{asset}` |
 | `list_asset_references` | `path` | `{path, references: [{kind, site, collection, collection_title, id, slug, title, field, field_display, edit_url}]}`: the entries (`kind` `entry`), global sets' values (`global`; `collection`, `id`, and `slug` are the set's handle), and terms (`term`; `collection` is the taxonomy, `id` and `slug` the term's slug) whose assets fields name the path, whether or not the file exists. Read-only, so it stays in a read-only server |
@@ -762,3 +762,7 @@ server := skriverimcp.NewServer(skriveri.From(ctx).MCPService(), skriverimcp.Opt
 // add tools with mcp.AddTool, then serve it with mcp.NewStreamableHTTPHandler
 // or server.Run.
 ```
+
+## Paging the console's lists
+
+`skriveri:entries` and `skriveri:terms` list everything unless `--limit` is set, and `--offset` skips that many first. Their `--json` output stays a bare array; add `--with-total` to get `{entries|terms, pagination: {total, limit, offset}}` instead, so a page says how many items match.

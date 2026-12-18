@@ -157,3 +157,23 @@ func TestAnAgentEditsAssets(t *testing.T) {
 		t.Fatalf("variant = %v", resized)
 	}
 }
+
+func TestListAssetsPagesAFolder(t *testing.T) {
+	t.Parallel()
+	a := connectWithAssets(t, mcp.Options{})
+	for _, n := range []string{"a.txt", "b.txt", "c.txt"} {
+		a.ok(mcp.ToolUploadAsset, map[string]any{"name": n, "content": b64("x")})
+	}
+	out := a.ok(mcp.ToolListAssets, map[string]any{})
+	if out["total"] != float64(3) || len(out["assets"].([]any)) != 3 {
+		t.Fatalf("unpaged = %v", out)
+	}
+	out = a.ok(mcp.ToolListAssets, map[string]any{"limit": 2, "offset": 1})
+	if out["total"] != float64(3) || len(out["assets"].([]any)) != 2 || out["limit"] != float64(2) || out["offset"] != float64(1) {
+		t.Fatalf("paged = %v", out)
+	}
+	out = a.ok(mcp.ToolListAssets, map[string]any{"offset": 9})
+	if len(out["assets"].([]any)) != 0 || out["total"] != float64(3) {
+		t.Fatalf("past the end = %v", out)
+	}
+}
