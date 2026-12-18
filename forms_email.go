@@ -92,7 +92,7 @@ func (e emailConnector) Settings(form *content.Form) []content.Field {
 		addresses("to", "To", `Who receives the email: addresses, or field:<handle> for an email field of the form.`, true, 0),
 		addresses("cc", "Cc", "Addresses that receive a copy.", false, 0),
 		addresses("bcc", "Bcc", "Addresses that receive a hidden copy.", false, 0),
-		addresses("from", "From", "Who the email comes from, instead of the application's sender.", false, 1),
+		addresses("from", "From", "Who the email comes from, instead of the application's sender. A fixed address must be one of Config.FormEmailSenders when that is set.", false, 1),
 		addresses("reply_to", "Reply to", `Where replies go, such as field:email so that a reply reaches the visitor.`, false, 0),
 		{Handle: "subject", Type: "form_template", Display: "Subject", Instructions: "The subject, with {{handle}} for a field's value. Default: New submission: <form title>."},
 		{Handle: "body", Type: "form_template", Display: "Body", Instructions: "The message, in Markdown, with {{handle}} for a field's value. Without it the email lists every field.", Config: map[string]any{"markdown": true}},
@@ -101,6 +101,30 @@ func (e emailConnector) Settings(form *content.Form) []content.Field {
 		{Handle: "attachments", Type: "toggle", Display: "Attach uploaded files", Instructions: "Attach the files visitors uploaded."},
 		limited("mailer", "Mailer", "The name of the mailer to send through, instead of the application's default.", e.mailers),
 	}
+}
+
+// checkConnection refuses a fixed from address that Config.FormEmailSenders
+// does not allow. A field:<handle> address is only known at delivery, where
+// the same limit applies.
+func (e emailConnector) checkConnection(settings map[string]any) []content.FieldError {
+	if len(e.senders) == 0 {
+		return nil
+	}
+	var errs []content.FieldError
+	for _, item := range settingStrings(settings["from"]) {
+		if strings.HasPrefix(item, "field:") {
+			continue
+		}
+		if a, ok := parseAddress(item); ok && !e.senderAllowed(a.Address) {
+			errs = append(errs, content.FieldError{Field: "from", Rule: "allowed", Message: fmt.Sprintf("is %s, which Config.FormEmailSenders does not allow: use one of %s", a.Address, strings.Join(e.senders, ", "))})
+		}
+	}
+
+	return errs
+}
+
+func (e emailConnector) senderAllowed(addr string) bool {
+	return slices.ContainsFunc(e.senders, func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), addr) })
 }
 
 // EmailView is what the email's views receive, as .Form, .Submission,
@@ -176,7 +200,7 @@ func (e emailConnector) Deliver(ctx context.Context, d FormDelivery) error {
 	}
 	if from := resolveAddresses(settingStrings(set["from"]), d.Fields); len(from) > 0 {
 		msg.From = from[0]
-		if len(e.senders) > 0 && !slices.ContainsFunc(e.senders, func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), from[0].Email) }) {
+		if len(e.senders) > 0 && !e.senderAllowed(from[0].Email) {
 			return PermanentDelivery(fmt.Errorf("skriveri: %s sends from %s, which Config.FormEmailSenders does not allow: use one of %s, or remove from", where, from[0].Email, strings.Join(e.senders, ", ")))
 		}
 	}

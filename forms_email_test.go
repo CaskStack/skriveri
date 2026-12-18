@@ -327,10 +327,21 @@ func TestEmailViewsMailersAndSendersCanBeLimited(t *testing.T) {
 		}
 	}
 
-	// A sender outside the list fails the delivery for good.
-	yaml := strings.Replace(emailFormYAML, "      reply_to: field:email\n", "      from: ceo@example.com\n", 1)
+	// A fixed sender outside the list is refused when the connection is saved.
+	if err := check(map[string]any{"to": "a@example.com", "from": "ceo@example.com"}); err == nil || !strings.Contains(err.Error(), "FormEmailSenders") {
+		t.Errorf("from: err = %v, want a refusal naming Config.FormEmailSenders", err)
+	}
+	if err := check(map[string]any{"to": "a@example.com", "from": "Forms <FORMS@example.com>"}); err != nil {
+		t.Errorf("an allowed from was refused: %v", err)
+	}
+	if err := check(map[string]any{"to": "a@example.com", "from": "field:email"}); err != nil {
+		t.Errorf("a field from was refused at save: %v", err)
+	}
+
+	// A sender taken from a field is known only at delivery, which fails for good.
+	yaml := strings.Replace(emailFormYAML, "      reply_to: field:email\n", "      from: field:email\n", 1)
 	s.saveForm(t, "enquiry", yaml)
-	if err := enquire(s, map[string]any{"name": "Ada", "message": "Hi"}); err != nil {
+	if err := enquire(s, map[string]any{"name": "Ada", "email": "ceo@example.com", "message": "Hi"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(emails.Emails()) != 0 || len(warnings) == 0 || !strings.Contains(warnings[0], "ceo@example.com") {
@@ -344,5 +355,17 @@ func TestEmailSettingsAreNotLimitedUnlessConfigured(t *testing.T) {
 	email, _ := s.cms.FormConnector("email")
 	if _, err := s.cms.FormConnectionSettings(form, email, map[string]any{"to": "a@example.com", "html_view": "anything", "mailer": "any"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEmailLimitListsAreCleanedAtRegister(t *testing.T) {
+	s := newFormSite(t, nil, formOptions{noContact: true, configure: func(cfg *skriveri.Config) {
+		cfg.FormEmailViews = []string{"mail.a", "", " mail.a ", "mail.b"}
+		cfg.FormEmailMailers = []string{"", "smtp", "smtp"}
+	}})
+	form := parseForm(t, "enquiry", emailFormYAML)
+	email, _ := s.cms.FormConnector("email")
+	if _, err := s.cms.FormConnectionSettings(form, email, map[string]any{"to": "a@example.com", "html_view": "mail.b", "mailer": "smtp"}); err != nil {
+		t.Fatalf("a connection could not be saved: %v", err)
 	}
 }

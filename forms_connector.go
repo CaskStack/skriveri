@@ -279,8 +279,19 @@ func (c *CMS) FormConnectionSettings(form *content.Form, conn FormConnector, con
 
 		return nil, err
 	}
+	if cc, ok := conn.(connectionChecker); ok {
+		if errs := cc.checkConnection(clean); len(errs) > 0 {
+			return nil, &content.ValidationError{Form: form.Handle, Blueprint: conn.Handle(), Errors: errs}
+		}
+	}
 
 	return clean, nil
+}
+
+// connectionChecker is implemented by a built-in connector that has rules
+// on a connection's values beyond what its setting fields can say.
+type connectionChecker interface {
+	checkConnection(settings map[string]any) []content.FieldError
 }
 
 // connectionWhere names a connection in a message.
