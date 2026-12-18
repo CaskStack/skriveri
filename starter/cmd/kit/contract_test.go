@@ -76,6 +76,20 @@ func TestKitInstallsAgentFiles(t *testing.T) {
 					t.Errorf("%s missing from installed kit: %v", name, err)
 				}
 			}
+			// The skills tell agents to run this script directly.
+			script := filepath.Join(dest, ".agents/skills/writing-laravel-go-apps/scripts/docs-path.sh")
+			if info, err := os.Stat(script); err != nil || info.Mode()&0111 == 0 {
+				t.Errorf("docs-path.sh is not executable: %v %v", info, err)
+			}
+			readme, err := os.ReadFile(filepath.Join(dest, "README.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, bad := range []string{"cmd/kit", "](../"} {
+				if strings.Contains(string(readme), bad) {
+					t.Errorf("installed README.md mentions %q, which an installed site lacks", bad)
+				}
+			}
 		})
 	}
 }
