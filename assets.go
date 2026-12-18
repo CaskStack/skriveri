@@ -810,6 +810,21 @@ func (c *CMS) DeleteAssetFolder(ctx context.Context, p string) error {
 	return nil
 }
 
+// DeleteAssetReporting deletes the asset and returns the documents that
+// still name it. It looks them up first, so an error always means nothing
+// was deleted. The command and the delete_asset tool both call it.
+func (c *CMS) DeleteAssetReporting(ctx context.Context, p string) ([]AssetReference, error) {
+	refs, err := c.AssetReferences(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.DeleteAsset(ctx, p); err != nil {
+		return nil, err
+	}
+
+	return refs, nil
+}
+
 // AssetReferences returns the entries, global sets' values, and terms whose
 // assets fields hold the path, whether or not the file exists: the entries
 // first, sorted by collection and title, then global sets by handle and

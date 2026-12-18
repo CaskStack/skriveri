@@ -138,3 +138,16 @@ func TestDeleteAssetMCPDoesNotFailAfterDeleting(t *testing.T) {
 	}
 	s.Disk("public").AssertExists("assets/a.txt")
 }
+
+// skriveri:asset:delete looks up what names the file before it deletes,
+// like delete_asset, so its failure leaves the file in place.
+func TestDeleteAssetCommandDoesNotFailAfterDeleting(t *testing.T) {
+	t.Parallel()
+	s := assetSiteWith(t, []skriveri.Extension{denyAssetViews{}})
+	if _, err := s.cms.StoreAsset(s.ctx(), "", "a.txt", strings.NewReader("a")); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Command("skriveri:asset:delete --json a.txt").AssertExitCode(1)
+	s.Disk("public").AssertExists("assets/a.txt")
+}
