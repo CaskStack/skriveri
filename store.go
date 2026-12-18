@@ -120,14 +120,15 @@ func (c *CMS) resetStore(next Config) {
 }
 
 // sameStore reports whether a and b are the same supplied store. Stores whose
-// dynamic type cannot be compared with == (a struct holding a slice or map)
-// count as different, so the comparison never panics.
+// values cannot be compared with == (a struct holding a slice or map, or a
+// wrapper whose interface field holds one) count as different, so the
+// comparison never panics.
 func sameStore(a, b storage.Store) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
-	if ta != tb || !ta.Comparable() {
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	if va.Type() != vb.Type() || !va.Comparable() || !vb.Comparable() {
 		return false
 	}
 

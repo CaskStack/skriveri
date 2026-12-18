@@ -92,10 +92,31 @@ type valueStore struct {
 	tags []string
 }
 
-// A supplied store whose type is not comparable must not panic a second
+// wrappedStore has a comparable type, but its value is not comparable when
+// the store it wraps is a valueStore.
+type wrappedStore struct {
+	storage.Store
+}
+
+// A supplied store whose value is not comparable must not panic a second
 // Register; it counts as a changed store.
 func TestRegisterAgainWithAnUncomparableStoreDoesNotPanic(t *testing.T) {
 	t.Parallel()
+	for name, store := range map[string]func(storage.Store) storage.Store{
+		"uncomparable type": func(ff storage.Store) storage.Store { return valueStore{Store: ff, tags: []string{"a"}} },
+		"comparable wrapper of an uncomparable value": func(ff storage.Store) storage.Store {
+			return wrappedStore{Store: valueStore{Store: ff, tags: []string{"a"}}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			registerTwice(t, store)
+		})
+	}
+}
+
+func registerTwice(t *testing.T, store func(storage.Store) storage.Store) {
+	t.Helper()
 	dir := t.TempDir()
 	writeConfig(t, dir)
 	ff, err := flatfile.Open(dir, flatfile.WithoutWatching())
@@ -103,7 +124,7 @@ func TestRegisterAgainWithAnUncomparableStoreDoesNotPanic(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ff.Close() })
-	cms := skriveri.New(func(cfg *skriveri.Config) { cfg.Store = valueStore{Store: ff, tags: []string{"a"}} })
+	cms := skriveri.New(func(cfg *skriveri.Config) { cfg.Store = store(ff) })
 	t.Cleanup(func() { _ = cms.Close() })
 	env := laraveltest.Env(map[string]string{"SKRIVERI_CONTENT_PATH": dir, "SKRIVERI_WATCH": "false"})
 	for range 2 {
