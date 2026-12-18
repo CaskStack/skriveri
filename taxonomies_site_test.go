@@ -172,11 +172,11 @@ func TestTermsInDisabledSetsAreNotPublic(t *testing.T) {
 		}})
 
 		s.Get("/tags/secret").AssertNotFound()
-		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 2).AssertSeeHTML(`<ul><li>[post]</li></ul>`)
-		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (2)</li></ul>`)
+		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 1).AssertSeeHTML(`<ul><li>[post]</li></ul>`)
+		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (1)</li></ul>`)
 		s.Get("/").AssertOK().
-			AssertSeeHTML(`<ul class="all"><li>go=2</li></ul>`).
-			AssertSeeHTML(`<p class="go">Go: 2 at /tags/go</p>`).
+			AssertSeeHTML(`<ul class="all"><li>go=1</li></ul>`).
+			AssertSeeHTML(`<p class="go">Go: 1 at /tags/go</p>`).
 			AssertDontSee("never")
 
 		// The panel's lists see terms in disabled sets.
@@ -185,8 +185,8 @@ func TestTermsInDisabledSetsAreNotPublic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := summaries(list); got != "go=2 secret=1" {
-			t.Errorf("Terms = %s, want go=2 secret=1", got)
+		if got := summaries(list); got != "go=1 secret=1" {
+			t.Errorf("Terms = %s, want go=1 secret=1", got)
 		}
 		entries, n, err := s.cms.TermEntries(ctx, "tags", "secret", content.EntryQuery{})
 		if err != nil || n != 1 || len(entries) != 1 {

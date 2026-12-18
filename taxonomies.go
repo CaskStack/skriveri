@@ -228,8 +228,8 @@ const (
 )
 
 // termCounts counts, for each slug, the entries in scope that hold it in
-// the taxonomy's terms fields. An entry with two terms fields naming the
-// taxonomy counts once in each that holds the slug. The public scopes do
+// the taxonomy's terms fields. An entry counts once for a slug, however
+// many of its terms fields hold it, as [CMS.TermUsage] counts. The public scopes do
 // not count a term held only inside a disabled set. Values that are not
 // valid slugs are left out. Terms are shared by every site: every entry
 // counts every site's entries, and the public scopes only the entries of
@@ -256,10 +256,11 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 		// cannot tell: the public scopes scan its entries and keep those
 		// the tree shows.
 		tree := ref.tree && scope != everyEntry
-		if ref.nests || tree {
-			// Compound values cannot be counted by the store: scan, and
-			// count each entry once in each terms field, at any depth,
-			// that holds the slug.
+		if ref.nests || tree || len(ref.fields) > 1 {
+			// Compound values cannot be counted by the store, nor an entry
+			// that holds terms in several fields once: scan, and count
+			// each entry once for each slug it holds in any terms field,
+			// at any depth.
 			// The public scopes leave out terms in disabled sets, which
 			// the public site does not show.
 			match := isTermsOf(taxonomy)
@@ -269,23 +270,18 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 					expireStaticAt(ctx, e.Date)
 					return nil
 				}
-				perField := map[string]map[string]bool{}
+				held := map[string]bool{}
 				for _, n := range content.FindValues(c.types, ref.bp.Fields, e.Data, match) {
 					if scope != everyEntry && n.Disabled {
 						continue
 					}
-					if perField[n.DefinitionPath] == nil {
-						perField[n.DefinitionPath] = map[string]bool{}
-					}
 					for _, slug := range stringList(n.Value) {
-						perField[n.DefinitionPath][slug] = true
+						held[slug] = true
 					}
 				}
-				for _, slugs := range perField {
-					for slug := range slugs {
-						if content.ValidSlug(slug) {
-							out[slug]++
-						}
+				for slug := range held {
+					if content.ValidSlug(slug) {
+						out[slug]++
 					}
 				}
 				return nil
