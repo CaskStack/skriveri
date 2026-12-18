@@ -163,6 +163,23 @@ jobs:
             exit 1
           fi
 
+  example:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: example/go.mod
+          cache-dependency-path: example/go.sum
+      - name: Go files are formatted
+        run: test -z "$(gofmt -l .)"
+      # The module replaces Skriveri with this checkout (../).
+      - run: go vet ./...
+      - run: go test -race ./...
+
   starter:
     runs-on: ubuntu-latest
     defaults:
