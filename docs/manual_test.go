@@ -151,3 +151,54 @@ func TestUpgradeTable(t *testing.T) {
 		t.Errorf("README.md: upgrade table lists 0.16.0, which was never published")
 	}
 }
+
+// TestConsoleReferenceNavigation checks that the console reference lists the navigation commands, and that the install section names the toolchain go.mod declares.
+func TestConsoleReferenceNavigation(t *testing.T) {
+	b, err := os.ReadFile("../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := string(b)
+	start := strings.Index(readme, "## Console commands")
+	end := strings.Index(readme[start+1:], "\n## ")
+	if start < 0 || end < 0 {
+		t.Fatal("README.md: console commands section not found")
+	}
+	section := readme[start : start+1+end]
+	cells := map[string]bool{}
+	for _, line := range strings.Split(section, "\n") {
+		if cols := strings.Split(line, "|"); len(cols) > 2 {
+			cells[strings.TrimSpace(cols[1])] = true
+		}
+	}
+	for _, prefix := range []string{"`skriveri:navigations`", "`skriveri:navigation {", "`skriveri:navigation:save", "`skriveri:navigation:delete"} {
+		found := false
+		for cell := range cells {
+			if strings.HasPrefix(cell, prefix) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("README.md: console reference has no row for %s", prefix)
+		}
+	}
+}
+
+// TestInstallToolchainMatchesGoMod checks that the README names the toolchain go.mod declares.
+func TestInstallToolchainMatchesGoMod(t *testing.T) {
+	mod, err := os.ReadFile("../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^toolchain (\S+)$`).FindSubmatch(mod)
+	if m == nil {
+		t.Fatal("go.mod: no toolchain line")
+	}
+	b, err := os.ReadFile("../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "`toolchain " + string(m[1]) + "`"; !strings.Contains(string(b), want) {
+		t.Errorf("README.md: install section does not name %s from go.mod", want)
+	}
+}

@@ -41,7 +41,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 
 ## Install
 
-Skriveri needs Go 1.27 or later and a Laravel Go application. Use Go 1.27.1 or later in practice: `database/sql` in Go 1.27.0 can hang forever once a query's rows have closed, which the database driver can run into (`go.mod` carries `toolchain go1.27.4`, so a Go that fetches toolchains builds with that one).
+Skriveri needs Go 1.27 or later and a Laravel Go application. Use Go 1.27.1 or later in practice: `database/sql` in Go 1.27.0 can hang forever once a query's rows have closed, which the database driver can run into (`go.mod` carries `toolchain go1.27.5`, so a Go that fetches toolchains builds with that one).
 
 ```bash
 go get github.com/caskstack/skriveri@v1.0.0-rc.3
@@ -481,6 +481,10 @@ Every command prints a table or message for people and, with `--json`, stable JS
 | `skriveri:tree {collection}` | Lists the active site’s ordered pages. | `{collection, site?, items}` |
 | `skriveri:tree:save {collection}` | Replaces the tree with the nested array from `--items`. | `{collection, site?, items}` |
 | `skriveri:page:move {collection} {entry}` | Moves a branch to `--index`, optionally under `--parent`. | `{moved}` |
+| `skriveri:navigations` | Lists the site's navigation menus. | `[{handle, title, items}]` |
+| `skriveri:navigation {handle}` | Shows a navigation menu and its ordered items. | `{handle, title, items}` |
+| `skriveri:navigation:save {handle}` | Creates or replaces a menu with `--title` and `--items`, the complete tree as a JSON array (`[]` empties the menu). It takes no `--if-version`, so the last save wins; the MCP `save_navigation` tool takes `if_version` from `get_navigation`. | `{handle, title, items}` |
+| `skriveri:navigation:delete {handle}` | Deletes a menu with `--yes`, keeping the entries it links to. | `{"deleted": handle}` |
 | `skriveri:structure` | Lists source definitions and registered types. | `{version, field_types, definitions}` |
 | `skriveri:structure:save` | Saves a complete `--definition` at `--version`. Use `--create` for a new definition. | Updated catalog |
 | `skriveri:collections` | Lists collections with their entry counts. | `[{handle, title, dated, route, blueprint, count}]` |
