@@ -250,6 +250,14 @@ type Config struct {
 	// from (compared without the name, ignoring case). Empty allows any.
 	// SKRIVERI_FORMS_EMAIL_SENDERS sets it.
 	FormEmailSenders []string
+	// FormEmailFixedRecipients, when true, refuses field:<handle> in an
+	// email connection's to, cc, and bcc, so a form never mails an address
+	// a visitor typed; reply_to and from may still name a field. False
+	// (the default) allows it: a visitor can then have the form's email,
+	// with their text in it, sent to any address, limited only by the
+	// submit route's rate limit. SKRIVERI_FORMS_EMAIL_FIXED_RECIPIENTS
+	// sets it.
+	FormEmailFixedRecipients bool
 	// FormFieldTypes are form field types to register alongside the
 	// built-in ones. A type with the name of a built-in type replaces it.
 	FormFieldTypes []content.FormFieldType
@@ -403,6 +411,8 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 		FormEmailViews:     envList(env.String("SKRIVERI_FORMS_EMAIL_VIEWS", "")),
 		FormEmailMailers:   envList(env.String("SKRIVERI_FORMS_EMAIL_MAILERS", "")),
 		FormEmailSenders:   envList(env.String("SKRIVERI_FORMS_EMAIL_SENDERS", "")),
+
+		FormEmailFixedRecipients: env.Bool("SKRIVERI_FORMS_EMAIL_FIXED_RECIPIENTS", false),
 
 		UnsafeMarkdownHTML: env.Bool("SKRIVERI_MARKDOWN_UNSAFE_HTML", false),
 

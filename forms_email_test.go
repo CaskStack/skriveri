@@ -369,3 +369,50 @@ func TestEmailLimitListsAreCleanedAtRegister(t *testing.T) {
 		t.Fatalf("a connection could not be saved: %v", err)
 	}
 }
+
+func TestEmailRecipientsCanBeLimitedToFixedAddresses(t *testing.T) {
+	// A form file written before the limit was set mails a field.
+	saved := strings.Replace(emailFormYAML, "      reply_to: field:email\n", "      cc: field:email\n", 1)
+	s := newFormSite(t, nil, formOptions{
+		noContact: true,
+		env:       map[string]string{"SKRIVERI_FORMS_EMAIL_FIXED_RECIPIENTS": "true"},
+		forms:     map[string]string{"enquiry.yaml": saved},
+	})
+	emails := mailtest.New(s.Client)
+	var warnings []string
+	skriveri.SetWarn(s.cms, func(msg string) { warnings = append(warnings, msg) })
+	form := parseForm(t, "enquiry", emailFormYAML)
+	email, _ := s.cms.FormConnector("email")
+	check := func(conn map[string]any) error {
+		_, err := s.cms.FormConnectionSettings(form, email, conn)
+
+		return err
+	}
+	for _, name := range []string{"to", "cc", "bcc"} {
+		conn := map[string]any{"to": "a@example.com"}
+		conn[name] = []any{"b@example.com", "field:email"}
+		if err := check(conn); err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "FormEmailFixedRecipients") {
+			t.Errorf("%s: err = %v, want a refusal naming it and Config.FormEmailFixedRecipients", name, err)
+		}
+	}
+	if err := check(map[string]any{"to": "a@example.com", "reply_to": "field:email", "from": "field:email"}); err != nil {
+		t.Errorf("a field reply_to or from was refused: %v", err)
+	}
+
+	// Its delivery fails, naming the limit, and sends nothing.
+	if err := enquire(s, map[string]any{"name": "Ada", "email": "victim@example.com", "message": "Hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(emails.Emails()) != 0 || len(warnings) == 0 || !strings.Contains(warnings[0], "FormEmailFixedRecipients") {
+		t.Errorf("sent %d, warnings = %q", len(emails.Emails()), warnings)
+	}
+}
+
+func TestFieldRecipientsAreAllowedUnlessConfigured(t *testing.T) {
+	s, _, _ := newEmailSite(t, nil, emailFormYAML)
+	form := parseForm(t, "enquiry", emailFormYAML)
+	email, _ := s.cms.FormConnector("email")
+	if _, err := s.cms.FormConnectionSettings(form, email, map[string]any{"to": "field:email", "cc": "field:backup"}); err != nil {
+		t.Fatal(err)
+	}
+}

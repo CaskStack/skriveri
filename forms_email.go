@@ -34,6 +34,8 @@ type emailConnector struct {
 	// views, mailers, and senders limit what a connection may name; empty
 	// allows any.
 	views, mailers, senders []string
+	// fixedRecipients refuses field:<handle> in to, cc, and bcc.
+	fixedRecipients bool
 }
 
 func newEmailConnector(cfg *Config) emailConnector {
@@ -44,6 +46,8 @@ func newEmailConnector(cfg *Config) emailConnector {
 		views:   slices.Clone(cfg.FormEmailViews),
 		mailers: slices.Clone(cfg.FormEmailMailers),
 		senders: slices.Clone(cfg.FormEmailSenders),
+
+		fixedRecipients: cfg.FormEmailFixedRecipients,
 	}
 }
 
@@ -88,8 +92,13 @@ func (e emailConnector) Settings(form *content.Form) []content.Field {
 		return content.Field{Handle: handle, Type: "select", Display: display, Instructions: instructions, Config: map[string]any{"options": opts}}
 	}
 
+	to := `Who receives the email: addresses, or field:<handle> for an email field of the form.`
+	if e.fixedRecipients {
+		to = "Who receives the email: fixed addresses. The application refuses field:<handle> here (Config.FormEmailFixedRecipients)."
+	}
+
 	return []content.Field{
-		addresses("to", "To", `Who receives the email: addresses, or field:<handle> for an email field of the form.`, true, 0),
+		addresses("to", "To", to, true, 0),
 		addresses("cc", "Cc", "Addresses that receive a copy.", false, 0),
 		addresses("bcc", "Bcc", "Addresses that receive a hidden copy.", false, 0),
 		addresses("from", "From", "Who the email comes from, instead of the application's sender. A fixed address must be one of Config.FormEmailSenders when that is set.", false, 1),
@@ -104,13 +113,21 @@ func (e emailConnector) Settings(form *content.Form) []content.Field {
 }
 
 // checkConnection refuses a fixed from address that Config.FormEmailSenders
-// does not allow. A field:<handle> address is only known at delivery, where
-// the same limit applies.
+// does not allow, and a field:<handle> recipient when
+// Config.FormEmailFixedRecipients is set. A field:<handle> from address is
+// only known at delivery, where the same limit applies.
 func (e emailConnector) checkConnection(settings map[string]any) []content.FieldError {
-	if len(e.senders) == 0 {
-		return nil
-	}
 	var errs []content.FieldError
+	if e.fixedRecipients {
+		for _, name := range []string{"to", "cc", "bcc"} {
+			if ref := fieldRecipient(settings[name]); ref != "" {
+				errs = append(errs, content.FieldError{Field: name, Rule: "fixed_recipients", Message: fmt.Sprintf("names %s, an address a visitor types, which Config.FormEmailFixedRecipients does not allow: use fixed addresses, and %s in reply_to to answer the visitor", ref, ref)})
+			}
+		}
+	}
+	if len(e.senders) == 0 {
+		return errs
+	}
 	for _, item := range settingStrings(settings["from"]) {
 		if strings.HasPrefix(item, "field:") {
 			continue
@@ -121,6 +138,18 @@ func (e emailConnector) checkConnection(settings map[string]any) []content.Field
 	}
 
 	return errs
+}
+
+// fieldRecipient returns the first field:<handle> of an address setting, or
+// empty.
+func fieldRecipient(v any) string {
+	for _, item := range settingStrings(v) {
+		if strings.HasPrefix(item, "field:") {
+			return item
+		}
+	}
+
+	return ""
 }
 
 func (e emailConnector) senderAllowed(addr string) bool {
@@ -154,6 +183,15 @@ type emailSection struct {
 func (e emailConnector) Deliver(ctx context.Context, d FormDelivery) error {
 	where := fmt.Sprintf("the email connection %q of form %q", d.ConnectionID, d.Form.Handle)
 	set := d.Settings
+	// FormConnectionSettings refuses these first; this holds for a caller
+	// that delivers without it.
+	if e.fixedRecipients {
+		for _, name := range []string{"to", "cc", "bcc"} {
+			if ref := fieldRecipient(set[name]); ref != "" {
+				return PermanentDelivery(fmt.Errorf("skriveri: %s sends %s to %s, an address a visitor typed, which Config.FormEmailFixedRecipients does not allow: use fixed addresses, and %s in reply_to to answer the visitor", where, name, ref, ref))
+			}
+		}
+	}
 	to := resolveAddresses(settingStrings(set["to"]), d.Fields)
 	if len(to) == 0 {
 		return PermanentDelivery(fmt.Errorf("skriveri: %s has no one to send to: its addresses are empty, or name email fields the visitor left empty (or gave an address that does not parse): give the connection an address that is always there, such as a fixed one in to", where))
