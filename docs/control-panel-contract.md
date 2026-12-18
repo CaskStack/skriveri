@@ -1293,7 +1293,7 @@ With `fallback`, `values` holds the page's own values with `defaults` filling in
 ## Navigation
 
 - `GET /navigation` renders `Navigation/Index` with `menus: {handle, title, can_edit, can_delete}[]` and `can_create`. Only viewable menus in the active site appear.
-- `GET /navigation/create` and `GET /navigation/{handle}/edit` render `Navigation/Edit` with `menu: {handle, title, items}`, `creating`, `can_edit`, `can_delete` and `entries: {id, title, collection, slug}[]`. The picker uses the active site's viewable collections.
+- `GET /navigation/create` and `GET /navigation/{handle}/edit` render `Navigation/Edit` with `menu: {handle, title, items}`, `creating`, `can_edit`, `can_delete` and `entries: {id, title, collection, slug}[]`. `entries` holds only the entries the menu already links to, so the page does not grow with the content; the picker searches the viewable collections (`nav.collections`) with the `entries/search` endpoint.
 - `POST /navigation` creates a menu. `PUT /navigation/{handle}` replaces one without changing its handle. Both take the complete menu as JSON, with an array of items even when empty. An item has `entry` (ID) or `url`, a `label` (required for URLs), optional object `data` and optional nested `children`. Validation uses `handle`, `title` and `items`. Redirect to edit after saving when visible.
 - `DELETE /navigation/{handle}` deletes the menu and returns to its index. Entry content is unchanged.
 
