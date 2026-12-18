@@ -765,7 +765,8 @@ func (c *CMS) recordFormFailure(ctx context.Context, p Problem) {
 }
 
 // recordedFormFailures returns the failures to list: those in the
-// application's cache when it holds some, else the ones this process met.
+// application's cache, then those this process met that the cache does not
+// hold (it did not answer when they were recorded, say).
 func (c *CMS) recordedFormFailures(ctx context.Context) []Problem {
 	var shared []Problem
 	_ = withCache(func() error {
@@ -777,13 +778,16 @@ func (c *CMS) recordedFormFailures(ctx context.Context) []Problem {
 
 		return nil
 	})
-	if len(shared) > 0 {
-		return shared
-	}
 	c.forms.mu.Lock()
 	defer c.forms.mu.Unlock()
+	out := slices.Clone(shared)
+	for _, p := range c.forms.failures {
+		if !slices.Contains(shared, p) {
+			out = append(out, p)
+		}
+	}
 
-	return slices.Clone(c.forms.failures)
+	return out
 }
 
 // failureKind says what kind of failure err is, in words that hold nothing

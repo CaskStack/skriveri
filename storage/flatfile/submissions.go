@@ -35,14 +35,15 @@ import (
 // created_at, finalized_at (only once set), dispatched (the IDs of the
 // connections already dispatched, only when there are some), and data, in
 // that order, with the data's keys sorted. The form and the site come from the path, and the
-// path is checked against the file when it is read. Nothing is cached, so
-// submissions written by another process are seen at once.
+// path is checked against the file when it is read. Nothing is cached that
+// a change to a file would not void, so submissions written by another
+// process are seen at once.
 //
 // # Cost
 //
 // IDs are ULIDs, so a form's file names sort by when the submissions were
 // made. A query that filters on nothing the file names say (no Status,
-// Fake, Since, or Before) is answered from the directory listing alone:
+// Fake, Since, Before, or Unfinalized) is answered from the directory listing alone:
 // Count reads no file, and List reads only the files of the page it
 // returns. A query with any of those filters has to read the contents of
 // every file of the forms and sites it selects, because the IDs' times may
@@ -51,7 +52,10 @@ import (
 // submissions of the form, not the page size. The files that cannot be read
 // are skipped by List and Count in that case; [Submissions.CheckSubmissions]
 // reports them. Count without such a filter counts every file whose name is
-// an ID, readable or not.
+// an ID, readable or not. An Unfinalized query reads only the files not
+// already read as finalized since they last changed: a finalized
+// submission's file is remembered by its modification time and size, so
+// asking again, as skriveri:doctor does, costs a stat per finalized file.
 type Submissions struct {
 	dir string
 	now func() time.Time
@@ -59,11 +63,21 @@ type Submissions struct {
 	// writeMu serialises the saves and deletes of one value, so a
 	// submission that changes site leaves one file behind.
 	writeMu sync.Mutex
-	// mu guards checked.
+	// mu guards checked and finalized.
 	mu sync.Mutex
 	// checked caches CheckSubmissions' verdict on each file by its
 	// modification time and size.
 	checked map[string]checkedFile
+	// finalized holds the files read as finalized submissions, by their
+	// modification time and size then, for Unfinalized queries.
+	finalized map[string]fileStamp
+}
+
+// fileStamp is a file's modification time and size, which change when it
+// is written.
+type fileStamp struct {
+	modTime time.Time
+	size    int64
 }
 
 var (
@@ -84,7 +98,7 @@ func WithSubmissionsClock(now func() time.Time) SubmissionsOption {
 // dir. The directory is created by the first submission saved, so a missing
 // directory is an empty repository.
 func NewSubmissions(dir string, opts ...SubmissionsOption) *Submissions {
-	r := &Submissions{dir: filepath.Clean(dir), now: time.Now, checked: map[string]checkedFile{}}
+	r := &Submissions{dir: filepath.Clean(dir), now: time.Now, checked: map[string]checkedFile{}, finalized: map[string]fileStamp{}}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(r)
@@ -333,7 +347,7 @@ func (r *Submissions) formNames() ([]string, error) {
 
 // readsFiles reports whether a query needs the contents of each file.
 func readsFiles(q storage.SubmissionQuery) bool {
-	return q.Status != "" || q.Fake != nil || !q.Since.IsZero() || !q.Before.IsZero()
+	return q.Status != "" || q.Fake != nil || !q.Since.IsZero() || !q.Before.IsZero() || q.Unfinalized
 }
 
 // matching returns the submissions a query selects, newest first, without
@@ -349,14 +363,47 @@ func (r *Submissions) matching(q storage.SubmissionQuery) (refs []ref, subs []*c
 		return refs, nil, err
 	}
 	for _, x := range refs {
-		sub, err := readSubmission(r.dir, r.refPath(x))
-		if err != nil || !q.Matches(sub) {
+		path := r.refPath(x)
+		var stamp fileStamp
+		if q.Unfinalized {
+			info, err := os.Stat(path)
+			if err != nil {
+				r.forgetFinalized(path)
+				continue
+			}
+			stamp = fileStamp{modTime: info.ModTime(), size: info.Size()}
+			r.mu.Lock()
+			known, ok := r.finalized[path]
+			r.mu.Unlock()
+			if ok && known.size == stamp.size && known.modTime.Equal(stamp.modTime) {
+				continue
+			}
+		}
+		sub, err := readSubmission(r.dir, path)
+		if err != nil {
+			continue
+		}
+		if q.Unfinalized && sub.FinalizedAt != nil {
+			// The stamp is from before the read, so a file written
+			// since is read again next time.
+			r.mu.Lock()
+			r.finalized[path] = stamp
+			r.mu.Unlock()
+		}
+		if !q.Matches(sub) {
 			continue
 		}
 		subs = append(subs, sub)
 	}
 
 	return nil, subs, nil
+}
+
+// forgetFinalized drops what an Unfinalized query remembered of a file.
+func (r *Submissions) forgetFinalized(path string) {
+	r.mu.Lock()
+	delete(r.finalized, path)
+	r.mu.Unlock()
 }
 
 // List returns the submissions a query selects, newest first.

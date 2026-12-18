@@ -5,10 +5,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.laravel.com/laraveltest"
 
 	"github.com/caskstack/skriveri"
+	"github.com/caskstack/skriveri/content"
 )
 
 // twoConnectionsYAML sends a submission to two connectors: fake, then
@@ -317,6 +319,59 @@ func TestASubmissionThatCannotBeClaimedIsKeptWithoutDispatching(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("no warning says to run %q: %q", want, warnings)
+		}
+	})
+}
+
+func TestDoctorNamesStoredSubmissionsThatWereNotDispatched(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newFormSite(t, driver, formOptions{})
+		repo := s.repo(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		finalized := now.Add(-time.Hour)
+		save := func(sub *content.Submission) *content.Submission {
+			t.Helper()
+			sub.Form = "contact"
+			sub.Data = map[string]any{"name": "Ada", "email": "ada@example.com", "message": "Hello."}
+			if err := repo.Save(s.ctx(), sub); err != nil {
+				t.Fatal(err)
+			}
+			return sub
+		}
+		// Written to the store alone, as another process that could not
+		// reach the cache would leave it: nothing in this process, nor in
+		// its cache, recorded a failure.
+		stuck := save(&content.Submission{CreatedAt: now.Add(-2 * time.Hour)})
+		inSite := save(&content.Submission{Site: "no", CreatedAt: now.Add(-3 * time.Hour)})
+		recent := save(&content.Submission{CreatedAt: now.Add(-time.Minute)})
+		done := save(&content.Submission{CreatedAt: now.Add(-2 * time.Hour), FinalizedAt: &finalized})
+		spam := save(&content.Submission{Status: content.SubmissionSpam, CreatedAt: now.Add(-2 * time.Hour)})
+		fake := save(&content.Submission{Fake: true, CreatedAt: now.Add(-2 * time.Hour)})
+
+		var messages []string
+		for _, p := range s.cms.Problems(s.ctx()) {
+			messages = append(messages, p.Message)
+		}
+		all := strings.Join(messages, "\n")
+		for _, sub := range []*content.Submission{stuck, inSite} {
+			if want := "skriveri:submission:redeliver contact " + sub.ID; !strings.Contains(all, want) {
+				t.Errorf("the problems do not say to run %q:\n%s", want, all)
+			}
+		}
+		for name, sub := range map[string]*content.Submission{"a recent": recent, "a finalized": done, "a spam": spam, "a fake": fake} {
+			if strings.Contains(all, sub.ID) {
+				t.Errorf("the problems name %s submission:\n%s", name, all)
+			}
+		}
+
+		// Once redelivered, it is reported no more.
+		if _, err := s.cms.RedeliverSubmission(s.ctx(), "contact", stuck.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range s.cms.Problems(s.ctx()) {
+			if strings.Contains(p.Message, stuck.ID) {
+				t.Errorf("a redelivered submission is still reported: %s", p.Message)
+			}
 		}
 	})
 }

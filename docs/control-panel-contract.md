@@ -646,7 +646,7 @@ All under the panel's path, behind the same gate. The JSON routes are registered
 | 403 | `forbidden` | Missing permission; `permission` names it | — |
 | 404 | `revision_not_found` | No such revision (it may have been pruned) | — |
 | 404 | `collection_not_found`, `global_not_found`, `entry_not_found` | No such collection, set, or entry | — |
-| 409 | `slug_taken` | Restoring a deleted entry whose slug another entry has now, or (flat-file driver) a file holds that could not be read as an entry | `entry: { id, title, edit_url }`, the entry that has it; or `file`, the file that holds it, which the message says to fix or remove |
+| 409 | `slug_taken` | Restoring a deleted entry whose slug another entry has now, or (flat-file driver) a file that could not be read as an entry holds it | `entry: { id, title, edit_url }`, the entry that has it; or `file`, the file that holds it, which the message says to fix or remove |
 | 422 | `validation_failed` | The snapshot no longer fits the blueprint; `message` lists each field, worded for people | `errors` keyed `data.<value path>` (and `label.data.<value path>` for a nested one) or `slug` |
 | 422 | `invalid_arguments` | A bad `page`, or `against` a revision of another subject | `errors.page` |
 

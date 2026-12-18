@@ -432,6 +432,26 @@ func TestFormFailuresAreSharedThroughTheCache(t *testing.T) {
 	}
 }
 
+func TestFormFailuresTheCacheMissedAreListedWithItsOwn(t *testing.T) {
+	s := newFormSite(t, nil, formOptions{noContact: true})
+	skriveri.SetWarn(s.cms, func(string) {})
+	s.fake.fail = errors.New("the service is down")
+	s.saveForm(t, "contact", contactYAML)
+	s.submit(t, validContact())
+
+	// A failure met while the cache did not answer is in memory only; the
+	// cache, answering again, holds the others.
+	missed := skriveri.Problem{Path: "forms/contact.yaml", Kind: skriveri.ProblemUnreadable, Message: "skriveri: a failure the cache missed"}
+	skriveri.RecordFormFailureInMemory(s.cms, missed)
+	text := problemsText(s)
+	if !strings.Contains(text, "could not be dispatched") || !strings.Contains(text, missed.Message) {
+		t.Errorf("Problems = %s", text)
+	}
+	if n := strings.Count(text, "could not be dispatched"); n != 1 {
+		t.Errorf("the failure in both the cache and memory is listed %d times: %s", n, text)
+	}
+}
+
 func TestEveryDueConnectionIsDispatchedOnce(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
 		s := newFormSite(t, driver, formOptions{noContact: true, configure: func(cfg *skriveri.Config) {

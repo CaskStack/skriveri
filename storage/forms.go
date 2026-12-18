@@ -105,6 +105,9 @@ type SubmissionQuery struct {
 	// Before selects submissions created before it; zero for no upper
 	// bound.
 	Before time.Time
+	// Unfinalized selects only the submissions whose FinalizedAt is nil:
+	// those whose connections have not all been dispatched.
+	Unfinalized bool
 	// Limit is the most submissions List returns; 0 returns them all.
 	Limit int
 	// Offset is how many of the newest List skips.
@@ -159,6 +162,9 @@ func (q SubmissionQuery) Matches(s *content.Submission) bool {
 		return false
 	}
 	if !q.Before.IsZero() && !s.CreatedAt.Before(q.Before) {
+		return false
+	}
+	if q.Unfinalized && s.FinalizedAt != nil {
 		return false
 	}
 

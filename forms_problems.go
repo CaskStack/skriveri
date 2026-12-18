@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
@@ -17,8 +18,9 @@ import (
 // whose connector is not registered or refuses its settings, a
 // {{token}} or field: reference that names no field, settings extensions
 // added that are invalid, connectors that need setting up, a place
-// submissions cannot be written to or read from, and the last connections
-// and listeners that failed. Form files the store could not read are
+// submissions cannot be written to or read from, stored submissions whose
+// connections were not all dispatched, and the last connections and
+// listeners that failed. Form files the store could not read are
 // reported with the store's other files.
 func (c *CMS) formProblems(ctx context.Context, s storage.Store) []Problem {
 	forms, err := s.Forms().All(ctx)
@@ -64,6 +66,7 @@ func (c *CMS) formProblems(ctx context.Context, s storage.Store) []Problem {
 		}
 	}
 	out = append(out, c.submissionProblems(ctx, len(forms) > 0)...)
+	out = append(out, c.undispatchedProblems(ctx, forms)...)
 	out = append(out, c.uploadsProblems(ctx, forms)...)
 	out = append(out, c.recordedFormFailures(ctx)...)
 
@@ -144,6 +147,63 @@ func walkStrings(v any, key string, fn func(key, s string)) {
 			fn(key, item)
 		}
 	}
+}
+
+// undispatchedGrace is how old a submission that is not finalized must be
+// before [CMS.Problems] reports it: SubmitForm finalizes one within the
+// request that made it, so one younger may still be being dispatched.
+const undispatchedGrace = 15 * time.Minute
+
+// maxUndispatchedProblems is how many submissions that are not finalized
+// [CMS.Problems] names for each form; the rest are counted.
+const maxUndispatchedProblems = 20
+
+// undispatchedProblems lists the stored, real, non-spam submissions to forms
+// that store, older than [undispatchedGrace], whose connections were not all
+// dispatched (they are not finalized), each with the command that dispatches
+// the rest. It reads them from the submission store, so it reports them in
+// any process, whatever the cache that records failures holds: a
+// submission kept without dispatching because the cache did not answer is
+// one. The store selects them (an Unfinalized query), so the cost does not
+// grow with the finalized submissions in the database; the flat-file store
+// reads only the files it has not already read as finalized.
+func (c *CMS) undispatchedProblems(ctx context.Context, forms []*content.Form) []Problem {
+	if len(forms) == 0 {
+		return nil
+	}
+	repo, err := c.SubmissionStore()
+	if err != nil {
+		// submissionProblems reports it.
+		return nil
+	}
+	real := false
+	before := clockNow(ctx).Add(-undispatchedGrace)
+	var out []Problem
+	for _, f := range forms {
+		if !f.Stores() {
+			continue
+		}
+		q := storage.SubmissionQuery{Form: f.Handle, Site: content.AllSites, Status: content.SubmissionSubmitted, Fake: &real, Before: before, Unfinalized: true, Limit: maxUndispatchedProblems + 1}
+		list, err := repo.List(ctx, q)
+		if err != nil {
+			// submissionProblems reports a store that cannot be read.
+			continue
+		}
+		path := c.formPath(f.Handle)
+		for i, sub := range list {
+			if i == maxUndispatchedProblems {
+				n, err := repo.Count(ctx, q)
+				if err != nil {
+					n = len(list)
+				}
+				out = append(out, c.problem(path, ProblemInvalid, fmt.Sprintf("skriveri: %d more submissions to form %q were not dispatched to all of their connections: run skriveri:submission:redeliver %s <id> for each (skriveri:submissions %s lists them; those without a finalized time are the ones)", n-maxUndispatchedProblems, f.Handle, f.Handle, f.Handle)))
+				break
+			}
+			out = append(out, c.problem(path, ProblemInvalid, fmt.Sprintf("skriveri: submission %s to form %q, received %s, was kept without being dispatched to all of its connections: run skriveri:submission:redeliver %s %s to dispatch the rest and finalize it", sub.ID, f.Handle, sub.CreatedAt.UTC().Format(time.RFC3339), f.Handle, sub.ID)))
+		}
+	}
+
+	return out
 }
 
 // submissionProblems lists what is wrong with where submissions are kept:
