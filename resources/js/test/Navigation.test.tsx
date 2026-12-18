@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { move } from '../lib/tree';
 import { itemsFrom, problem, rowsFrom, type MenuItem } from '../lib/navigation';
 import NavigationEdit from '../pages/Navigation/Edit';
@@ -19,15 +19,21 @@ vi.mock('@inertiajs/react', () => ({
     usePage: () => ({ props: state.props, url: '/admin/navigation' }),
 }));
 
+const search = vi.hoisted(() => vi.fn());
+vi.mock('../lib/entries', () => ({ entriesApi: () => ({ search }) }));
+
 const link = (label: string, children?: MenuItem[]): MenuItem => ({ label, url: '/' + label, ...(children ? { children } : {}) });
 const button = (name: string) => screen.getByRole('button', { name });
 
+afterEach(() => vi.useRealTimers());
+
 beforeEach(() => {
     vi.clearAllMocks();
+    search.mockResolvedValue({ entries: [{ id: 'a', title: 'About', slug: 'about' }] });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} })));
     state.props = {
         skriveri: { path: '/admin', version: 'test' },
-        nav: { navigation: true, collections: [] },
+        nav: { navigation: true, collections: [{ handle: 'pages', title: 'Pages' }, { handle: 'posts', title: 'Posts' }] },
         errors: {}, creating: false, can_edit: true, can_delete: true,
         menu: { handle: 'main', title: 'Main', items: [link('One'), link('Two')] },
         entries: [{ id: 'a', title: 'About', collection: 'pages', slug: 'about' }],
@@ -68,14 +74,44 @@ describe('Navigation panel', () => {
         expect(screen.queryByText('New menu')).toBeNull();
     });
 
+    it('searches a collection with a debounce and picks an entry', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+        Object.assign(state.props, { creating: true, menu: { title: '', handle: '', items: [] } });
+        render(<NavigationEdit />);
+        await user.click(button('Add link'));
+        await user.selectOptions(screen.getByRole('combobox', { name: 'Link to' }), 'entry');
+        expect(search).not.toHaveBeenCalled();
+        await act(() => vi.advanceTimersByTimeAsync(200));
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenLastCalledWith('pages', { q: '', limit: 20 }, expect.anything());
+
+        await user.type(screen.getByLabelText('Search entries'), 'abo');
+        expect(search).toHaveBeenCalledTimes(1);
+        await act(() => vi.advanceTimersByTimeAsync(200));
+        expect(search).toHaveBeenCalledTimes(2);
+        expect(search).toHaveBeenLastCalledWith('pages', { q: 'abo', limit: 20 }, expect.anything());
+
+        await user.selectOptions(screen.getByLabelText('Collection'), 'posts');
+        await act(() => vi.advanceTimersByTimeAsync(200));
+        expect(search).toHaveBeenLastCalledWith('posts', { q: 'abo', limit: 20 }, expect.anything());
+
+        await user.selectOptions(screen.getByLabelText('Choose an entry'), 'a');
+        expect(screen.getByText('About', { selector: 'span.text-muted' })).toBeInTheDocument();
+        await user.click(button('Create menu'));
+        expect(form.post).not.toHaveBeenCalled();
+    });
+
     it('creates an entry link with a suggested handle and extra fields', async () => {
-        const user = userEvent.setup();
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
         Object.assign(state.props, { creating: true, menu: { title: '', handle: '', items: [] } });
         render(<NavigationEdit />);
         await user.type(screen.getByLabelText('Title'), 'Top bar');
         await user.click(button('Add link'));
         await user.selectOptions(screen.getByRole('combobox', { name: 'Link to' }), 'entry');
-        await user.selectOptions(screen.getByRole('combobox', { name: 'Entry' }), 'a');
+        await act(() => vi.advanceTimersByTimeAsync(200));
+        await user.selectOptions(screen.getByLabelText('Choose an entry'), 'a');
         const fields = screen.getByLabelText('Extra fields (JSON)');
         await user.type(fields, 'null');
         await user.click(button('Create menu'));

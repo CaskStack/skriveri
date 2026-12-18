@@ -1293,7 +1293,7 @@ With `fallback`, `values` holds the page's own values with `defaults` filling in
 ## Navigation
 
 - `GET /navigation` renders `Navigation/Index` with `menus: {handle, title, can_edit, can_delete}[]` and `can_create`. Only viewable menus in the active site appear.
-- `GET /navigation/create` and `GET /navigation/{handle}/edit` render `Navigation/Edit` with `menu: {handle, title, items}`, `creating`, `can_edit`, `can_delete` and `entries: {id, title, collection, slug}[]`. The picker uses the active site's viewable collections.
+- `GET /navigation/create` and `GET /navigation/{handle}/edit` render `Navigation/Edit` with `menu: {handle, title, items}`, `creating`, `can_edit`, `can_delete` and `entries: {id, title, collection, slug}[]`. `entries` holds only the entries the menu already links to, so the page does not grow with the content; the picker searches the viewable collections (`nav.collections`) with the `entries/search` endpoint.
 - `POST /navigation` creates a menu. `PUT /navigation/{handle}` replaces one without changing its handle. Both take the complete menu as JSON, with an array of items even when empty. An item has `entry` (ID) or `url`, a `label` (required for URLs), optional object `data` and optional nested `children`. Validation uses `handle`, `title` and `items`. Redirect to edit after saving when visible.
 - `DELETE /navigation/{handle}` deletes the menu and returns to its index. Entry content is unchanged.
 
@@ -1317,7 +1317,7 @@ type WorkingCopy = {
 }
 ```
 
-The optional `working_copy` prop starts with a version for the live snapshot and a null entry. When a copy exists, initialize the form from `working_copy.entry`. Relationship options and kept sets describe that copy. A stale copy was based on a different live snapshot. If the entry was unpublished, its stale copy stays visible for discard. Attempting to delete an entry with a working copy redirects to its edit page with a flash error. Preserve unsaved changes locally before reloading to resolve a conflict.
+The optional `working_copy` prop starts with a version for the live snapshot and a null entry. When a copy exists, initialize the form from `working_copy.entry`. Relationship options and kept sets describe that copy. A stale copy was based on a different live snapshot. If the entry was unpublished, its stale copy stays visible for discard. Attempting to delete an entry with a working copy redirects to its edit page with a flash error. When a save fails with a `working_copy` conflict, the response carries fresh props, and the cause decides what they hold. If the copy itself changed (saved, published or discarded by someone else), `working_copy` has a new `version` and `entry`: keep the form's values, compare them with the new copy against the version the form started from, and let the editor combine them, as the panel does, then send the new `version`. If the live entry changed under an unchanged copy, `working_copy` keeps its `version` and comes back with `stale: true`: keep the form's values, stop offering a save (it can only fail again), and offer the discard with that `version`, as the panel does. Never reload and drop the form.
 
 All three requests use POST under `/collections/{collection}/{entry}/working-copy`. Always send the opaque version received with the form, including on the first save.
 

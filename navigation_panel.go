@@ -64,20 +64,22 @@ func (c *CMS) navigationEdit(r *web.Request) *web.Response {
 			return c.PanelFailure(r, err)
 		}
 	}
-	cols, err := c.Collections(r)
-	if err != nil {
-		return c.PanelFailure(r, err)
-	}
+	// Only the entries the menu links to: the picker searches for others.
 	entries := []map[string]string{}
-	for _, col := range cols {
-		list, err := c.Entries(r, content.NewQuery(col.Handle))
-		if err != nil {
-			return c.PanelFailure(r, err)
-		}
-		for _, e := range list {
-			entries = append(entries, map[string]string{"id": e.ID, "title": entryTitle(e), "collection": col.Handle, "slug": e.Slug})
+	seen := map[string]bool{}
+	var link func([]content.NavigationItem)
+	link = func(items []content.NavigationItem) {
+		for _, it := range items {
+			if it.Entry != "" && !seen[it.Entry] {
+				seen[it.Entry] = true
+				if e, err := c.Entry(r, it.Entry); err == nil && e != nil {
+					entries = append(entries, map[string]string{"id": e.ID, "title": entryTitle(e), "collection": e.Collection, "slug": e.Slug})
+				}
+			}
+			link(it.Children)
 		}
 	}
+	link(m.Items)
 	items := m.Items
 	if items == nil {
 		items = []content.NavigationItem{}

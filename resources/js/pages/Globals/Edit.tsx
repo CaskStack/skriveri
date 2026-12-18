@@ -1,4 +1,4 @@
-import { router, useForm, usePage } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { VersionReview } from '../../components/VersionReview';
 import { ChangeMessage } from '../../components/ChangeMessage';
@@ -14,6 +14,7 @@ import { cpUrl } from '../../lib/paths';
 import { focusValuePath } from '../../lib/structured';
 import { historyUrl } from '../../lib/revisions';
 import type { Blueprint, GlobalsEditProps } from '../../types';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
 // Inertia's form types need concrete values, and a field value may be
 // anything that encodes to JSON.
@@ -153,24 +154,7 @@ function GlobalForm() {
 
     // Warn before leaving with unsaved changes, by link or by closing the tab.
     const dirty = form.isDirty;
-    useEffect(() => {
-        if (!dirty) return;
-        const onBeforeUnload = (event: BeforeUnloadEvent) => {
-            event.preventDefault();
-        };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        const off = router.on('before', (event) => {
-            if (event.detail.visit.method !== 'get') return;
-            if (!window.confirm('You have unsaved changes. Leave this page and lose them?')) {
-                event.preventDefault();
-            }
-        });
-
-        return () => {
-            window.removeEventListener('beforeunload', onBeforeUnload);
-            off();
-        };
-    }, [dirty]);
+    useUnsavedChanges(dirty);
 
     return (
         <Layout

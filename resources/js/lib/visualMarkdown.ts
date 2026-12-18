@@ -85,12 +85,28 @@ function spans(line: string): DocNode[] {
         if (plain) result.push(schema.text(plain));
         plain = '';
     }
+    // CommonMark flanking rules: a delimiter run next to punctuation only opens or closes
+    // emphasis when the other side is whitespace or punctuation, as the site's renderer applies them.
+    const punct = /[\p{P}\p{S}]/u;
+    const blank = /^$|\s/u;
+    const edge = (text: string, at: number) => (at < 0 || at >= text.length ? '' : String.fromCodePoint(text.codePointAt(at)!));
+    const flanks = (match: RegExpMatchArray) => {
+        const start = match.index!;
+        const end = start + match[0].length;
+        const before = Array.from(line.slice(0, start)).pop() ?? '';
+        const after = edge(line, end);
+        const [first] = match[5];
+        const last = Array.from(match[5]).pop()!;
+        const opens = !punct.test(first) || blank.test(before) || punct.test(before);
+        const closes = !punct.test(last) || blank.test(after) || punct.test(after);
+        return opens && closes;
+    };
     const token = /\\([\\*_\[\]<>`~&#+.)-])|(?<!!)\[([^\[\]\\]+)\]\(([^()\s]+)\)|(\*{1,3})((?:[^*\\]|\\.)+)\4|[\s\S]/gy;
     for (const match of line.matchAll(token)) {
         if (match[2] && safeLink(match[3])) {
             flush();
             result.push(schema.text(match[2], [schema.mark('link', { href: match[3] })]));
-        } else if (match[4] && match[5].trim() === match[5]) {
+        } else if (match[4] && match[5].trim() === match[5] && flanks(match)) {
             flush();
             const marks: Mark[] = [];
             if (match[4].length >= 2) marks.push(schema.mark('strong'));

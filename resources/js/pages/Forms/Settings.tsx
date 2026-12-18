@@ -10,6 +10,7 @@ import { fromLocalInput, timeZoneLabel, toLocalInput } from '../../lib/dates';
 import type { SettingsProps } from '../../lib/formBuilder';
 import { cpUrl } from '../../lib/paths';
 import type { Field } from '../../types';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
 /** A form's settings: its wording, where submissions go, the spam trap, who may submit, and the settings extensions add. */
 export default function FormsSettings() {
@@ -107,25 +108,7 @@ function Settings() {
 
         return () => window.removeEventListener('keydown', onKey);
     }, []);
-    useEffect(() => {
-        if (!dirty) return;
-        const onBeforeUnload = (event: BeforeUnloadEvent) => {
-            event.preventDefault();
-        };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        const off = router.on('before', (event) => {
-            // Deleting the form leaves this page on purpose.
-            if (event.detail.visit.method !== 'get') return;
-            if (!window.confirm('You have unsaved changes. Leave this page and lose them?')) {
-                event.preventDefault();
-            }
-        });
-
-        return () => {
-            window.removeEventListener('beforeunload', onBeforeUnload);
-            off();
-        };
-    }, [dirty]);
+    useUnsavedChanges(dirty);
 
     const groups: { id: string; title: string; description?: string; fields: Field[] }[] = [
         {

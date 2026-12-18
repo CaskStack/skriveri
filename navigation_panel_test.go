@@ -14,11 +14,11 @@ func TestNavigationPanel(t *testing.T) {
 	client := asInertia(s.Client).WithoutRedirects()
 	const base = "/cp/navigation"
 	client.Get(base).AssertOK().AssertInertia("Navigation/Index").AssertProp("nav.navigation", true).AssertProp("can_create", true)
-	client.Get(base+"/create").AssertOK().AssertInertia("Navigation/Edit").AssertProp("creating", true).AssertProp("entries.0.id", e.ID)
+	client.Get(base+"/create").AssertOK().AssertInertia("Navigation/Edit").AssertProp("creating", true).AssertProp("entries", []any{})
 	m := content.Navigation{Handle: "main", Title: "Main", Items: []content.NavigationItem{{Label: "Home", URL: "/", Children: []content.NavigationItem{{Entry: e.ID}}}}}
 	client.PostBody(base, "application/json", jsonBody(t, m)).AssertRedirect(base + "/main/edit")
 	client.From(base+"/create").PostBody(base, "application/json", jsonBody(t, m)).AssertRedirectBackWithErrors("handle")
-	client.Get(base+"/main/edit").AssertOK().AssertInertia("Navigation/Edit").AssertProp("menu.items.0.children.0.entry", e.ID)
+	client.Get(base+"/main/edit").AssertOK().AssertInertia("Navigation/Edit").AssertProp("menu.items.0.children.0.entry", e.ID).AssertProp("entries.0.id", e.ID).AssertProp("entries.0.title", "Hello")
 	m.Items[0].URL = "javascript:void(0)"
 	client.From(base+"/main/edit").PutBody(base+"/main", "application/json", jsonBody(t, m)).AssertRedirectBackWithErrors("items")
 	m.Items[0].URL = "/updated"
