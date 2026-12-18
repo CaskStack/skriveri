@@ -293,6 +293,26 @@ func TestANewDatedEntryIsDatedNow(t *testing.T) {
 	})
 }
 
+// A published entry of an undated collection with a future date would be
+// hidden from the site without a word, so saving it is refused.
+func TestAFutureDateInAnUndatedCollectionIsRefused(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		s.TravelTo(time.Date(2025, 3, 4, 5, 6, 7, 0, time.UTC))
+		future := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+
+		_, err := s.cms.SaveEntry(s.ctx(), &content.Entry{Collection: "pages", Slug: "later", Status: content.StatusPublished, Date: future, Data: map[string]any{"title": "Later"}})
+		var verr *content.ValidationError
+		if !errors.As(err, &verr) || verr.For("date") == nil {
+			t.Fatalf("got %v, want a date problem", err)
+		}
+		// A draft is not hidden for its date, and a dated collection schedules.
+		s.save(t, &content.Entry{Collection: "pages", Slug: "draft", Status: content.StatusDraft, Date: future, Data: map[string]any{"title": "Draft"}})
+		s.save(t, &content.Entry{Collection: "blog", Slug: "later", Status: content.StatusPublished, Date: future, Data: map[string]any{"title": "Later"}})
+	})
+}
+
 // colorType is a field type an application adds.
 type colorType struct{}
 
