@@ -10,7 +10,7 @@ since: "1.0.0-rc.3"
 
 Use an isolated site for evaluation. The [GitHub prerelease](https://github.com/CaskStack/skriveri/releases/tag/v1.0.0-rc.3) records the commit and test runs. The feature freeze continues. See the [compatibility matrix](compatibility.md) for supported versions and the [RC.2 guide](rc2.md) for earlier upgrades.
 
-RC.3 moves the host to Laravel Go v0.4.0, lets a failed form delivery be sent again, adds an optional version check to the remaining MCP write tools and fixes several panel journeys.
+RC.3 moves the host to Laravel Go v0.4.0, lets a failed form delivery be sent again, adds an optional version check to the remaining MCP write tools, makes the panel's menu, page tree and term editors check the version, and fixes several panel journeys.
 
 ## What changed
 
@@ -72,14 +72,25 @@ The new `get_term` tool reads one term with its `version`, and stays in a read-o
 
 Entries, global sets and terms are checked by the store at the moment it writes, on both drivers. Menus, page trees, forms and asset metadata are checked under a lock in the process that writes them. Two processes writing the same menu at once, such as an MCP server and the control panel, are not guarded against each other. See [version preconditions](agents.md#version-preconditions).
 
+### Version checks on menu, page tree and term saves in the panel
+
+The menu, page tree and term editors used to save without a version, so the latest save silently replaced a newer one. Their pages now carry `live_version`, and `PUT /navigation/{handle}`, `PUT /collections/{collection}/tree` and `PUT /taxonomies/{taxonomy}/{term}` take it back as `version`. A stale or missing version answers `409` with `version_conflict` (a redirect with that error for Inertia). The editor keeps its edits and shows the newer values in **Review newer changes**, as the entry and global editors do. A menu's links and a page tree's order are compared as a unit. In a page tree, pages deleted since are left out and new ones go last at the top level. Creating a menu or a term sends no version. See [Protecting live edits](control-panel-contract.md#protecting-live-edits).
+
 ### New console commands
 
 - `skriveri:entry:create {collection}` creates an entry from `--data` JSON, as a draft unless `--status` is given.
 - `skriveri:entry:update` takes an ID or a collection and slug. It requires `--if-version` from `skriveri:entry --json`, or `--force`.
 - `skriveri:entry:delete` takes an ID or a collection and slug.
 - `skriveri:submission:redeliver {form} {id}` sends a failed delivery again.
+- `skriveri:entries:deleted {collection}` lists the entries deleted while the collection's revisions were on and not restored since.
+- `skriveri:asset:folder:create` and `skriveri:asset:folder:delete` make and remove an asset folder. Only an empty folder can be deleted.
+- `skriveri:asset:references {path}` lists what names an asset.
 
 All take `--json`. See [agents](agents.md#creating-updating-and-deleting-entries-on-the-console).
+
+### New MCP tools
+
+`list_deleted_entries`, `list_asset_references`, `create_asset_folder` and `delete_asset_folder` bring the last four commands to agents. The two reads stay in a read-only server, and the two folder tools do not. They call the same service methods as the commands and the panel. A writable server now offers 57 tools and a read-only one 25. See [agents](agents.md#tools).
 
 ### Control panel
 
@@ -89,15 +100,23 @@ All take `--json`. See [agents](agents.md#creating-updating-and-deleting-entries
 - Subtle text and strong borders meet WCAG AA contrast in light and dark mode.
 - The menu editor searches a collection's entries instead of loading every entry with the page.
 
+### Flat-file submissions
+
+A count or list of a form's submissions that filters on status, fake, dates or finalization used to parse every file of the form on each call, so the panel's list and each page of an export re-read everything. The flat-file driver now keeps what those queries filter on for each file, by its modification time and size. Such a query stats every file and parses only new or changed ones, and a list parses just its page. A file the system could not read, such as one hit by a transient `too many open files` or a permission fixed later, is read again by the next query. Only an error in a file's contents is remembered until the file changes. A form's submission limit counts from the same summaries, and an unreadable file now takes a place instead of refusing every submission to a limited form.
+
 ### Other fixes
 
 - Public listings of a collection with scheduled entries are paged in the store when it has at most 200 scheduled entries, instead of reading the whole collection.
 - Image variants no longer share one lock. Cached variants never wait, and only cold transforms are limited.
 - Deleting a form takes the same lock as saving one, so a versioned save cannot undo a delete.
 
+### Documentation corrections
+
+The known limits now say that the flat-file driver needs a single writer. The store watches its directory and reloads on external changes, but a write from another process can still be overwritten in the window before the reload. They also say that a save without an expected version replaces the stored value, that a protected save to a custom repository without `VersionedWrites` fails instead of going unchecked, that the static page cache is per process, and that live preview memory depends on the cache store. The README no longer lists S3 as supported: Skriveri's tests do not cover S3 disks. The `CreateAssetFolderJSON` comment now says a missing parent folder is created.
+
 ### Continuous integration
 
-The test workflow also runs when a version tag is pushed. The root package's tests run on PostgreSQL, MySQL and MariaDB as well as SQLite. The form browser test runs in CI and fails, instead of skipping, when Playwright is missing.
+The test workflow also runs when a version tag is pushed, and its first test fails the run when the tag is not `v` plus `skriveri.Version`. The root package's tests run on PostgreSQL, MySQL and MariaDB as well as SQLite. The form browser test runs in CI and fails, instead of skipping, when Playwright is missing. The getting-started check builds the starter from the tag the guide names, or from HEAD with a warning when that tag does not exist yet, and the CI log says which.
 
 ## Upgrade from RC.2
 
@@ -117,8 +136,9 @@ go build -o site .
 
 4. For database storage, run `./site migrate --force` on the staged copy. The migration `2026_12_17_000000_add_dispatched_to_skriveri_submissions_table` adds the `dispatched` column. Upgrade all writers and queue workers together.
 5. For an existing starter, port [`models/user.go`](../starter/models/user.go) and the starter's `go.mod`. Updating the Go module alone leaves copied starter code unchanged.
-6. Review editor permissions on collections with a page tree. An editor who moves published pages under drafts now needs publish permission.
-7. Run `./site skriveri:doctor --json` and resolve reported problems. Restart with the new binary and repeat the checks below. To roll back, stop all writers, restore the matching binary, files and database backup, and reconcile later edits before resuming.
+6. Update any script or host page that calls the panel's `PUT` endpoints for menus, page trees or terms to send the page's `live_version` as `version`. Without it the save is a `version_conflict`.
+7. Review editor permissions on collections with a page tree. An editor who moves published pages under drafts now needs publish permission.
+8. Run `./site skriveri:doctor --json` and resolve reported problems. Restart with the new binary and repeat the checks below. To roll back, stop all writers, restore the matching binary, files and database backup, and reconcile later edits before resuming.
 
 Third-party code should review the [additive Go changes](../scripts/compat-go/README.md) and the [client differences](../scripts/compat-wire/README.md):
 
@@ -126,6 +146,7 @@ Third-party code should review the [additive Go changes](../scripts/compat-go/RE
 - A custom submission store must honor `storage.SubmissionQuery.Unfinalized`. One that ignores it lists every submission where only those not finalized were asked for, so the doctor reports finalized ones and the prune keeps their files.
 - A custom submission store must save and return `Submission.Dispatched`, or a redelivery sends every connection again.
 - A custom `TaxonomyService` needs no change. Implement the optional `mcp.TermReader` to offer `get_term`.
+- A custom `RevisionService` or `AssetService` needs no change. Implement the optional `mcp.DeletedEntryReader`, `mcp.AssetReferenceReader` and `mcp.AssetFolderService` to offer `list_deleted_entries`, `list_asset_references` and the two folder tools.
 
 ## Verify the fixes
 
@@ -135,6 +156,9 @@ Third-party code should review the [additive Go changes](../scripts/compat-go/RE
 | As an editor without publish permission, move a published page under a draft | The move is refused with `forbidden`. A reorder that hides nothing succeeds. |
 | On a staged copy, make the queue refuse jobs, such as a `database` queue without its jobs table. Submit a form with a connection and run `./site skriveri:doctor --json` after 15 minutes | The submission is listed with its redeliver command. Restore the queue and run that command. The submission is finalized and each connection is sent once. |
 | Call `save_navigation` with an old `if_version` after editing the menu in the panel | `version_conflict`, and the panel's change remains. |
+| Open a menu in two tabs, save in one, then save in the other | `version_conflict`. The second tab keeps its edits and offers **Review newer changes**. |
+| On a flat-file site with many submissions, open a form's submission list filtered by status twice | The second load parses no unchanged file. |
+| Run `./site skriveri:asset:references <path> --json` and `./site skriveri:entries:deleted <collection> --json` | Each prints JSON. |
 | Edit an entry, then press Back | The panel asks before leaving. |
 
 ## Before stable
