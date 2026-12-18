@@ -114,3 +114,40 @@ func TestInstallPinsMatchRelease(t *testing.T) {
 		}
 	}
 }
+
+// TestUpgradeTable checks the upgrade section of the manual: it lists the release candidates, names no version that was never published, and leads with the general steps rather than a beta note.
+func TestUpgradeTable(t *testing.T) {
+	b, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	section := string(b)
+	start := strings.Index(section, "## Upgrade an existing installation")
+	end := strings.Index(section[start+1:], "\n## ")
+	if start < 0 || end < 0 {
+		t.Fatal("README.md: upgrade section not found")
+	}
+	section = section[start : start+1+end]
+	table := strings.Index(section, "| Target |")
+	if table < 0 {
+		t.Fatal("README.md: upgrade table not found")
+	}
+	lead := section[:table]
+	if strings.Contains(lead, "v0.17.0") {
+		t.Errorf("README.md: upgrade section leads with v0.17.0 advice; put the general steps first")
+	}
+	rows := map[string]bool{}
+	for _, line := range strings.Split(section[table:], "\n") {
+		if cells := strings.Split(line, "|"); len(cells) > 2 {
+			rows[strings.TrimSpace(cells[1])] = true
+		}
+	}
+	for _, want := range []string{"1.0.0-rc.1", "1.0.0-rc.2", "1.0.0-rc.3"} {
+		if !rows[want] {
+			t.Errorf("README.md: upgrade table has no row for %s", want)
+		}
+	}
+	if rows["0.16.0"] {
+		t.Errorf("README.md: upgrade table lists 0.16.0, which was never published")
+	}
+}
