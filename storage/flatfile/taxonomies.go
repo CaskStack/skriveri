@@ -577,6 +577,7 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 	idx.warn(path, p.warnings...)
 	s.mu.Unlock()
 	t.CreatedAt, t.UpdatedAt = term.CreatedAt, term.UpdatedAt
+	s.noteOwn(path)
 	s.changed()
 	s.written(ctx, path)
 	return nil
@@ -606,6 +607,7 @@ func (r termRepo) Delete(ctx context.Context, taxonomy, slug string) error {
 	delete(s.idx.terms[taxonomy], slug)
 	delete(s.idx.problems, rec.path)
 	s.mu.Unlock()
+	s.noteOwn(rec.path)
 	s.changed()
 	s.written(ctx, rec.path)
 	return nil

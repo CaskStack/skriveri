@@ -192,6 +192,10 @@ type Store struct {
 	idx *index
 
 	watcher *fsnotify.Watcher
+	// own holds the files the store wrote or removed since the watch loop
+	// last looked, so their events do not cause a reload.
+	ownMu sync.Mutex
+	own   map[string]ownState
 	// above holds the directories above the root that are watched while
 	// the root does not exist. Only the watch loop uses it, once watching
 	// has started.
@@ -802,5 +806,6 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 		warnings = append(warnings, fmt.Errorf("could not write the assigned %s back to the file, so it will change on the next load: %w", strings.Join(p.missing, ", "), err))
 		return &record{entry: e, path: path, raw: raw, kept: p.kept}, warnings, nil
 	}
+	s.noteOwn(path)
 	return &record{entry: e, path: path, raw: out, kept: p.kept}, warnings, nil
 }

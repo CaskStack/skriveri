@@ -456,6 +456,7 @@ func (r globalRepo) Save(ctx context.Context, g *content.GlobalValues) error {
 	delete(idx.problems, path)
 	s.mu.Unlock()
 	g.UpdatedAt = now
+	s.noteOwn(path)
 	s.changed()
 	s.written(ctx, path)
 
