@@ -765,7 +765,13 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 		rctx := termChange(ctx, slug, "")
 		for _, e := range using {
 			ref := refFor(fields, e.Collection)
+			var denied error
 			did, err := c.saveTermRewrite(rctx, s, e.ID, func(fresh *content.Entry) bool {
+				// The entry may have changed since the check above, such as
+				// being published, so the right to save it is checked again.
+				if denied = c.allowEntryRewrite(rctx, fresh); denied != nil {
+					return false
+				}
 				data, dirty := c.rewriteEntryTerm(ref.bp, fresh.Data, taxonomy, slug, "")
 				if dirty {
 					fresh.Data = withoutEmpty(data)
@@ -773,7 +779,7 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 
 				return dirty
 			})
-			if err != nil {
+			if err = errors.Join(err, denied); err != nil {
 				return changed, fmt.Errorf("skriveri: removed term %q of taxonomy %q from %d entries, but could not save entry %q in collection %q: %w; delete the term again to finish", slug, taxonomy, changed, e.Slug, e.Collection, err)
 			}
 			if did {
@@ -901,7 +907,12 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	rctx := termChange(ctx, from, to)
 	for _, e := range using {
 		ref := refFor(fields, e.Collection)
+		var denied error
 		did, err := c.saveTermRewrite(rctx, s, e.ID, func(fresh *content.Entry) bool {
+			// As in DeleteTerm, the fresh copy's rights are checked again.
+			if denied = c.allowEntryRewrite(rctx, fresh); denied != nil {
+				return false
+			}
 			data, dirty := c.rewriteEntryTerm(ref.bp, fresh.Data, taxonomy, from, to)
 			if dirty {
 				fresh.Data = data
@@ -909,7 +920,7 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 
 			return dirty
 		})
-		if err != nil {
+		if err = errors.Join(err, denied); err != nil {
 			return changed, fmt.Errorf("skriveri: renamed term %q of taxonomy %q to %q in %d entries, but could not save entry %q in collection %q: %w; compare both terms before resuming with merge (keeps destination data)", from, taxonomy, to, changed, e.Slug, e.Collection, err)
 		}
 		if did {

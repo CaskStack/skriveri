@@ -49,6 +49,11 @@ func (c *CMS) saveTermRewrite(ctx context.Context, s storage.Store, id string, c
 	if !change(e) {
 		return false, nil
 	}
+	// change may call extensions, so it runs before the lock. From the
+	// save to the rebase no other live write may land, or the entry read
+	// back, and so the copy's new base, could hold an edit the copy lacks.
+	c.entryMu.Lock()
+	defer c.entryMu.Unlock()
 	if err := requireVersioning(writeCtx, repo); err != nil {
 		return false, err
 	}
@@ -72,10 +77,10 @@ func (c *CMS) saveTermRewrite(ctx context.Context, s storage.Store, id string, c
 // rebaseWorkingCopy applies change to the working copy of saved, if it has
 // one that was based on the entry's version base, and bases it on saved.
 // A copy already stale before the rewrite is left for its editor to
-// discard, as any copy of a changed entry is. It takes no lock, so that
-// change may call extensions: the copy is saved against the version read,
-// and a live write since the rewrite leaves its new base stale, which
-// publishing refuses.
+// discard, as any copy of a changed entry is. The caller holds entryMu, so
+// saved is the entry the rewrite wrote and no other live write lands
+// before the copy is rebased on it; the copy is saved against the version
+// read.
 func (c *CMS) rebaseWorkingCopy(ctx context.Context, s storage.Store, base string, saved *content.Entry, change func(*content.Entry) bool) error {
 	r, ok := s.Entries().(storage.WorkingCopyRepository)
 	if !ok {
