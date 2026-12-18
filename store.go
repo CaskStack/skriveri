@@ -76,6 +76,27 @@ func (c *CMS) Store() (storage.Store, error) {
 	return c.store, nil
 }
 
+// resetStore closes and forgets an opened store that next no longer
+// describes: a second Register with another driver, content path,
+// connection, supplied store, or watching or Git setting. The next Store
+// call opens it afresh. A store the same settings would open again is kept.
+func (c *CMS) resetStore(next Config) {
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+	if c.store == nil {
+		return
+	}
+	old := c.cfg
+	if old.Store == next.Store && old.Driver == next.Driver && old.ContentPath == next.ContentPath &&
+		old.DatabaseConnection == next.DatabaseConnection && old.Watch == next.Watch && old.GitEnabled == next.GitEnabled {
+		return
+	}
+	if c.ownsStore {
+		_ = c.store.Close()
+	}
+	c.store, c.reporter, c.ownsStore = nil, nil, false
+}
+
 // Close releases what the content store holds, such as the flat-file
 // store's directory watcher. Skriveri calls it when a server, queue worker,
 // or long-running command shuts down; call it yourself when you build an

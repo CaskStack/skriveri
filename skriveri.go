@@ -424,6 +424,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	if err := c.checkExtensions(); err != nil {
 		return err
 	}
+	c.resetStore(cfg)
 	c.cfg = cfg
 	c.types = types
 	c.basePath = app.Config().App.BasePath
