@@ -4,7 +4,7 @@ A small blog and about page built with [Skriveri](../README.md), a CMS for Larav
 
 ## Run it
 
-You need Go 1.27 or later (with an older Go, prefix the commands with `GOTOOLCHAIN=auto`).
+You need Go 1.27.1 or later (with an older Go, prefix the commands with `GOTOOLCHAIN=auto`).
 
 ```bash
 cd example

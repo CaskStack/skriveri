@@ -602,8 +602,16 @@ func (c *CMS) CreateCollection(ctx context.Context, col *content.Collection, bp 
 	if err := s.Blueprints().Save(ctx, bp); err != nil {
 		return err
 	}
+	if err := s.Collections().Save(ctx, col); err != nil {
+		// Leave no blueprint behind that nothing uses.
+		if delErr := s.Blueprints().Delete(ctx, bp.Handle); delErr != nil {
+			return errors.Join(err, fmt.Errorf("skriveri: could not remove blueprint %q again: %w", bp.Handle, delErr))
+		}
 
-	return s.Collections().Save(ctx, col)
+		return err
+	}
+
+	return nil
 }
 
 // entryTitle returns the entry's "title" data field, or its slug when it

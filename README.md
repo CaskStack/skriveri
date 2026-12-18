@@ -41,7 +41,7 @@ Skriveri is not affiliated with or endorsed by Laravel.
 
 ## Install
 
-Skriveri needs Go 1.27 or later and a Laravel Go application. Use Go 1.27.1 or later in practice: `database/sql` in Go 1.27.0 can hang forever once a query's rows have closed, which the database driver can run into (`go.mod` carries `toolchain go1.27.4`, so a Go that fetches toolchains builds with that one).
+Skriveri needs Go 1.27.1 or later and a Laravel Go application. `database/sql` in Go 1.27.0 can hang forever once a query's rows have closed, which the database driver can run into, so `go.mod` declares `go 1.27.1` and the Go command refuses to build Skriveri with 1.27.0 (`go.mod` also carries `toolchain go1.27.5`, so a Go that fetches toolchains builds Skriveri's own module with that one).
 
 ```bash
 go get github.com/caskstack/skriveri@v1.0.0-rc.3

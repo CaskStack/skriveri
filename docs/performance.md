@@ -8,7 +8,7 @@ since: "0.19.0"
 
 # SQLite performance at 1,000 and 10,000 entries
 
-From a trusted checkout containing the v0.12.0 tag and the candidate commit, run this on macOS or Linux with Go 1.27, Git, Bash, Python 3 and a populated module cache or access to Go modules.
+From a trusted checkout containing the v0.12.0 tag and the candidate commit, run this on macOS or Linux with Go 1.27.1 or later, Git, Bash, Python 3 and a populated module cache or access to Go modules.
 
 ```bash
 bash scripts/performance/run.sh HEAD > scale.csv

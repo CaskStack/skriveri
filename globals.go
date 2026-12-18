@@ -417,8 +417,16 @@ func (c *CMS) CreateGlobal(ctx context.Context, set *content.GlobalSet, bp *cont
 	if err := s.Blueprints().Save(ctx, bp); err != nil {
 		return err
 	}
+	if err := s.GlobalSets().Save(ctx, set); err != nil {
+		// Leave no blueprint behind that nothing uses.
+		if delErr := s.Blueprints().Delete(ctx, bp.Handle); delErr != nil {
+			return errors.Join(err, fmt.Errorf("skriveri: could not remove blueprint %q again: %w", bp.Handle, delErr))
+		}
 
-	return s.GlobalSets().Save(ctx, set)
+		return err
+	}
+
+	return nil
 }
 
 // globalHandles returns the handles of every global set, whatever the

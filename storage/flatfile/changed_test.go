@@ -1,6 +1,7 @@
 package flatfile_test
 
 import (
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -55,5 +56,42 @@ func TestContentChanged(t *testing.T) {
 	eventually(t, "a configuration reload notification", func() bool {
 		col, err := config.Collections().Find(ctx, "pages")
 		return err == nil && col.Title == "Changed" && notified.Load()
+	})
+}
+
+// The store's own saves update the index themselves, so the watcher must not
+// reload the whole tree again for the events they cause.
+func TestOwnWritesDoNotTriggerReload(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "content")
+	ctx := t.Context()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	s, err := flatfile.Open(dir, flatfile.WithDebounce(20*time.Millisecond), flatfile.WithContentChanged(func() { calls.Add(1) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Collections().Save(ctx, &content.Collection{Handle: "pages", Title: "Pages"}); err != nil {
+		t.Fatal(err)
+	}
+	e := &content.Entry{Collection: "pages", Slug: "first", Data: map[string]any{"title": "First"}}
+	if err := s.Entries().Save(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Entries().Delete(ctx, e.ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("got %d notifications, want 3 (one per save or delete, none from the watcher)", got)
+	}
+
+	// An external edit is still seen.
+	write(t, filepath.Join(dir, "collections", "pages.yaml"), "title: Changed\n")
+	eventually(t, "the external edit", func() bool {
+		col, err := s.Collections().Find(ctx, "pages")
+		return err == nil && col.Title == "Changed"
 	})
 }

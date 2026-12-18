@@ -28,6 +28,7 @@ var errTermsNoEntries = errors.New("skriveri: this flat-file store was opened Wi
 type termRecord struct {
 	term *content.Term
 	path string
+	raw  []byte // the file as the index read or wrote it
 	// kept are the sets kept as stored the file holds (see keptSet).
 	kept keptSets
 }
@@ -162,7 +163,7 @@ func (s *Store) scanTerms(idx *index, t *content.Taxonomy, dir string) error {
 		if len(p.warnings) > 0 {
 			idx.warn(path, p.warnings...)
 		}
-		idx.putTerm(&termRecord{term: p.term, path: path, kept: p.kept})
+		idx.putTerm(&termRecord{term: p.term, path: path, raw: raw, kept: p.kept})
 	}
 	return nil
 }
@@ -465,14 +466,24 @@ func (r termRepo) All(ctx context.Context, taxonomy string) ([]*content.Term, er
 // SupportsVersionedWrites reports atomic version checks within one store.
 func (termRepo) SupportsVersionedWrites() bool { return true }
 
-// The caller holds the store's write lock through the mutation.
-func checkTermVersion(ctx context.Context, rec *termRecord) error {
+// checkTermVersion checks a protected write against the term's file as
+// it is now. A file another process changed or removed since the index
+// read it is a conflict, reported with an empty current version until the
+// store reads the file again. The caller holds the store's write lock
+// through the mutation.
+func (s *Store) checkTermVersion(ctx context.Context, rec *termRecord) error {
 	if _, guarded := storage.ExpectedVersion(ctx); !guarded {
 		return nil
 	}
 	var current *content.Term
 	if rec != nil {
-		current = rec.term
+		same, err := fileUnchanged(rec.path, rec.raw)
+		if err != nil {
+			return err
+		}
+		if same {
+			current = rec.term
+		}
 	}
 	return storage.CheckVersion(ctx, storage.TermVersion(current))
 }
@@ -507,7 +518,7 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 	}
 	now := s.now().UTC().Truncate(time.Second)
 	existing := idx.terms[term.Taxonomy][term.Slug]
-	if err := checkTermVersion(ctx, existing); err != nil {
+	if err := s.checkTermVersion(ctx, existing); err != nil {
 		return err
 	}
 	if existing == nil {
@@ -561,11 +572,12 @@ func (r termRepo) Save(ctx context.Context, t *content.Term) error {
 		return fmt.Errorf("skriveri: cannot write term %q in taxonomy %q: %w", term.Slug, term.Taxonomy, err)
 	}
 	s.mu.Lock()
-	idx.putTerm(&termRecord{term: p.term, path: path, kept: p.kept})
+	idx.putTerm(&termRecord{term: p.term, path: path, raw: raw, kept: p.kept})
 	delete(idx.problems, path)
 	idx.warn(path, p.warnings...)
 	s.mu.Unlock()
 	t.CreatedAt, t.UpdatedAt = term.CreatedAt, term.UpdatedAt
+	s.noteOwn(path)
 	s.changed()
 	s.written(ctx, path)
 	return nil
@@ -582,7 +594,7 @@ func (r termRepo) Delete(ctx context.Context, taxonomy, slug string) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	rec, ok := s.idx.terms[taxonomy][slug]
-	if err := checkTermVersion(ctx, rec); err != nil {
+	if err := s.checkTermVersion(ctx, rec); err != nil {
 		return err
 	}
 	if !ok {
@@ -595,6 +607,7 @@ func (r termRepo) Delete(ctx context.Context, taxonomy, slug string) error {
 	delete(s.idx.terms[taxonomy], slug)
 	delete(s.idx.problems, rec.path)
 	s.mu.Unlock()
+	s.noteOwn(rec.path)
 	s.changed()
 	s.written(ctx, rec.path)
 	return nil

@@ -13,6 +13,7 @@ import (
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/internal/copyscan"
+	"github.com/caskstack/skriveri/internal/durable"
 	"github.com/caskstack/skriveri/storage"
 	"github.com/caskstack/skriveri/storage/internal/workingcopy"
 )
@@ -56,8 +57,7 @@ func (r entryRepo) FindWorkingCopy(ctx context.Context, id string) (*content.Wor
 
 // A lock directory per ID serializes the read/compare/write sequence
 // across stores, including separate panel and scheduler processes. A
-// concurrent writer must reload. Never reclaim a lock on a timer, because
-// publication can include a slow external hook.
+// concurrent writer must reload. See lockCopy for a lock whose holder died.
 func (r entryRepo) changeCopy(ctx context.Context, id, expected string, change func(string) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -72,14 +72,11 @@ func (r entryRepo) changeCopy(ctx context.Context, id, expected string, change f
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	lock := filepath.Join(dir, id+".lock")
-	if err := os.Mkdir(lock, 0700); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return storage.ErrWorkingCopyConflict
-		}
+	release, err := lockCopy(filepath.Join(dir, id+".lock"))
+	if err != nil {
 		return err
 	}
-	defer os.Remove(lock)
+	defer release()
 	w, err := r.FindWorkingCopy(ctx, id)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return err
@@ -102,6 +99,9 @@ func (r entryRepo) SaveWorkingCopy(ctx context.Context, w *content.WorkingCopy, 
 		}
 		defer os.Remove(f.Name())
 		_, err = f.Write(data)
+		if err == nil {
+			err = f.Sync()
+		}
 		closeErr := f.Close()
 		if err != nil {
 			return err
@@ -109,7 +109,10 @@ func (r entryRepo) SaveWorkingCopy(ctx context.Context, w *content.WorkingCopy, 
 		if closeErr != nil {
 			return closeErr
 		}
-		return os.Rename(f.Name(), path)
+		if err := os.Rename(f.Name(), path); err != nil {
+			return err
+		}
+		return durable.SyncDir(filepath.Dir(path))
 	})
 }
 

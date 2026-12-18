@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/caskstack/skriveri/content"
@@ -51,6 +52,9 @@ func (c *CMS) Store() (storage.Store, error) {
 	if !c.cfg.Watch {
 		opts = append(opts, flatfile.WithoutWatching())
 	}
+	if c.readOnlyStore {
+		opts = append(opts, flatfile.WithoutBackfill())
+	}
 	if c.cfg.Driver == DriverDatabase {
 		files, err := flatfile.Open(c.cfg.ContentPath, append(opts, flatfile.WithoutEntries())...)
 		if err != nil {
@@ -74,6 +78,61 @@ func (c *CMS) Store() (storage.Store, error) {
 	c.store, c.reporter, c.ownsStore = s, s, true
 
 	return c.store, nil
+}
+
+// openReadOnly makes the flat-file store this CMS opens leave content files
+// as they are when it loads them (see flatfile.WithoutBackfill). A store
+// already open is closed, so the next Store call opens it again that way.
+func (c *CMS) openReadOnly() {
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+	if c.readOnlyStore {
+		return
+	}
+	c.readOnlyStore = true
+	if c.store != nil && c.cfg.Store == nil {
+		if c.ownsStore {
+			_ = c.store.Close()
+		}
+		c.store, c.reporter, c.ownsStore = nil, nil, false
+	}
+}
+
+// resetStore closes and forgets an opened store that next no longer
+// describes: a second Register with another driver, content path,
+// connection, supplied store, or watching or Git setting. The next Store
+// call opens it afresh. A store the same settings would open again is kept.
+func (c *CMS) resetStore(next Config) {
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+	if c.store == nil {
+		return
+	}
+	old := c.cfg
+	if sameStore(old.Store, next.Store) && old.Driver == next.Driver && old.ContentPath == next.ContentPath &&
+		old.DatabaseConnection == next.DatabaseConnection && old.Watch == next.Watch && old.GitEnabled == next.GitEnabled {
+		return
+	}
+	if c.ownsStore {
+		_ = c.store.Close()
+	}
+	c.store, c.reporter, c.ownsStore = nil, nil, false
+}
+
+// sameStore reports whether a and b are the same supplied store. Stores whose
+// values cannot be compared with == (a struct holding a slice or map, or a
+// wrapper whose interface field holds one) count as different, so the
+// comparison never panics.
+func sameStore(a, b storage.Store) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	if va.Type() != vb.Type() || !va.Comparable() || !vb.Comparable() {
+		return false
+	}
+
+	return a == b
 }
 
 // Close releases what the content store holds, such as the flat-file

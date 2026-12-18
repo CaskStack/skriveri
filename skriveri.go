@@ -271,12 +271,15 @@ type CMS struct {
 	cfg       Config
 	types     *content.FieldTypes
 
-	// storeMu guards the lazily opened store.
 	// entryMu serializes live writes and working-copy version checks.
 	entryMu sync.Mutex
 
+	// storeMu guards the lazily opened store.
 	storeMu sync.Mutex
-	store   storage.Store
+	// readOnlyStore is set by openReadOnly, for a process that serves only
+	// the read-only MCP tools. storeMu guards it.
+	readOnlyStore bool
+	store         storage.Store
 	// ownsStore is true when Skriveri opened the store and must close it.
 	ownsStore bool
 	// reporter reports the files the store could not read, or is nil.
@@ -424,6 +427,7 @@ func (c *CMS) Register(app *laravel.Registrar) error {
 	if err := c.checkExtensions(); err != nil {
 		return err
 	}
+	c.resetStore(cfg)
 	c.cfg = cfg
 	c.types = types
 	c.basePath = app.Config().App.BasePath

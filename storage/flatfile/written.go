@@ -48,6 +48,7 @@ func (s *Store) configSnapshot(path string) []byte {
 }
 
 func (s *Store) reloadAfterWrite(ctx context.Context, path string, before []byte) error {
+	s.noteOwn(path)
 	if err := s.reloadLocked(); err != nil {
 		return err
 	}

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/caskstack/skriveri/internal/durable"
 )
 
 // DecodeStrict decodes YAML into v, rejecting unknown keys, as Skriveri
@@ -149,7 +151,9 @@ func SaveBlueprint(path string, b *Blueprint) error {
 
 // WriteFileAtomic writes data to path by writing a temporary file in the
 // same directory and renaming it into place, so readers never see a
-// partial file. It creates the directory if needed. The temporary file's
+// partial file. It syncs the file before the rename and the directory
+// after it, so the new file survives a crash. It creates the directory if
+// needed. The temporary file's
 // name starts with ".skriveri-" so directory watchers can ignore it.
 func WriteFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
@@ -184,7 +188,7 @@ func WriteFileAtomic(path string, data []byte) error {
 		return err
 	}
 	ok = true
-	return nil
+	return durable.SyncDir(dir)
 }
 
 // fieldYAML is a field as a blueprint file writes it: Field's own keys,

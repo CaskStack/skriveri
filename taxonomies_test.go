@@ -141,6 +141,24 @@ func TestTermsAreListedWithCounts(t *testing.T) {
 	})
 }
 
+func TestATermTitleWithANulCharacterIsRefusedOnEveryDriver(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := taxonomySite(t, driver...)
+		_, err := s.cms.SaveTerm(s.ctx(), &content.Term{Taxonomy: "tags", Slug: "nul", Title: "a\x00b"})
+		var verr *content.ValidationError
+		if !errors.As(err, &verr) {
+			t.Fatalf("SaveTerm = %v, want a *content.ValidationError", err)
+		}
+		if fe := verr.For(content.TermAttrTitle); fe == nil || fe.Rule != "nul_character" {
+			t.Fatalf("errors = %v, want nul_character on the title", verr.Errors)
+		}
+		if _, err := s.cms.Term(s.ctx(), "tags", "nul"); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("the refused term was stored: %v", err)
+		}
+	})
+}
+
 func TestSaveTermValidates(t *testing.T) {
 	t.Parallel()
 	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {

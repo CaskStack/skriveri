@@ -189,3 +189,104 @@ func TestRevisionCheck(t *testing.T) {
 		t.Fatal("Add under a file: no error")
 	}
 }
+
+// TestCopyRevisionsPastUnreadableFile checks that one unreadable file in a
+// page, which List skips and so returns short, does not end the copy of
+// the older revisions.
+func TestCopyRevisionsPastUnreadableFile(t *testing.T) {
+	ctx := t.Context()
+	srcDir := filepath.Join(t.TempDir(), "src")
+	src := flatfile.NewRevisions(srcDir)
+	subject := content.EntrySubject("blog", "01JABCDEFGHJKMNPQRSTVWXYZ0")
+	const total = 700
+	for i := range total {
+		rev := &content.Revision{
+			Subject: subject,
+			Action:  content.RevisionUpdated,
+			Slug:    "post",
+			Status:  content.StatusDraft,
+			Data:    map[string]any{"title": "v" + strings.Repeat("x", i%3)},
+		}
+		if err := src.Add(ctx, rev); err != nil {
+			t.Fatalf("Add %d: %v", i, err)
+		}
+	}
+	var newest string
+	err := filepath.WalkDir(srcDir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".yaml") && p > newest {
+			newest = p
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newest, []byte("id: [not\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dst := flatfile.NewRevisions(filepath.Join(t.TempDir(), "dst"))
+	n, err := storage.CopyRevisions(ctx, dst, src)
+	if err != nil {
+		t.Fatalf("CopyRevisions: %v", err)
+	}
+	if n != total-1 {
+		t.Fatalf("CopyRevisions copied %d revisions, want %d", n, total-1)
+	}
+}
+
+// addingRevisions wraps a repository and saves one more revision to the
+// subject after the first page is listed, as an editor would mid-export.
+type addingRevisions struct {
+	storage.RevisionRepository
+	subject content.RevisionSubject
+	done    bool
+}
+
+func (a *addingRevisions) List(ctx context.Context, s content.RevisionSubject, p storage.RevisionPage) ([]*content.Revision, error) {
+	page, err := a.RevisionRepository.List(ctx, s, p)
+	if err == nil && !a.done {
+		a.done = true
+		err = a.RevisionRepository.Add(ctx, &content.Revision{Subject: a.subject, Action: content.RevisionUpdated, Slug: "post", Status: content.StatusDraft})
+	}
+	return page, err
+}
+
+// TestCopyRevisionsDuringAdd checks that a revision saved while the copy
+// runs does not push the oldest revisions out of it.
+func TestCopyRevisionsDuringAdd(t *testing.T) {
+	ctx := t.Context()
+	src := flatfile.NewRevisions(filepath.Join(t.TempDir(), "src"))
+	subject := content.EntrySubject("blog", "01JABCDEFGHJKMNPQRSTVWXYZ0")
+	const total = 700
+	for i := range total {
+		if err := src.Add(ctx, &content.Revision{Subject: subject, Action: content.RevisionUpdated, Slug: "post", Status: content.StatusDraft, Data: map[string]any{"n": i}}); err != nil {
+			t.Fatalf("Add %d: %v", i, err)
+		}
+	}
+	all, err := src.List(ctx, subject, storage.RevisionPage{Limit: 1000})
+	if err != nil || len(all) != total {
+		t.Fatalf("List = %d, %v", len(all), err)
+	}
+	oldest := all[len(all)-1].ID
+
+	dst := flatfile.NewRevisions(filepath.Join(t.TempDir(), "dst"))
+	n, err := storage.CopyRevisions(ctx, dst, &addingRevisions{RevisionRepository: src, subject: subject})
+	if err != nil {
+		t.Fatalf("CopyRevisions: %v", err)
+	}
+	// The revision saved mid-copy is newer than the first page, so a later
+	// copy picks it up; every revision that existed at the start is copied
+	// once.
+	if n != total {
+		t.Fatalf("copied %d revisions, want %d", n, total)
+	}
+	got, err := dst.Count(ctx, subject)
+	if err != nil || got != total {
+		t.Fatalf("dst Count = %d, %v; want %d", got, err, total)
+	}
+	list, _ := dst.List(ctx, subject, storage.RevisionPage{Limit: 1000})
+	if list[len(list)-1].ID != oldest {
+		t.Fatal("the oldest revision was not copied")
+	}
+}

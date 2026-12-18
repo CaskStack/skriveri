@@ -109,6 +109,17 @@ func WithoutWatching() Option {
 	return func(s *Store) { s.watching = false }
 }
 
+// WithoutBackfill stops the store from writing to content files when it
+// loads them. A file that lacks an id or timestamps is still read: it gets
+// a stable ID (the same one on every load, derived from its collection,
+// site, and slug, so it survives edits to the file) and the file's
+// modification time, in memory only, and stays as it is on disk until a
+// save writes it. Use it for a process that must not change content, such
+// as a read-only MCP server.
+func WithoutBackfill() Option {
+	return func(s *Store) { s.noBackfill = true }
+}
+
 // WithoutEntries opens the store for configuration only: blueprints,
 // collections, taxonomies, global set, and form definitions. Entry files, term
 // files, and global values files are neither read nor watched, the entry
@@ -177,6 +188,8 @@ type Store struct {
 	// formTypes is nil unless WithFormFieldTypes sets it.
 	formTypes *content.FormFieldTypes
 	watching  bool
+	// noBackfill is set by WithoutBackfill.
+	noBackfill bool
 	// noEntries is set by WithoutEntries.
 	noEntries bool
 	debounce  time.Duration
@@ -192,6 +205,10 @@ type Store struct {
 	idx *index
 
 	watcher *fsnotify.Watcher
+	// own holds the files the store wrote or removed since the watch loop
+	// last looked, so their events do not cause a reload.
+	ownMu sync.Mutex
+	own   map[string]ownState
 	// above holds the directories above the root that are watched while
 	// the root does not exist. Only the watch loop uses it, once watching
 	// has started.
@@ -769,7 +786,11 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 	for _, k := range p.missing {
 		switch k {
 		case keyID:
-			e.ID = content.NewID()
+			if s.noBackfill {
+				e.ID = content.StableID(c.Handle + "\x00" + site + "\x00" + slug)
+			} else {
+				e.ID = content.NewID()
+			}
 			lines = append(lines, keyID+": "+e.ID)
 		case keyCreatedAt:
 			e.CreatedAt = stamp
@@ -778,6 +799,9 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 			e.UpdatedAt = stamp
 			lines = append(lines, keyUpdatedAt+": "+formatTime(stamp))
 		}
+	}
+	if s.noBackfill {
+		return &record{entry: e, path: path, raw: raw, kept: p.kept}, warnings, nil
 	}
 	var out []byte
 	if p.bodyIgnored && !p.emptyKeys {
@@ -802,5 +826,6 @@ func (s *Store) loadEntry(c *content.Collection, bp *content.Blueprint, path, si
 		warnings = append(warnings, fmt.Errorf("could not write the assigned %s back to the file, so it will change on the next load: %w", strings.Join(p.missing, ", "), err))
 		return &record{entry: e, path: path, raw: raw, kept: p.kept}, warnings, nil
 	}
+	s.noteOwn(path)
 	return &record{entry: e, path: path, raw: out, kept: p.kept}, warnings, nil
 }

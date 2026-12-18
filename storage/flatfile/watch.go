@@ -151,6 +151,10 @@ func (s *Store) watchLoop() {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	defer timer.Stop()
+	// dirty holds the paths events named since the last reload; force is
+	// set when an event can't be judged by a path.
+	dirty := map[string]bool{}
+	force := false
 	for {
 		select {
 		case <-s.stop:
@@ -167,6 +171,7 @@ func (s *Store) watchLoop() {
 				// removed, or renamed: watch the root if it is there now,
 				// or what is above it until it is, and reload.
 				_ = s.watchRoot()
+				force = true
 				timer.Reset(s.debounce)
 				continue
 			}
@@ -180,6 +185,7 @@ func (s *Store) watchLoop() {
 					_ = s.addTree(ev.Name)
 				}
 			}
+			dirty[ev.Name] = true
 			timer.Reset(s.debounce)
 		case _, ok := <-s.watcher.Errors:
 			if !ok {
@@ -187,8 +193,17 @@ func (s *Store) watchLoop() {
 			}
 			// The kernel queue overflowed or similar: events may be lost,
 			// so reload to be safe.
+			force = true
 			timer.Reset(s.debounce)
 		case <-timer.C:
+			own := s.takeOwn()
+			if !force && s.explained(dirty, own) {
+				// Only the store's own writes, which updated the index.
+				clear(dirty)
+				continue
+			}
+			clear(dirty)
+			force = false
 			if err := s.Reload(); err != nil {
 				s.reportRootProblem(err)
 			}
@@ -202,4 +217,91 @@ func (s *Store) reportRootProblem(err error) {
 	defer s.mu.Unlock()
 	delete(s.idx.problems, s.root)
 	s.idx.report(s.root, err)
+}
+
+// ownState is what a path looked like just after the store wrote or removed
+// it.
+type ownState struct {
+	exists bool
+	size   int64
+	mtime  time.Time
+}
+
+// noteOwn records the state of paths the store has just written or removed,
+// so the watch loop can tell the events they cause from external changes.
+// Writers call it with writeMu held, after the index is updated.
+func (s *Store) noteOwn(paths ...string) {
+	if s.watcher == nil {
+		return
+	}
+	s.ownMu.Lock()
+	defer s.ownMu.Unlock()
+	if s.own == nil {
+		s.own = map[string]ownState{}
+	}
+	for _, p := range paths {
+		// Only files under the content root are the store's; anything else
+		// is never looked at, so a reload still runs for it.
+		rel, err := filepath.Rel(s.root, filepath.Clean(p))
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		path := filepath.Join(s.root, rel)
+		s.own[path] = statOwn(path)
+	}
+}
+
+func statOwn(path string) ownState {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.IsDir() {
+		return ownState{}
+	}
+	return ownState{exists: true, size: fi.Size(), mtime: fi.ModTime()}
+}
+
+func (s *Store) takeOwn() map[string]ownState {
+	s.ownMu.Lock()
+	defer s.ownMu.Unlock()
+	own := s.own
+	s.own = nil
+	return own
+}
+
+// explained reports whether every dirty path is as the store left it: a
+// file it wrote or removed and nobody has touched since, or a directory
+// holding only such files.
+func (s *Store) explained(dirty map[string]bool, own map[string]ownState) bool {
+	for path := range dirty {
+		if !pathExplained(filepath.Clean(path), own) {
+			return false
+		}
+	}
+	return true
+}
+
+func pathExplained(path string, own map[string]ownState) bool {
+	fi, err := os.Lstat(path)
+	if err == nil && fi.IsDir() {
+		ok := true
+		_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !ok {
+				return nil
+			}
+			if !d.IsDir() && !d.Type().IsRegular() {
+				ok = false
+			} else if !d.IsDir() && strings.HasPrefix(d.Name(), ".") {
+				return nil // Hidden files are not content.
+			} else if !d.IsDir() && !pathExplained(p, own) {
+				ok = false
+			}
+			return nil
+		})
+		return ok
+	}
+	want, noted := own[path]
+	if !noted {
+		return false
+	}
+	got := statOwn(path)
+	return got.exists == want.exists && got.size == want.size && got.mtime.Equal(want.mtime)
 }

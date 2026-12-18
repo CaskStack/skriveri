@@ -66,7 +66,7 @@ Run commands with `laravel <command>` (or `go run . <command>`). Each Skriveri c
 ## Rules
 
 - Read the framework's bundled docs for the installed version, not your memory: `$(go list -m -f '{{.Dir}}' go.laravel.com)/docs/`. The skills in `.agents/skills/` say where to look. Skriveri's docs are in its module: `$(go list -m -f '{{.Dir}}' github.com/caskstack/skriveri)/docs/`.
-- Go 1.27. Run Go with `GOTOOLCHAIN=auto` if the local toolchain is older.
+- Go 1.27.1 or later. Run Go with `GOTOOLCHAIN=auto` if the local toolchain is older.
 - Collections, blueprints, and settings are YAML files. Adding a collection, or changing its `route`, needs a restart; entries don't.
 - A route that `cms.Routes` adds (`/blog`, `/blog/{slug}`, `/{slug}`) must not also be declared in `routes/web.go`: the application won't start. Use a more specific path, as `/feed.xml` is.
 - Views live in `resources/views/` and are embedded in the binary. Every page uses `{{template "layout" .}}`.

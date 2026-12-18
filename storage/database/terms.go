@@ -205,7 +205,7 @@ func (t *Terms) Save(ctx context.Context, term *content.Term) error {
 
 // readForWrite locks protected snapshots until the save or delete commits.
 func (t *Terms) readForWrite(ctx context.Context, d sqlDialect, taxonomy, slug string) ([]termRow, error) {
-	rows, err := db.Select[termRow](reading(ctx), "select "+d.termColumns()+" from "+d.q(TermTable)+" where "+d.q("taxonomy")+" = ? and "+d.q("slug")+" = ?"+d.versionLock(ctx), taxonomy, slug)
+	rows, err := db.Select[termRow](d.lockingRead(ctx), "select "+d.termColumns()+" from "+d.q(TermTable)+" where "+d.q("taxonomy")+" = ? and "+d.q("slug")+" = ?"+d.versionLock(ctx), taxonomy, slug)
 	if err != nil {
 		return nil, err
 	}
