@@ -8,7 +8,9 @@ since: "1.0.0-rc.3"
 
 # Evaluate Skriveri 1.0.0-rc.3
 
-Use an isolated site for evaluation. The [GitHub prerelease](https://github.com/CaskStack/skriveri/releases/tag/v1.0.0-rc.3) records the commit and test runs. The feature freeze continues. See the [compatibility matrix](compatibility.md) for supported versions and the [RC.2 guide](rc2.md) for earlier upgrades.
+Install v1.0.0-rc.4. The v1.0.0-rc.3 tag cannot be downloaded with `go get`, because it holds a file named `content/nul.go` and Go refuses `nul` as a file name since Windows reserves it. RC.4 renames that file and changes nothing else, so this guide covers both.
+
+Use an isolated site for evaluation. The [GitHub prerelease](https://github.com/CaskStack/skriveri/releases/tag/v1.0.0-rc.4) records the commit and test runs. The feature freeze continues. See the [compatibility matrix](compatibility.md) for supported versions and the [RC.2 guide](rc2.md) for earlier upgrades.
 
 RC.3 moves the host to Laravel Go v0.4.0, lets a failed form delivery be sent again, adds an optional version check to the remaining MCP write tools, makes the panel's menu, page tree and term editors check the version, and fixes several panel journeys. It also makes flat-file saves check the file on disk, keeps a read-only MCP server from writing content, keeps revision copies complete, and refuses NUL characters in content on every driver. The review fixes give console and MCP errors the same details, page exports and lists safely, add opt-in limits to the email and webhook connectors, and close gaps in term rewrites, revisions and public routes.
 
@@ -190,7 +192,7 @@ The workflows pin their actions to commit SHAs, and test jobs have timeouts. A n
 
 ```sh
 export GOWORK=off
-go get github.com/caskstack/skriveri@v1.0.0-rc.3 go.laravel.com@v0.4.0
+go get github.com/caskstack/skriveri@v1.0.0-rc.4 go.laravel.com@v0.4.0
 go mod tidy
 go mod verify
 go list -m github.com/caskstack/skriveri go.laravel.com
