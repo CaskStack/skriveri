@@ -91,7 +91,8 @@ function EntryForm() {
     const { skriveri, collection, blueprint, entry, options, versions, live_url: ownUrl, switcher, preview } = usePage<EntriesEditProps>().props;
     // A failed save may return fresh props. Keep the original version with
     // these form values so retrying never overwrites another editor's work.
-    const [copy] = useState(usePage<EntriesEditProps>().props.working_copy);
+    const latestCopy = usePage<EntriesEditProps>().props.working_copy;
+    const [copy, setCopy] = useState(latestCopy);
     const [editingCopy, setEditingCopy] = useState(!!copy && (!!copy.entry || !copy.can_publish));
     const [publishAt, setPublishAt] = useState(copy?.publish_at ?? null);
     const source = copy?.entry ?? entry;
@@ -119,7 +120,12 @@ function EntryForm() {
     const initial = initialValues(collection, blueprint, source);
     const [baseSnapshot, setBaseSnapshot] = useState({ version: latest, values: initial });
     const form = useForm<FormShape>(initial);
-    const reviewing = !creating && !editingCopy && baseSnapshot.version !== latest;
+    // Someone else saved, published or discarded the working copy since this
+    // form opened: a retry would send the same stale version, so review first.
+    const [copySnapshot, setCopySnapshot] = useState({ version: copy?.version, values: initial });
+    const copyChanged = !creating && editingCopy && !!copy && !!latestCopy && latestCopy.version !== copySnapshot.version;
+    const latestCopyValues = copyChanged ? initialValues(collection, blueprint, latestCopy.entry ?? entry) : initial;
+    const reviewing = !creating && (editingCopy ? copyChanged : baseSnapshot.version !== latest);
     const errors = form.errors as Record<string, string>;
 
     // Live preview: the page as visitors see it, with the form's values.
@@ -152,7 +158,7 @@ function EntryForm() {
     // List problems in the order the form shows them; a nested one sits with its field.
     const errorKeys = useMemo(
         () =>
-            summaryKeys(errors).filter((key) => !reviewing || key !== 'version_conflict')
+            summaryKeys(errors).filter((key) => !reviewing || (key !== 'version_conflict' && key !== 'working_copy'))
                 .map((key) => ({ key, order: errorOrder(key, blueprint.fields, form.data.data, (k) => blueprint.fields.length + attributeKeys.indexOf(k) + 1) }))
                 .sort((a, b) => compareOrder(a.order, b.order))
                 .map((e) => e.key),
@@ -313,10 +319,17 @@ function EntryForm() {
         >
             <form id="entry-form" onSubmit={submit} noValidate>
                 {reviewing && !readOnly && (
-                    <VersionReview key={latest} original={baseSnapshot.values} current={initial} mine={form.data}
+                    <VersionReview key={copyChanged ? latestCopy.version : latest}
+                        original={copyChanged ? copySnapshot.values : baseSnapshot.values}
+                        current={copyChanged ? latestCopyValues : initial} mine={form.data}
                         onApply={(merged) => {
                             form.setData({ ...merged, message: form.data.message });
-                            setBaseSnapshot({ version: latest, values: initial });
+                            if (copyChanged) {
+                                setCopy(latestCopy);
+                                setCopySnapshot({ version: latestCopy.version, values: latestCopyValues });
+                            } else {
+                                setBaseSnapshot({ version: latest, values: initial });
+                            }
                             form.clearErrors();
                         }} />
                 )}

@@ -1317,7 +1317,7 @@ type WorkingCopy = {
 }
 ```
 
-The optional `working_copy` prop starts with a version for the live snapshot and a null entry. When a copy exists, initialize the form from `working_copy.entry`. Relationship options and kept sets describe that copy. A stale copy was based on a different live snapshot. If the entry was unpublished, its stale copy stays visible for discard. Attempting to delete an entry with a working copy redirects to its edit page with a flash error. Preserve unsaved changes locally before reloading to resolve a conflict.
+The optional `working_copy` prop starts with a version for the live snapshot and a null entry. When a copy exists, initialize the form from `working_copy.entry`. Relationship options and kept sets describe that copy. A stale copy was based on a different live snapshot. If the entry was unpublished, its stale copy stays visible for discard. Attempting to delete an entry with a working copy redirects to its edit page with a flash error. When a save fails with a `working_copy` conflict, the response carries fresh props with the copy's new `version` and `entry`. Keep the form's values, compare them with the new copy against the version the form started from, and let the editor combine them, as the panel does, then send the new `version`. Never reload and drop the form.
 
 All three requests use POST under `/collections/{collection}/{entry}/working-copy`. Always send the opaque version received with the form, including on the first save.
 
