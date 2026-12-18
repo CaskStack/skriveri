@@ -20,10 +20,12 @@ import (
 
 // taxonomyRoles are the roles of the taxonomy tests.
 var taxonomyRoles = fakeRoles{
-	"tagger": {"edit tags terms", "view entries"},
-	"pruner": {"delete terms"},
-	"reader": {"view tags terms"},
-	"writer": {"create blog entries", "edit blog entries", "publish blog entries", "view entries"},
+	"tagger":   {"edit tags terms", "view entries"},
+	"pruner":   {"delete terms"},
+	"cleaner":  {"delete terms", "view entries", "edit blog entries", "publish blog entries"},
+	"retagger": {"edit tags terms", "view entries", "edit blog entries", "publish blog entries"},
+	"reader":   {"view tags terms"},
+	"writer":   {"create blog entries", "edit blog entries", "publish blog entries", "view entries"},
 }
 
 // taxonomySite is a site whose blog and pages blueprints have a "topics"
@@ -395,9 +397,12 @@ func TestTheServiceChecksTermPermissions(t *testing.T) {
 	}(), "edit tags terms")
 	wantForbidden(t, "a tagger deletes a term", func() error { _, err := s.cms.DeleteTerm(s.as("tagger"), "tags", "go", true); return err }(), "delete tags terms")
 	wantForbidden(t, "a pruner renames a term", func() error { _, err := s.cms.RenameTerm(s.as("pruner"), "tags", "go", "golang", false); return err }(), "edit tags terms")
-	wantAllowed(t, "a tagger renames a term", func() error { _, err := s.cms.RenameTerm(s.as("tagger"), "tags", "go", "golang", false); return err }())
+	// Renaming a used term changes the entries, so it needs the right to save them.
+	wantForbidden(t, "a tagger renames a term a blog entry uses", func() error { _, err := s.cms.RenameTerm(s.as("tagger"), "tags", "go", "golang", false); return err }(), "edit blog entries")
+	wantAllowed(t, "a retagger renames a term", func() error { _, err := s.cms.RenameTerm(s.as("retagger"), "tags", "go", "golang", false); return err }())
 	wantAllowed(t, "a pruner, whose delete implies view, reads a term", func() error { _, err := s.cms.Term(s.as("pruner"), "tags", "golang"); return err }())
-	wantAllowed(t, "a pruner deletes a term", func() error { _, err := s.cms.DeleteTerm(s.as("pruner"), "tags", "golang", true); return err }())
+	wantForbidden(t, "a pruner removes a term from a blog entry", func() error { _, err := s.cms.DeleteTerm(s.as("pruner"), "tags", "golang", true); return err }(), "view blog entries")
+	wantAllowed(t, "a pruner deletes a term's data", func() error { _, err := s.cms.DeleteTerm(s.as("pruner"), "tags", "golang", false); return err }())
 	wantForbidden(t, "a tagger creates a taxonomy", s.cms.CreateTaxonomy(s.as("tagger"), &content.Taxonomy{Handle: "colors"}), "create taxonomies")
 
 	// A writer types a new term into an entry with no term permission.
@@ -472,4 +477,67 @@ func TestTheDoctorReportsTaxonomyProblems(t *testing.T) {
 	}
 	out := s.Command("skriveri:doctor").AssertFailed()
 	out.AssertOutputContains("taxonomies/sizes.yaml")
+}
+
+// Renaming or deleting a term rewrites a scheduled working copy of an
+// entry it rewrites too, and rebases it on the rewritten entry, so the
+// copy still publishes on time and carries the renamed term.
+func TestTermRewritesKeepWorkingCopiesPublishable(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := taxonomySite(t, driver...)
+		now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+		s.TravelTo(now)
+		c, ctx := s.cms, s.ctx()
+		day := time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)
+		e := s.tagged(t, "blog", "a", content.StatusPublished, day, "go", "cms")
+		draft := e.Clone()
+		draft.Data["title"] = "Scheduled"
+		due := now.Add(time.Hour)
+		if _, err := c.SaveWorkingCopy(ctx, draft, c.WorkingCopyBase(e), due); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.RenameTerm(ctx, "tags", "go", "golang", false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.DeleteTerm(ctx, "tags", "cms", true); err != nil {
+			t.Fatal(err)
+		}
+		w, err := c.WorkingCopy(ctx, e.ID)
+		if err != nil || w == nil {
+			t.Fatalf("working copy = %v, %v", w, err)
+		}
+		if !reflect.DeepEqual(w.Entry.Data["topics"], []string{"golang"}) && !reflect.DeepEqual(w.Entry.Data["topics"], []any{"golang"}) {
+			t.Errorf("working copy topics = %#v, want [golang]", w.Entry.Data["topics"])
+		}
+		s.TravelTo(due)
+		if n, err := c.PublishDue(ctx); n != 1 || err != nil {
+			t.Fatalf("PublishDue = %d, %v", n, err)
+		}
+		live, err := c.Entry(ctx, e.ID)
+		if err != nil || live.Data["title"] != "Scheduled" || !reflect.DeepEqual(live.Data["topics"], []string{"golang"}) {
+			t.Fatalf("published = %v, %v", live, err)
+		}
+	})
+}
+
+// Renaming or deleting a used term changes the entries that use it, so it
+// needs the right to save each of them, as editing them would; a refusal
+// changes nothing.
+func TestTermRewritesNeedTheRightToSaveTheEntries(t *testing.T) {
+	t.Parallel()
+	s := taxonomySite(t)
+	day := time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)
+	s.tagged(t, "blog", "a", content.StatusPublished, day, "go")
+	s.tagged(t, "pages", "b", content.StatusDraft, time.Time{}, "go")
+
+	_, err := s.cms.RenameTerm(s.as("tagger"), "tags", "go", "golang", false)
+	wantForbidden(t, "a tagger renames a term entries use", err, "edit blog entries")
+	_, err = s.cms.DeleteTerm(s.as("pruner"), "tags", "go", true)
+	wantForbidden(t, "a pruner removes a term from entries", err, "view blog entries")
+	if n, _ := s.cms.TermUsage(s.ctx(), "tags", "go"); n != 2 {
+		t.Errorf("a refused rewrite changed the entries: %d use go, want 2", n)
+	}
+	_, err = s.cms.DeleteTerm(s.as("pruner"), "tags", "go", false)
+	wantAllowed(t, "a pruner deletes a term's data without touching entries", err)
 }

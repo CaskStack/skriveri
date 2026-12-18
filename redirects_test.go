@@ -1,10 +1,13 @@
 package skriveri_test
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	laravel "go.laravel.com"
@@ -146,4 +149,26 @@ func TestRedirectsDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.WithoutRedirects().Get("/old").AssertOK()
+}
+
+// Not parallel: it swaps the default logger.
+func TestRedirectInvalidRulesLogged(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	s := redirectSite(t, true)
+	raw, err := s.cms.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string]any{"rules": []any{redirectRow("/old", "//bad", "301")}}
+	if err := raw.Globals().Save(s.ctx(), &content.GlobalValues{Handle: "redirects", Data: bad}); err != nil {
+		t.Fatal(err)
+	}
+	s.WithoutRedirects().Get("/old").AssertOK()
+	out := buf.String()
+	if !strings.Contains(out, "redirects are not applied") || !strings.Contains(out, "rules.0.to") {
+		t.Fatalf("want a warning naming the invalid rule, got %q", out)
+	}
 }

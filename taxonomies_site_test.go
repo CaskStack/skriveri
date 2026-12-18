@@ -1,6 +1,7 @@
 package skriveri_test
 
 import (
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -171,11 +172,11 @@ func TestTermsInDisabledSetsAreNotPublic(t *testing.T) {
 		}})
 
 		s.Get("/tags/secret").AssertNotFound()
-		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 2).AssertSeeHTML(`<ul><li>[post]</li></ul>`)
-		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (2)</li></ul>`)
+		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 1).AssertSeeHTML(`<ul><li>[post]</li></ul>`)
+		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (1)</li></ul>`)
 		s.Get("/").AssertOK().
-			AssertSeeHTML(`<ul class="all"><li>go=2</li></ul>`).
-			AssertSeeHTML(`<p class="go">Go: 2 at /tags/go</p>`).
+			AssertSeeHTML(`<ul class="all"><li>go=1</li></ul>`).
+			AssertSeeHTML(`<p class="go">Go: 1 at /tags/go</p>`).
 			AssertDontSee("never")
 
 		// The panel's lists see terms in disabled sets.
@@ -184,8 +185,8 @@ func TestTermsInDisabledSetsAreNotPublic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := summaries(list); got != "go=2 secret=1" {
-			t.Errorf("Terms = %s, want go=2 secret=1", got)
+		if got := summaries(list); got != "go=1 secret=1" {
+			t.Errorf("Terms = %s, want go=1 secret=1", got)
 		}
 		entries, n, err := s.cms.TermEntries(ctx, "tags", "secret", content.EntryQuery{})
 		if err != nil || n != 1 || len(entries) != 1 {
@@ -270,4 +271,81 @@ func TestStandaloneTermHandlers(t *testing.T) {
 	// A route naming a taxonomy that doesn't exist is a server error that
 	// says what to create.
 	s.Get("/nope/go").AssertServerError()
+}
+
+func TestTermCountsHonorPageTreeVisibility(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		dir := t.TempDir()
+		writeConfig(t, dir)
+		writeTaxonomyConfig(t, dir)
+		pages := &content.Collection{Handle: "pages", Title: "Pages", Blueprint: "page", Tree: true, Route: "/p/{slug}"}
+		if err := content.SaveCollection(filepath.Join(dir, "collections", "pages.yaml"), pages); err != nil {
+			t.Fatal(err)
+		}
+		s := termSiteIn(t, dir, func(route *routing.Router, cms *skriveri.CMS) { cms.Routes(route) }, driver...)
+		s.TravelTo(day)
+		parent := s.tagged(t, "pages", "parent", content.StatusDraft, time.Time{}, "go")
+		child := s.tagged(t, "pages", "child", content.StatusPublished, time.Time{}, "go")
+		open := s.tagged(t, "pages", "open", content.StatusPublished, time.Time{}, "go")
+		wantAllowed(t, "save tree", s.cms.SavePageTree(s.ctx(), &content.PageTree{Collection: "pages", Items: []content.PageTreeItem{
+			{Entry: parent.ID, Children: []content.PageTreeItem{{Entry: child.ID}}},
+			{Entry: open.ID},
+		}}))
+
+		// The child's branch is hidden by its draft parent, so only the open
+		// page is public, and the count agrees with the listing.
+		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 1).
+			AssertSeeHTML(`<ul><li>[open]</li></ul>`)
+		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (1)</li></ul>`)
+	})
+}
+
+const twoFieldsBlogYAML = `title: Blog
+fields:
+  - {handle: title, type: text}
+  - {handle: topics, type: terms, config: {taxonomy: tags}}
+  - {handle: extra, type: terms, config: {taxonomy: tags}}
+`
+
+// An entry holding a slug in several top-level terms fields counts once:
+// in the panel's lists, which agree with TermUsage, and on the public site,
+// where a scheduled entry is not counted at all.
+func TestTermCountsCountAnEntryOnceAcrossTermsFields(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		dir := t.TempDir()
+		writeConfig(t, dir)
+		writeTaxonomyConfig(t, dir)
+		writeFile(t, dir, "blueprints/blog.yaml", twoFieldsBlogYAML)
+		s := termSiteIn(t, dir, func(route *routing.Router, cms *skriveri.CMS) { cms.Routes(route) }, driver...)
+		s.TravelTo(day)
+		past := day.AddDate(0, 0, -1)
+		s.save(t, &content.Entry{Collection: "blog", Slug: "both", Date: past, Data: obj{
+			"title": "Both", "topics": []any{"go"}, "extra": []any{"go"},
+		}})
+		s.save(t, &content.Entry{Collection: "blog", Slug: "one", Date: past, Data: obj{
+			"title": "One", "extra": []any{"go"},
+		}})
+		s.save(t, &content.Entry{Collection: "blog", Slug: "soon", Date: day.AddDate(0, 0, 1), Data: obj{
+			"title": "Soon", "topics": []any{"go"}, "extra": []any{"go"},
+		}})
+
+		// The panel counts every entry once: both, one, and soon.
+		ctx := s.ctx()
+		list, _, err := s.cms.Terms(ctx, "tags", skriveri.TermsOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := summaries(list); got != "go=3" {
+			t.Errorf("Terms = %s, want go=3", got)
+		}
+		if n, err := s.cms.TermUsage(ctx, "tags", "go"); err != nil || n != 3 {
+			t.Errorf("TermUsage(go) = %d, %v; want 3", n, err)
+		}
+
+		// The public site leaves out the scheduled entry, once per entry.
+		s.Get("/tags/go").AssertOK().AssertViewHas("Term.Count", 2)
+		s.Get("/tags").AssertOK().AssertSeeHTML(`<ul><li><a href="/tags/go">Go</a> (2)</li></ul>`)
+	})
 }

@@ -429,10 +429,19 @@ func (n *normalizer) compound(shape CompoundShape, f Field, v any, path, def str
 		return n.kept(v)
 	}
 	max, rule, min := listLimits(shape, f)
+	items := asList(v)
+	if shape == ShapeGrid {
+		// Rows left empty are dropped, so they do not count against max_rows,
+		// as they do not count towards min_rows.
+		for _, item := range items {
+			if obj, ok := asObject(item); ok && IsEmpty(obj) {
+				size--
+			}
+		}
+	}
 	if rule != "" && int64(size) > max {
 		n.fail(path, rule, fmt.Sprintf("must have at most %d %s; got %d: remove some", max, noun, size), map[string]any{"max": max})
 	}
-	items := asList(v)
 	out := make([]any, 0, len(items))
 	for i, item := range items {
 		ip := JoinPath(path, strconv.Itoa(i))
@@ -587,7 +596,7 @@ func (n *normalizer) object(fields []Field, obj map[string]any, path, def, where
 			n.nested(cp, err, compound)
 			continue
 		}
-		if IsEmpty(nv) {
+		if lacksValue(nv) && (c.Required || IsEmpty(nv)) {
 			if c.Required {
 				n.fail(cp, "required", "is required and must not be empty: provide "+ft.Describe(c), nil)
 			}

@@ -150,3 +150,19 @@ func TestStaticCacheSkipsRenderErrors(t *testing.T) {
 		s.NewBrowser().Get("/blog/visit").AssertInternalServerError().AssertHeaderMissing(staticHeader)
 	}
 }
+
+// Equivalent Accept-Language spellings must share one cached page; a
+// different preference must not.
+func TestStaticCacheNormalizesAcceptLanguage(t *testing.T) {
+	t.Parallel()
+	s := publicSite(t, blogRoutes(skriveri.StaticCache(time.Minute)))
+	dated(s, t, "ridge", "Ridge walk", "", day, nil)
+	get := func(lang, want string) {
+		s.NewBrowser().WithHeader("Accept-Language", lang).Get("/blog/ridge").AssertOK().AssertHeader(staticHeader, want)
+	}
+	get("en-GB,en;q=0.9", "MISS")
+	for _, lang := range []string{"EN-gb, en;q=0.90", "en-GB;q=1.0,en;q=0.9", "en;q=0.9, en-GB"} {
+		get(lang, "HIT")
+	}
+	get("de", "MISS")
+}

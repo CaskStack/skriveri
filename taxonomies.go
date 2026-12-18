@@ -173,6 +173,8 @@ type termRef struct {
 	// nests is true when a terms field of the taxonomy sits inside a
 	// compound field, so the collection is scanned rather than queried.
 	nests bool
+	// tree is true when the collection is a page tree.
+	tree bool
 }
 
 // isTermsOf accepts the terms fields of a taxonomy.
@@ -204,7 +206,7 @@ func termFields(ctx context.Context, s storage.Store, taxonomy string) ([]termRe
 		nests := nestsMatch(bp.Fields, match)
 		fields := topFields(bp.Fields, match)
 		if len(fields) > 0 || nests {
-			out = append(out, termRef{collection: col.Handle, bp: bp, taxonomy: taxonomy, fields: fields, nests: nests})
+			out = append(out, termRef{collection: col.Handle, bp: bp, taxonomy: taxonomy, fields: fields, nests: nests, tree: col.Tree})
 		}
 	}
 
@@ -226,8 +228,8 @@ const (
 )
 
 // termCounts counts, for each slug, the entries in scope that hold it in
-// the taxonomy's terms fields. An entry with two terms fields naming the
-// taxonomy counts once in each that holds the slug. The public scopes do
+// the taxonomy's terms fields. An entry counts once for a slug, however
+// many of its terms fields hold it, as [CMS.TermUsage] counts. The public scopes do
 // not count a term held only inside a disabled set. Values that are not
 // valid slugs are left out. Terms are shared by every site: every entry
 // counts every site's entries, and the public scopes only the entries of
@@ -250,41 +252,59 @@ func (c *CMS) termCounts(ctx context.Context, s storage.Store, taxonomy string, 
 		if scope != everyEntry {
 			q = q.WithStatus(content.StatusPublished)
 		}
-		if ref.nests {
-			// Compound values cannot be counted by the store: scan, and
-			// count each entry once in each terms field, at any depth,
-			// that holds the slug.
+		// A page tree hides a branch under a hidden page, which the store
+		// cannot tell: the public scopes scan its entries and keep those
+		// the tree shows.
+		tree := ref.tree && scope != everyEntry
+		if ref.nests || tree || len(ref.fields) > 1 {
+			// Compound values cannot be counted by the store, nor an entry
+			// that holds terms in several fields once: scan, and count
+			// each entry once for each slug it holds in any terms field,
+			// at any depth.
 			// The public scopes leave out terms in disabled sets, which
 			// the public site does not show.
 			match := isTermsOf(taxonomy)
-			err := scanEntries(ctx, q, s.Entries().Query, func(e *content.Entry) error {
+			var shown []*content.Entry
+			count := func(e *content.Entry) error {
 				if scope == publicEntries && e.Date.After(now) {
 					expireStaticAt(ctx, e.Date)
 					return nil
 				}
-				perField := map[string]map[string]bool{}
+				held := map[string]bool{}
 				for _, n := range content.FindValues(c.types, ref.bp.Fields, e.Data, match) {
 					if scope != everyEntry && n.Disabled {
 						continue
 					}
-					if perField[n.DefinitionPath] == nil {
-						perField[n.DefinitionPath] = map[string]bool{}
-					}
 					for _, slug := range stringList(n.Value) {
-						perField[n.DefinitionPath][slug] = true
+						held[slug] = true
 					}
 				}
-				for _, slugs := range perField {
-					for slug := range slugs {
-						if content.ValidSlug(slug) {
-							out[slug]++
-						}
+				for slug := range held {
+					if content.ValidSlug(slug) {
+						out[slug]++
 					}
 				}
 				return nil
+			}
+			err := scanEntries(ctx, q, s.Entries().Query, func(e *content.Entry) error {
+				if tree {
+					shown = append(shown, e)
+					return nil
+				}
+				return count(e)
 			})
 			if err != nil {
 				return nil, err
+			}
+			if tree {
+				if shown, err = c.visiblePages(ctx, shown, scope == publishedEntries); err != nil {
+					return nil, err
+				}
+				for _, e := range shown {
+					if err := count(e); err != nil {
+						return nil, err
+					}
+				}
 			}
 			continue
 		}
@@ -495,6 +515,19 @@ func (c *CMS) termUsage(ctx context.Context, s storage.Store, refs []termRef, sl
 	return n, nil
 }
 
+// allowEntryRewrites checks, before anything changes, that ctx may save
+// every entry a term rename or delete rewrites, as editing each would
+// need: the term permission alone does not reach other collections.
+func (c *CMS) allowEntryRewrites(ctx context.Context, using []*content.Entry) error {
+	for _, e := range using {
+		if err := c.allowEntryRewrite(ctx, e); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // refFor returns the reference of refs for a collection.
 func refFor(refs []termRef, collection string) termRef {
 	for _, r := range refs {
@@ -686,7 +719,10 @@ func (c *CMS) checkTerm(ctx context.Context, t *content.Term) (storage.Store, *c
 // entries it changed. Without removeFromEntries, a term that entries use
 // keeps existing, without its data. A term that has neither stored data
 // nor entries is an error matching [storage.ErrNotFound]. An actor in ctx
-// needs delete on the taxonomy's terms.
+// needs delete on the taxonomy's terms and, with removeFromEntries, the
+// right to save every entry that uses the term, as [CMS.RenameTerm]
+// checks it; a working copy current with an entry it changes gets the
+// same change and stays current.
 //
 // The entries, then the global sets whose values hold the term, then the
 // data of the terms that hold it in a terms field of their own taxonomy's
@@ -739,12 +775,23 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 	if !stored && len(using) == 0 {
 		return 0, &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + slug}
 	}
+	if removeFromEntries {
+		if err := c.allowEntryRewrites(ctx, using); err != nil {
+			return 0, err
+		}
+	}
 	changed := 0
 	if removeFromEntries {
 		rctx := termChange(ctx, slug, "")
 		for _, e := range using {
 			ref := refFor(fields, e.Collection)
+			var denied error
 			did, err := c.saveTermRewrite(rctx, s, e.ID, func(fresh *content.Entry) bool {
+				// The entry may have changed since the check above, such as
+				// being published, so the right to save it is checked again.
+				if denied = c.allowEntryRewrite(rctx, fresh); denied != nil {
+					return false
+				}
 				data, dirty := c.rewriteEntryTerm(ref.bp, fresh.Data, taxonomy, slug, "")
 				if dirty {
 					fresh.Data = withoutEmpty(data)
@@ -752,7 +799,7 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 
 				return dirty
 			})
-			if err != nil {
+			if err = errors.Join(err, denied); err != nil {
 				return changed, fmt.Errorf("skriveri: removed term %q of taxonomy %q from %d entries, but could not save entry %q in collection %q: %w; delete the term again to finish", slug, taxonomy, changed, e.Slug, e.Collection, err)
 			}
 			if did {
@@ -786,7 +833,10 @@ func (c *CMS) DeleteTerm(ctx context.Context, taxonomy, slug string, removeFromE
 // existing term's data, and an entry holding both keeps the slug once. An
 // old slug no entry uses and without data is an error matching
 // [storage.ErrNotFound]. An actor in ctx needs edit on the taxonomy's
-// terms.
+// terms, and the right to save every entry that uses the old slug (view
+// and edit on its collection, publish where it is published, and its
+// site), checked before anything changes. A working copy current with an
+// entry it changes gets the same change and stays current.
 //
 // The destination data is written first, then entries change one by one, then the
 // global sets whose values hold the term, then the data of the terms that
@@ -842,6 +892,9 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	if old == nil && len(using) == 0 {
 		return 0, &storage.NotFoundError{Kind: "term", Key: taxonomy + "/" + from}
 	}
+	if err := c.allowEntryRewrites(ctx, using); err != nil {
+		return 0, err
+	}
 	target, err := terms.Find(ctx, taxonomy, to)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return 0, err
@@ -874,7 +927,12 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 	rctx := termChange(ctx, from, to)
 	for _, e := range using {
 		ref := refFor(fields, e.Collection)
+		var denied error
 		did, err := c.saveTermRewrite(rctx, s, e.ID, func(fresh *content.Entry) bool {
+			// As in DeleteTerm, the fresh copy's rights are checked again.
+			if denied = c.allowEntryRewrite(rctx, fresh); denied != nil {
+				return false
+			}
 			data, dirty := c.rewriteEntryTerm(ref.bp, fresh.Data, taxonomy, from, to)
 			if dirty {
 				fresh.Data = data
@@ -882,7 +940,7 @@ func (c *CMS) RenameTerm(ctx context.Context, taxonomy, from, to string, merge b
 
 			return dirty
 		})
-		if err != nil {
+		if err = errors.Join(err, denied); err != nil {
 			return changed, fmt.Errorf("skriveri: renamed term %q of taxonomy %q to %q in %d entries, but could not save entry %q in collection %q: %w; compare both terms before resuming with merge (keeps destination data)", from, taxonomy, to, changed, e.Slug, e.Collection, err)
 		}
 		if did {

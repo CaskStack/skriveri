@@ -10,7 +10,7 @@ since: "1.0.0-rc.3"
 
 Use an isolated site for evaluation. The [GitHub prerelease](https://github.com/CaskStack/skriveri/releases/tag/v1.0.0-rc.3) records the commit and test runs. The feature freeze continues. See the [compatibility matrix](compatibility.md) for supported versions and the [RC.2 guide](rc2.md) for earlier upgrades.
 
-RC.3 moves the host to Laravel Go v0.4.0, lets a failed form delivery be sent again, adds an optional version check to the remaining MCP write tools, makes the panel's menu, page tree and term editors check the version, and fixes several panel journeys. It also makes flat-file saves check the file on disk, keeps a read-only MCP server from writing content, keeps revision copies complete, and refuses NUL characters in content on every driver.
+RC.3 moves the host to Laravel Go v0.4.0, lets a failed form delivery be sent again, adds an optional version check to the remaining MCP write tools, makes the panel's menu, page tree and term editors check the version, and fixes several panel journeys. It also makes flat-file saves check the file on disk, keeps a read-only MCP server from writing content, keeps revision copies complete, and refuses NUL characters in content on every driver. The review fixes give console and MCP errors the same details, page exports and lists safely, add opt-in limits to the email and webhook connectors, and close gaps in term rewrites, revisions and public routes.
 
 ## What changed
 
@@ -128,11 +128,49 @@ All take `--json`. See [agents](agents.md#creating-updating-and-deleting-entries
 
 A count or list of a form's submissions that filters on status, fake, dates or finalization used to parse every file of the form on each call, so the panel's list and each page of an export re-read everything. The flat-file driver now keeps what those queries filter on for each file, by its modification time and size. Such a query stats every file and parses only new or changed ones, and a list parses just its page. A file the system could not read, such as one hit by a transient `too many open files` or a permission fixed later, is read again by the next query. Only an error in a file's contents is remembered until the file changes. A form's submission limit counts from the same summaries, and an unreadable file now takes a place instead of refusing every submission to a limited form.
 
+### Console and MCP output for agents
+
+- **Console errors carry MCP details:** a console `--json` `validation_failed` error now carries the same details as the MCP error. Each failing field has its `path` and `params`, and the error names the `collection`, `entry` and `blueprint` (null when unknown), or the taxonomy, term, global set or form.
+- **More MCP errors carry details:** `slug_taken` from `restore_revision`, `working_copy_conflict` and the structure errors now carry details. `save_form` errors add `field` and `rule` beside `path` and `message`.
+- **Filter checks:** `list_entries` refuses a filter on a field the blueprint does not have, or with a value of the wrong type. A multiple-select field takes a list of values. The JSON Schema a blueprint exports agrees with validation.
+- **Paging:** `skriveri:entries` and `skriveri:terms` take `--offset`, and `--with-total` prints a `pagination` object with the total. Without it, `--json` still prints a bare list. `list_assets` pages within a folder.
+- **Forms JSON:** `skriveri:forms --json` adds the `submissions` object that `list_forms` returns, and keeps its flat counts.
+- **`delete_asset`:** looks up references before it deletes, so it no longer reports an error for a delete that succeeded.
+- **Console contract:** every console command's `--json` success and error output is pinned in the [wire contract](../scripts/compat-wire/README.md).
+
+### Forms
+
+- **Queued deliveries:** a queued delivery of a stored submission reads the submission again before it sends. One that was deleted or marked as spam since is skipped. [Forms](forms.md) explains how to keep payloads in `failed_jobs` within your retention period.
+- **Exports:** an export pages by submission ID, so a save or delete while it runs no longer repeats or skips a row. A submission that arrives during the export is left out. `--include-removed`, or `include_removed=1` in the panel, adds columns for values under handles the form no longer has.
+- **Webhooks:** a webhook that answers with a redirect (3xx) is not retried. Set `SKRIVERI_FORMS_WEBHOOK_SECRET` to sign every delivery.
+- **Email connector:** optional allowlists limit the views, mailers and senders a connection may use: `SKRIVERI_FORMS_EMAIL_VIEWS`, `SKRIVERI_FORMS_EMAIL_MAILERS` and `SKRIVERI_FORMS_EMAIL_SENDERS`. `SKRIVERI_FORMS_EMAIL_FIXED_RECIPIENTS=true` refuses `field:` recipients, which visitors type in. All are off by default.
+- **Uploads:** an upload field with `random_names: true` prefixes kept files with random characters, so their public URLs cannot be guessed.
+- **Rate limits behind a proxy:** [Security](security.md) explains why the submission and MCP rate limits need the host's trusted proxies set behind a proxy.
+
+### Revisions
+
+- **Restore checks the version:** restoring a revision in the panel sends the version the editor saw, so an edit made since is a `version_conflict`.
+- **Deleted entries:** the revisions of a deleted entry are no longer readable from another site.
+- **Large integers:** an integer above 2^53 can still be rounded by a panel save. This remains a [documented limit](control-panel-contract.md).
+
+### Public site and taxonomies
+
+- **Future dates:** an entry in an undated collection can no longer be published with a future date, where it would be hidden. The save is refused with a `date` problem. An entry that was already live keeps working.
+- **Term rename and delete:** renaming a term that entries use, or deleting it from them, needs the right to save each entry it rewrites. A working copy that was current with its entry gets the same change, so a scheduled one still publishes.
+- **`Show` routes:** a `Show` route checks every parameter, such as `{category}` in `/blog/{category}/{slug}`, so a wrong value is a 404, not a duplicate page.
+- **Term counts:** public counts leave out pages hidden by their place in the page tree. Listings count an entry once per term, as `save_term` does.
+- **Redirects:** an invalid redirect rule still turns off all redirects, as before, and each affected request now logs a warning naming the rule.
+- **Static cache:** the cache key normalizes the `Accept-Language` header, so equivalent headers share a page.
+- **Page-tree lookups:** `CMS.EntryURLs` and `CMS.BreadcrumbTrails` read the page tree once for a whole list of entries.
+- **Starter kit:** installing a kit copies `AGENTS.md`, `.mcp.json`, `.agents/` and a README.
+- **Validation:** required text that is only whitespace is refused, and a grid's `max_rows` ignores empty rows.
+
 ### Other fixes
 
 - Public listings of a collection with scheduled entries are paged in the store when it has at most 200 scheduled entries, instead of reading the whole collection.
 - Image variants no longer share one lock. Cached variants never wait, and only cold transforms are limited.
 - Deleting a form takes the same lock as saving one, so a versioned save cannot undo a delete.
+- **Flat-file watcher:** the watcher keeps a record of the store's own writes for a few seconds, so an event that arrives late does not reload the whole tree.
 
 ### Documentation corrections
 
@@ -141,6 +179,8 @@ The known limits now say that the flat-file driver needs a single writer. The st
 ### Continuous integration
 
 The test workflow also runs when a version tag is pushed, and its first test fails the run when the tag is not `v` plus `skriveri.Version`. The root package's tests run on PostgreSQL, MySQL and MariaDB as well as SQLite. The form browser test runs in CI and fails, instead of skipping, when Playwright is missing. The getting-started check builds the starter from the tag the guide names, or from HEAD with a warning when that tag does not exist yet, and the CI log says which.
+
+The workflows pin their actions to commit SHAs, and test jobs have timeouts. A new job builds and tests the example application. The starter upgrade job covers RC.1 and RC.2 and runs the migrations. The dist check also fails on new files left by a build. The dependency review also runs weekly.
 
 ## Upgrade from RC.2
 
@@ -178,6 +218,10 @@ Third-party code should review the [additive Go changes](../scripts/compat-go/RE
 - A custom `storage.RevisionRepository` needs no change, but its `Count` must agree with its `List`. `storage.CopyRevisions` pages until the count is reached, so a `Count` below what `List` returns ends a copy early.
 - `flatfile.WithoutBackfill` and `content.StableID` are additive. A host that opens a flat-file store read-only passes the first; nothing needs to change.
 - A custom `TaxonomyService` needs no change. Implement the optional `mcp.TermReader` to offer `get_term`.
+- A custom submission store must honor `storage.SubmissionQuery.BeforeID`, or an export reads its first page again.
+- `Config` adds `FormsWebhookSecret`, `FormEmailViews`, `FormEmailMailers`, `FormEmailSenders` and `FormEmailFixedRecipients`, all off when empty. `ExportOptions` adds `IncludeRemoved`.
+- `CMS.EntryURLs`, `CMS.BreadcrumbTrails`, `CMS.DeleteAssetReporting`, `RestoreConflictError.ErrorDetails` and `content.EntryQuery.CheckBlueprint` are additive.
+- A script that renames or deletes terms through the service layer now needs entry rights for the entries it rewrites.
 - A custom `RevisionService` or `AssetService` needs no change. Implement the optional `mcp.DeletedEntryReader`, `mcp.AssetReferenceReader` and `mcp.AssetFolderService` to offer `list_deleted_entries`, `list_asset_references` and the two folder tools.
 
 ## Verify the fixes
