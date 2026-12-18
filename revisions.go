@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/caskstack/skriveri/content"
 	"github.com/caskstack/skriveri/storage"
@@ -154,6 +155,23 @@ func revisionMessage(ctx context.Context) string {
 	return s
 }
 
+// maxRevisionActor is the most characters of an actor's ID or name a
+// revision keeps: the database driver's actor_id and actor_name columns
+// hold 255.
+const maxRevisionActor = 255
+
+// revisionText returns s as a revision can store it on every driver:
+// without U+0000, which PostgreSQL's text columns refuse, and cut to limit
+// characters when limit is above 0. A revision is recorded after the change
+// is saved, so a long name or a stray NUL must not lose it.
+func revisionText(s string, limit int) string {
+	s = strings.ReplaceAll(s, "\x00", "")
+	if limit > 0 && utf8.RuneCountInString(s) > limit {
+		s = string([]rune(s)[:limit])
+	}
+	return s
+}
+
 // revisionTime writes when a revision was made as the control panel shows
 // dates and times ("Dec 7, 2026, 6:05 AM"), in UTC, which it names: the
 // server doesn't know the reader's time zone.
@@ -264,8 +282,9 @@ func (c *CMS) record(ctx context.Context, rev *content.Revision, keep int) *cont
 	if action, ok := ctx.Value(revisionActionKey{}).(content.RevisionAction); ok {
 		rev.Action = action
 	}
-	rev.ActorID, rev.ActorName = revisionAuthor(ctx)
-	rev.Message = cmp.Or(rev.Message, revisionMessage(ctx))
+	id, name := revisionAuthor(ctx)
+	rev.ActorID, rev.ActorName = revisionText(id, maxRevisionActor), revisionText(name, maxRevisionActor)
+	rev.Message = revisionText(cmp.Or(rev.Message, revisionMessage(ctx)), 0)
 	rev.CreatedAt = clockNow(ctx).UTC().Truncate(time.Second)
 	repo, err := c.RevisionStore()
 	if err == nil {

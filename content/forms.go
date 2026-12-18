@@ -416,6 +416,11 @@ func (f *Form) Validate(types *FormFieldTypes, data map[string]any) (map[string]
 
 			return nil
 		}
+		if fe := nulCharacter(ff.Handle, nv); fe != nil {
+			verr.Errors = append(verr.Errors, *fe)
+
+			return nv
+		}
 		out[ff.Handle] = nv
 
 		return nv

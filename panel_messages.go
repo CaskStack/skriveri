@@ -303,6 +303,8 @@ func fieldMessage(types *content.FieldTypes, fe content.FieldError, f content.Fi
 		}
 	case "single_line":
 		return "Must be a single line, without line breaks."
+	case "nul_character":
+		return "Contains an invisible null character. Remove it, or retype the text instead of pasting it."
 	case "options":
 		labels := optionLabels(f)
 		if len(labels) == 0 {

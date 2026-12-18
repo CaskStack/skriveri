@@ -647,3 +647,24 @@ func TestDoctorReportsARevisionsPathThatCannotBeWritten(t *testing.T) {
 	s := revisionSite(t, nil, laraveltest.Env(map[string]string{"SKRIVERI_REVISIONS_PATH": filepath.Join(blocked, "revisions")}))
 	s.Command("skriveri:doctor").AssertFailed().AssertOutputContains("revisions can't be written")
 }
+
+func TestARevisionKeepsALongOrControlCharacterAuthorWithinItsColumns(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := revisionSite(t, nil, driver...)
+		name := strings.Repeat("Å", 300)
+		ctx := skriveri.WithRevisionAuthor(s.ctx(), skriveri.RevisionAuthor{ID: "u\x001", Name: name})
+		e, err := s.cms.SaveEntry(skriveri.WithRevisionMessage(ctx, "Fixed\x00 it"), &content.Entry{Collection: "blog", Slug: "hello", Status: content.StatusDraft, Data: map[string]any{"title": "Hello"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := s.revisions(t, content.EntrySubject("blog", e.ID))
+		if len(list) != 1 {
+			t.Fatalf("revisions = %v; problems: %v", list, s.cms.Problems(s.ctx()))
+		}
+		got := list[0]
+		if got.ActorName != strings.Repeat("Å", 255) || got.ActorID != "u1" || got.Message != "Fixed it" {
+			t.Errorf("actor and message = %q %q %q", got.ActorID, got.ActorName, got.Message)
+		}
+	})
+}

@@ -527,3 +527,18 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestAValueWithANulCharacterIsRefusedOnEveryDriver(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := newSite(t, driver...)
+		_, err := s.cms.SaveEntry(s.ctx(), &content.Entry{Collection: "blog", Slug: "nul", Data: map[string]any{"title": "Hello", "summary": "a\x00b"}})
+		var verr *content.ValidationError
+		if !errors.As(err, &verr) {
+			t.Fatalf("err = %v, want a validation error", err)
+		}
+		if fe := verr.For("summary"); fe == nil || fe.Rule != "nul_character" {
+			t.Fatalf("errors = %v", verr.Errors)
+		}
+	})
+}

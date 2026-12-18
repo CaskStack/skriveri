@@ -453,6 +453,10 @@ func (b *Blueprint) ValidateKeeping(types *FieldTypes, data map[string]any, held
 				verr.add(f.Handle, "required", "is required and must not be empty: provide "+ft.Describe(f))
 				continue
 			}
+			if fe := nulCharacter(f.Handle, nv); fe != nil {
+				verr.Errors = append(verr.Errors, *fe)
+				continue
+			}
 			out[f.Handle] = nv
 			continue
 		}
@@ -467,6 +471,10 @@ func (b *Blueprint) ValidateKeeping(types *FieldTypes, data map[string]any, held
 		}
 		if f.Required && IsEmpty(nv) {
 			verr.add(f.Handle, "required", "is required and must not be empty: provide "+ft.Describe(f))
+			continue
+		}
+		if fe := nulCharacter(f.Handle, nv); fe != nil {
+			verr.Errors = append(verr.Errors, *fe)
 			continue
 		}
 		out[f.Handle] = nv

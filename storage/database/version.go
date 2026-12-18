@@ -25,10 +25,24 @@ func (d sqlDialect) versionLock(ctx context.Context) string {
 	return ""
 }
 
+// lockingRead returns the context to run a read with versionLock with: ctx
+// itself when the read takes a row lock, so that a save waiting for a lock
+// another transaction holds gives up when ctx ends; otherwise reading(ctx).
+// A wait for a lock has no bound of its own short of the server's lock
+// timeout, so it must stay cancelable. The lost wakeup reading works
+// around is fixed in Go 1.27.1, which Skriveri requires for its database
+// tests.
+func (d sqlDialect) lockingRead(ctx context.Context) context.Context {
+	if d.versionLock(ctx) != "" {
+		return ctx
+	}
+	return reading(ctx)
+}
+
 // readForWrite also rejects a protected update if a concurrent delete
 // removed the row. Such an update must never recreate the entry.
 func (r *Entries) readForWrite(ctx context.Context, d sqlDialect, id string) ([]row, error) {
-	rows, err := db.Select[row](reading(ctx), "select "+d.columns()+" from "+d.q(Table)+" where "+d.q("id")+" = ?"+d.versionLock(ctx), id)
+	rows, err := db.Select[row](d.lockingRead(ctx), "select "+d.columns()+" from "+d.q(Table)+" where "+d.q("id")+" = ?"+d.versionLock(ctx), id)
 	if err != nil {
 		return nil, err
 	}

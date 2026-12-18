@@ -217,7 +217,7 @@ func (g *Globals) write(ctx context.Context, d sqlDialect, handle, site, data st
 	if guarded && data != "{}" && expected == storage.GlobalVersion(empty) {
 		return g.insert(ctx, d, handle, site, data, now)
 	}
-	existing, err := db.Select[globalRow](reading(ctx), "select "+globalColumns(d)+" from "+table+" where "+d.q("handle")+" = ? and "+d.q("site")+" = ?"+d.versionLock(ctx), handle, site)
+	existing, err := db.Select[globalRow](d.lockingRead(ctx), "select "+globalColumns(d)+" from "+table+" where "+d.q("handle")+" = ? and "+d.q("site")+" = ?"+d.versionLock(ctx), handle, site)
 	if err != nil {
 		return time.Time{}, err
 	}

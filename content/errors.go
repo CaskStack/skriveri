@@ -18,7 +18,9 @@ type FieldError struct {
 	// [MaxListItems]), "set_type" (a set's "type" names no set; its
 	// Params "sets" lists the handles that do), and "set_copy" (a set of
 	// a type the blueprint no longer has is a copy beyond what the stored
-	// entry holds; see [HeldSets]).
+	// entry holds; see [HeldSets]). Any value, of any field type, fails
+	// "nul_character" when a string in it holds U+0000, which PostgreSQL
+	// cannot store.
 	Rule string
 	// Message says what is wrong and what a valid value looks like. It is
 	// written for agents and scripts: precise, and naming stored values
