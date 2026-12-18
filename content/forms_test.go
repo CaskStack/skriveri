@@ -628,6 +628,8 @@ func TestVisibleDropsHiddenFields(t *testing.T) {
 		"extra section":     {map[string]any{"topic": "extra"}, "topic,extra_note"},
 		// A hidden field's stale value never opens another field.
 		"stale": {map[string]any{"topic": "x", "company": "Acme"}, "topic"},
+		// Conditions see normalised values, as Validate does.
+		"trailing space": {map[string]any{"topic": "sales "}, "topic,company"},
 	} {
 		if got := handles(tc.data); got != tc.want {
 			t.Errorf("%s: got %s, want %s", name, got, tc.want)

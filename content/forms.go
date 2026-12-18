@@ -365,8 +365,25 @@ func (f *Form) Visible(types *FormFieldTypes, data map[string]any) []FormField {
 	var out []FormField
 	f.visit(types, func(ff FormField) any {
 		out = append(out, ff)
+		raw, ok := data[ff.Handle]
+		if !ok || raw == nil {
+			return nil
+		}
+		// Conditions see the normalised value, as in Validate, so a
+		// value such as "job " meets the same conditions as "job".
+		ft, found := types.Get(ff.Type)
+		if !found {
+			return raw
+		}
+		nv, err := ft.Normalize(ff.Field, raw)
+		if err != nil {
+			return raw
+		}
+		if IsEmpty(nv) {
+			return nil
+		}
 
-		return data[ff.Handle]
+		return nv
 	})
 
 	return out
