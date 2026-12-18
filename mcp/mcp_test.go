@@ -247,6 +247,44 @@ func TestReadOnlyLeavesOutTheWriteTools(t *testing.T) {
 	}
 }
 
+// The agents guide must name every tool a read-only server leaves out, and
+// the version that get_entry returns.
+func TestAgentsDocListsTheReadOnlyOmissionsAndTheEntryVersion(t *testing.T) {
+	t.Parallel()
+	full := toolNames(t, connect(t, mcp.Options{}))
+	readOnly := toolNames(t, connect(t, mcp.Options{ReadOnly: true}))
+
+	raw, err := os.ReadFile(filepath.Join("..", "docs", "agents.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+	const start = "leaves out `create_entry`"
+	i := strings.Index(doc, start)
+	if i < 0 {
+		t.Fatalf("docs/agents.md does not list the tools a read-only server leaves out")
+	}
+	end := strings.Index(doc[i:], "altogether")
+	if end < 0 {
+		t.Fatalf("docs/agents.md does not end the read-only list with \"altogether\"")
+	}
+	omitted := doc[i : i+end]
+	for _, name := range full {
+		if slices.Contains(readOnly, name) {
+			continue
+		}
+		if !strings.Contains(omitted, "`"+name+"`") {
+			t.Errorf("docs/agents.md read-only list omits %s, which a read-only server leaves out", name)
+		}
+	}
+
+	for _, line := range strings.Split(doc, "\n") {
+		if strings.HasPrefix(line, "| `get_entry` |") && !strings.Contains(line, " version,") {
+			t.Errorf("docs/agents.md get_entry row does not name version: %s", line)
+		}
+	}
+}
+
 func TestCollections(t *testing.T) {
 	t.Parallel()
 	a := connect(t, mcp.Options{})
