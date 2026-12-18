@@ -252,3 +252,30 @@ func TestSearchAFieldWhoseShapeChangedAfterSaving(t *testing.T) {
 		})
 	}
 }
+
+func TestListEntriesRejectsFiltersThatCannotMatch(t *testing.T) {
+	t.Parallel()
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		s := patchSite(t, "", driver...)
+		searchDocs(t, s)
+
+		for name, where := range map[string]map[string]any{
+			"unknown field":  {"field": "titel", "op": "eq", "value": "Shown"},
+			"number on text": {"field": "title", "op": "eq", "value": 5},
+			"list element":   {"field": "title", "op": "in", "value": []any{"Shown", true}},
+			"number on slug": {"field": "slug", "op": "eq", "value": 5},
+		} {
+			out, isErr := mcpCall(t, s, "list_entries", map[string]any{"collection": "docs", "where": []any{where}})
+			if !isErr || out["code"] != "invalid_query" {
+				t.Errorf("%s: list_entries = %v (error %v); want invalid_query", name, out, isErr)
+			}
+		}
+
+		out, isErr := mcpCall(t, s, "list_entries", map[string]any{"collection": "docs", "where": []any{
+			map[string]any{"field": "title", "op": "eq", "value": "Shown"},
+		}})
+		if isErr || out["total"] != float64(1) {
+			t.Errorf("list_entries by title = %v (error %v); want one entry", out, isErr)
+		}
+	})
+}

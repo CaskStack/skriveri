@@ -333,6 +333,78 @@ func (q EntryQuery) Validate() error {
 	return nil
 }
 
+var holds = map[string]string{"string": "text", "date": `dates (a string such as "2026-01-31", or a time)`, "number": "numbers", "bool": "true or false"}
+
+// CheckBlueprint checks q's conditions against the blueprint that defines
+// the collection's fields, and returns a *QueryError for the first
+// condition that can never match: one on a field the collection does not
+// have, or whose value is not of the kind the field holds (a number for a
+// text field, say). Validate does not know the blueprint, so it cannot
+// tell a typo in a field handle from a field with no value. Fields of a
+// type the check does not know, such as an application's, accept any value.
+func (q EntryQuery) CheckBlueprint(bp *Blueprint) error {
+	for i, c := range q.Conditions {
+		where := fmt.Sprintf("condition %d (%s %s)", i, c.Field, c.Op)
+		fail := func(format string, args ...any) error {
+			return &QueryError{Collection: q.Collection, Message: where + ": " + fmt.Sprintf(format, args...)}
+		}
+		var want string // what the field's values are
+		if IsAttribute(c.Field) {
+			switch c.Field {
+			case AttrDate, AttrCreatedAt, AttrUpdatedAt:
+				want = "date"
+			default:
+				want = "string"
+			}
+		} else {
+			f, ok := bp.Field(c.Field)
+			if !ok {
+				return fail("the collection has no field %q: use a built-in attribute (id, slug, status, date, created_at, updated_at, origin) or one of its fields (%s)", c.Field, bp.fieldHandles())
+			}
+			switch f.Type {
+			case "text", "textarea", "email", "markdown", "slug", "select":
+				want = "string"
+			case "date":
+				want = "date"
+			case "integer":
+				want = "number"
+			case "toggle":
+				want = "bool"
+			}
+		}
+		if want == "" || c.Value == nil || c.Op == Contains {
+			continue
+		}
+		raws := []any{c.Value}
+		if c.Op == In {
+			raws = nil
+			if rv := reflect.ValueOf(c.Value); rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
+				for i := 0; i < rv.Len(); i++ {
+					raws = append(raws, rv.Index(i).Interface())
+				}
+			}
+		}
+		for _, raw := range raws {
+			v := toVal(raw)
+			ok := false
+			switch want {
+			case "string":
+				ok = v.k == kString
+			case "date":
+				ok = v.k == kString || v.k == kTime
+			case "number":
+				ok = v.k == kNumber
+			case "bool":
+				ok = v.k == kBool
+			}
+			if !ok {
+				return fail("field %q holds %s; got %s", c.Field, holds[want], got(raw))
+			}
+		}
+	}
+	return nil
+}
+
 // Match reports whether e is in the query's collection and site, has its
 // status (if set), satisfies every condition, and contains the search text
 // (if any). It knows no blueprint, so its search looks at top-level

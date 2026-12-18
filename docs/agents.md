@@ -685,7 +685,7 @@ A tool that fails returns a result with `isError` set, never a bare "invalid inp
 | `preview_too_large` | The values to preview are over the limit (1 MiB as JSON); the message says the size and the limit. Preview less. | |
 | `preview_cache_not_shared` | A preview started by `skriveri:mcp` over standard input and output or by `skriveri:entry:preview` would live only in this process, because the cache store is `memory` (or `discard`). Set `CACHE_STORE` to a store the web server shares. | |
 | `stale_update` | `if_updated_at` is not the current `updated_at`: the entry or set changed since it was read. | As `invalid_patch`, with `params.updated_at`. |
-| `invalid_query` | The store rejected a `list_entries` filter, such as a field name that can't exist. | `collection` |
+| `invalid_query` | A `list_entries` filter cannot match: a field the collection does not have, or a value of the wrong kind for the field (a number for a text field). | `collection` |
 | `invalid_config` | A collection or blueprint file is invalid; a person must fix it. | `kind`, `handle`, `problems` |
 | `asset_not_found` | No asset or folder has that path. | `path`, `field` |
 | `asset_type_not_allowed` | The file's extension isn't allowed, or its content doesn't match its extension (an HTML file named `photo.png`). | `path` (the name sent), `field`, and `allowed`, the extensions that are |
