@@ -240,7 +240,14 @@ func (s *Store) noteOwn(paths ...string) {
 		s.own = map[string]ownState{}
 	}
 	for _, p := range paths {
-		s.own[filepath.Clean(p)] = statOwn(p)
+		// Only files under the content root are the store's; anything else
+		// is never looked at, so a reload still runs for it.
+		rel, err := filepath.Rel(s.root, filepath.Clean(p))
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		path := filepath.Join(s.root, rel)
+		s.own[path] = statOwn(path)
 	}
 }
 
