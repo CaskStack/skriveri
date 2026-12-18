@@ -1,4 +1,4 @@
-import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ConditionsEditor } from '../../components/forms/ConditionsEditor';
 import { ConfigFields } from '../../components/forms/ConfigFields';
@@ -11,6 +11,7 @@ import { asString } from '../../fields/util';
 import { isEmptySetting, moveItem, newKey, type Candidate, type ConnectorProps, type Conditions } from '../../lib/formBuilder';
 import { cpUrl } from '../../lib/paths';
 import type { Field } from '../../types';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
 /** One connector's connections for this form: add, edit, switch off, reorder, remove. */
 export default function FormsConnector() {
@@ -129,24 +130,7 @@ function Connector() {
 
         return () => window.removeEventListener('keydown', onKey);
     }, []);
-    useEffect(() => {
-        if (!dirty) return;
-        const onBeforeUnload = (event: BeforeUnloadEvent) => {
-            event.preventDefault();
-        };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        const off = router.on('before', (event) => {
-            if (event.detail.visit.method !== 'get') return;
-            if (!window.confirm('You have unsaved changes. Leave this page and lose them?')) {
-                event.preventDefault();
-            }
-        });
-
-        return () => {
-            window.removeEventListener('beforeunload', onBeforeUnload);
-            off();
-        };
-    }, [dirty]);
+    useUnsavedChanges(dirty);
 
     // Errors, by connection: "connections.<i>.<field>" belongs to the i-th connection.
     const errorsFor = (index: number) => {

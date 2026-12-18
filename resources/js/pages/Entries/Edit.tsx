@@ -20,6 +20,7 @@ import { cpUrl } from '../../lib/paths';
 import { focusValuePath } from '../../lib/structured';
 import { historyUrl } from '../../lib/revisions';
 import type { Blueprint, Collection, Field, EntriesEditProps, Entry, EntryPayload, Status, SwitcherOption, Versions } from '../../types';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
 // Inertia's form types need concrete values, and a field value may be
 // anything that encodes to JSON.
@@ -237,25 +238,7 @@ function EntryForm() {
         return () => window.removeEventListener('keydown', onKey);
     }, [canPreview]);
 
-    // Warn before leaving with unsaved changes, by link or by closing the tab.
-    useEffect(() => {
-        if (!dirty) return;
-        const onBeforeUnload = (event: BeforeUnloadEvent) => {
-            event.preventDefault();
-        };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        const off = router.on('before', (event) => {
-            if (event.detail.visit.method !== 'get') return;
-            if (!window.confirm('You have unsaved changes. Leave this page and lose them?')) {
-                event.preventDefault();
-            }
-        });
-
-        return () => {
-            window.removeEventListener('beforeunload', onBeforeUnload);
-            off();
-        };
-    }, [dirty]);
+    useUnsavedChanges(dirty);
 
     const title = typeof form.data.data.title === 'string' && form.data.data.title.trim() !== '' ? form.data.data.title : null;
     const pageTitle = creating ? `New ${collection.title} entry` : (title ?? entry.slug);

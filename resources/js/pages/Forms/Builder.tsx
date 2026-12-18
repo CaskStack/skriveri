@@ -1,4 +1,4 @@
-import { router, useForm, usePage } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { choiceOptions, ConfigFields } from '../../components/forms/ConfigFields';
 import { ConditionsEditor } from '../../components/forms/ConditionsEditor';
@@ -32,6 +32,7 @@ import {
 import { firstError, moveItem, newKey, suggestHandle, uniqueHandle, withSetting, type BuilderFieldType, type BuilderProps, type Conditions, type FormFieldDef } from '../../lib/formBuilder';
 import { cpUrl } from '../../lib/paths';
 import type { Field } from '../../types';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
 /** The form builder: sections and fields, a palette of field types, and the settings of what is selected. */
 export default function FormsBuilder() {
@@ -366,25 +367,7 @@ function Builder() {
         return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    // Warn before leaving with unsaved changes, by link or by closing the tab.
-    useEffect(() => {
-        if (!dirty) return;
-        const onBeforeUnload = (event: BeforeUnloadEvent) => {
-            event.preventDefault();
-        };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        const off = router.on('before', (event) => {
-            if (event.detail.visit.method !== 'get') return;
-            if (!window.confirm('You have unsaved changes. Leave this page and lose them?')) {
-                event.preventDefault();
-            }
-        });
-
-        return () => {
-            window.removeEventListener('beforeunload', onBeforeUnload);
-            off();
-        };
-    }, [dirty]);
+    useUnsavedChanges(dirty);
 
     // --- errors, by where they belong ---
 

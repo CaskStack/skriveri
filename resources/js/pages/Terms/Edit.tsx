@@ -15,6 +15,7 @@ import { focusValuePath } from '../../lib/structured';
 import { cpUrl } from '../../lib/paths';
 import { termSlug } from '../../lib/terms';
 import type { Blueprint, Term, TermsEditProps } from '../../types';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type FormShape = { slug: string; title: string; data: Record<string, any> };
@@ -113,22 +114,7 @@ function TermForm() {
     }, []);
 
     const dirty = form.isDirty;
-    useEffect(() => {
-        if (!dirty) return;
-        const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
-        window.addEventListener('beforeunload', onBeforeUnload);
-        const off = router.on('before', (event) => {
-            if (event.detail.visit.method !== 'get') return;
-            if (!window.confirm('You have unsaved changes. Leave this page and lose them?')) {
-                event.preventDefault();
-            }
-        });
-
-        return () => {
-            window.removeEventListener('beforeunload', onBeforeUnload);
-            off();
-        };
-    }, [dirty]);
+    useUnsavedChanges(dirty);
 
     const name = form.data.title.trim() || (creating ? '' : term.display);
     const pageTitle = creating ? `New ${taxonomy.title} term` : name;
