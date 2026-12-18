@@ -76,8 +76,8 @@ type AssetReferenceReader interface {
 // gains no method.
 type AssetFolderService interface {
 	// CreateAssetFolderJSON creates a folder in dir ("" for the assets
-	// root) under a safe, free name and returns {folder: {name, path}}. The
-	// parent must exist.
+	// root) under a safe, free name and returns {folder: {name, path}}. A
+	// parent folder that does not exist is created too.
 	CreateAssetFolderJSON(ctx context.Context, dir, name string) (map[string]any, error)
 	// DeleteAssetFolderJSON deletes an empty folder and returns {deleted:
 	// path}. A folder that holds files or folders is a folder_not_empty
