@@ -145,8 +145,11 @@ func (u *FakeUploads) discardForm(_ context.Context, form string) error {
 	return nil
 }
 
-func (u *FakeUploads) expire(_ context.Context, form string, _ time.Time) (int, error) {
+func (u *FakeUploads) expire(_ context.Context, form string, _ time.Time, keep map[string]bool) (int, error) {
 	u.record("expire " + form)
+	for _, id := range sortedKeys(keep) {
+		u.record("expire keeps " + form + "/" + id)
+	}
 
 	return 0, nil
 }

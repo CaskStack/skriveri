@@ -279,7 +279,8 @@ type PruneResult struct {
 // PruneSubmissions deletes the submissions that are due to go: those older
 // than their form's retention_days, spam older than
 // [Config.FormsSpamDays] (SKRIVERI_FORMS_SPAM_DAYS), in every site, and
-// the temporary files of uploads that are older than a day. An empty form
+// the temporary files of uploads that are older than a day, except those
+// of a stored submission that is not finalized. An empty form
 // prunes every form. The application runs it daily. An actor in ctx needs
 // delete on the submissions of each form pruned.
 func (c *CMS) PruneSubmissions(ctx context.Context, form string) (PruneResult, error) {
@@ -365,7 +366,14 @@ func (c *CMS) prune(ctx context.Context, forms []*content.Form, site string) (Pr
 				return res, err
 			}
 		}
-		n, err := c.forms.uploads.expire(ctx, f.Handle, now.Add(-uploadsKeepTime))
+		// The files of a submission that is not finalized are kept
+		// whatever their age: a redelivery moves those that say store:
+		// true into the assets, and hands the others to the connections.
+		keep, err := unfinalizedIDs(ctx, repo, f.Handle)
+		if err != nil {
+			return res, err
+		}
+		n, err := c.forms.uploads.expire(ctx, f.Handle, now.Add(-uploadsKeepTime), keep)
 		res.Uploads += n
 		if err != nil {
 			return res, err
@@ -373,6 +381,21 @@ func (c *CMS) prune(ctx context.Context, forms []*content.Form, site string) (Pr
 	}
 
 	return res, nil
+}
+
+// unfinalizedIDs returns the IDs of a form's stored submissions, in every
+// site, that are not finalized.
+func unfinalizedIDs(ctx context.Context, repo storage.SubmissionRepository, form string) (map[string]bool, error) {
+	list, err := repo.List(ctx, storage.SubmissionQuery{Form: form, Site: content.AllSites, Unfinalized: true})
+	if err != nil {
+		return nil, err
+	}
+	keep := make(map[string]bool, len(list))
+	for _, s := range list {
+		keep[s.ID] = true
+	}
+
+	return keep, nil
 }
 
 // pruneSubmissionsJob is the scheduled job that prunes every form's

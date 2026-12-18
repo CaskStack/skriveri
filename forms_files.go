@@ -59,9 +59,9 @@ type formUploads interface {
 	discard(ctx context.Context, form, submissionID string) error
 	// discardForm deletes every temporary file of a form.
 	discardForm(ctx context.Context, form string) error
-	// expire deletes the form's temporary files older than cutoff, and
-	// returns how many it deleted.
-	expire(ctx context.Context, form string, cutoff time.Time) (int, error)
+	// expire deletes the form's temporary files older than cutoff, except
+	// those of the submissions in keep, and returns how many it deleted.
+	expire(ctx context.Context, form string, cutoff time.Time, keep map[string]bool) (int, error)
 	// expireOrphans does what expire does for every form that keeps files
 	// and is not one of live: the forms that were deleted, or whose files
 	// were left by an earlier version. It returns how many files it deleted.
@@ -97,7 +97,9 @@ func (unavailableUploads) discard(context.Context, string, string) error { retur
 
 func (unavailableUploads) discardForm(context.Context, string) error { return nil }
 
-func (unavailableUploads) expire(context.Context, string, time.Time) (int, error) { return 0, nil }
+func (unavailableUploads) expire(context.Context, string, time.Time, map[string]bool) (int, error) {
+	return 0, nil
+}
 
 func (unavailableUploads) expireOrphans(context.Context, []string, time.Time) (int, error) {
 	return 0, nil

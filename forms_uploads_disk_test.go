@@ -362,3 +362,90 @@ func TestFilesMovedBeforeAFieldThatFailsAreNotMovedAgain(t *testing.T) {
 		}
 	})
 }
+
+func TestPruningKeepsTheFilesOfSubmissionsNotFinalized(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		flaky := newFakeConnector("flaky")
+		s := newFormSite(t, driver, formOptions{noContact: true, with: []laraveltest.Option{laraveltest.FakeDisk("local")}, configure: func(cfg *skriveri.Config) {
+			cfg.FormConnectors = append(cfg.FormConnectors, flaky)
+		}})
+		skriveri.SetWarn(s.cms, func(string) {})
+		s.saveForm(t, "two-stored", fmt.Sprintf(twoStoredYAML, "false"))
+		flaky.fail = errors.New("down")
+		sub, err := s.cms.SubmitForm(s.ctx(), "two-stored", skriveri.FormInput{
+			Data:  map[string]any{"name": "Ada"},
+			Files: files("cv", "cv.txt", "my cv"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := skriveri.UploadsPath(s.cms, "two-stored", sub.ID)
+		// Another submission, finalized, whose files are due to go.
+		flaky.fail = nil
+		done, err := s.cms.SubmitForm(s.ctx(), "two-stored", skriveri.FormInput{
+			Data:  map[string]any{"name": "Grace"},
+			Files: files("cv", "cv.txt", "her cv"),
+		})
+		if err != nil || done.FinalizedAt == nil {
+			t.Fatalf("SubmitForm = %+v, %v", done, err)
+		}
+
+		// A day later the prune leaves the files of the one not finalized,
+		// so a late redelivery still has them.
+		s.Travel(25 * time.Hour)
+		res, err := s.cms.PruneSubmissions(s.ctx(), "two-stored")
+		if err != nil || res.Uploads != 1 {
+			t.Fatalf("prune = %+v, %v; want the finalized submission's one file deleted", res, err)
+		}
+		s.Disk("local").AssertMissing(skriveri.UploadsPath(s.cms, "two-stored", done.ID) + "/1-cv.txt")
+		s.Disk("local").AssertContents(dir+"/1-cv.txt", "my cv")
+		// The field stores now, so the redelivery moves the file into
+		// the assets.
+		if err := s.cms.SaveForm(s.ctx(), parseForm(t, "two-stored", fmt.Sprintf(twoStoredYAML, "true")), false); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.cms.RedeliverSubmission(s.ctx(), "two-stored", sub.ID)
+		if err != nil || got.FinalizedAt == nil {
+			t.Fatalf("a late redelivery = %+v, %v", got, err)
+		}
+		s.Disk("public").AssertContents("assets/cvs/cv.txt", "my cv")
+
+		// Finalized, its files go with the next prune.
+		res, err = s.cms.PruneSubmissions(s.ctx(), "two-stored")
+		if err != nil || res.Uploads != 1 {
+			t.Fatalf("prune after the redelivery = %+v, %v", res, err)
+		}
+		s.Disk("local").AssertMissing(dir + "/1-cv.txt")
+	})
+}
+
+func TestASubmissionThatCannotBeClaimedStoresItsFilesInTheAssets(t *testing.T) {
+	forEachDriver(t, func(t *testing.T, driver []laraveltest.Option) {
+		// The cache that holds the claims does not answer.
+		s, _, _ := newDiskUploadSite(t, driver, map[string]string{
+			"CACHE_STORE": "redis",
+			"REDIS_URL":   "redis://127.0.0.1:1?dial_timeout=50ms&max_retries=-1",
+		})
+		sub, err := apply(s, skriveri.FormInput{Data: map[string]any{"name": "Ada"}, Files: files("cv", "cv.txt", "my cv", "note", "n.txt", "a note")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := s.cms.Submission(s.ctx(), "apply", sub.ID)
+		if err != nil || stored.FinalizedAt != nil {
+			t.Fatalf("stored = %+v, %v; want kept, not finalized", stored, err)
+		}
+		if cv := uploadList(t, stored.Data["cv"]); cv[0]["path"] != "applications/cv.txt" {
+			t.Fatalf("the cv was not moved to the assets: %v", cv)
+		}
+		s.Disk("public").AssertContents("assets/applications/cv.txt", "my cv")
+
+		// The note, which no field stores, stays for the redelivery's
+		// connections however late it comes.
+		dir := skriveri.UploadsPath(s.cms, "apply", sub.ID)
+		s.Travel(25 * time.Hour)
+		if _, err := s.cms.PruneSubmissions(s.ctx(), "apply"); err != nil {
+			t.Fatal(err)
+		}
+		s.Disk("local").AssertContents(dir+"/2-n.txt", "a note")
+	})
+}

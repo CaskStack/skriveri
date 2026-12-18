@@ -411,8 +411,9 @@ func (u *diskUploads) discardForm(ctx context.Context, form string) error {
 }
 
 // expire deletes the files of the form's submissions made before cutoff, as
-// their IDs say, and returns how many files it deleted.
-func (u *diskUploads) expire(ctx context.Context, form string, cutoff time.Time) (int, error) {
+// their IDs say, except those of the submissions in keep, and returns how
+// many files it deleted.
+func (u *diskUploads) expire(ctx context.Context, form string, cutoff time.Time, keep map[string]bool) (int, error) {
 	dir, err := u.dir(form, "")
 	if err != nil {
 		return 0, err
@@ -431,7 +432,7 @@ func (u *diskUploads) expire(ctx context.Context, form string, cutoff time.Time)
 			return 0, err
 		}
 		id := path.Base(d)
-		if !content.ValidID(id) {
+		if !content.ValidID(id) || keep[id] {
 			continue
 		}
 		parsed, err := ulid.ParseStrict(id)
@@ -484,7 +485,7 @@ func (u *diskUploads) expireOrphans(ctx context.Context, live []string, cutoff t
 	}
 	deleted := 0
 	for _, handle := range orphans {
-		n, err := u.expire(ctx, handle, cutoff)
+		n, err := u.expire(ctx, handle, cutoff, nil)
 		deleted += n
 		if err != nil {
 			return deleted, err

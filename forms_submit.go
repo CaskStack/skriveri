@@ -474,11 +474,36 @@ func (c *CMS) SubmitForm(ctx context.Context, handle string, in FormInput) (*con
 // first dispatch (the cache that holds the claims did not answer), without
 // dispatching it: it is kept, not finalized, and reported, and
 // RedeliverSubmission dispatches it once the claim can be taken. Sending it
-// unclaimed could deliver it twice.
+// unclaimed could deliver it twice. Once it is stored (which admits it
+// under the form's limit), the files of fields that say store: true are
+// moved into the assets, as a dispatch moves them, and their paths saved,
+// so the files are kept however late it is redelivered. Moving them needs
+// no claim: a redelivery cannot take the claim either while the cache does
+// not answer. Files that cannot be moved are recorded and stay on the
+// uploads disk, which the prune leaves alone while the submission is not
+// finalized, and the redelivery moves them.
 func (c *CMS) keepUndispatched(ctx context.Context, form *content.Form, sub *content.Submission, now time.Time, claim error) (*content.Submission, error) {
 	if err := c.saveSubmission(ctx, form, sub, now); err != nil {
 		c.discardUploads(context.WithoutCancel(ctx), sub)
 		return nil, err
+	}
+	if len(c.formUploadFields(form)) > 0 {
+		values, err := c.forms.uploads.finalize(ctx, form, sub)
+		if serr := c.setUploadValues(form, sub, values); err == nil {
+			err = serr
+		}
+		if err != nil {
+			c.formFailedDetail(ctx, form.Handle, fmt.Sprintf("the files uploaded with submission %s to form %q could not be moved to the assets; they stay on the uploads disk, and redelivering it moves them", sub.ID, form.Handle), err)
+		}
+		if len(values) > 0 {
+			repo, err := c.SubmissionStore()
+			if err == nil {
+				err = repo.Save(ctx, sub)
+			}
+			if err != nil {
+				c.formFailed(ctx, form.Handle, fmt.Sprintf("submission %s to form %q could not be saved with the paths of the files moved to the assets, so a redelivery copies them again: %v", sub.ID, form.Handle, err))
+			}
+		}
 	}
 	c.formFailedDetail(ctx, form.Handle, fmt.Sprintf("submission %s to form %q was kept without dispatching its connections (run skriveri:submission:redeliver %s %s once the cache answers), because it could not be claimed for delivery", sub.ID, form.Handle, form.Handle, sub.ID), claim)
 
