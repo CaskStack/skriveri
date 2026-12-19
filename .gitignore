@@ -3,3 +3,4 @@ node_modules/
 *.test
 /skriveri
 /.playwright/
+.amp/portals/*

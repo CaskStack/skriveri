@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb: the Go toolchain go.mod pins, the Go modules of the
+# root, starter, and example, and the control panel's npm packages.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+step() {
+	local name=$1 start=$SECONDS
+	shift
+	echo "==> $name"
+	"$@"
+	echo "<== $name ($((SECONDS - start))s)"
+}
+
+# The toolchain line of go.mod (go1.27.5); Go would otherwise download it on
+# every orb through GOTOOLCHAIN=auto.
+go_version=$(awk '$1 == "toolchain" {print $2}' go.mod)
+
+install_go() {
+	if [ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null || true)" != "$go_version" ]; then
+		local tmp
+		tmp=$(mktemp -d)
+		curl -fsSL --compressed "https://go.dev/dl/$go_version.linux-amd64.tar.gz" -o "$tmp/go.tgz"
+		sudo rm -rf /usr/local/go
+		sudo tar -C /usr/local -xzf "$tmp/go.tgz"
+		rm -rf "$tmp"
+	fi
+	sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
+	go version
+}
+
+download_modules() {
+	local dir
+	for dir in . starter example; do
+		(cd "$dir" && go mod download)
+	done
+}
+
+# Compiling the packages and their tests, with and without -race, fills the
+# build cache, so the first test run in a thread doesn't compile everything.
+warm_build_cache() {
+	go test -count=1 -run '^$' ./... >/dev/null
+	go test -race -count=1 -run '^$' ./... >/dev/null
+}
+
+install_panel_packages() {
+	(cd resources && npm ci --no-audit --no-fund --prefer-offline)
+}
+
+step "Go $go_version" install_go
+step "Go modules" download_modules
+step "Go build cache" warm_build_cache
+step "Control panel npm packages" install_panel_packages
