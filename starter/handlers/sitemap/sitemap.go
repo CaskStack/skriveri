@@ -46,12 +46,13 @@ func Show(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		for _, e := range entries {
-			path, err := cms.EntryURL(r, e)
-			if err != nil {
-				return web.Fail(err)
-			}
-			set.URLs = append(set.URLs, URL{Loc: urls.To(r, path), LastMod: lastMod(e)})
+		// EntryURLs reads a tree collection's page tree once for the list.
+		paths, err := cms.EntryURLs(r, entries)
+		if err != nil {
+			return web.Fail(err)
+		}
+		for i, e := range entries {
+			set.URLs = append(set.URLs, URL{Loc: urls.To(r, paths[i]), LastMod: lastMod(e)})
 		}
 	}
 
