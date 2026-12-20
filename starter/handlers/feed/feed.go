@@ -78,12 +78,11 @@ func Show(r *web.Request) *web.Response {
 	}
 	// The feed changed when its latest post did; with no posts, now.
 	var updated time.Time
-	paths, err := cms.EntryURLs(r, posts)
-	if err != nil {
-		return web.Fail(err)
-	}
-	for i, post := range posts {
-		path := paths[i]
+	for _, post := range posts {
+		path, err := cms.EntryURL(r, post)
+		if err != nil {
+			return web.Fail(err)
+		}
 		body, _ := post.Data["content"].(string)
 		html, err := cms.Markdown(body)
 		if err != nil {
