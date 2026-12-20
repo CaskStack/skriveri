@@ -192,6 +192,9 @@ jobs:
         working-directory: starter
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The upgrade check builds each release's own starter from its tag.
+          fetch-depth: 0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: starter/go.mod
@@ -206,14 +209,23 @@ jobs:
         run: go work init . ..
       - run: go vet ./...
       - run: go test -race ./...
-      - name: Verify fresh installation and upgrades from v0.3.1, v0.12.0, v0.13.0, v1.0.0-rc.1 and v1.0.0-rc.2
+      # Each upgrade starts from that release's own starter, built with the
+      # Skriveri it shipped, as a site on that release would have it. Today's
+      # starter may then use names that older releases lack.
+      - name: Verify fresh installation and upgrades from v0.3.1, v0.12.0, v0.13.0, v1.0.0-rc.1, v1.0.0-rc.2 and v1.0.0-rc.3
         run: |
           go build -o "$RUNNER_TEMP/candidate" .
-          for mode in fresh v0.3.1 v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2; do
-            cp -R . "$RUNNER_TEMP/$mode"
+          for mode in fresh v0.3.1 v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2 v1.0.0-rc.3; do
+            site="$RUNNER_TEMP/$mode"
+            if [ "$mode" = fresh ]; then
+              cp -R . "$site"
+              rm "$site/go.work"
+            else
+              mkdir "$site"
+              git -C "$GITHUB_WORKSPACE" archive "$mode" starter | tar -x --strip-components=1 -C "$site"
+            fi
             (
-              cd "$RUNNER_TEMP/$mode"
-              rm go.work
+              cd "$site"
               cp .env.example .env
               app="$RUNNER_TEMP/candidate"
               if [ "$mode" != fresh ]; then
@@ -225,12 +237,17 @@ jobs:
               "$app" migrate --force
               "$app" user:create editor@example.test --password="$(openssl rand -hex 24)"
               "$app" skriveri:entry pages about --json > before.json
+              cp -R content "$site.content"
               "$RUNNER_TEMP/candidate" migrate --force
               "$RUNNER_TEMP/candidate" skriveri:doctor --json
               "$RUNNER_TEMP/candidate" skriveri:entry pages about --json > after.json
               # Version is a new response field, not persisted entry data.
               jq -e '.version | type == "string" and length > 0' after.json
               diff -u <(jq -S 'del(.version)' before.json) <(jq -S 'del(.version)' after.json)
-              diff -ru "$GITHUB_WORKSPACE/starter/content" content
+              # The candidate leaves the site's content files as it found them.
+              diff -ru "$site.content" content
+              if [ "$mode" = fresh ]; then
+                diff -ru "$GITHUB_WORKSPACE/starter/content" content
+              fi
             )
           done
