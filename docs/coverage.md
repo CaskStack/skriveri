@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This inventory covers the v1.0.0-rc.3 release candidate. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
+This inventory covers the v1.0.0-rc.4 release candidate. **Guide** means a reader can follow a worked task. **Reference** means behavior is described but a standalone walkthrough is missing. **Partial** identifies missing instructions. These labels measure coverage, not the outcome of a test run.
 
 | Capability | Status and source | Next evidence to add |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ In [Chromium 141.0.7390.37 on the published SQLite starter](https://github.com/C
 
 After moving Blog above About with the keyboard, the [editor journey](../scripts/editor/journey.cjs) checks that focus follows Blog and a status region reports its new position and level. At 200% browser zoom it checks that the next Tab stop after the title has visible keyboard focus, that its center is unobscured and that Save can receive a click.
 
-**[Candidate evidence and remaining tasks](rc3.md).** Record three first-time editor sessions, fixes and retests, and a [screen-reader walkthrough](editor-pilot.md#screen-reader-and-keyboard-walkthrough) at normal and 200% browser zoom. The Chromium job checks actual tab zoom through a temporary extension in its disposable test profile. A human still needs to check visibility, reading order and spoken feedback.
+**[Candidate evidence and remaining tasks](rc4.md).** Record three first-time editor sessions, fixes and retests, and a [screen-reader walkthrough](editor-pilot.md#screen-reader-and-keyboard-walkthrough) at normal and 200% browser zoom. The Chromium job checks actual tab zoom through a temporary extension in its disposable test profile. A human still needs to check visibility, reading order and spoken feedback.
 
 ## Developer paths
 

@@ -23,11 +23,11 @@ func TestCheckReleaseTag(t *testing.T) {
 		name, tag, version string
 		ok                 bool
 	}{
-		{"match", "v1.0.0-rc.3", "1.0.0-rc.3", true},
+		{"match", "v1.0.0-rc.4", "1.0.0-rc.4", true},
 		{"stable match", "v1.2.3", "1.2.3", true},
-		{"older tag", "v1.0.0-rc.2", "1.0.0-rc.3", false},
-		{"missing v", "1.0.0-rc.3", "1.0.0-rc.3", false},
-		{"prefix only", "v1.0.0", "1.0.0-rc.3", false},
+		{"older tag", "v1.0.0-rc.3", "1.0.0-rc.4", false},
+		{"missing v", "1.0.0-rc.4", "1.0.0-rc.4", false},
+		{"prefix only", "v1.0.0", "1.0.0-rc.4", false},
 		{"empty tag", "", "1.0.0", false},
 	}
 	for _, c := range cases {

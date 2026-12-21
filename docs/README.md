@@ -4,7 +4,7 @@ Skriveri runs inside a Laravel Go application. The starter includes sign-in, sam
 
 ## Start here
 
-- [Evaluate RC.3 and record the release decision](rc3.md).
+- [Evaluate RC.4 and record the release decision](rc4.md).
 - [Override a public template](theme-templates.md) or [change site appearance](../starter/README.md#editor-appearance).
 
 - [Choose Nord, Fjord or Vingård](starter-kits.md), publish a page and add a custom block.
@@ -67,6 +67,7 @@ Read each applicable step in order. Use the version in your application's `go.mo
 | 1.0.0-rc.1 | [Rehearse the candidate upgrade](rc1.md) |
 | 1.0.0-rc.2 | [Upgrade from RC.1](rc2.md#upgrade-from-rc1) |
 | 1.0.0-rc.3 | [Upgrade from RC.2](rc3.md#upgrade-from-rc2) |
+| 1.0.0-rc.4 | [Upgrade from RC.3](rc4.md#upgrade-from-rc3) |
 
 If you installed the v0.17.0 beta, it includes visual editing but identifies itself as 0.15.0 in the panel and MCP. For the correction, run `go get github.com/caskstack/skriveri@v0.17.1` in your application, run its tests and rebuild the binary to include the updated panel. This release adds no migrations. Existing sites retain their settings. Use the [optional practice site](editor-pilot.md) to try the [editor workflow](editor-handbook.md) in isolation. The [screen-reader walkthrough and pilot observations](coverage.md#editor-workflow-evidence) remain pending.
 

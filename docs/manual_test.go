@@ -142,7 +142,7 @@ func TestUpgradeTable(t *testing.T) {
 			rows[strings.TrimSpace(cells[1])] = true
 		}
 	}
-	for _, want := range []string{"1.0.0-rc.1", "1.0.0-rc.2", "1.0.0-rc.3"} {
+	for _, want := range []string{"1.0.0-rc.1", "1.0.0-rc.2", "1.0.0-rc.3", "1.0.0-rc.4"} {
 		if !rows[want] {
 			t.Errorf("README.md: upgrade table has no row for %s", want)
 		}
