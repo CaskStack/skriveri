@@ -29,9 +29,11 @@ If you are coming from v0.12.0, first [update write clients and review public fe
 
 ### Rehearse the upgrade from source
 
-In a checkout with the v0.12.0, v0.13.0, v1.0.0-rc.1 and v1.0.0-rc.2 tags and Go 1.27.1 or later, run `bash scripts/recovery.sh`. It builds the fixture against each tagged release and the working tree. It seeds separate flat-file and SQLite sites, captures their files with processes stopped, upgrades the originals, then restores into empty directories with the original executable and upgrades again. The CI job adds disposable PostgreSQL, MySQL and MariaDB services and uses their native dump and restore programs. The fixture uses local test disks and keeps delivery workers stopped.
+In a checkout with the v0.12.0, v0.13.0, v1.0.0-rc.1, v1.0.0-rc.2 and v1.0.0-rc.3 tags and Go 1.27.1 or later, run `bash scripts/recovery.sh`. It builds the fixture against each tagged release and the working tree. It seeds separate flat-file and SQLite sites, captures their files with processes stopped, upgrades the originals, then restores into empty directories with the original executable and upgrades again. The CI job adds disposable PostgreSQL, MySQL and MariaDB services and uses their native dump and restore programs. The fixture uses local test disks and keeps delivery workers stopped.
 
-The test runs in UTC and America/Los_Angeles across the repeated hour in November. Check each phase in the log for the recovered change and elapsed restore time. These timings cover a synthetic site. Measure your own restore with real data volumes, application secrets and infrastructure before scheduling downtime.
+After each upgrade, the drill opens the site in a new process without running migrations, rebuilding search or starting workers. It verifies the published page, private draft edit, search result, both finalized submissions and the queued notification count. Running the scheduler again must publish nothing. A successful case has one matching manifest hash across seed, upgrade, restore verification and second upgrade, plus two `recovery phase reopen passed` lines.
+
+The test runs in UTC and America/Los_Angeles across the repeated hour in November. Expect 20 cases locally or 50 with the three CI servers. Check each phase in the log for the recovered change and elapsed restore time. These timings cover a synthetic site. Measure your own restore with real data volumes, application secrets and infrastructure before scheduling downtime.
 
 ## Build and release
 

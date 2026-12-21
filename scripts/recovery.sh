@@ -28,7 +28,7 @@ go test -c -o "$tmp/candidate" .
 for zone in UTC America/Los_Angeles; do
     TZ=$zone "$tmp/candidate" -test.run '^Test(AFormTakesAsManySubmissionsAsItsLimitPerPeriod|ADateBoundedByTodayUsesTheApplicationsClock|WorkingCopySchedule|AFormClosesAtItsCloseDate)$'
 done
-for version in v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2; do
+for version in v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2 v1.0.0-rc.3; do
     src="$tmp/$version"
     mkdir "$src"
     git archive "$version" | tar -x -C "$src"
@@ -62,6 +62,7 @@ for version in v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2; do
                 mysql|mariadb) docker exec "$container" "$dump" -uroot --single-transaction "$name" > "$run/db.sql" ;;
             esac
             phase upgrade "$tmp/candidate"
+            phase reopen "$tmp/candidate"
             start=$(date +%s)
             root=$run/restore
             mkdir "$root"
@@ -79,6 +80,7 @@ for version in v0.12.0 v0.13.0 v1.0.0-rc.1 v1.0.0-rc.2; do
             phase verify "$run/release"
             echo "Restored $version on $driver in $TZ in $(( $(date +%s) - start )) seconds"
             phase upgrade "$tmp/candidate"
+            phase reopen "$tmp/candidate"
             rm -rf "$run"
         done
     done

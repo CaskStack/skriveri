@@ -52,8 +52,14 @@ async function zoomCheck(edit) {
         await p.waitForFunction(()=>innerWidth<=721 && document.documentElement.scrollWidth<=innerWidth);
         await field(p,'title').focus();
         await p.keyboard.press('Tab');
-        await p.locator('button[form="entry-form"]').scrollIntoViewIfNeeded();
-        assert.ok(await p.locator('button[form="entry-form"]').isVisible());
+        await p.waitForFunction(() => {
+            const el = document.activeElement;
+            if (!el.matches(':focus-visible') || el === document.body) return false;
+            const rect = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        });
+        const saveButton = p.locator('button[form="entry-form"]');
+        await saveButton.click({trial:true});
         console.log('Browser zoom',factor,'CSS width',await p.evaluate(()=>innerWidth));
     } finally {
         await ctx?.close();
@@ -150,6 +156,8 @@ async function run(browser) {
         assert.ok(await up.evaluate(el=>el.matches(':focus-visible') &&
             (getComputedStyle(el).outlineStyle!=='none'||getComputedStyle(el).boxShadow!=='none')));
         await up.press('Enter');
+        await a.getByRole('status').filter({hasText:'Blog moved to position 1, level 1.'}).waitFor();
+        await a.locator('button[id^="menu-toggle-"]:focus').filter({hasText:'Blog'}).waitFor();
         await save(a,'Save menu');
         await guest.goto('/about');
         assert.deepEqual(await guest.locator('nav[aria-label=Main] a').allTextContents(),['Blog','About']);
@@ -194,7 +202,11 @@ async function run(browser) {
         await a.waitForFunction(()=>document.activeElement.getAttribute('role')==='alert');
         await alert.getByRole('link').first().press('Enter');
         await a.waitForFunction(()=>document.activeElement.id==='field-blocks.0.body');
-        await field(a,'blocks.0.body').fill('Accessible parking beside the gate.');
+        const body = field(a,'blocks.0.body');
+        assert.equal(await body.getAttribute('aria-invalid'),'true');
+        assert.ok(await body.evaluate(el => el.getAttribute('aria-describedby')?.split(/\s+/).some(id =>
+            id === el.id + '-error' && document.getElementById(id)?.textContent.trim())));
+        await body.fill('Accessible parking beside the gate.');
         await button(a.getByLabel('Cover image',{exact:true}),'Choose a file').click();
         await button(a,/square\.png/).first().click();
         await button(a,'Add file').click();

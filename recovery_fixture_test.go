@@ -36,8 +36,8 @@ func TestRecoveryFixture(t *testing.T) {
 	if phase == "" && root == "" && target == "" {
 		t.Skip("run with the recovery harness")
 	}
-	if !filepath.IsAbs(root) || (phase != "seed" && phase != "verify" && phase != "upgrade") {
-		t.Fatal("need an absolute recovery root and seed, verify or upgrade")
+	if !filepath.IsAbs(root) || (phase != "seed" && phase != "verify" && phase != "upgrade" && phase != "reopen") {
+		t.Fatal("need an absolute recovery root and seed, verify, upgrade or reopen")
 	}
 	driver, url := "database", target
 	switch target {
@@ -77,7 +77,15 @@ func TestRecoveryFixture(t *testing.T) {
 	due := now.Add(time.Hour)
 	s.TravelTo(now)
 	ctx := s.ctx()
-	if phase != "verify" && driver == "database" {
+	if phase == "reopen" {
+		// Do not migrate, reindex or run a worker on startup. Check the
+		// candidate's durable writes before anything can repair them.
+		s.TravelTo(due.Add(time.Minute))
+		recoveryReopen(t, s)
+		t.Log("recovery phase reopen passed")
+		return
+	}
+	if (phase == "seed" || phase == "upgrade") && driver == "database" {
 		s.Command("migrate --force").AssertSuccessful()
 	}
 	if phase == "seed" {
@@ -137,6 +145,48 @@ func TestRecoveryFixture(t *testing.T) {
 		s.Get("/pages/private").AssertNotFound()
 	}
 	t.Logf("recovery phase %s passed", phase)
+}
+
+// recoveryReopen runs in a new process after both the original upgrade
+// and the upgrade of the restored backup.
+func recoveryReopen(t *testing.T, s *site) {
+	t.Helper()
+	c, ctx := s.cms, s.ctx()
+	s.Get("/pages/guide/start").AssertOK().AssertSee("Scheduled").AssertDontSee("Welcome")
+	s.Get("/pages/private").AssertNotFound()
+	draft, err := c.EntryBySlug(ctx, "pages", "private")
+	recoveryCheck(t, err)
+	if draft == nil || draft.Data["title"] != "Still private" {
+		t.Fatal("draft edit did not survive restart")
+	}
+	hits, n, err := c.SearchEntries(ctx, content.EntryQuery{Collection: "pages"}, "lighthouse")
+	recoveryCheck(t, err)
+	if n != 1 || len(hits) != 1 || hits[0].Slug != "start" {
+		t.Fatal("expected the published page in the search index after restart")
+	}
+	subs, n, err := c.Submissions(ctx, "apply", skriveri.SubmissionFilter{})
+	recoveryCheck(t, err)
+	if n != 2 || len(subs) != 2 {
+		t.Fatalf("expected two submissions after restart, got %d", n)
+	}
+	want := map[string]bool{"Ada": true, "Grace": true}
+	for _, sub := range subs {
+		name, _ := sub.Data["name"].(string)
+		if !want[name] || sub.FinalizedAt == nil {
+			t.Fatalf("unexpected or unfinished submission %q", name)
+		}
+		delete(want, name)
+	}
+	var jobs int
+	recoveryCheck(t, db.From(ctx).QueryRowContext(ctx, "select count(*) from jobs").Scan(&jobs))
+	if jobs != 2 {
+		t.Fatalf("expected two queued notifications after restart, got %d", jobs)
+	}
+	published, err := c.PublishDue(ctx)
+	recoveryCheck(t, err)
+	if published != 0 {
+		t.Fatalf("published %d updates again after restart", published)
+	}
 }
 
 func recoveryCheck(t *testing.T, err error) {

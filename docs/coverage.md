@@ -47,9 +47,13 @@ The [browser job](../.github/workflows/editor.yml) exercises the published depen
 
 ### Validation focus
 
-In [Chromium 141.0.7390.37 on the published SQLite starter](https://github.com/CaskStack/skriveri/actions/runs/49646236039/job/152906360718), a submission with an empty text block displayed the error summary but focus did not reach it. This affects focus order and error identification (WCAG 2.2 criteria 2.4.3 and 3.3.1). Skriveri v0.15.0 moves focus when the summary mounts in entry and global editors. A regression test checks that clearing one error while correcting another does not steal focus. The browser check activates the error link by keyboard and verifies the nested field receives focus.
+In [Chromium 141.0.7390.37 on the published SQLite starter](https://github.com/CaskStack/skriveri/actions/runs/49646236039/job/152906360718), a submission with an empty text block displayed the error summary but focus did not reach it. This affects focus order and error identification (WCAG 2.2 criteria 2.4.3 and 3.3.1). Skriveri v0.15.0 moves focus when the summary mounts in entry and global editors. A regression test checks that clearing one error while correcting another does not steal focus. The browser check activates the error link by keyboard and verifies that the nested field receives focus, has `aria-invalid="true"` and references a nonempty error through `aria-describedby`.
 
-**[Candidate evidence and remaining tasks](rc3.md).** Record three first-time editor sessions, fixes and retests, and a screen-reader walkthrough at normal and 200% browser zoom using the [pilot sheet](editor-pilot.md). The Chromium job checks actual tab zoom through a temporary extension in its disposable test profile. A human still needs to check visibility, reading order and spoken feedback.
+### Keyboard and zoom
+
+After moving Blog above About with the keyboard, the [editor journey](../scripts/editor/journey.cjs) checks that focus follows Blog and a status region reports its new position and level. At 200% browser zoom it checks that the next Tab stop after the title has visible keyboard focus, that its center is unobscured and that Save can receive a click.
+
+**[Candidate evidence and remaining tasks](rc3.md).** Record three first-time editor sessions, fixes and retests, and a [screen-reader walkthrough](editor-pilot.md#screen-reader-and-keyboard-walkthrough) at normal and 200% browser zoom. The Chromium job checks actual tab zoom through a temporary extension in its disposable test profile. A human still needs to check visibility, reading order and spoken feedback.
 
 ## Developer paths
 

@@ -134,6 +134,16 @@ See the [kit sources](../../starter/kits), [installer tests](../../starter/cmd/k
 
 **v1.0.0-rc.3 · [Repeat evaluation on Laravel Go v0.4.0 after the delivery and write fixes](../rc3.md).** Invite one independent editorial team and use a maintained reference site such as GetSkriveri.com for the other pilot. Arrange access and consent separately. Cover one flat-file site and one database site. Start editor observation with the beta and repeat the critical tasks on the exact candidate.
 
+### RC.3 automated evidence
+
+The [core run](https://github.com/CaskStack/skriveri/actions/runs/50679981048) and [editor run](https://github.com/CaskStack/skriveri/actions/runs/50679981139) passed on [6c6beb8](https://github.com/CaskStack/skriveri/tree/6c6beb81ac6e171e18ce877c3aba6bd355d58d74). The following local checks used that runtime with the expanded test harness, Go 1.27.5 and Laravel Go v0.4.0.
+
+- The shared storage contract passed under the Go race detector on flat files, SQLite (`modernc.org/sqlite v1.62.0`), PostgreSQL 16.16, MySQL 8.0.46 and MariaDB 10.11.20. No server contract skipped.
+- The [recovery drill](../operations.md#rehearse-the-upgrade-from-source) passed all 50 combinations of five source releases, two time zones and five storage paths. All 50 manifests matched through restore and re-upgrade. Both restarts passed in every case. Synthetic restores took up to seven seconds at whole-second resolution. Measure each pilot site's own recovery time.
+- All four [editor journeys](../coverage.md#editor-workflow-evidence) passed on the checkout and published RC.3 with flat files and SQLite. Local runs used Playwright 1.63.0 and Chromium 153.0.8010.0. The zoom check used Chromium 156.0.8078.79's built-in 200% setting in a disposable profile because the local browser disallowed the CI extension. The viewport measured 720 CSS pixels at 200%.
+
+### Remaining release decisions
+
 - [ ] Run at least one full publishing cycle on each site over a proposed 14-day observation window. Include a scheduled change, concurrent edit, rollback, backup restore and operator handoff. Collect only redacted results and record the candidate commit and resolved module.
 - [ ] Review every failure. Block on confirmed data loss, unintended disclosure, unauthorized writes, broken supported upgrades, failed recovery, inaccessible critical tasks or an incompatible frozen contract. Assign all other issues an owner, impact, workaround and target release.
 - [ ] For a blocker, ship another RC, add a regression test and repeat affected journeys. Restart the observation window for a change to persistence, authorization or publication semantics. If pilot evidence is missing, stay at RC.

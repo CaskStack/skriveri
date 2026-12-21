@@ -28,7 +28,7 @@ go list -m github.com/caskstack/skriveri go.laravel.com
 go test ./...
 ```
 
-For a published-module check, run with `GOWORK=off` and inspect the output for local replacements. Reconfirm this matrix at RC. If the framework version changes, isolate any adaptation in the host integration and repeat the downstream checks before expanding support.
+For a published-module check, run with `GOWORK=off` and inspect the output for local replacements. The database CI job requires explicit passing results for the SQLite, PostgreSQL, MySQL and MariaDB contract suites. A skipped suite fails the job. The [upgrade drill](operations.md#rehearse-the-upgrade-from-source) also tests the flat-file driver and checks that writes survive restarting the upgraded application. If the framework version changes, isolate any adaptation in the host integration and repeat the downstream checks before expanding support.
 
 ## Contract boundaries
 

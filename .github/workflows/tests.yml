@@ -36,7 +36,7 @@ jobs:
 
   go:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       # The database driver's tests run on PostgreSQL, MySQL, and MariaDB
       # as well as SQLite.
@@ -132,8 +132,14 @@ jobs:
         env:
           SERVER_CONTRACTS: '^TestContract(Postgres|MySQL|MariaDB)$'
         run: |
-          go test -race -v -skip "$SERVER_CONTRACTS" ./storage/database
-          go test -race -v -run "$SERVER_CONTRACTS" ./storage/database
+          set -o pipefail
+          log="$RUNNER_TEMP/database-contracts.log"
+          go test -race -count=1 -v -timeout 30m -skip "$SERVER_CONTRACTS" ./storage/database | tee "$log"
+          go test -race -count=1 -v -timeout 30m -run "$SERVER_CONTRACTS" ./storage/database | tee -a "$log"
+          # Go exits successfully when the filter matches nothing or a URL is missing.
+          for suite in TestContract TestContractPostgres TestContractMySQL TestContractMariaDB; do
+            grep -q "^--- PASS: $suite " "$log" || { echo "::error::$suite did not pass"; exit 1; }
+          done
 
   control-panel:
     runs-on: ubuntu-latest
