@@ -36,6 +36,10 @@ describe.each([
         expect(ratio(t['subtle'], t[bg])).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(['surface', 'canvas', 'sunken'])('accent text reaches 4.5:1 on %s', (bg) => {
+        expect(ratio(t['accent'], t[bg])).toBeGreaterThanOrEqual(4.5);
+    });
+
     it.each(['surface', 'canvas'])('control borders reach 3:1 on %s', (bg) => {
         expect(ratio(t['line-strong'], t[bg])).toBeGreaterThanOrEqual(3);
     });
