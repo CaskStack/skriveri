@@ -110,6 +110,8 @@ gofmt -l . && go vet ./... && go test -race ./...
 
 Use Go 1.27.1 or later. Go 1.27.0's `database/sql` can hang forever in `Rows.Err` once a query's rows have closed (a lost wakeup in `closemu.go`, fixed in 1.27.1), which shows up as an occasional hang in the database tests.
 
+In Claude Code, `.claude/hooks/on-stop.sh` runs the quick checks before a session finishes; other agents can run it by hand. It does not replace the commands above. `REVIEW.md` says what a reviewer looks for: check your own diff against it before you push.
+
 After changing anything in `resources/`, rebuild and commit `dist/`. The Node tooling lives in `resources/` and builds to the repository's `dist/`:
 
 ```bash
