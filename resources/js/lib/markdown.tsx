@@ -6,12 +6,27 @@ import { Fragment, type ReactNode } from 'react';
 // subset (headings, paragraphs, lists, quotes, code, rules, emphasis,
 // links); the site's own renderer decides how the content finally looks.
 
-const SAFE_URL = /^(https?:|mailto:|\/|#|\.{0,2}\/)/i;
+const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 
+// Any base with an allowed protocol will do: it only lets a relative link parse.
+const LINK_BASE = 'https://relative.invalid/';
+
+/**
+ * The link to show, or undefined for one the preview shows as plain text.
+ * The URL parser decides the protocol, as the browser will, and only the
+ * protocols listed above pass. Browsers drop some control characters from
+ * a URL, so a link that holds any is refused.
+ */
 function safeHref(url: string): string | undefined {
     const trimmed = url.trim();
-
-    return SAFE_URL.test(trimmed) || !/^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : undefined;
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) {
+        return undefined;
+    }
+    try {
+        return LINK_PROTOCOLS.has(new URL(trimmed, LINK_BASE).protocol) ? trimmed : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 // One alternation in priority order: code, image, link, strong, emphasis.

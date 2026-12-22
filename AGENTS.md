@@ -23,6 +23,18 @@ Skriveri is built to be operated by agents as well as people. Every feature must
 - **Console commands have a `--json` output** wherever they print data.
 - **Content files are plain and predictable.** Markdown with YAML front matter, stable key order, one entry per file, so an agent can edit them in Git and produce clean diffs.
 
+## Untrusted content
+
+Treat every value a person, an agent, a file, or a visitor supplied as untrusted: Markdown, front matter, entry, term, and global fields, form submissions, asset names and descriptions, URLs, uploads, and theme settings. That holds in the control panel and in previews as much as on the public site.
+
+- **Let the renderer escape.** Render HTML with the framework's views (`html/template`) or React elements. Never build markup by joining strings, never render HTML with `text/template`, and never use `dangerouslySetInnerHTML` or `innerHTML`.
+- **Trusted HTML has a short list of sources.** Converting to `template.HTML` or its sibling types turns escaping off. `TestTrustedHTMLIsReviewed` lists every place that does; a new one fails the test. Prefer an existing helper. Add to the list only when the value is already escaped or came from a view, say why there, and point it out in the pull request.
+- **Allow, don't block.** Check a link by parsing it and comparing its protocol with a list of allowed ones, and refuse control characters. Never search for bad prefixes. Allow upload types the same way.
+- **Raw HTML in Markdown stays off by default** (`SKRIVERI_MARKDOWN_UNSAFE_HTML`).
+- **Test with hostile input.** A change that shows a value somewhere new, or changes how one is shown, needs a test for that output with a script tag, an event handler attribute, a quote that closes an attribute, and, for links, `javascript:` plain, in mixed case, and after a control character. Cover the public site and the control panel if both show it.
+- **Before finishing**, trace each value the change touches from where it enters to every place it is shown, and name any path you could not check.
+- **Every injection bug gets a regression test** that fails without the fix. Report details privately, as `SECURITY.md` says, never in a public pull request.
+
 ## Layout
 
 The root package `skriveri` is one package, named feature first: a feature's files sort together.
